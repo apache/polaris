@@ -1410,6 +1410,18 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     return applyDefaultLocationObjectStoragePrefix(tableIdentifier, location);
   }
 
+  /**
+   * Produces the location a table-like entity would be created at: the specified location run
+   * through {@link #transformTableLikeLocation}, or the entity's own derived location when no
+   * location is specified.
+   */
+  public String resolveTableLikeLocation(
+      TableIdentifier tableIdentifier, @Nullable String location) {
+    return location != null
+        ? transformTableLikeLocation(tableIdentifier, location)
+        : defaultWarehouseLocation(tableIdentifier);
+  }
+
   void validateStagedTableCreate(TableIdentifier tableIdentifier, TableMetadata tableMetadata) {
     PolarisResolvedPathWrapper resolvedStorageEntity =
         CatalogUtils.findResolvedStorageEntity(resolvedEntityView, tableIdentifier);
