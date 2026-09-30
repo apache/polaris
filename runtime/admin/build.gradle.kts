@@ -52,6 +52,12 @@ dependencies {
       requireCapability("org.apache.polaris:polaris-persistence-nosql-mongodb-quarkus")
     }
   }
+  runtimeOnly(project(":polaris-persistence-nosql-cassandra")) {
+    capabilities {
+      requireCapability("org.apache.polaris:polaris-persistence-nosql-cassandra-quarkus")
+    }
+    exclude("io.quarkus", "quarkus-smallrye-health")
+  }
   runtimeOnly(project(":polaris-persistence-nosql-dynamodb")) {
     capabilities {
       requireCapability("org.apache.polaris:polaris-persistence-nosql-dynamodb-quarkus")
@@ -94,6 +100,7 @@ dependencies {
   testFixturesApi("org.testcontainers:testcontainers")
   testFixturesApi("org.testcontainers:testcontainers-postgresql")
   testFixturesImplementation(testFixtures(project(":polaris-persistence-nosql-mongodb")))
+  testFixturesImplementation(testFixtures(project(":polaris-persistence-nosql-cassandra")))
 
   testRuntimeOnly("org.postgresql:postgresql")
 }
