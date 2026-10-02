@@ -490,6 +490,47 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
   }
 
   @Nullable
+  @Override
+  public EntityNameLookupRecord lookupEntityIdAndSubTypeByName(
+      @NonNull PolarisCallContext callCtx,
+      long catalogId,
+      long parentId,
+      int typeCode,
+      @NonNull String name) {
+    Map<String, Object> params =
+        Map.of(
+            "catalog_id",
+            catalogId,
+            "parent_id",
+            parentId,
+            "type_code",
+            typeCode,
+            "name",
+            name,
+            "realm_id",
+            realmId);
+    QueryGenerator.PreparedQuery query =
+        QueryGenerator.generateSelectQuery(
+            ModelEntity.ENTITY_LOOKUP_COLUMNS, ModelEntity.TABLE_NAME, params);
+    try {
+      var results =
+          datasourceOperations.executeSelect(query, new EntityNameLookupRecordConverter());
+      if (results.isEmpty()) {
+        return null;
+      } else if (results.size() > 1) {
+        throw new IllegalStateException(
+            String.format(
+                "More than one(%s) entities were found for a given type code : %s",
+                results.size(), typeCode));
+      }
+      return results.getFirst();
+    } catch (SQLException e) {
+      throw new RuntimeException(
+          String.format("Failed to retrieve polaris entity due to %s", e.getMessage()), e);
+    }
+  }
+
+  @Nullable
   private PolarisBaseEntity getPolarisBaseEntity(QueryGenerator.PreparedQuery query) {
     try {
       var results = datasourceOperations.executeSelect(query, new ModelEntity());
