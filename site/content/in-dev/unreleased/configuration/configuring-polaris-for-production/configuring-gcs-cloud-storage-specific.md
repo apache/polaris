@@ -49,3 +49,41 @@ When the flag is `true`, vended write credentials include the folder rule below.
 A credential access boundary can only narrow the permissions of the identity that Polaris downscopes from: the configured `gcpServiceAccount`, or else the server's own credentials. That identity must therefore hold the `storage.folders.*` permissions on the bucket itself. When the flag is `true`, Polaris also uses that identity's `storage.folders.create` permission directly to create parent folders, which can lie outside the table locations. Without a `gcpServiceAccount`, the server's own credentials create the folders. Configure a `gcpServiceAccount` per catalog and grant it only what the catalog needs: the object permissions plus the `storage.folders.*` permissions, for example through a custom role.
 
 Creating parent folders never blocks credential vending. All parent folder creation for one set of credentials has a total time limit of 10 seconds; folders not reached by then are skipped and logged in one warning. Buckets without HNS reject the request with HTTP 409, which Polaris ignores, or with 403 when the identity lacks `storage.folders.create`. Every other failure, including that 403, is logged as a warning, after retrying transient errors, each time Polaris generates new credentials. On an HNS bucket, writes under a missing folder then fail with a permission error until the folder exists; Polaris tries to create it again whenever it generates new credentials.
+
+## Server credentials
+
+Polaris uses one server-side GCP credential to mint vended tokens and to access storage. Catalogs never carry this credential. By default it comes from [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials): the `GOOGLE_APPLICATION_CREDENTIALS` environment variable pointing to a credentials file, or the service account attached to the workload.
+
+### Named credentials
+
+To use different credentials for different storages, enable the `RESOLVE_CREDENTIALS_BY_STORAGE_NAME` feature flag and set one credentials file per name:
+
+```properties
+polaris.features."RESOLVE_CREDENTIALS_BY_STORAGE_NAME"=true
+polaris.storage.gcp.team-a.credentials-file=/var/run/secrets/team-a/credentials.json
+```
+
+Then set `storageName` on the GCS storage configuration of the catalog:
+
+```json
+{
+  "storageType": "GCS",
+  "allowedLocations": ["gs://team-a-bucket/"],
+  "storageName": "team-a"
+}
+```
+
+The file has the format `GOOGLE_APPLICATION_CREDENTIALS` points to, and must be readable by the Polaris server. In Kubernetes, mount it from a secret with the Helm chart's `extraVolumes` and `extraVolumeMounts`. Only service account key files (`service_account`) and Workload Identity Federation configuration files (`external_account`) are accepted. A Workload Identity Federation file holds no long-lived key.
+
+The following rules apply:
+
+- A storage without a `storageName` uses the default credentials.
+- A `storageName` with no matching file fails. Polaris does not fall back to the default credentials.
+- When the feature flag is disabled, `storageName` is ignored for credential selection.
+- If `gcsServiceAccount` is also set, the named credentials are used to impersonate that service account.
+- A `storageName` is refused while `GCS_PRINCIPAL_ATTRIBUTION_ENABLED` is true, because attribution uses a federated identity instead of these credentials.
+- The names `token` and `lifespan` are reserved and cannot select credentials.
+- A file is read the first time its name is used, and then kept until Polaris restarts. A bad file fails only the storages that use its name.
+- When setting the property through an environment variable, a name containing a dash needs the literal property name as the variable name (`polaris.storage.gcp.team-a.credentials-file`). `POLARIS_STORAGE_GCP_TEAM_A_CREDENTIALS_FILE` alone does not define `team-a`.
+
+Named credentials apply to the whole deployment, not to one realm. An administrator who can set `storageName` on a catalog in any realm can select any configured name, and can set the catalog's allowed locations and `gcsServiceAccount`. Only configure names whose access is appropriate for everyone who can administer catalogs on this server.
