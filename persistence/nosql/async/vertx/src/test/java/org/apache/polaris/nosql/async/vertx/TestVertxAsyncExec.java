@@ -27,6 +27,8 @@ import io.vertx.core.Vertx;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
@@ -41,6 +43,43 @@ import org.junit.jupiter.api.Test;
 public class TestVertxAsyncExec extends AsyncExecTestBase {
   @Inject Vertx vertx;
   @Inject AsyncConfiguration asyncConfiguration;
+
+  @Test
+  public void contextualizeCapturesEachCallersContext() {
+    var shared = new CompletableFuture<String>();
+    CompletionStage<String> first;
+    CompletionStage<String> second;
+    try {
+      CallerContextProvider.CALLER.set("first");
+      first =
+          executor
+              .contextualize(shared)
+              .thenApply(v -> v + "@" + CallerContextProvider.CALLER.get());
+      CallerContextProvider.CALLER.set("second");
+      second =
+          executor
+              .contextualize(shared)
+              .thenApply(v -> v + "@" + CallerContextProvider.CALLER.get());
+      CallerContextProvider.CALLER.set("completer");
+      shared.complete("result");
+    } finally {
+      CallerContextProvider.CALLER.remove();
+    }
+
+    soft.assertThat(first).succeedsWithin(asyncTimeout).isEqualTo("result@first");
+    soft.assertThat(second).succeedsWithin(asyncTimeout).isEqualTo("result@second");
+  }
+
+  @Test
+  public void contextualizeWithoutContextPropagationIsolatesSharedStage() {
+    try (var executor = new VertxAsyncExec(vertx, asyncConfiguration, null)) {
+      var shared = new CompletableFuture<String>();
+      var contextualized = executor.contextualize(shared);
+      shared.complete("result");
+      soft.assertThat(contextualized).isNotSameAs(shared);
+      soft.assertThat(contextualized).succeedsWithin(asyncTimeout).isEqualTo("result");
+    }
+  }
 
   @Override
   protected void threadAssertion() {

@@ -48,6 +48,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.apache.polaris.nosql.async.AsyncConfiguration;
 import org.apache.polaris.nosql.async.AsyncExec;
 import org.apache.polaris.nosql.async.Cancelable;
+import org.eclipse.microprofile.context.ThreadContext;
+import org.eclipse.microprofile.context.spi.ContextManagerProvider;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -66,6 +69,7 @@ class VertxAsyncExec implements AsyncExec, AutoCloseable {
 
   private final ThreadPoolExecutor executorService;
   private final Vertx vertx;
+  private final @Nullable ThreadContext threadContext;
 
   /** Pool-ID generator, useful for debugging when multiple pools are created for multiple tests. */
   private static final AtomicInteger POOL_ID = new AtomicInteger();
@@ -81,7 +85,13 @@ class VertxAsyncExec implements AsyncExec, AutoCloseable {
   @SuppressWarnings("CdiInjectionPointsInspection")
   @Inject
   VertxAsyncExec(Vertx vertx, AsyncConfiguration asyncConfiguration) {
+    this(vertx, asyncConfiguration, callerThreadContext());
+  }
+
+  VertxAsyncExec(
+      Vertx vertx, AsyncConfiguration asyncConfiguration, @Nullable ThreadContext threadContext) {
     this.vertx = vertx;
+    this.threadContext = threadContext;
 
     executorService =
         new ThreadPoolExecutor(
@@ -129,6 +139,34 @@ class VertxAsyncExec implements AsyncExec, AutoCloseable {
             });
     executorService.allowCoreThreadTimeOut(true);
     LOGGER.debug("VertxAsyncExec initialized with pool ID {}", poolId);
+  }
+
+  /**
+   * Builds the thread context that captures callers' context for {@link #contextualize}, using the
+   * MicroProfile defaults, which propagate CDI contexts so that continuations see the caller's
+   * request-scoped state.
+   *
+   * @return the thread context, or {@code null} if no MicroProfile Context Propagation
+   *     implementation is available
+   */
+  static @Nullable ThreadContext callerThreadContext() {
+    ContextManagerProvider provider;
+    try {
+      provider = ContextManagerProvider.instance();
+    } catch (IllegalStateException e) {
+      LOGGER.info(
+          "MicroProfile Context Propagation is not available ({}), contextualized results will not capture callers' context",
+          e.getMessage());
+      return null;
+    }
+    return provider.getContextManager().newThreadContextBuilder().build();
+  }
+
+  @Override
+  public <T> CompletionStage<T> contextualize(CompletionStage<T> stage) {
+    return threadContext != null
+        ? threadContext.withContextCapture(stage)
+        : AsyncExec.super.contextualize(stage);
   }
 
   private String rejectedMessage(Runnable r, ThreadPoolExecutor executor) {
