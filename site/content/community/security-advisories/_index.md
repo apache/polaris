@@ -42,3 +42,9 @@ The general process for handling security vulnerabilities as follows:
 # Known Security Vulnerabilities (CVEs)
 
 {{< security-advisories-list >}}
+
+# CVEs in Dependencies
+
+Security scanners also flag CVEs in the third-party libraries that Polaris depends on. Our
+assessment of whether these CVEs affect Polaris, including machine-readable VEX documents, is
+published on the [CVE Status for Dependencies](../dependency-cves/) page.
