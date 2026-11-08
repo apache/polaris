@@ -59,10 +59,11 @@ Polaris administration & maintenance tool
   -h, --help      Show this help message and exit.
   -V, --version   Print version information and exit.
 Commands:
-  help       Display help information about the specified command.
-  bootstrap  Bootstraps realms and root principal credentials.
-  purge      Purge realms and all associated entities.
-  nosql      Sub-commands specific to NoSQL persistence.
+  help             Display help information about the specified command.
+  bootstrap        Bootstraps realms and root principal credentials.
+  purge            Purge realms and all associated entities.
+  relational-jdbc  Sub-commands specific to relational-JDBC persistence.
+  nosql            Sub-commands specific to NoSQL persistence.
 ```
 
 ## Configuration
@@ -223,6 +224,62 @@ docker run --rm -it \
 ```
 
 Again, the Polaris Admin Tool must be executed with appropriate configuration to connect to the same database used by the Polaris server. The configuration can be done via environment variables (as above) or system properties.
+
+## Relational JDBC Specific Operations
+
+The `relational-jdbc` admin tool command is used to perform operations specific to the relational
+JDBC metastore.
+
+```
+Usage: polaris-admin-tool.jar relational-jdbc [-hV] [COMMAND]
+Sub-commands specific to relational-JDBC persistence.
+  -h, --help      Show this help message and exit.
+  -V, --version   Print version information and exit.
+Commands:
+  purge-metrics  Delete scan and commit metrics reports older than a given age.
+```
+
+### Purging old metrics reports
+
+The `persisting` Iceberg metrics reporter writes scan and commit metrics reports to the
+`scan_metrics_report` and `commit_metrics_report` tables, which otherwise grow without bound. The
+`relational-jdbc purge-metrics` command deletes the reports of the given realms that are older than
+a given age, from both tables. Deleted reports are no longer returned by the Table Metrics Reports
+API.
+
+```
+Usage: polaris-admin-tool.jar relational-jdbc purge-metrics [-hV]
+       [--batch-size=<count>] --older-than=<duration> -r=<realm> [-r=<realm>]...
+Delete scan and commit metrics reports older than a given age.
+Only supported with the relational-jdbc persistence.
+      --batch-size=<count>   The maximum number of reports deleted in a single
+                               transaction. Defaults to 1000.
+  -h, --help                 Show this help message and exit.
+      --older-than=<duration>
+                             Delete metrics reports older than this ISO-8601
+                               duration, such as P30D (30 days) or PT12H (12
+                               hours).
+  -r, --realm=<realm>        The name of a realm whose metrics reports to purge.
+  -V, --version              Print version information and exit.
+```
+
+For example, to delete the metrics reports of the `realm1` realm that are older than 30 days:
+
+```bash
+docker run --rm -it \
+  --env="polaris.persistence.type=relational-jdbc" \
+  --env="quarkus.datasource.username=<your-username>" \
+  --env="quarkus.datasource.password=<your-password>" \
+  --env="quarkus.datasource.jdbc.url=<jdbc-url-of-postgres>" \
+  apache/polaris-admin-tool:latest relational-jdbc purge-metrics -r realm1 --older-than P30D
+```
+
+Reports are deleted in batches, each in its own transaction, so the command can run while Polaris
+is serving requests, and an interrupted run can be repeated. To enforce a retention period, run the
+command periodically, for example from a cron job.
+
+If the purge fails for a realm, the command continues with the remaining realms, prints the names of
+the failed ones and exits with a non-zero status.
 
 ## NoSQL Specific Operations
 
