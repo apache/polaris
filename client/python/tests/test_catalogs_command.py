@@ -297,6 +297,30 @@ class TestCatalogsCommand(CLITestBase):
         self.assertEqual(call_args.catalog.storage_config_info.allowed_locations, ["a"])
         self.assertEqual(call_args.catalog.storage_config_info.region, "us-west-2")
 
+    def test_catalog_create_s3_user_arn(self) -> None:
+        mock_client = self.build_mock_client()
+        self.mock_execute(
+            mock_client,
+            [
+                "catalogs",
+                "create",
+                "s3-catalog",
+                "--storage-type",
+                "s3",
+                "--default-base-location",
+                "s3://bucket/path",
+                "--role-arn",
+                "arn:aws:iam::123456789012:role/my-role",
+                "--user-arn",
+                "arn:aws:iam::123456789012:user/my-user",
+            ],
+        )
+        call_args = mock_client.create_catalog.call_args[0][0]
+        self.assertEqual(
+            call_args.catalog.storage_config_info.user_arn,
+            "arn:aws:iam::123456789012:user/my-user",
+        )
+
     def test_catalog_create_s3_endpoints(self) -> None:
         mock_client = self.build_mock_client()
         self.mock_execute(
