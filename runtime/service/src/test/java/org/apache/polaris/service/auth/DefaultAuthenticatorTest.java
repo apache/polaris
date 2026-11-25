@@ -271,6 +271,26 @@ public class DefaultAuthenticatorTest {
   }
 
   @Test
+  void testCredentialsVersionPropagatedToPrincipalAttributes() {
+    // Given: credentials carrying a credentials version
+    PolarisCredential credentials =
+        withCredentialsVersion(
+            PolarisCredential.of(
+                null, PRINCIPAL_NAME, Set.of(DefaultAuthenticator.PRINCIPAL_ROLE_ALL)),
+            "credentials-version");
+
+    // When: authenticating the principal
+    PolarisPrincipal result = authenticator.authenticate(identityFor(credentials));
+
+    // Then: the credentials version should be exposed as a principal attribute
+    assertThat(
+            result
+                .getAttributes()
+                .get(PolarisPrincipalAttributes.CREDENTIALS_VERSION_ATTRIBUTE_KEY))
+        .isEqualTo("credentials-version");
+  }
+
+  @Test
   void testPrincipalFoundWithSubsetOfRolesRequested() {
     // Given: credentials requesting only a subset of the principal's roles
     PolarisCredential credentials =
@@ -713,6 +733,31 @@ public class DefaultAuthenticatorTest {
     sa.callContext = callContext;
     sa.diagnostics = diagnostics;
     return sa;
+  }
+
+  private static PolarisCredential withCredentialsVersion(
+      PolarisCredential credentials, String credentialsVersion) {
+    return new PolarisCredential() {
+      @Override
+      public Long getPrincipalId() {
+        return credentials.getPrincipalId();
+      }
+
+      @Override
+      public String getPrincipalName() {
+        return credentials.getPrincipalName();
+      }
+
+      @Override
+      public Set<String> getPrincipalRoles() {
+        return credentials.getPrincipalRoles();
+      }
+
+      @Override
+      public String getCredentialsVersion() {
+        return credentialsVersion;
+      }
+    };
   }
 
   private static SecurityIdentity identityFor(PolarisCredential credentials) {

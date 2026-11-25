@@ -25,6 +25,7 @@ import org.apache.polaris.immutables.PolarisImmutable;
 import org.apache.polaris.service.auth.PolarisCredential;
 import org.immutables.value.Value;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A specialized {@link PolarisCredential} produced by Polaris default internal token broker.
@@ -40,12 +41,17 @@ abstract class InternalPolarisToken implements PolarisCredential {
   private static final Splitter SCOPE_SPLITTER = Splitter.on(' ').omitEmptyStrings().trimResults();
 
   static InternalPolarisToken of(
-      String principalName, Long principalId, String clientId, String scope) {
+      String principalName,
+      Long principalId,
+      String clientId,
+      String scope,
+      @Nullable String credentialsVersion) {
     return ImmutableInternalPolarisToken.builder()
         .principalName(principalName)
         .principalId(principalId)
         .clientId(clientId)
         .scope(scope)
+        .credentialsVersion(credentialsVersion)
         .build();
   }
 
@@ -72,4 +78,12 @@ abstract class InternalPolarisToken implements PolarisCredential {
   abstract String getClientId();
 
   abstract String getScope();
+
+  /**
+   * The token's {@code polaris-cv} claim, or null for tokens issued before that claim was
+   * introduced.
+   */
+  @Nullable
+  @Override
+  public abstract String getCredentialsVersion();
 }

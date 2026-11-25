@@ -38,12 +38,14 @@ import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.CatalogRoleEntity;
+import org.apache.polaris.core.entity.PolarisPrincipalSecrets;
 import org.apache.polaris.core.entity.PolarisPrivilege;
 import org.apache.polaris.core.entity.PrincipalEntity;
 import org.apache.polaris.core.entity.PrincipalRoleEntity;
 import org.apache.polaris.core.storage.aws.S3CredentialVendingMechanism;
 import org.apache.polaris.service.Profiles;
 import org.apache.polaris.service.storage.S3CredentialVendingMechanisms;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
@@ -77,6 +79,26 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
         reservedProperties,
         vendingMechanisms,
         new CatalogConfigValidators(List.of()));
+  }
+
+  private PolarisAdminService newTestAdminService(@Nullable String credentialsVersion) {
+    ImmutableAttributeMap.Builder attributes =
+        ImmutableAttributeMap.builder()
+            .put(PolarisPrincipalAttributes.PRINCIPAL_ENTITY_ATTRIBUTE_KEY, principalEntity)
+            .put(PolarisPrincipalAttributes.PRINCIPAL_ROLE_ALL_ATTRIBUTE_KEY, true);
+    if (credentialsVersion != null) {
+      attributes.put(
+          PolarisPrincipalAttributes.CREDENTIALS_VERSION_ATTRIBUTE_KEY, credentialsVersion);
+    }
+    return PolarisAdminServiceTestSupport.newAdminService(
+        callContext,
+        resolutionManifestFactory,
+        metaStoreManager,
+        userSecretsManager,
+        serviceIdentityProvider,
+        PolarisPrincipal.of(principalEntity.getName(), attributes.build(), Set.of()),
+        polarisAuthorizer,
+        reservedProperties);
   }
 
   private PolarisAdminService newExternalTestAdminService(String principalName) {
@@ -918,6 +940,84 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
     assertThatThrownBy(
             () -> newExternalTestAdminService(PRINCIPAL_NAME).rotateCredentials(PRINCIPAL_NAME))
         .isInstanceOf(ForbiddenException.class);
+
+    String secretHashAfter =
+        metaStoreManager
+            .loadPrincipalSecrets(polarisContext, clientId)
+            .getPrincipalSecrets()
+            .getMainSecretHash();
+    assertThat(secretHashAfter).isEqualTo(secretHashBefore);
+  }
+
+  /**
+   * A principal may rotate its own credentials when authenticated with a credential issued under
+   * its current secrets.
+   */
+  @Test
+  void testRotateOwnCredentialsWithCurrentCredentialsVersion() {
+    String clientId = principalEntity.getClientId();
+    PolarisPrincipalSecrets secretsBefore =
+        metaStoreManager.loadPrincipalSecrets(polarisContext, clientId).getPrincipalSecrets();
+
+    newTestAdminService(secretsBefore.getCredentialsVersion()).rotateCredentials(PRINCIPAL_NAME);
+
+    String secretHashAfter =
+        metaStoreManager
+            .loadPrincipalSecrets(polarisContext, clientId)
+            .getPrincipalSecrets()
+            .getMainSecretHash();
+    assertThat(secretHashAfter).isNotEqualTo(secretsBefore.getMainSecretHash());
+  }
+
+  /**
+   * A credential that carries no credentials version, for example a token issued before credentials
+   * versions were tracked, must not be able to rotate the principal's own credentials.
+   */
+  @Test
+  void testRotateOwnCredentialsWithoutCredentialsVersionIsForbidden() {
+    String clientId = principalEntity.getClientId();
+    String secretHashBefore =
+        metaStoreManager
+            .loadPrincipalSecrets(polarisContext, clientId)
+            .getPrincipalSecrets()
+            .getMainSecretHash();
+
+    assertThatThrownBy(() -> newTestAdminService((String) null).rotateCredentials(PRINCIPAL_NAME))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("no credentials version");
+
+    String secretHashAfter =
+        metaStoreManager
+            .loadPrincipalSecrets(polarisContext, clientId)
+            .getPrincipalSecrets()
+            .getMainSecretHash();
+    assertThat(secretHashAfter).isEqualTo(secretHashBefore);
+  }
+
+  /**
+   * A credential issued under principal secrets that are no longer current, for example a token
+   * obtained before the principal's credentials were reset, must not be able to rotate the
+   * principal's own credentials, which would issue a new client secret.
+   */
+  @Test
+  void testRotateOwnCredentialsWithStaleCredentialsVersionIsForbidden() {
+    String clientId = principalEntity.getClientId();
+    PolarisPrincipalSecrets staleSecrets =
+        metaStoreManager.loadPrincipalSecrets(polarisContext, clientId).getPrincipalSecrets();
+    // Reset the principal's credentials, as PolarisAdminService.resetCredentials does.
+    metaStoreManager.deletePrincipalSecrets(polarisContext, clientId, principalEntity.getId());
+    metaStoreManager.resetPrincipalSecrets(polarisContext, principalEntity.getId(), clientId, null);
+    String secretHashBefore =
+        metaStoreManager
+            .loadPrincipalSecrets(polarisContext, clientId)
+            .getPrincipalSecrets()
+            .getMainSecretHash();
+
+    assertThatThrownBy(() ->
+            newTestAdminService(staleSecrets.getCredentialsVersion())
+                .rotateCredentials(PRINCIPAL_NAME))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("previous credentials");
 
     String secretHashAfter =
         metaStoreManager

@@ -58,9 +58,10 @@ public class JWTBroker implements TokenBroker {
   /**
    * Credentials-generation fingerprint carried on newly minted tokens (see {@link
    * PolarisPrincipalSecrets#getCredentialsVersion()}). When secrets are rotated or reset, the
-   * version changes and tokens carrying a prior value are rejected on <em>token exchange</em> only.
-   * Bearer verify checks only the JWT signature and claims, so those tokens remain usable as
-   * bearers until JWT expiry. The claim name is collision-resistant per RFC 7519.
+   * version changes and tokens carrying a prior value are rejected on <em>token exchange</em>, and
+   * cannot be used by a principal to rotate its own credentials. Bearer verify checks only the JWT
+   * signature and claims, so those tokens otherwise remain usable as bearers until JWT expiry. The
+   * claim name is collision-resistant per RFC 7519.
    */
   @VisibleForTesting static final String CLAIM_KEY_CREDENTIALS_VERSION = "polaris-cv";
 
@@ -154,8 +155,9 @@ public class JWTBroker implements TokenBroker {
 
   private VerifiedToken verifyInternal(DecodedJWT decodedJWT) {
     // Bearer verify is signature + claims only — no metastore IO. Credential-generation binding is
-    // enforced on the token-exchange path. Token construction stays inside the try: a well-signed
-    // token that misses a mandatory claim must not surface as a raw NPE.
+    // enforced on the token-exchange path and on self-rotation of credentials. Token construction
+    // stays inside the try: a well-signed token that misses a mandatory claim must not surface as a
+    // raw NPE.
     final InternalPolarisToken internalToken;
     final String tokenRealm;
     try {
@@ -172,13 +174,13 @@ public class JWTBroker implements TokenBroker {
               decodedJWT.getSubject(),
               decodedJWT.getClaim(CLAIM_KEY_PRINCIPAL_ID).asLong(),
               decodedJWT.getClaim(CLAIM_KEY_CLIENT_ID).asString(),
-              decodedJWT.getClaim(CLAIM_KEY_SCOPE).asString());
+              decodedJWT.getClaim(CLAIM_KEY_SCOPE).asString(),
+              decodedJWT.getClaim(CLAIM_KEY_CREDENTIALS_VERSION).asString());
     } catch (Exception e) {
       throw (NotAuthorizedException)
           new NotAuthorizedException("Failed to verify the token").initCause(e);
     }
-    String credentialsVersion = decodedJWT.getClaim(CLAIM_KEY_CREDENTIALS_VERSION).asString();
-    return new VerifiedToken(internalToken, credentialsVersion, tokenRealm);
+    return new VerifiedToken(internalToken, tokenRealm);
   }
 
   /**
@@ -229,18 +231,18 @@ public class JWTBroker implements TokenBroker {
     // Claim-less (pre-binding) tokens may still be used as bearer tokens until they expire, but
     // exchange must not re-mint them onto the current credentials generation or realm with a fresh
     // lifetime; per RFC 6749 section 5.2 the subject grant is invalid in that case.
-    String credentialsVersion = verified.subjectCredentialsVersion();
+    InternalPolarisToken decodedToken = verified.token();
+    String credentialsVersion = decodedToken.getCredentialsVersion();
     if (credentialsVersion == null || verified.subjectRealm() == null) {
       return TokenResponse.of(OAuthError.invalid_grant);
     }
     try {
-      // Credential-generation binding is enforced only here (not on bearer verify).
-      requireCredentialsVersionCurrent(verified.token().getClientId(), credentialsVersion);
+      // Credential-generation binding is enforced here (not on bearer verify).
+      requireCredentialsVersionCurrent(decodedToken.getClientId(), credentialsVersion);
     } catch (NotAuthorizedException e) {
       LOGGER.error("Failed to validate credentials generation for token exchange", e.getCause());
       return TokenResponse.of(OAuthError.invalid_client);
     }
-    InternalPolarisToken decodedToken = verified.token();
     Optional<PrincipalEntity> principalLookup =
         metaStoreManager.findPrincipalById(polarisCallContext, decodedToken.getPrincipalId());
     if (principalLookup.isEmpty()) {
@@ -364,13 +366,10 @@ public class JWTBroker implements TokenBroker {
   private record AuthenticatedPrincipal(PrincipalEntity entity, String credentialsVersion) {}
 
   /**
-   * Result of JWT verification (signature + claims only). {@code subjectCredentialsVersion} is the
-   * token's credentials-generation claim, or {@code null} for legacy tokens without it. Binding is
-   * enforced later on the exchange path. {@code subjectRealm} is the token's realm claim, already
-   * checked against this broker's realm, or {@code null} for legacy tokens without it.
+   * Result of JWT verification (signature + claims only). The token carries its
+   * credentials-generation claim, which is enforced later on the exchange path. {@code
+   * subjectRealm} is the token's realm claim, already checked against this broker's realm, or
+   * {@code null} for legacy tokens without it.
    */
-  private record VerifiedToken(
-      InternalPolarisToken token,
-      @Nullable String subjectCredentialsVersion,
-      @Nullable String subjectRealm) {}
+  private record VerifiedToken(InternalPolarisToken token, @Nullable String subjectRealm) {}
 }
