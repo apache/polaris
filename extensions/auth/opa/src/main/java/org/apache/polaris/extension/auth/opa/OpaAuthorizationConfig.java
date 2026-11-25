@@ -23,14 +23,26 @@ import static com.google.common.base.Preconditions.checkArgument;
 import com.google.common.base.Strings;
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
+import io.smallrye.config.WithDefaults;
+import io.smallrye.config.WithParentName;
+import io.smallrye.config.WithUnnamedKey;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import org.apache.polaris.docs.ConfigDocs;
 import org.apache.polaris.immutables.PolarisImmutable;
 
-/** Configuration for OPA (Open Policy Agent) authorization. */
+/**
+ * Configuration for OPA (Open Policy Agent) authorization.
+ *
+ * <p>Multiple OPA connections ("tenants") can be configured. The unnamed tenant is configured
+ * directly under {@code polaris.authorization.opa.*} and is used by default. Named tenants are
+ * configured under {@code polaris.authorization.opa.<tenant-key>.*} and are selected per realm via
+ * {@code polaris.authorization.authorizer.<realm>.tenant-key}.
+ */
 @PolarisImmutable
 @ConfigMapping(prefix = "polaris.authorization.opa")
 public interface OpaAuthorizationConfig {
@@ -51,32 +63,58 @@ public interface OpaAuthorizationConfig {
     }
   }
 
-  Optional<URI> policyUri();
+  String DEFAULT_TENANT_KEY = "<default>";
 
   /**
-   * Operator-defined static properties emitted verbatim in the OPA input under {@code
-   * context.properties}. Intended for values that identify the deployment, such as an environment
-   * or tier name. These values are visible to OPA and appear in its decision logs; do not use them
-   * for credentials.
+   * Names that cannot be used as tenant keys, as they collide with the properties of the default
+   * tenant.
    */
-  Map<String, String> contextProperties();
+  Set<String> RESERVED_TENANT_KEYS = Set.of("policy-uri", "context-properties", "auth", "http");
 
-  AuthenticationConfig auth();
+  /** Returns the configuration property prefix of the given tenant. */
+  static String propertyPrefix(String tenantKey) {
+    return DEFAULT_TENANT_KEY.equals(tenantKey)
+        ? "polaris.authorization.opa"
+        : "polaris.authorization.opa." + tenantKey;
+  }
 
-  HttpConfig http();
+  @WithParentName
+  @WithUnnamedKey(DEFAULT_TENANT_KEY)
+  @WithDefaults
+  @ConfigDocs.ConfigPropertyName("tenant-key")
+  Map<String, OpaAuthorizationTenantConfig> tenants();
 
-  /** Validates the complete OPA configuration */
-  default void validate() {
-    checkArgument(
-        policyUri().isPresent(), "polaris.authorization.opa.policy-uri must be configured");
+  /** Per-tenant OPA connection configuration. */
+  @PolarisImmutable
+  interface OpaAuthorizationTenantConfig {
 
-    URI uri = policyUri().get();
-    String scheme = uri.getScheme();
-    checkArgument(
-        "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme),
-        "polaris.authorization.opa.policy-uri must use http or https scheme, but got: " + scheme);
+    Optional<URI> policyUri();
 
-    auth().validate();
+    /**
+     * Operator-defined static properties emitted verbatim in the OPA input under {@code
+     * context.properties}. Intended for values that identify the deployment, such as an environment
+     * or tier name. These values are visible to OPA and appear in its decision logs; do not use
+     * them for credentials.
+     */
+    Map<String, String> contextProperties();
+
+    AuthenticationConfig auth();
+
+    HttpConfig http();
+
+    /** Validates this tenant's configuration. */
+    default void validate(String tenantKey) {
+      String prefix = propertyPrefix(tenantKey);
+      checkArgument(policyUri().isPresent(), prefix + ".policy-uri must be configured");
+
+      URI uri = policyUri().get();
+      String scheme = uri.getScheme();
+      checkArgument(
+          "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme),
+          prefix + ".policy-uri must use http or https scheme, but got: " + scheme);
+
+      auth().validate();
+    }
   }
 
   /** HTTP client configuration for OPA communication. */
