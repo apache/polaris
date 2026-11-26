@@ -1402,6 +1402,8 @@ components:
 
     CreatePrincipalRequest:
       type: object
+      required:
+        - principal
       properties:
         principal:
           $ref: '#/components/schemas/Principal'
@@ -1479,12 +1481,16 @@ components:
 
     GrantPrincipalRoleRequest:
       type: object
+      required:
+        - principalRole
       properties:
         principalRole:
           $ref: '#/components/schemas/PrincipalRole'
 
     CreatePrincipalRoleRequest:
       type: object
+      required:
+        - principalRole
       properties:
         principalRole:
           $ref: '#/components/schemas/PrincipalRole'
@@ -1546,12 +1552,16 @@ components:
 
     GrantCatalogRoleRequest:
       type: object
+      required:
+        - catalogRole
       properties:
         catalogRole:
           $ref: '#/components/schemas/CatalogRole'
 
     CreateCatalogRoleRequest:
       type: object
+      required:
+        - catalogRole
       properties:
         catalogRole:
           $ref: '#/components/schemas/CatalogRole'
@@ -1800,12 +1810,16 @@ components:
 
     AddGrantRequest:
       type: object
+      required:
+        - grant
       properties:
         grant:
           $ref: '#/components/schemas/GrantResource'
 
     RevokeGrantRequest:
       type: object
+      required:
+        - grant
       properties:
         grant:
           $ref: '#/components/schemas/GrantResource'
