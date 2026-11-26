@@ -669,9 +669,9 @@ record NoSqlMetaStoreManager(
             // rotate the secrets, dropping the previous secret when the principal is required to
             // rotate its credentials, so the secret issued before does not remain usable as the
             // secondary secret
-            var doReset = reset || principal.credentialRotationRequired();
+            var discardPreviousSecret = reset || principal.credentialRotationRequired();
             principalSecrets.rotateSecrets(oldSecretHash);
-            if (doReset) {
+            if (discardPreviousSecret) {
               principalSecrets.rotateSecrets(principalSecrets.getMainSecretHash());
             }
 
