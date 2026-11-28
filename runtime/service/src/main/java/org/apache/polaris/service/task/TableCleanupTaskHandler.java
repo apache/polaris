@@ -34,6 +34,7 @@ import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.StatisticsFile;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.TableMetadataParser;
+import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.iceberg.io.FileIO;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.StructuredLogKeys;
@@ -203,7 +204,7 @@ public class TableCleanupTaskHandler implements TaskHandler {
     // cleanupTask
     // for each manifest file and its data files to be deleted
     return tableMetadata.snapshots().stream()
-        .flatMap(sn -> sn.allManifests(fileIO).stream())
+        .flatMap(sn -> readManifests(sn, fileIO, tableEntity).stream())
         // distinct by manifest path, since multiple snapshots will contain the same
         // manifest
         .collect(Collectors.toMap(ManifestFile::path, Function.identity(), (mf1, mf2) -> mf1))
@@ -231,6 +232,28 @@ public class TableCleanupTaskHandler implements TaskHandler {
               .setInternalProperties(cleanupTask.getInternalPropertiesAsMap())
               .build();
         });
+  }
+
+  /**
+   * Returns the manifests of {@code snapshot}, or none if its manifest list no longer exists. A
+   * retry of this task can find the manifest list already deleted by a batch cleanup task that an
+   * earlier attempt queued; that attempt also queued the cleanup of the manifests it lists.
+   */
+  private static List<ManifestFile> readManifests(
+      Snapshot snapshot, FileIO fileIO, IcebergTableLikeEntity tableEntity) {
+    try {
+      return snapshot.allManifests(fileIO);
+    } catch (NotFoundException e) {
+      LOGGER
+          .atWarn()
+          .addKeyValue(StructuredLogKeys.TABLE_IDENTIFIER, tableEntity.getTableIdentifier())
+          .addKeyValue(StructuredLogKeys.METADATA_LOCATION, tableEntity.getMetadataLocation())
+          .log(
+              "Manifest list {} of snapshot {} does not exist; skipping its manifests",
+              snapshot.manifestListLocation(),
+              snapshot.snapshotId());
+      return List.of();
+    }
   }
 
   private Stream<TaskEntity> getMetadataTaskStream(

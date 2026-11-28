@@ -20,6 +20,7 @@ package org.apache.polaris.service.task;
 
 import static org.apache.polaris.service.task.TaskTestUtils.addTaskLocation;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusMock;
@@ -656,5 +657,41 @@ class TableCleanupTaskHandlerTest {
                         entity ->
                             entity.readData(
                                 ManifestFileCleanupTaskHandler.ManifestCleanupTask.class)));
+  }
+
+  @Test
+  public void testTableCleanupRetryAfterManifestListAlreadyDeleted() throws IOException {
+    // On a retry of the table cleanup task (e.g. deleting the metadata file failed on the first
+    // attempt), the batch cleanup task queued by the first attempt may already have deleted the
+    // snapshot's manifest list. Missing manifests are tolerated; a missing manifest list should be
+    // too, so that the retry can finish and delete the table metadata file.
+    InMemoryFileIO fileIO = new InMemoryFileIO();
+    TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
+    TableCleanupTaskHandler handler = newTableCleanupTaskHandler(fileIO);
+    long snapshotId = 100L;
+    ManifestFile manifestFile =
+        TaskTestUtils.manifestFile(fileIO, "manifest1.avro", snapshotId, "dataFile1.parquet");
+    TestSnapshot snapshot =
+        TaskTestUtils.newSnapshot(fileIO, "manifestList.avro", 1, snapshotId, 99L, manifestFile);
+    String metadataFile = "v1-" + UUID.randomUUID() + ".metadata.json";
+    TaskTestUtils.writeTableMetadata(fileIO, metadataFile, snapshot);
+    fileIO.deleteFile(snapshot.manifestListLocation());
+
+    TaskEntity task =
+        new TaskEntity.Builder()
+            .setName("cleanup_" + tableIdentifier)
+            .withTaskType(AsyncTaskType.ENTITY_CLEANUP_SCHEDULER)
+            .withData(
+                new IcebergTableLikeEntity.Builder(
+                        PolarisEntitySubType.ICEBERG_TABLE, tableIdentifier, metadataFile)
+                    .setName("table1")
+                    .setCatalogId(1)
+                    .setCreateTimestamp(100)
+                    .build())
+            .build();
+    TaskEntity finalTask = addTaskLocation(task);
+
+    assertThatCode(() -> handler.handleTask(finalTask, callContext)).doesNotThrowAnyException();
+    assertThat(fileIO.fileExists(metadataFile)).isFalse();
   }
 }
