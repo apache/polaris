@@ -19,6 +19,7 @@
 package org.apache.polaris.service.catalog.semanticmodel;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Splitter;
@@ -70,7 +71,8 @@ import org.slf4j.LoggerFactory;
  */
 public class SemanticModelCatalog {
   private static final Logger LOGGER = LoggerFactory.getLogger(SemanticModelCatalog.class);
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER =
+      new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
   /**
    * Separator between the namespace path and the name in an Ossie {@code dataset.source}, per the

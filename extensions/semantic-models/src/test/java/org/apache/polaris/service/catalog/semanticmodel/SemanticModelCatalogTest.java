@@ -197,6 +197,27 @@ class SemanticModelCatalogTest {
   }
 
   @Test
+  void createRejectsContentAfterTheModelObject() {
+    when(metaStoreManager.generateNewEntityId(any())).thenReturn(new GenerateEntityIdResult(10L));
+    when(metaStoreManager.createEntityIfNotExists(any(), any(), any()))
+        .thenAnswer(SemanticModelCatalogTest::echoPersistedEntity);
+
+    // Only the first JSON value would be validated, so the dataset in the second one, whose source
+    // does not resolve, would be persisted as part of the document without any check.
+    String twoValues =
+        "{\"name\":\"m\"}"
+            + "{\"name\":\"m\",\"datasets\":[{\"name\":\"d\",\"source\":\"does.not.exist\"}]}";
+    assertThatThrownBy(() -> catalog.createSemanticModel(IDENTIFIER, doc(twoValues)))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("is not valid JSON");
+
+    String trailingGarbage = "{\"name\":\"m\"} not-json";
+    assertThatThrownBy(() -> catalog.createSemanticModel(IDENTIFIER, doc(trailingGarbage)))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("is not valid JSON");
+  }
+
+  @Test
   void createAcceptsModelWithoutDatasets() {
     when(metaStoreManager.generateNewEntityId(any())).thenReturn(new GenerateEntityIdResult(10L));
     when(metaStoreManager.createEntityIfNotExists(any(), any(), any()))
