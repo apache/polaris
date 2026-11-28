@@ -204,6 +204,7 @@ class Arguments:
     LOCATION = "location"
     REGION = "region"
     PROFILE = "profile"
+    PROFILE_NAME = "profile_name"
     PROXY = "proxy"
     SSL_CA_CERT = "ssl_ca_cert"
     INSECURE = "insecure"
