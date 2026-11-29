@@ -2400,15 +2400,21 @@ well as for Polaris binary distributions.&lt;/p&gt;
 &lt;/style&gt;
 
 
-&lt;p&gt;&lt;a href="https://editor-next.swagger.io/?url=https%3A%2F%2Fraw.githubusercontent.com%2Fapache%2Fpolaris%2Frefs%2Ftags%2Fapache-polaris-1.8.0%2Fspec%2Fpolaris-management-service.yml" target="_blank" rel="noopener"&gt;Open in Swagger Editor ↗&lt;/a&gt;&lt;/p&gt;</description></item><item><title>Open Policy Agent (OPA) Integration</title><link>https://polaris.apache.org/in-dev/unreleased/managing-security/external-pdp/opa/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/managing-security/external-pdp/opa/</guid><description>&lt;div class="alert alert-warning"&gt;&lt;p class="alert-heading"&gt;
- ⚠️ Preview Feature&lt;/p&gt;
- &lt;strong&gt;OPA integration is currently a preview feature&lt;/strong&gt; and may undergo breaking changes in future versions. Use with caution in production environments.
-&lt;/div&gt;
-
-&lt;p&gt;This page describes how to integrate Apache Polaris with &lt;a href="https://www.openpolicyagent.org/"&gt;Open Policy Agent (OPA)&lt;/a&gt; for external authorization.&lt;/p&gt;
+&lt;p&gt;&lt;a href="https://editor-next.swagger.io/?url=https%3A%2F%2Fraw.githubusercontent.com%2Fapache%2Fpolaris%2Frefs%2Ftags%2Fapache-polaris-1.8.0%2Fspec%2Fpolaris-management-service.yml" target="_blank" rel="noopener"&gt;Open in Swagger Editor ↗&lt;/a&gt;&lt;/p&gt;</description></item><item><title>Open Policy Agent (OPA) Integration</title><link>https://polaris.apache.org/in-dev/unreleased/managing-security/external-pdp/opa/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/managing-security/external-pdp/opa/</guid><description>&lt;p&gt;This page describes how to integrate Apache Polaris with &lt;a href="https://www.openpolicyagent.org/"&gt;Open Policy Agent (OPA)&lt;/a&gt; for external authorization.&lt;/p&gt;
 &lt;h2 id="overview" id="overview"&gt;Overview&lt;a class="heading-anchor" href="#overview" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
-&lt;p&gt;Open Policy Agent (OPA) is a general-purpose policy engine that enables unified, context-aware policy enforcement across your stack. OPA provides a high-level declarative language (Rego) for authoring policies and APIs to offload policy decision-making from your software.&lt;/p&gt;</description></item><item><title>Open Policy Agent (OPA) Integration</title><link>https://polaris.apache.org/releases/1.3.0/managing-security/external-pdp/opa/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.3.0/managing-security/external-pdp/opa/</guid><description>&lt;div class="alert alert-warning"&gt;&lt;p class="alert-heading"&gt;
+&lt;p&gt;Open Policy Agent (OPA) is a general-purpose policy engine that enables unified, context-aware policy enforcement across your stack. OPA provides a high-level declarative language (Rego) for authoring policies and APIs to offload policy decision-making from your software.&lt;/p&gt;
+&lt;p&gt;Key benefits of using OPA with Polaris:&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;Flexible policy language&lt;/strong&gt;: Write authorization logic in Rego, a powerful declarative language&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Centralized policy management&lt;/strong&gt;: Manage all policies in a single location&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Policy testing&lt;/strong&gt;: Write unit tests for your authorization policies&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Rich ecosystem&lt;/strong&gt;: Integrate with policy bundles, decision logs, and management tools&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Attribute-based access control&lt;/strong&gt;: Make decisions based on user attributes, resource properties, and environmental context&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2 id="prerequisites" id="prerequisites"&gt;Prerequisites&lt;a class="heading-anchor" href="#prerequisites" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Before configuring OPA integration:&lt;/p&gt;</description></item><item><title>Open Policy Agent (OPA) Integration</title><link>https://polaris.apache.org/releases/1.3.0/managing-security/external-pdp/opa/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.3.0/managing-security/external-pdp/opa/</guid><description>&lt;div class="alert alert-warning"&gt;&lt;p class="alert-heading"&gt;
  ⚠️ Preview Feature&lt;/p&gt;
  &lt;strong&gt;OPA integration is currently an preview feature&lt;/strong&gt; and may undergo breaking changes in future versions. Use with caution in production environments.
 &lt;/div&gt;
