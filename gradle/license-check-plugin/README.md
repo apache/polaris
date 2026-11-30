@@ -116,6 +116,13 @@ producer SBOMs with the built archive:
 6. All other archive files are added as file components with their SHA-256. The root component is
    the archive with its SHA-256. The composition is set to `unknown`.
 
+## VEX link
+
+Every finalized SBOM links to the separately maintained CycloneDX VEX feed at
+`https://polaris.apache.org/community/dependency-cves/polaris.vex.json`, using a BOM-level
+`exploitability-statement` external reference. Generation writes only the URL; it does not fetch or
+embed assessments, or pin the mutable feed's hash.
+
 ## License checks
 
 The SBOMs are informational. License policy is enforced by the Licensee checks and the
