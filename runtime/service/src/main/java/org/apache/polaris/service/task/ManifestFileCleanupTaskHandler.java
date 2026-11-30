@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
@@ -97,30 +98,40 @@ public class ManifestFileCleanupTaskHandler extends FileCleanupTaskHandler {
 
     try (ManifestReader<? extends ContentFile<?>> reader =
         openManifestReader(manifestFile, fileIO)) {
-      List<CompletableFuture<Void>> contentFileDeletes =
+      List<String> contentFiles =
           StreamSupport.stream(
                   Spliterators.spliteratorUnknownSize(reader.iterator(), Spliterator.IMMUTABLE),
                   false)
               .map(ContentFile::location)
               .filter(location -> isUnderTableLocation(tableLocations, tableId, location))
-              .map(location -> tryDelete(tableId, fileIO, manifestFile.path(), location, null, 1))
               .toList();
       LOGGER.debug(
           "Scheduled {} content files to be deleted from manifest {} (content={})",
-          contentFileDeletes.size(),
+          contentFiles.size(),
           manifestFile.path(),
           manifestFile.content());
-      // wait for all content files to be deleted, then wait for the manifest itself to be deleted
-      CompletableFuture<Void> deletion =
-          CompletableFuture.allOf(contentFileDeletes.toArray(CompletableFuture[]::new))
-              .thenCompose(v -> {
-                LOGGER
-                    .atInfo()
-                    .addKeyValue(StructuredLogKeys.MANIFEST_FILE, manifestFile.path())
-                    .log("All content files in manifest deleted - deleting manifest");
-                return tryDelete(
-                    tableId, fileIO, manifestFile.path(), manifestFile.path(), null, 1);
-              });
+      CompletableFuture<Void> deletion;
+      if (contentFiles.isEmpty()) {
+        deletion = tryDelete(tableId, fileIO, manifestFile.path(), manifestFile.path(), null, 1);
+      } else {
+        deletion =
+            tryDelete(
+                    tableId,
+                    fileIO,
+                    contentFiles,
+                    manifestFile.content().name().toLowerCase(Locale.ROOT) + "_files",
+                    true,
+                    null,
+                    1)
+                .thenCompose(v -> {
+                  LOGGER
+                      .atInfo()
+                      .addKeyValue(StructuredLogKeys.MANIFEST_FILE, manifestFile.path())
+                      .log("All content files in manifest deleted - deleting manifest");
+                  return tryDelete(
+                      tableId, fileIO, manifestFile.path(), manifestFile.path(), null, 1);
+                });
+      }
       awaitCompletion(deletion, "deletion of files in manifest " + manifestFile.path());
       return;
     } catch (IOException e) {
