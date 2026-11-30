@@ -80,7 +80,8 @@ public class GcpCredentialsStorageIntegration
       "https://www.googleapis.com/auth/devstorage.read_write";
 
   private static final ObjectMapper OBJECT_MAPPER = JsonMapper.shared();
-  // Google IAM allows one hour without an organization policy extending the service account limit.
+  // Google IAM allows longer tokens for some service accounts. Polaris does not
+  // check that policy, so it caps requests at Google's default maximum of one hour.
   private static final int MAX_IMPERSONATION_LIFETIME_SECONDS = 3600;
 
   private final GoogleCredentials sourceCredentials;
