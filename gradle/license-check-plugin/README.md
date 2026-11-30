@@ -120,6 +120,13 @@ producer SBOMs with the built archive:
 7. If `vexUrl` is set, a BOM-level `exploitability-statement` external reference to that URL is
    added. The referenced document is neither fetched nor hash-pinned.
 
+## VEX link
+
+Every finalized SBOM links to the separately maintained CycloneDX VEX feed at
+`https://polaris.apache.org/community/dependency-cves/polaris.vex.json`, using a BOM-level
+`exploitability-statement` external reference. Generation writes only the URL; it does not fetch or
+embed assessments, or pin the mutable feed's hash.
+
 ## License checks
 
 The SBOMs are informational. License policy is enforced by the Licensee checks and the

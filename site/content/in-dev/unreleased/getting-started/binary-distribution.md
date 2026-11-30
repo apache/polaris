@@ -98,6 +98,11 @@ actually included in the bundle, with their Maven coordinates. Because those JAR
 as separate files, the SHA-256 of each original JAR is recorded in the property
 `distribution:input:sha256`.
 
+Each SBOM links to the Polaris CycloneDX VEX feed at
+`https://polaris.apache.org/community/dependency-cves/polaris.vex.json` with an external reference
+of type `exploitability-statement`. The link only makes the assessments discoverable. Check that an
+assessment applies to your product and version before using it to suppress a finding.
+
 ### Limitations
 
 - The SBOMs do not claim to be complete: the composition of each document is marked as `unknown`.
