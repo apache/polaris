@@ -56,8 +56,9 @@ producers report.
 
 ## Tasks
 
-SBOM tasks are not part of `check`. CI (`build-checks`) and the release workflow run them
-explicitly.
+`assemble` and `check` produce the Spark and binary distribution SBOMs, because both already
+build the bundle JARs and archives; finalizing the SBOMs only adds hashing. Staging the Spark SBOMs
+for a release (`stageSparkSboms`) is explicit.
 
 - `:polaris-spark-S_C:finalizeDistributionSbom` writes
   `plugins/spark/vS/spark/build/reports/sbom/polaris-spark-S_C-V-bundle.jar.cdx.json`. The SBOM is
@@ -71,7 +72,8 @@ explicitly.
   `finalizeDistTarSbom`, which write `polaris-bin-V.zip.cdx.json` and `polaris-bin-V.tgz.cdx.json`
   next to the archives in `runtime/distribution/build/distributions`. Their checksums and
   signatures are created by the same helpers as for the archives (`digestTaskOutputs`,
-  `signTaskOutputs`). The finalize tasks depend on `checkDistributionLicenses`.
+  `signTaskOutputs`). The finalize tasks depend on `checkDistributionLicenses`, which `check`
+  runs anyway.
 
 ## Spark bundle SBOMs
 
@@ -130,8 +132,10 @@ finalization does not evaluate the license data in the SBOMs.
   plain maps cross this boundary, because the two sides use different classloaders. The SHA-512
   task (`digestDistributionSbom`) is registered in build-logic, because `GenerateDigest` is only
   visible there.
-- `SbomCore`, `FinalizeDistributionSbom`, `SbomSubject` and `PackageKind` are adapted from the
-  Nessie implementation.
+- `SbomCore`, `FinalizeDistributionSbom`, `SbomSubject`, `PackageKind`, parts of
+  `DistributionSbom`, and the tests `SbomCoreTest` and `DistributionSbomTaskTest` are adapted from
+  [Project Nessie](https://projectnessie.org/). They are listed in the Project Nessie section of
+  the `LICENSE` file.
 - Shadow input metadata uses absolute paths, which limits build-cache reuse across checkouts.
   Configuration-cache reuse is supported.
 - The Quarkus producer settings (`quarkus.cyclonedx.*`) are in `runtime/admin/build.gradle.kts`

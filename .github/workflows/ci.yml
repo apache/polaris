@@ -236,7 +236,6 @@ jobs:
         env: *gradle_env_vars
         run: |
           ./gradlew check sourceTarball distTar distZip publishToMavenLocal \
-            :polaris-distribution:assembleDistributionSboms \
             stageSparkSboms \
             -x :polaris-runtime-service:test \
             -x :polaris-admin:test \

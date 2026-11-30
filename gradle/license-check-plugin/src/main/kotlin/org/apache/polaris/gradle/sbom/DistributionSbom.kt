@@ -1,21 +1,21 @@
 /*
- * Licensed to the Apache Software Foundation (ASF) under one
- * or more contributor license agreements.  See the NOTICE file
- * distributed with this work for additional information
- * regarding copyright ownership.  The ASF licenses this file
- * to you under the Apache License, Version 2.0 (the
- * "License"); you may not use this file except in compliance
- * with the License.  You may obtain a copy of the License at
+ * Copyright (C) 2026 Dremio
  *
- *   http://www.apache.org/licenses/LICENSE-2.0
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * Unless required by applicable law or agreed to in writing,
- * software distributed under the License is distributed on an
- * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied.  See the License for the
- * specific language governing permissions and limitations
- * under the License.
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
+
+// Marker for Polaris LICENSE file - keep it
+// CODE_COPIED_TO_POLARIS Copied from Project Nessie v. 0.110.1
 
 package org.apache.polaris.gradle.sbom
 
@@ -86,6 +86,8 @@ fun Project.configureDistributionSbom() {
     from(digests)
     into(rootProject.layout.buildDirectory.dir("spark-sboms/${project.name}"))
   }
+  // The bundle JAR is built by both lifecycle tasks; finalizing its SBOM only adds hashing.
+  listOf("assemble", "check").forEach { tasks.named(it) { dependsOn(finalSbom) } }
 
   afterEvaluate {
     // Realize publications outside lazy publication actions.
@@ -126,7 +128,7 @@ private class SbomShadow(
   }
 }
 
-/** Binary archive sidecars are explicit release inputs; ordinary check stays license-only. */
+/** Binary archive sidecars are produced with the archives by `assemble` and `check`. */
 fun Project.configureBinaryArchiveSboms() {
   val documents =
     listOf("Zip" to PackageKind.BINARY_ZIP, "Tar" to PackageKind.BINARY_TAR).map {
@@ -164,9 +166,12 @@ fun Project.configureBinaryArchiveSboms() {
         )
       }
     }
-  tasks.register("assembleDistributionSboms") {
-    group = "build"
-    description = "Produces SBOM sidecars for binary ZIP and TAR distributions"
-    dependsOn(documents)
-  }
+  val sboms =
+    tasks.register("assembleDistributionSboms") {
+      group = "build"
+      description = "Produces SBOM sidecars for binary ZIP and TAR distributions"
+      dependsOn(documents)
+    }
+  // The archives are built by both lifecycle tasks; finalizing their SBOMs only adds hashing.
+  listOf("assemble", "check").forEach { tasks.named(it) { dependsOn(sboms) } }
 }

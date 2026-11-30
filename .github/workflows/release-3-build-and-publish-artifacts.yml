@@ -170,7 +170,6 @@ jobs:
 
           exec_process rm -rf build/spark-sboms
           exec_process ./gradlew assemble sourceTarball releaseBuildEnvironment \
-            :polaris-distribution:assembleDistributionSboms \
             stageSparkSboms \
             -Prelease -PuseGpgAgent
 
