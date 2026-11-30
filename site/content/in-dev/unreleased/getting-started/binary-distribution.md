@@ -55,12 +55,63 @@ curl http://localhost:8182/q/health
 
 ## Software bill of materials
 
-Binary ZIP and TAR releases include a signed CycloneDX 1.6 JSON sidecar named
-`polaris-bin-V.zip.cdx.json` or `polaris-bin-V.tgz.cdx.json`. Verify its `.asc`
-signature using a trusted Polaris release key, then compare the SHA-256 in
-`metadata.component.hashes` with the downloaded archive. Each document describes
-both packaged applications and the other archive files; dependency completeness
-is marked unknown.
+Each release includes [CycloneDX](https://cyclonedx.org/) 1.6 JSON software bills of materials
+(SBOMs). Like the other release files, each SBOM has a detached `.asc` signature and a `.sha512`
+checksum.
 
-Spark bundle JARs have separate SBOMs attached to their Maven publications with
-classifier `bundle-sbom-cyclonedx`, also available with release assets.
+- `polaris-bin-V.zip.cdx.json` describes `polaris-bin-V.zip`.
+- `polaris-bin-V.tgz.cdx.json` describes `polaris-bin-V.tgz`.
+- Each Spark client bundle JAR has its SBOM published to Maven Central next to the JAR, with
+  classifier `bundle-sbom-cyclonedx` and extension `json`. The same document is in the release
+  files as `polaris-spark-S_C-V-bundle.jar.cdx.json`.
+
+`V` is the Polaris version, `S` the Spark version and `C` the Scala version.
+
+To check that an SBOM belongs to the file you downloaded, verify its signature with a trusted
+Polaris release key, then compare the SHA-256 of the described file with the downloaded file:
+
+```bash
+gpg --verify polaris-bin-${POLARIS_VERSION}.tgz.cdx.json.asc polaris-bin-${POLARIS_VERSION}.tgz.cdx.json
+jq -r '.metadata.component.hashes[] | select(.alg == "SHA-256") | .content' \
+  polaris-bin-${POLARIS_VERSION}.tgz.cdx.json
+sha256sum polaris-bin-${POLARIS_VERSION}.tgz
+```
+
+The signature shows that the SBOM was signed with a Polaris release key. The matching SHA-256 shows
+that the SBOM describes exactly the downloaded file.
+
+### What the SBOMs contain
+
+The binary distribution SBOMs are based on the SBOMs that Quarkus generates for the Polaris server
+and admin tool. Each document describes:
+
+- the archive itself, with its SHA-256;
+- the server and admin tool as `polaris-server` and `polaris-admin`, each with the runtime
+  dependencies that Quarkus reports. Each dependency JAR has its path in the archive and the
+  SHA-256 of the file in the archive. A JAR shipped with both applications is listed once for
+  each application;
+- every other file in the archive, such as scripts and license files, with its SHA-256.
+
+The Spark client bundle SBOMs are based on the SBOM that the CycloneDX Gradle plugin generates for
+the Spark client. They describe the bundle JAR with its SHA-256 and only the JARs that were
+actually included in the bundle, with their Maven coordinates. Because those JARs are not shipped
+as separate files, the SHA-256 of each original JAR is recorded in the property
+`distribution:input:sha256`.
+
+### Limitations
+
+- The SBOMs do not claim to be complete: the composition of each document is marked as `unknown`.
+- Dependency relationships are taken from Quarkus and the CycloneDX Gradle plugin as reported.
+  Polaris does not add relationships. A relationship that cannot be represented is left out rather
+  than guessed.
+- SBOM fields that the CycloneDX Java library does not support, such as `provides`, are not
+  included.
+- The Spark client bundles include the Iceberg Spark runtime JAR, which is itself a bundle. Its
+  content is described by that single JAR, not by the libraries inside it.
+- If Quarkus reports a SHA-256 that does not match the file shipped in the archive, the SBOM
+  records the SHA-256 of the shipped file. The value reported by Quarkus is kept in the property
+  `distribution:producer:hashes`.
+- License information in the SBOMs is informational. Polaris license compliance is checked during
+  the build and documented by the `LICENSE` and `NOTICE` files of each artifact.
+- Container images do not include SBOMs. The Polaris server and admin tool do not provide SBOMs at
+  runtime, either through an HTTP endpoint or embedded in their JARs.

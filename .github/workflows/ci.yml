@@ -39,6 +39,7 @@ jobs:
       python_client: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python_client == 'true' }}
       docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.docs == 'true' }}
       changelog: ${{ github.event_name != 'pull_request' || steps.filter.outputs.changelog == 'true' }}
+      build_logic: ${{ github.event_name != 'pull_request' || steps.filter.outputs.build_logic == 'true' }}
     steps:
       - name: Checkout
         # Needed for git-based diffing below; the default GitHub-API-based mode of
@@ -109,6 +110,15 @@ jobs:
               - 'site/**'
             changelog:
               - 'changelog.d/**'
+            build_logic:
+              - 'build-logic/**'
+              # build-logic imports this catalog, which has the dependencies of its tests
+              - 'gradle/baselibs.versions.toml'
+              - 'gradle/license-check-plugin/**'
+              # license-check-plugin imports this catalog; its tests also use the Quarkus version
+              - 'gradle/libs.versions.toml'
+              # license-check-plugin tests use the license policy as a test resource
+              - 'gradle/license-policy.json'
             # 'some-with-excludes' makes exclusions final, so these generated-doc paths
             # can't be re-included within the 'backend'/'helm' filters above; they're
             # OR-ed into the job outputs instead (see `outputs:` above).
@@ -175,7 +185,7 @@ jobs:
   build-logic-tests:
     name: Build Logic Tests
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.build_logic == 'true'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
