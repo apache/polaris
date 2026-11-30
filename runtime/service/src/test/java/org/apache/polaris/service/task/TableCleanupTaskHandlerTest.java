@@ -21,6 +21,7 @@ package org.apache.polaris.service.task;
 import static org.apache.polaris.service.task.TaskTestUtils.addTaskLocation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusMock;
@@ -30,6 +31,7 @@ import java.io.IOException;
 import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.iceberg.ManifestFile;
 import org.apache.iceberg.PartitionStatisticsFile;
 import org.apache.iceberg.Snapshot;
@@ -56,6 +58,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.slf4j.LoggerFactory;
 
@@ -661,37 +664,74 @@ class TableCleanupTaskHandlerTest {
 
   @Test
   public void testTableCleanupRetryAfterManifestListAlreadyDeleted() throws IOException {
-    // On a retry of the table cleanup task (e.g. deleting the metadata file failed on the first
-    // attempt), the batch cleanup task queued by the first attempt may already have deleted the
-    // snapshot's manifest list. Missing manifests are tolerated; a missing manifest list should be
-    // too, so that the retry can finish and delete the table metadata file.
-    InMemoryFileIO fileIO = new InMemoryFileIO();
+    String metadataFile = "v1-" + UUID.randomUUID() + ".metadata.json";
+    AtomicBoolean failMetadataDelete = new AtomicBoolean(true);
+    InMemoryFileIO fileIO =
+        new InMemoryFileIO() {
+          @Override
+          public void deleteFile(String path) {
+            if (path.equals(metadataFile) && failMetadataDelete.getAndSet(false)) {
+              throw new RuntimeException("Failed to delete " + path);
+            }
+            super.deleteFile(path);
+          }
+
+          @Override
+          public void close() {
+            // Keep the files readable by the second attempt, which gets the same FileIO.
+          }
+        };
+    Mockito.when(taskFileIOSupplier.apply(Mockito.any(), Mockito.any())).thenReturn(fileIO);
+    TaskExecutor taskExecutor = Mockito.mock();
+    TableCleanupTaskHandler handler =
+        new TableCleanupTaskHandler(
+            taskExecutor, clock, metaStoreManagerFactory, taskFileIOSupplier);
     TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
-    TableCleanupTaskHandler handler = newTableCleanupTaskHandler(fileIO);
     long snapshotId = 100L;
     ManifestFile manifestFile =
         TaskTestUtils.manifestFile(fileIO, "manifest1.avro", snapshotId, "dataFile1.parquet");
     TestSnapshot snapshot =
         TaskTestUtils.newSnapshot(fileIO, "manifestList.avro", 1, snapshotId, 99L, manifestFile);
-    String metadataFile = "v1-" + UUID.randomUUID() + ".metadata.json";
     TaskTestUtils.writeTableMetadata(fileIO, metadataFile, snapshot);
-    fileIO.deleteFile(snapshot.manifestListLocation());
 
     TaskEntity task =
-        new TaskEntity.Builder()
-            .setName("cleanup_" + tableIdentifier)
-            .withTaskType(AsyncTaskType.ENTITY_CLEANUP_SCHEDULER)
-            .withData(
-                new IcebergTableLikeEntity.Builder(
-                        PolarisEntitySubType.ICEBERG_TABLE, tableIdentifier, metadataFile)
-                    .setName("table1")
-                    .setCatalogId(1)
-                    .setCreateTimestamp(100)
-                    .build())
-            .build();
-    TaskEntity finalTask = addTaskLocation(task);
+        addTaskLocation(
+            new TaskEntity.Builder()
+                .setName("cleanup_" + tableIdentifier)
+                .withTaskType(AsyncTaskType.ENTITY_CLEANUP_SCHEDULER)
+                .withData(
+                    new IcebergTableLikeEntity.Builder(
+                            PolarisEntitySubType.ICEBERG_TABLE, tableIdentifier, metadataFile)
+                        .setName("table1")
+                        .setCatalogId(1)
+                        .setCreateTimestamp(100)
+                        .build())
+                .build());
 
-    assertThatCode(() -> handler.handleTask(finalTask, callContext)).doesNotThrowAnyException();
+    // The first attempt queues the cleanup of the manifest, then fails to delete the metadata file.
+    assertThatThrownBy(() -> handler.handleTask(task, callContext))
+        .hasMessage("Failed to delete " + metadataFile);
+    ArgumentCaptor<Long> queuedTaskIds = ArgumentCaptor.forClass(Long.class);
+    Mockito.verify(taskExecutor, Mockito.atLeastOnce())
+        .addTaskHandlerContext(queuedTaskIds.capture(), Mockito.any());
+    assertThat(queuedTaskIds.getAllValues())
+        .map(id ->
+            TaskEntity.of(
+                metaStoreManager
+                    .loadEntity(callContext.getPolarisCallContext(), 0L, id, PolarisEntityType.TASK)
+                    .getEntity()))
+        .filteredOn(queued -> queued.getTaskType() == AsyncTaskType.MANIFEST_FILE_CLEANUP)
+        .extracting(
+            queued -> queued.readData(ManifestFileCleanupTaskHandler.ManifestCleanupTask.class))
+        .containsExactly(
+            ManifestFileCleanupTaskHandler.ManifestCleanupTask.buildFrom(
+                tableIdentifier, manifestFile));
+
+    // The batch cleanup task queued by the first attempt deletes the manifest list.
+    fileIO.deleteFile(snapshot.manifestListLocation());
+
+    // The retry can still finish and delete the metadata file.
+    assertThatCode(() -> handler.handleTask(task, callContext)).doesNotThrowAnyException();
     assertThat(fileIO.fileExists(metadataFile)).isFalse();
   }
 }
