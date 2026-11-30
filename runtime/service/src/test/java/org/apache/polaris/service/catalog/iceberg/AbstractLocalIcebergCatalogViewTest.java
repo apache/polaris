@@ -35,6 +35,8 @@ import java.util.Set;
 import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.catalog.Catalog;
 import org.apache.iceberg.exceptions.CommitFailedException;
+import org.apache.iceberg.exceptions.NoSuchViewException;
+import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.view.BaseView;
 import org.apache.iceberg.view.View;
@@ -290,6 +292,53 @@ public abstract class AbstractLocalIcebergCatalogViewTest
     Assertions.assertThat(
             afterRefreshEvent.attributes().getRequired(EventAttributes.VIEW_IDENTIFIER))
         .isEqualTo(TestData.TABLE);
+  }
+
+  @Test
+  public void testCommitReportsConcurrentDropAsNotFound() {
+    LocalIcebergCatalog catalog = catalog();
+    catalog.createNamespace(TestData.NAMESPACE);
+    catalog
+        .buildView(TestData.TABLE)
+        .withDefaultNamespace(TestData.NAMESPACE)
+        .withSchema(TestData.SCHEMA)
+        .withQuery("a", "b")
+        .create();
+
+    // Drop the view after the commit has resolved it, but before the update is written.
+    PolarisMetaStoreManager spiedManager = Mockito.spy(metaStoreManager);
+    Mockito.doAnswer(
+            invocation -> {
+              Assertions.assertThat(catalog.dropView(TestData.TABLE)).isTrue();
+              return invocation.callRealMethod();
+            })
+        .when(spiedManager)
+        .updateEntityPropertiesIfNotChanged(Mockito.any(), Mockito.any(), Mockito.any());
+    LocalIcebergCatalog spiedCatalog =
+        new LocalIcebergCatalog(
+            diagServices,
+            resolverFactory,
+            spiedManager,
+            polarisContext,
+            new PolarisPassthroughResolutionView(
+                resolutionManifestFactory, authenticatedRoot, CATALOG_NAME),
+            authenticatedRoot,
+            Mockito.mock(),
+            storageAccessConfigProvider,
+            fileIOFactory,
+            polarisEventDispatcher,
+            eventMetadataFactory);
+    spiedCatalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.<String, String>builder()
+            .put(CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO")
+            .putAll(VIEW_PREFIXES)
+            .build());
+    View view = spiedCatalog.loadView(TestData.TABLE);
+
+    // Backends report this race differently, but it must be a 404 rather than a 500.
+    Assertions.assertThatThrownBy(() -> view.updateProperties().set("key", "value").commit())
+        .isInstanceOfAny(NoSuchViewException.class, NotFoundException.class);
   }
 
   @Test

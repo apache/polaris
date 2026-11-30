@@ -98,6 +98,7 @@ import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchNamespaceException;
+import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.iceberg.exceptions.ServiceFailureException;
 import org.apache.iceberg.exceptions.ValidationException;
@@ -2472,6 +2473,32 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
         .isInstanceOf(ServiceFailureException.class)
         .hasMessageContaining("Failed to drop table")
         .hasMessageContaining("UNEXPECTED_ERROR_SIGNALED");
+  }
+
+  @Test
+  public void testCommitReportsConcurrentDropAsNotFound() {
+    catalog.createNamespace(NS);
+    catalog.buildTable(TABLE, SCHEMA).create();
+
+    // Drop the table after the commit has resolved it, but before the update is written.
+    PolarisMetaStoreManager spiedManager = spy(metaStoreManager);
+    doAnswer(
+            invocation -> {
+              Assertions.assertThat(catalog.dropTable(TABLE, false)).isTrue();
+              return invocation.callRealMethod();
+            })
+        .when(spiedManager)
+        .updateEntityPropertiesIfNotChanged(any(), any(), any());
+    LocalIcebergCatalog spiedCatalog = newIcebergCatalog(CATALOG_NAME, spiedManager, fileIOFactory);
+    spiedCatalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.of(
+            CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+    Table table = spiedCatalog.loadTable(TABLE);
+
+    // Backends report this race differently, but it must be a 404 rather than a 500.
+    Assertions.assertThatThrownBy(() -> table.updateProperties().set("key", "value").commit())
+        .isInstanceOfAny(NoSuchTableException.class, NotFoundException.class);
   }
 
   @Test
