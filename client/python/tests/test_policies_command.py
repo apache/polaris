@@ -232,6 +232,72 @@ class TestPoliciesCommand(CLITestBase):
             )
             self.assertEqual(kwargs["update_policy_request"].current_policy_version, 1)
 
+    @patch("apache_polaris.cli.command.policies.PolicyAPI")
+    def test_policy_update_keeps_description_when_not_given(
+        self, mock_policy_api_class: MagicMock
+    ) -> None:
+        mock_client = self.build_mock_client()
+        mock_policy_api = mock_policy_api_class.return_value
+        mock_policy_api.load_policy.return_value.policy.version = 1
+        mock_policy_api.load_policy.return_value.policy.description = (
+            "existing description"
+        )
+
+        with patch(
+            "builtins.open",
+            unittest.mock.mock_open(read_data='{"enable": true}'),
+        ):
+            self.mock_execute(
+                mock_client,
+                [
+                    "policies",
+                    "update",
+                    "my-policy",
+                    "--catalog",
+                    "my-catalog",
+                    "--policy-file",
+                    "dummy.json",
+                ],
+            )
+            mock_policy_api.update_policy.assert_called_once()
+            _, kwargs = mock_policy_api.update_policy.call_args
+            self.assertEqual(
+                kwargs["update_policy_request"].description, "existing description"
+            )
+
+    @patch("apache_polaris.cli.command.policies.PolicyAPI")
+    def test_policy_update_with_empty_description_clears_it(
+        self, mock_policy_api_class: MagicMock
+    ) -> None:
+        mock_client = self.build_mock_client()
+        mock_policy_api = mock_policy_api_class.return_value
+        mock_policy_api.load_policy.return_value.policy.version = 1
+        mock_policy_api.load_policy.return_value.policy.description = (
+            "existing description"
+        )
+
+        with patch(
+            "builtins.open",
+            unittest.mock.mock_open(read_data='{"enable": true}'),
+        ):
+            self.mock_execute(
+                mock_client,
+                [
+                    "policies",
+                    "update",
+                    "my-policy",
+                    "--catalog",
+                    "my-catalog",
+                    "--policy-file",
+                    "dummy.json",
+                    "--policy-description",
+                    "",
+                ],
+            )
+            mock_policy_api.update_policy.assert_called_once()
+            _, kwargs = mock_policy_api.update_policy.call_args
+            self.assertEqual(kwargs["update_policy_request"].description, "")
+
     def test_policy_create_requires_policy_type(self) -> None:
         mock_client = self.build_mock_client()
         with patch(
