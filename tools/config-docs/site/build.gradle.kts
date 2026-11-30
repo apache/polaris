@@ -31,6 +31,7 @@ val genProjectPaths = listOf(
   ":polaris-extensions-auth-opa",
   ":polaris-extensions-events-kafka",
   ":polaris-extensions-storage-cloudflare-r2",
+  ":polaris-extensions-storage-hugging-face",
   ":polaris-nodes-api",
   ":polaris-persistence-nosql-api",
   ":polaris-persistence-nosql-impl",

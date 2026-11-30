@@ -114,6 +114,7 @@ dependencies {
     api(project(":polaris-extensions-openlineage"))
     api(project(":polaris-extensions-semantic-models"))
     api(project(":polaris-extensions-storage-cloudflare-r2"))
+    api(project(":polaris-extensions-storage-hugging-face"))
     api(project(":polaris-hms-testcontainer"))
 
     api(project(":polaris-spark-3.5_2.12"))
