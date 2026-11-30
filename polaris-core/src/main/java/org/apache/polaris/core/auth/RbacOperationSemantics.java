@@ -35,6 +35,7 @@ import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.ASSIGN_T
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.ATTACH_POLICY_TO_CATALOG;
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.ATTACH_POLICY_TO_NAMESPACE;
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.ATTACH_POLICY_TO_TABLE;
+import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.CHECK_ENTITY_LOCATIONS;
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.COMMIT_TRANSACTION;
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.CREATE_CATALOG;
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.CREATE_CATALOG_ROLE;
@@ -154,6 +155,7 @@ import static org.apache.polaris.core.entity.PolarisPrivilege.CATALOG_DETACH_POL
 import static org.apache.polaris.core.entity.PolarisPrivilege.CATALOG_DROP;
 import static org.apache.polaris.core.entity.PolarisPrivilege.CATALOG_LIST;
 import static org.apache.polaris.core.entity.PolarisPrivilege.CATALOG_MANAGE_GRANTS_ON_SECURABLE;
+import static org.apache.polaris.core.entity.PolarisPrivilege.CATALOG_MANAGE_METADATA;
 import static org.apache.polaris.core.entity.PolarisPrivilege.CATALOG_READ_CONFIG;
 import static org.apache.polaris.core.entity.PolarisPrivilege.CATALOG_READ_PROPERTIES;
 import static org.apache.polaris.core.entity.PolarisPrivilege.CATALOG_ROLE_CREATE;
@@ -372,6 +374,7 @@ record RbacOperationSemantics(
     register(UPDATE_CATALOG, CATALOG_WRITE_PROPERTIES);
     register(DELETE_CATALOG, CATALOG_DROP);
     register(GET_CATALOG_CONFIG, CATALOG_READ_CONFIG);
+    register(CHECK_ENTITY_LOCATIONS, CATALOG_MANAGE_METADATA);
 
     // Principal operations
     register(LIST_PRINCIPALS, PRINCIPAL_LIST);

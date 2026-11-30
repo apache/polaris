@@ -31,6 +31,7 @@ import org.apache.polaris.core.admin.model.CatalogGrant;
 import org.apache.polaris.core.admin.model.CatalogRole;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.CreateCatalogRoleRequest;
+import org.apache.polaris.core.admin.model.EntityLocationCheckMode;
 import org.apache.polaris.core.admin.model.GrantResource;
 import org.apache.polaris.core.admin.model.NamespaceGrant;
 import org.apache.polaris.core.admin.model.PolicyGrant;
@@ -132,6 +133,19 @@ public class PolarisCatalogsEventServiceDelegator implements PolarisCatalogsApiS
                   .build()));
     }
     return resp;
+  }
+
+  @Override
+  public Response checkEntityLocations(
+      String catalogName,
+      EntityLocationCheckMode mode,
+      String pageToken,
+      Integer pageSize,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    // A read-only report, so there are no events for it.
+    return delegate.checkEntityLocations(
+        catalogName, mode, pageToken, pageSize, realmContext, securityContext);
   }
 
   @Override

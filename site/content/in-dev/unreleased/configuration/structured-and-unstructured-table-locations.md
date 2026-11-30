@@ -176,7 +176,8 @@ When the switch happens, Polaris does not check or report location incompatibili
 existing entities of the catalogs concerned. The failures only happen later, whenever a location
 check runs for an incompatible entity, for example when it is updated or renamed. If you want to
 avoid these failures, you have to find and fix the incompatible entities yourself. To find them,
-check for each table and view, as returned when loading it:
+use the [entity location check](#checking-a-catalog-with-the-management-api), or check for each
+table and view, as returned when loading it:
 
 - That the table or view location is inside the location of its namespace. If the namespace has no
   `location` property, its location is built from the closest parent that has one (or the
@@ -220,6 +221,91 @@ To fix an incompatible table or view:
 
 If operations start failing with HTTP 403 after the change, setting the catalog property back to
 `true` restores the previous behavior while you fix the affected entities.
+
+### Checking a catalog with the Management API
+
+{{< alert note >}}
+The entity location check is a Beta API and may change in a future release.
+{{< /alert >}}
+
+The Management API operation `checkEntityLocations` reports the Iceberg tables and views of a
+catalog whose stored locations the structured location checks would reject. It is read-only: it
+changes no configuration, catalog metadata or data. It requires the `CATALOG_MANAGE_METADATA`
+privilege on the catalog, because the result lists the locations of the tables and views of the
+catalog.
+
+```
+GET /api/management/v1/catalogs/{catalogName}/entity-locations/check?mode=STRUCTURED
+```
+
+The `mode` parameter selects how the catalog's setting is evaluated:
+
+- `EFFECTIVE` (default) uses the current value of `ALLOW_UNSTRUCTURED_TABLE_LOCATION`, including the
+  catalog property and the realm's value. While the value is `true`, only locations outside the
+  catalog's allowed locations are reported. Once it is `false`, the report shows the entities that
+  fail now.
+- `STRUCTURED` evaluates the catalog as if the value were `false`, whatever it is. Run it before
+  changing the setting to see which entities would be affected.
+
+For the entity renamed from `ns1` to `ns2` in the example above, the response looks like this:
+
+```json
+{
+  "catalog": "prod",
+  "allowUnstructuredTableLocation": true,
+  "evaluatedAs": "STRUCTURED",
+  "checkedEntities": 3,
+  "findings": [
+    {
+      "namespace": ["ns2"],
+      "name": "t2",
+      "type": "ICEBERG_TABLE",
+      "locations": ["s3://bucket/warehouse/ns1/t1"],
+      "namespaceLocation": "s3://bucket/warehouse/ns2",
+      "reason": "OUTSIDE_NAMESPACE_LOCATION"
+    }
+  ]
+}
+```
+
+The `reason` of a finding is one of:
+
+- `OUTSIDE_NAMESPACE_LOCATION`: a location is not inside the location of the closest ancestor
+  namespace that has one.
+- `OUTSIDE_TABLE_LOCATION`: a `write.data.path` or `write.metadata.path` is inside the namespace
+  location but not inside the location of the table or view.
+- `OUTSIDE_ALLOWED_LOCATIONS`: a location is not inside the allowed locations of the catalog.
+- `UNKNOWN_LOCATION`: no location is stored for the table or view, so it cannot be checked.
+
+The check examines the base location and the `write.data.path` and `write.metadata.path` stored for
+each table and view. It does not read metadata files, so it does not access object storage, and it
+does not check what only the metadata files contain:
+
+- The locations of manifest lists and statistics files, which the server also checks on commit.
+- The write paths of tables last written before Polaris 1.3.0, which did not store them on the
+  entity.
+
+A table or view the report does not list can therefore still fail these checks. Generic tables are
+not checked, because the server checks their location only when they are created.
+
+#### Following the pages
+
+The response is paginated, and a client must always follow the `nextPageToken`, by sending it back
+unchanged as the `pageToken` query parameter. `pageSize` limits the number of entities examined by
+one request, not the number of findings, and the server reduces it to
+`ENTITY_LOCATION_CHECK_MAX_PAGE_SIZE`. The entities examined include the namespaces visited and the
+generic tables listed, which are not counted in `checkedEntities`. When no `pageSize` is sent, the
+server uses `ENTITY_LOCATION_CHECK_DEFAULT_PAGE_SIZE`.
+
+- A page with an empty `findings` list and a `nextPageToken` means that nothing was found so far, not
+  that there are no violations. The check is complete only on the page that has no `nextPageToken`.
+- The report is not a point-in-time snapshot. Each page is computed when it is requested, and sees
+  the catalog as it is at that moment. A table or view that is created, dropped or renamed while the
+  check is running may be missed or reported twice. Run the check again after fixing the findings.
+- The operation checks one catalog. To check every catalog of a realm, check each catalog returned
+  by `listCatalogs` in turn. `listCatalogs` returns every catalog of the realm, so if the check of
+  any of them is denied, the realm report is incomplete and should be treated as failed rather than
+  skipping that catalog.
 
 ## Related pages
 

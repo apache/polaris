@@ -45,6 +45,7 @@ import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.CreateCatalogRoleRequest;
 import org.apache.polaris.core.admin.model.CreatePrincipalRequest;
 import org.apache.polaris.core.admin.model.CreatePrincipalRoleRequest;
+import org.apache.polaris.core.admin.model.EntityLocationCheckMode;
 import org.apache.polaris.core.admin.model.ExternalCatalog;
 import org.apache.polaris.core.admin.model.GrantCatalogRoleRequest;
 import org.apache.polaris.core.admin.model.GrantPrincipalRoleRequest;
@@ -269,6 +270,19 @@ public class PolarisServiceImpl
   public Response getCatalog(
       String catalogName, RealmContext realmContext, SecurityContext securityContext) {
     return Response.ok(adminService.getCatalog(catalogName).asCatalog(serviceIdentityProvider))
+        .build();
+  }
+
+  /** From PolarisCatalogsApiService */
+  @Override
+  public Response checkEntityLocations(
+      String catalogName,
+      EntityLocationCheckMode mode,
+      String pageToken,
+      Integer pageSize,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    return Response.ok(adminService.checkEntityLocations(catalogName, mode, pageToken, pageSize))
         .build();
   }
 
