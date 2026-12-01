@@ -570,6 +570,60 @@ class DynamoDbBasePersistenceIT extends AbstractDynamoDbTest {
     assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 30L)).isEmpty();
   }
 
+  @Test
+  void deleteAllEntityGrantRecordsClearsTheSecurableSide() {
+    // Table 10 is the securable of grants held by grantees 20 and 21.
+    PolarisGrantRecord g1 = grant(10L, 20L, 5);
+    PolarisGrantRecord g2 = grant(10L, 21L, 6);
+    persistence.writeToGrantRecords(callCtx, g1);
+    persistence.writeToGrantRecords(callCtx, g2);
+
+    // Drop table 10: it is the securable of both grants, the grantee of none.
+    persistence.deleteAllEntityGrantRecords(
+        callCtx, entity(10L, PARENT, "table10", 1), List.of(), List.of(g1, g2));
+
+    assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 10L)).isEmpty();
+    // The grantee-side mirror in each grantee's partition is gone too.
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 20L)).isEmpty();
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 21L)).isEmpty();
+  }
+
+  @Test
+  void deleteAllEntityGrantRecordsSpansMoreThanOneBatchChunk() {
+    // 20 grants -> 40 keys, past the 25-key BatchWriteItem cap, so the chunking loop runs.
+    List<PolarisGrantRecord> grants = new ArrayList<>();
+    for (long securableId = 100L; securableId < 120L; securableId++) {
+      PolarisGrantRecord g = grant(securableId, 50L, 5);
+      grants.add(g);
+      persistence.writeToGrantRecords(callCtx, g);
+    }
+
+    persistence.deleteAllEntityGrantRecords(
+        callCtx, entity(50L, PARENT, "role50", 1), grants, List.of());
+
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 50L)).isEmpty();
+    for (long securableId = 100L; securableId < 120L; securableId++) {
+      assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, securableId))
+          .isEmpty();
+    }
+  }
+
+  @Test
+  void deleteAllEntityGrantRecordsDeDupesASelfGrantNamedInBothLists() {
+    // A self-grant names entity 30 on both sides, so it appears in both input lists. The key set
+    // must de-dupe it; a raw BatchWriteItem would otherwise carry duplicate keys and be rejected.
+    PolarisGrantRecord self = grant(30L, 30L, 5);
+    persistence.writeToGrantRecords(callCtx, self);
+
+    assertThatCode(() ->
+            persistence.deleteAllEntityGrantRecords(
+                callCtx, entity(30L, PARENT, "entity30", 1), List.of(self), List.of(self)))
+        .doesNotThrowAnyException();
+
+    assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 30L)).isEmpty();
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 30L)).isEmpty();
+  }
+
   private static PolarisGrantRecord grant(long securableId, long granteeId, int privilegeCode) {
     return new PolarisGrantRecord(CATALOG, securableId, CATALOG, granteeId, privilegeCode);
   }

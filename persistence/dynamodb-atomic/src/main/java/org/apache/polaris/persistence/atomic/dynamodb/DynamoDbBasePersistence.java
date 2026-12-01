@@ -1035,7 +1035,7 @@ public class DynamoDbBasePersistence implements BasePersistence {
       Thread.sleep(millis);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while retrying TransactGetItems", e);
+      throw new IllegalStateException("Interrupted while backing off a DynamoDB retry", e);
     }
   }
 
@@ -1171,9 +1171,10 @@ public class DynamoDbBasePersistence implements BasePersistence {
   }
 
   /**
-   * The items a grant is stored as: the securable-side item and the grantee-side mirror. A
-   * self-grant (securableId == granteeId) collapses onto one key, so it is returned once, which
-   * keeps {@code TransactWriteItems} from acting on the same item twice.
+   * The two items a grant is stored as: the securable-side item ({@code GRANT#ON#}) and the
+   * grantee-side mirror ({@code GRANT#TO#}). Always two, even for a self-grant (securableId ==
+   * granteeId): the {@code ON}/{@code TO} sort-key prefixes keep them distinct, which is what
+   * {@code loadAllGrantRecordsOnGrantee} relies on to find a self-grant's grantee side.
    */
   private List<Map<String, AttributeValue>> grantItems(PolarisGrantRecord grant) {
     return List.of(GrantItem.securableItem(realmId, grant), GrantItem.granteeItem(realmId, grant));
@@ -1227,17 +1228,24 @@ public class DynamoDbBasePersistence implements BasePersistence {
             .toList();
     Map<String, List<WriteRequest>> pending = new HashMap<>();
     pending.put(tableName, new ArrayList<>(writes));
-    for (int attempt = 0; attempt < MAX_BATCH_WRITE_ATTEMPTS; attempt++) {
+    for (int attempt = 1; attempt <= MAX_BATCH_WRITE_ATTEMPTS; attempt++) {
       Map<String, List<WriteRequest>> request = pending;
       BatchWriteItemResponse response = client.batchWriteItem(b -> b.requestItems(request));
       if (!response.hasUnprocessedItems() || response.unprocessedItems().isEmpty()) {
         return;
       }
       pending = new HashMap<>(response.unprocessedItems());
-      backOff(attempt);
+      if (attempt < MAX_BATCH_WRITE_ATTEMPTS) {
+        backOff(attempt);
+      }
     }
+    int unprocessed = pending.getOrDefault(tableName, List.of()).size();
     throw new RuntimeException(
-        "Failed to delete grant records after " + MAX_BATCH_WRITE_ATTEMPTS + " attempts");
+        "Failed to delete "
+            + unprocessed
+            + " grant key(s) after "
+            + MAX_BATCH_WRITE_ATTEMPTS
+            + " attempts");
   }
 
   private static RetryOnConcurrencyException concurrentModification(
