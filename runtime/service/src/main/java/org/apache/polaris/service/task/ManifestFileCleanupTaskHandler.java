@@ -22,7 +22,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
@@ -30,6 +29,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.stream.StreamSupport;
 import org.apache.iceberg.ContentFile;
+import org.apache.iceberg.ManifestContent;
 import org.apache.iceberg.ManifestFile;
 import org.apache.iceberg.ManifestFiles;
 import org.apache.iceberg.ManifestReader;
@@ -114,15 +114,13 @@ public class ManifestFileCleanupTaskHandler extends FileCleanupTaskHandler {
       if (contentFiles.isEmpty()) {
         deletion = tryDelete(tableId, fileIO, manifestFile.path(), manifestFile.path(), null, 1);
       } else {
+        // Delete content files first so failures do not leave orphans after the manifest is gone.
+        // Batch tryDelete delegates to SupportsBulkOperations (such as ResolvingFileIO/S3FileIO)
+        // to avoid one virtual task per file; non-bulk FileIOs still fan out via executorService.
+        String contentTypeLabel =
+            manifestFile.content() == ManifestContent.DATA ? "data_files" : "delete_files";
         deletion =
-            tryDelete(
-                    tableId,
-                    fileIO,
-                    contentFiles,
-                    manifestFile.content().name().toLowerCase(Locale.ROOT) + "_files",
-                    true,
-                    null,
-                    1)
+            tryDelete(tableId, fileIO, contentFiles, contentTypeLabel, true, null, 1)
                 .thenCompose(v -> {
                   LOGGER
                       .atInfo()
