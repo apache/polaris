@@ -90,6 +90,8 @@ for a release (`stageSparkSboms`) is explicit.
    all removed is dropped, so that it does not claim that a JAR has no dependencies.
 4. Timestamp, serial number and build-system details are removed. The composition is set to
    `unknown`.
+5. If `vexUrl` is set, a BOM-level `exploitability-statement` external reference to that URL is
+   added. The referenced document is neither fetched nor hash-pinned.
 
 JARs that are themselves bundles, such as the Iceberg Spark runtime, are not scanned. Shadow
 minimization is rejected, because the included JARs would then not be included in full.
@@ -115,6 +117,8 @@ producer SBOMs with the built archive:
    Quarkus's `quarkus-app-dependencies.txt` component is dropped.
 6. All other archive files are added as file components with their SHA-256. The root component is
    the archive with its SHA-256. The composition is set to `unknown`.
+7. If `vexUrl` is set, a BOM-level `exploitability-statement` external reference to that URL is
+   added. The referenced document is neither fetched nor hash-pinned.
 
 ## License checks
 

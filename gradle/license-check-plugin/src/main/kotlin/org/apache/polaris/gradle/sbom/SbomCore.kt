@@ -75,7 +75,10 @@ object SbomCore {
     file.writeText(bomToJson(bom))
   }
 
-  /** Discover mutable assessments without fetching or pinning a particular VEX revision. */
+  /**
+   * Adds a BOM-level `exploitability-statement` reference to [url], unless already present, without
+   * fetching or hash-pinning the referenced document.
+   */
   internal fun addVexReference(bom: Bom, url: String) {
     val type = ExternalReference.Type.EXPLOITABILITY_STATEMENT
     val references = bom.externalReferences.orEmpty()
