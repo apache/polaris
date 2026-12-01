@@ -375,7 +375,8 @@ public class PolarisManagementServiceIntegrationTest {
     try (Response response = managementApi.request(path).method(httpMethod, Entity.json(body))) {
       assertThat(response)
           .returns(Response.Status.BAD_REQUEST.getStatusCode(), Response::getStatus);
-      assertThat(response.readEntity(ErrorResponse.class).message()).contains("must not be null");
+      assertThat(response.readEntity(ErrorResponse.class).message())
+          .contains(field + ": must not be null");
     }
   }
 
