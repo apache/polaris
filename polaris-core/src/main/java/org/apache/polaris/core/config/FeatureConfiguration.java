@@ -897,6 +897,20 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .defaultValue(10)
           .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Boolean> ENFORCE_AZURE_HIERARCHICAL_DFS_ENDPOINT =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ENFORCE_AZURE_HIERARCHICAL_DFS_ENDPOINT")
+          .description(
+              "If set to true, creating or updating a catalog whose Azure storage configuration "
+                  + "sets hierarchical to true is rejected when any allowed location uses the "
+                  + "Blob endpoint (blob.core.windows.net). Polaris cannot narrow a SAS token "
+                  + "to a path on the Blob endpoint, so the flag has no effect there and the "
+                  + "token covers the whole container. Use abfss:// locations on the ADLS "
+                  + "endpoint (dfs.core.windows.net) instead. Set to false to accept such "
+                  + "configurations.")
+          .defaultValue(true)
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Boolean> RESOLVE_CREDENTIALS_BY_STORAGE_NAME =
       PolarisConfiguration.<Boolean>builder()
           .key("RESOLVE_CREDENTIALS_BY_STORAGE_NAME")

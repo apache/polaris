@@ -35,6 +35,7 @@ import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.admin.model.AuthenticationParameters;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
+import org.apache.polaris.core.admin.model.AzureStorageConfigInfo;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogProperties;
 import org.apache.polaris.core.admin.model.ConnectionConfigInfo;
@@ -378,6 +379,121 @@ public class ManagementServiceTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage(
             "Explicitly setting polaris.config.enable-sub-catalog-rbac-for-federated-catalogs is not allowed because ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS is set to false.");
+  }
+
+  private static final String AZURE_ADLS_LOCATION =
+      "abfss://container@account.dfs.core.windows.net/path";
+  private static final String AZURE_BLOB_LOCATION =
+      "abfss://container@account.blob.core.windows.net/path";
+
+  private static Catalog azureCatalog(String catalogName, boolean hierarchical, String location) {
+    return PolarisCatalog.builder()
+        .setType(Catalog.TypeEnum.INTERNAL)
+        .setName(catalogName)
+        .setProperties(CatalogProperties.builder(location).build())
+        .setStorageConfigInfo(
+            AzureStorageConfigInfo.builder()
+                .setStorageType(StorageConfigInfo.StorageTypeEnum.AZURE)
+                .setTenantId("tenant-id")
+                .setHierarchical(hierarchical)
+                .setAllowedLocations(List.of(location))
+                .build())
+        .build();
+  }
+
+  @Test
+  public void testCreateHierarchicalAzureCatalogOnBlobEndpointIsRejected() {
+    Catalog catalog = azureCatalog("azure-blob", true, AZURE_BLOB_LOCATION);
+
+    assertThatThrownBy(() ->
+            services
+                .catalogsApi()
+                .createCatalog(
+                    new CreateCatalogRequest(catalog),
+                    services.realmContext(),
+                    services.securityContext()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(AZURE_BLOB_LOCATION)
+        .hasMessageContaining("ENFORCE_AZURE_HIERARCHICAL_DFS_ENDPOINT");
+  }
+
+  @Test
+  public void testCreateHierarchicalAzureCatalogWithoutAllowedLocationsOnBlobEndpointIsRejected() {
+    Catalog catalog =
+        PolarisCatalog.builder()
+            .setType(Catalog.TypeEnum.INTERNAL)
+            .setName("azure-blob-default-location")
+            .setProperties(CatalogProperties.builder(AZURE_BLOB_LOCATION).build())
+            .setStorageConfigInfo(
+                AzureStorageConfigInfo.builder()
+                    .setStorageType(StorageConfigInfo.StorageTypeEnum.AZURE)
+                    .setTenantId("tenant-id")
+                    .setHierarchical(true)
+                    .build())
+            .build();
+
+    assertThatThrownBy(() ->
+            services
+                .catalogsApi()
+                .createCatalog(
+                    new CreateCatalogRequest(catalog),
+                    services.realmContext(),
+                    services.securityContext()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(AZURE_BLOB_LOCATION)
+        .hasMessageContaining("ENFORCE_AZURE_HIERARCHICAL_DFS_ENDPOINT");
+  }
+
+  @Test
+  public void testCreateHierarchicalAzureCatalogOnAdlsEndpointSucceeds() {
+    Catalog catalog = azureCatalog("azure-adls", true, AZURE_ADLS_LOCATION);
+
+    try (Response response =
+        services
+            .catalogsApi()
+            .createCatalog(
+                new CreateCatalogRequest(catalog),
+                services.realmContext(),
+                services.securityContext())) {
+      assertThat(response).returns(Response.Status.CREATED.getStatusCode(), Response::getStatus);
+    }
+  }
+
+  @Test
+  public void testUpdateHierarchicalAzureCatalogToBlobEndpointIsRejected() {
+    String catalogName = "azure-adls-update";
+    try (Response response =
+        services
+            .catalogsApi()
+            .createCatalog(
+                new CreateCatalogRequest(azureCatalog(catalogName, true, AZURE_ADLS_LOCATION)),
+                services.realmContext(),
+                services.securityContext())) {
+      assertThat(response).returns(Response.Status.CREATED.getStatusCode(), Response::getStatus);
+    }
+    Catalog fetchedCatalog;
+    try (Response response =
+        services
+            .catalogsApi()
+            .getCatalog(catalogName, services.realmContext(), services.securityContext())) {
+      fetchedCatalog = (Catalog) response.getEntity();
+    }
+
+    UpdateCatalogRequest update =
+        UpdateCatalogRequest.builder()
+            .setCurrentEntityVersion(fetchedCatalog.getEntityVersion())
+            .setProperties(Map.of("default-base-location", AZURE_BLOB_LOCATION))
+            .setStorageConfigInfo(
+                azureCatalog(catalogName, true, AZURE_BLOB_LOCATION).getStorageConfigInfo())
+            .build();
+    assertThatThrownBy(() ->
+            services
+                .catalogsApi()
+                .updateCatalog(
+                    catalogName, update, services.realmContext(), services.securityContext()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(AZURE_BLOB_LOCATION)
+        .hasMessageContaining("ENFORCE_AZURE_HIERARCHICAL_DFS_ENDPOINT");
   }
 
   @Test

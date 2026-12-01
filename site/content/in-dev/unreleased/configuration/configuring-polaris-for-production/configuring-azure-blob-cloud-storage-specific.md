@@ -202,6 +202,18 @@ A common failure mode is a token that grants object-level permissions but is den
 directory-level ACL. The 403 returned by ADLS includes the path that was denied; align the ACL on
 that exact prefix to recover.
 
+Path-level scoping only works on the ADLS endpoint (`<account>.dfs.core.windows.net`). On the Blob
+endpoint (`<account>.blob.core.windows.net`), a SAS token always covers the whole container, so
+`hierarchical: true` has no effect there. To avoid a configuration that looks isolated but is not,
+Polaris rejects creating or updating a catalog that sets `hierarchical: true` when any allowed
+location uses the Blob endpoint. If no allowed locations are set, `default-base-location` is checked
+instead. Use `abfss://` locations on the ADLS endpoint, or set `hierarchical: false`. Set the
+feature flag `ENFORCE_AZURE_HIERARCHICAL_DFS_ENDPOINT` to `false` to accept such configurations.
+
+A catalog that already has this configuration keeps working for reads and table access, but every
+update to it is rejected, including an update that only changes properties, until you fix the
+storage configuration in the same request or set the flag to `false`.
+
 When HNS is disabled, set `hierarchical: false`. Polaris will then issue SAS tokens scoped at the
 container level rather than per-directory; this is acceptable for small deployments but does not
 restrict cross-namespace access.
