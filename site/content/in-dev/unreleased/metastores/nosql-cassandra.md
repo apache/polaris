@@ -84,8 +84,8 @@ phase of conditional mutations. Reference reads resolve unfinished Paxos proposa
 returning and are idempotent, allowing driver retries. Regular consistency supports
 `LOCAL_QUORUM`, `QUORUM`, and `ALL`; serial consistency supports `LOCAL_SERIAL` and `SERIAL`.
 Weaker regular levels are rejected because they do not ensure quorum overlap. All Polaris
-instances accessing a realm must use compatible consistency settings. Selecting `SERIAL` alone does not establish support for writers
-in multiple data centers.
+instances accessing a realm must use compatible consistency settings. Selecting `SERIAL` alone
+does not establish support for writers in multiple data centers.
 
 With the defaults, route all Polaris traffic for a realm to one active Cassandra data center.
 Other data centers can serve as passive replicas; moving traffic requires ensuring that they
@@ -151,8 +151,7 @@ variables and mounted configuration files. Keep Cassandra hostname validation en
 default) and configure a real trust store; `trust-all` and disabled hostname validation are only
 appropriate for controlled tests. `tls-hostname-validation` applies only when
 `tls-configuration-name` selects a Quarkus TLS configuration. Do not also configure Java-driver
-TLS options under
-`polaris.persistence.nosql.cassandra.driver`.
+TLS options under `polaris.persistence.nosql.cassandra.driver`.
 
 For details of the TLS Registry and supported PEM formats, see the
 [Quarkus TLS Registry reference](https://quarkus.io/guides/tls-registry-reference/).

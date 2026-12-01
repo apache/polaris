@@ -56,6 +56,8 @@ dependencies {
     capabilities {
       requireCapability("org.apache.polaris:polaris-persistence-nosql-cassandra-quarkus")
     }
+    // The Admin Tool serves no health endpoints, so keep the Quarkus health extension out of it.
+    // The Cassandra readiness check is an unused bean here and is removed at build time.
     exclude("io.quarkus", "quarkus-smallrye-health")
   }
   runtimeOnly(project(":polaris-persistence-nosql-dynamodb")) {
