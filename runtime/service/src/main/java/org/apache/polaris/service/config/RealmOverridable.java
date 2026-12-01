@@ -28,7 +28,6 @@ import java.util.Map;
  * defaults are applied when no realm-specific configuration is provided.
  *
  * @see FeaturesConfiguration
- * @see BehaviorChangesConfiguration
  */
 public interface RealmOverridable {
 

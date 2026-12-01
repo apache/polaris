@@ -103,7 +103,6 @@ import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
-import org.apache.polaris.core.config.BehaviorChangeConfiguration;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.CallContext;
@@ -533,7 +532,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
   protected TableOperations newTableOps(TableIdentifier tableIdentifier) {
     boolean makeMetadataCurrentOnCommit =
         realmConfig.getConfig(
-            BehaviorChangeConfiguration.TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT);
+            FeatureConfiguration.TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT);
     return newTableOps(tableIdentifier, makeMetadataCurrentOnCommit);
   }
 
@@ -788,7 +787,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       LOGGER.debug("Skipping location overlap validation for namespace '{}'", namespace);
     }
     if (!realmConfig.getConfig(
-        BehaviorChangeConfiguration.ALLOW_NAMESPACE_CUSTOM_LOCATION, catalogEntity)) {
+        FeatureConfiguration.ALLOW_NAMESPACE_CUSTOM_LOCATION, catalogEntity)) {
       if (metadata.containsKey(PolarisEntityConstants.ENTITY_BASE_LOCATION)) {
         validateNamespaceUsesDefaultLocation(entity, resolvedParent);
       }
@@ -1000,7 +999,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       LOGGER.debug("Skipping location overlap validation for namespace '{}'", namespace);
     }
     if (!realmConfig.getConfig(
-        BehaviorChangeConfiguration.ALLOW_NAMESPACE_CUSTOM_LOCATION, catalogEntity)) {
+        FeatureConfiguration.ALLOW_NAMESPACE_CUSTOM_LOCATION, catalogEntity)) {
       if (properties.containsKey(PolarisEntityConstants.ENTITY_BASE_LOCATION)) {
         validateNamespaceUsesDefaultLocation(
             NamespaceEntity.of(updatedEntity),
@@ -1158,8 +1157,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
   @Override
   protected ViewOperations newViewOps(TableIdentifier identifier) {
     boolean makeMetadataCurrentOnCommit =
-        realmConfig.getConfig(
-            BehaviorChangeConfiguration.VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT);
+        realmConfig.getConfig(FeatureConfiguration.VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT);
     return newViewOps(identifier, makeMetadataCurrentOnCommit);
   }
 
@@ -1569,7 +1567,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       PolarisEntity entity,
       @Nullable StorageLocation searchRoot) {
     boolean validateViewOverlap =
-        realmConfig.getConfig(BehaviorChangeConfiguration.VALIDATE_VIEW_LOCATION_OVERLAP);
+        realmConfig.getConfig(FeatureConfiguration.VALIDATE_VIEW_LOCATION_OVERLAP);
 
     if (realmConfig.getConfig(FeatureConfiguration.ALLOW_TABLE_LOCATION_OVERLAP, catalogEntity)) {
       LOGGER.debug("Skipping location overlap validation for identifier '{}'", identifier);

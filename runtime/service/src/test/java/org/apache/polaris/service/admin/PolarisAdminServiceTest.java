@@ -65,7 +65,6 @@ import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
 import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
-import org.apache.polaris.core.config.BehaviorChangeConfiguration;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.connection.AuthenticationParametersDpo;
@@ -1172,7 +1171,7 @@ public class PolarisAdminServiceTest {
       SecretReference secretReference, AuthenticationParameters.AuthenticationTypeEnum authType) {
     when(realmConfig.getConfig(FeatureConfiguration.ALLOW_OVERLAPPING_CATALOG_URLS))
         .thenReturn(true);
-    when(realmConfig.getConfig(BehaviorChangeConfiguration.STORAGE_CONFIGURATION_MAX_LOCATIONS))
+    when(realmConfig.getConfig(FeatureConfiguration.STORAGE_CONFIGURATION_MAX_LOCATIONS))
         .thenReturn(-1);
     when(realmConfig.getConfig(FeatureConfiguration.ENABLE_CATALOG_FEDERATION)).thenReturn(true);
     when(realmConfig.getConfig(
@@ -1452,8 +1451,7 @@ public class PolarisAdminServiceTest {
         .thenReturn(new PrincipalSecretsResult(currentSecrets));
     PolarisPrincipalSecrets newSecrets =
         new PolarisPrincipalSecrets(100L, "test_client", "new_secret");
-    when(metaStoreManager.rotatePrincipalSecrets(
-            any(), eq("test_client"), eq(100L), eq(false), any()))
+    when(metaStoreManager.rotatePrincipalSecrets(any(), eq("test_client"), eq(100L), any()))
         .thenReturn(new PrincipalSecretsResult(newSecrets));
     when(metaStoreManager.findPrincipalById(any(), eq(100L)))
         .thenReturn(Optional.of(principalEntity));
