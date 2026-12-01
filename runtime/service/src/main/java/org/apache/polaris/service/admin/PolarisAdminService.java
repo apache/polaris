@@ -1394,7 +1394,8 @@ public class PolarisAdminService {
   /**
    * Resets the credentials of a principal: deletes all of its client secrets, and replaces them
    * with new ones, either generated or provided in the request. The request may also provide a new
-   * client ID. Unlike {@link #rotateCredentials(String)}, no previous secret remains valid.
+   * client ID. Unlike {@link #rotateCredentials(String)}, the previous secrets are not kept: they
+   * stop being valid, unless the request provides one of them as the new secret.
    *
    * <p>Requires {@link FeatureConfiguration#ENABLE_CREDENTIAL_RESET} to be enabled. The operation
    * is authorized as {@link PolarisAuthorizableOperation#RESET_CREDENTIALS}, including for a

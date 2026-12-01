@@ -68,7 +68,8 @@ public interface PolarisSecretsManager {
    * <p>This operation makes the specified secrets (either provided by the caller or newly
    * generated) the active credentials for the principal. It effectively overwrites any previous
    * secrets and sets the provided values as the new client id/secret for the principal. Unlike
-   * {@link #rotatePrincipalSecrets}, no previous secret remains valid.
+   * {@link #rotatePrincipalSecrets}, the previous secrets are not kept: they stop being valid,
+   * unless the caller provides one of them as the new secret.
    *
    * <p>Depending on the implementation, the existing secrets may have to be deleted first with
    * {@link #deletePrincipalSecrets}.
