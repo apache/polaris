@@ -100,14 +100,9 @@ python3 spec/pull-iceberg-spec.py --sha 212aa894e919ff9fdf89160da4aadcbe6858ac01
 ```
 
 The script downloads the YAML unchanged and writes the source ref and resolved commit SHA to
-`iceberg-rest-catalog-open-api.metadata.txt`. The indentation fix stays in `spec/bundle.sh`, which
-applies it to a temporary copy for the docs build. Review the resulting diff, run `make spec-bundle`,
+`iceberg-rest-catalog-open-api.metadata.txt`. Review the resulting diff, run `make spec-bundle`,
 then commit the spec, metadata file, and generated bundle together.
 
-However, when copying it, you may need to make some nonfunctional changes to ensure that the generated Python types
-still allow all tests to pass. You can regenerate the Python client by running:
-```
-make client-regenerate
-```
-For more context, see [PR #2192](https://github.com/apache/polaris/pull/2192).
+The Iceberg spec is used by the Python client generator. After updating it, run
+`make client-regenerate` and check the Python client tests.
 

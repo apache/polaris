@@ -44,7 +44,7 @@ def normalize_text(text: str) -> str:
         if match and flow_indents:
             open_indent = flow_indents.pop()
             if indent <= open_indent:
-                stripped = " " + stripped
+                stripped = (" " * (open_indent - indent + 1)) + stripped
 
         lines.append(stripped + ("\n" if line.endswith("\n") else ""))
 
