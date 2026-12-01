@@ -168,15 +168,18 @@ class ProductionReadinessChecksCatalogConfigAuthTest {
   }
 
   private static FeaturesConfiguration mockConfig(
-      Map<String, String> defaults, Map<String, RealmOverridable.RealmOverrides> realmOverrides) {
+      Map<String, String> defaults,
+      Map<String, FeaturesConfiguration.RealmOverrides> realmOverrides) {
     FeaturesConfiguration config = mock(FeaturesConfiguration.class);
     when(config.defaults()).thenReturn(defaults);
     when(config.realmOverrides()).thenReturn(realmOverrides);
     return config;
   }
 
-  private static RealmOverridable.RealmOverrides mockRealmOverrides(Map<String, String> overrides) {
-    RealmOverridable.RealmOverrides realmOverrides = mock(RealmOverridable.RealmOverrides.class);
+  private static FeaturesConfiguration.RealmOverrides mockRealmOverrides(
+      Map<String, String> overrides) {
+    FeaturesConfiguration.RealmOverrides realmOverrides =
+        mock(FeaturesConfiguration.RealmOverrides.class);
     when(realmOverrides.overrides()).thenReturn(overrides);
     return realmOverrides;
   }
