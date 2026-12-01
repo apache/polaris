@@ -924,119 +924,86 @@ public class ManagementServiceTest {
         .hasMessageStartingWith("Cannot modify ExternalId");
   }
 
-  @Test
-  public void testUpdateCatalogSetExternalIdWhenNonePreviouslyConfiguredAllowed() {
-    AwsStorageConfigInfo awsConfigModel =
-        AwsStorageConfigInfo.builder()
-            .setRoleArn("arn:aws:iam::123456789012:role/my-role")
-            .setStorageType(StorageConfigInfo.StorageTypeEnum.S3)
-            .setAllowedLocations(List.of("s3://bucket/path/to/data"))
-            .build();
+  private static final String ROLE_ARN = "arn:aws:iam::123456789012:role/my-role";
+
+  private static AwsStorageConfigInfo s3Config(String roleArn, String externalId) {
+    return AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
+        .setAllowedLocations(List.of("s3://bucket/path/to/data"))
+        .setRoleArn(roleArn)
+        .setExternalId(externalId)
+        .build();
+  }
+
+  /** Creates an S3 catalog with the given storage config and requests an update to another one. */
+  private Response updateS3StorageConfig(AwsStorageConfigInfo before, AwsStorageConfigInfo after) {
     String catalogName = "mycatalog";
     Catalog catalog =
         PolarisCatalog.builder()
             .setType(Catalog.TypeEnum.INTERNAL)
             .setName(catalogName)
             .setProperties(new CatalogProperties("s3://bucket/path/to/data"))
-            .setStorageConfigInfo(awsConfigModel)
+            .setStorageConfigInfo(before)
             .build();
-    try (Response response =
-        services
-            .catalogsApi()
-            .createCatalog(
-                new CreateCatalogRequest(catalog),
-                services.realmContext(),
-                services.securityContext())) {
+    try (Response response = create(services, catalog)) {
       assertThat(response).returns(Response.Status.CREATED.getStatusCode(), Response::getStatus);
     }
-
-    Catalog fetchedCatalog;
-    try (Response response =
-        services
-            .catalogsApi()
-            .getCatalog(catalogName, services.realmContext(), services.securityContext())) {
-      fetchedCatalog = (Catalog) response.getEntity();
-    }
-
-    // Setting an external ID where none was configured before should succeed by default
     UpdateCatalogRequest updateRequest =
         new UpdateCatalogRequest(
-            fetchedCatalog.getEntityVersion(),
+            fetch(services, catalogName).getEntityVersion(),
             Map.of("default-base-location", "s3://bucket/path/to/data"),
-            AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
-                .setAllowedLocations(List.of("s3://bucket/path/to/data"))
-                .setRoleArn("arn:aws:iam::123456789012:role/my-role")
-                .setExternalId("my-external-id")
-                .build());
-    try (Response response =
-        services
-            .catalogsApi()
-            .updateCatalog(
-                catalogName, updateRequest, services.realmContext(), services.securityContext())) {
+            after);
+    return services
+        .catalogsApi()
+        .updateCatalog(
+            catalogName, updateRequest, services.realmContext(), services.securityContext());
+  }
+
+  private static Stream<Arguments> storageConfigValuesSetForTheFirstTime() {
+    return Stream.of(
+        Arguments.of("external ID", s3Config(ROLE_ARN, null), s3Config(ROLE_ARN, "my-external-id")),
+        // Setting a role ARN also sets the AWS account ID
+        Arguments.of("role ARN", s3Config(null, null), s3Config(ROLE_ARN, null)));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("storageConfigValuesSetForTheFirstTime")
+  public void testUpdateCatalogSetValueWhenNonePreviouslyConfiguredAllowed(
+      String value, AwsStorageConfigInfo before, AwsStorageConfigInfo after) {
+    try (Response response = updateS3StorageConfig(before, after)) {
       assertThat(response).returns(Response.Status.OK.getStatusCode(), Response::getStatus);
       assertThat(response.getEntity())
           .asInstanceOf(InstanceOfAssertFactories.type(Catalog.class))
           .extracting(Catalog::getStorageConfigInfo)
           .asInstanceOf(InstanceOfAssertFactories.type(AwsStorageConfigInfo.class))
-          .returns("my-external-id", AwsStorageConfigInfo::getExternalId);
+          .returns(after.getRoleArn(), AwsStorageConfigInfo::getRoleArn)
+          .returns(after.getExternalId(), AwsStorageConfigInfo::getExternalId);
     }
   }
 
-  @Test
-  public void testUpdateCatalogSetRoleArnWhenNonePreviouslyConfiguredAllowed() {
-    AwsStorageConfigInfo awsConfigModel =
-        AwsStorageConfigInfo.builder()
-            .setStorageType(StorageConfigInfo.StorageTypeEnum.S3)
-            .setAllowedLocations(List.of("s3://bucket/path/to/data"))
-            .build();
-    String catalogName = "mycatalog";
-    Catalog catalog =
-        PolarisCatalog.builder()
-            .setType(Catalog.TypeEnum.INTERNAL)
-            .setName(catalogName)
-            .setProperties(new CatalogProperties("s3://bucket/path/to/data"))
-            .setStorageConfigInfo(awsConfigModel)
-            .build();
-    try (Response response =
-        services
-            .catalogsApi()
-            .createCatalog(
-                new CreateCatalogRequest(catalog),
-                services.realmContext(),
-                services.securityContext())) {
-      assertThat(response).returns(Response.Status.CREATED.getStatusCode(), Response::getStatus);
-    }
+  private static Stream<Arguments> configuredStorageConfigValuesRemoved() {
+    return Stream.of(
+        Arguments.of(
+            "external ID",
+            s3Config(ROLE_ARN, "my-external-id"),
+            s3Config(ROLE_ARN, null),
+            "Cannot modify ExternalId"),
+        Arguments.of(
+            "role ARN",
+            s3Config(ROLE_ARN, null),
+            s3Config(null, null),
+            "Cannot modify AWS account ID"));
+  }
 
-    Catalog fetchedCatalog;
-    try (Response response =
-        services
-            .catalogsApi()
-            .getCatalog(catalogName, services.realmContext(), services.securityContext())) {
-      fetchedCatalog = (Catalog) response.getEntity();
-    }
-
-    // Setting a role ARN (and with it an AWS account ID) where none was configured before
-    // should succeed by default
-    UpdateCatalogRequest updateRequest =
-        new UpdateCatalogRequest(
-            fetchedCatalog.getEntityVersion(),
-            Map.of("default-base-location", "s3://bucket/path/to/data"),
-            AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
-                .setAllowedLocations(List.of("s3://bucket/path/to/data"))
-                .setRoleArn("arn:aws:iam::123456789012:role/my-role")
-                .build());
-    try (Response response =
-        services
-            .catalogsApi()
-            .updateCatalog(
-                catalogName, updateRequest, services.realmContext(), services.securityContext())) {
-      assertThat(response).returns(Response.Status.OK.getStatusCode(), Response::getStatus);
-      assertThat(response.getEntity())
-          .asInstanceOf(InstanceOfAssertFactories.type(Catalog.class))
-          .extracting(Catalog::getStorageConfigInfo)
-          .asInstanceOf(InstanceOfAssertFactories.type(AwsStorageConfigInfo.class))
-          .returns("arn:aws:iam::123456789012:role/my-role", AwsStorageConfigInfo::getRoleArn);
-    }
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("configuredStorageConfigValuesRemoved")
+  public void testUpdateCatalogRemoveConfiguredValueBlockedByDefault(
+      String value,
+      AwsStorageConfigInfo before,
+      AwsStorageConfigInfo after,
+      String expectedMessage) {
+    assertThatThrownBy(() -> updateS3StorageConfig(before, after))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageStartingWith(expectedMessage);
   }
 
   @Test
