@@ -35,3 +35,13 @@ apply<LicenseChecksPlugin>()
 extensions.configure<LicenseChecksExtension>("licenseChecks") {
   policyFrom(layout.settingsDirectory.file("gradle/license-policy.json"))
 }
+
+// Quarkus-generated SBOM, consumed by the binary archive SBOM finalizers in the distribution
+// project.
+configurations.create("nativeSbomElements") {
+  isCanBeConsumed = true
+  isCanBeResolved = false
+  outgoing.artifact(layout.buildDirectory.file("quarkus-run-cyclonedx.json")) {
+    builtBy("quarkusBuild")
+  }
+}

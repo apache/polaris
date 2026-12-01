@@ -285,6 +285,13 @@ This product includes code from Project Nessie.
 * build-logic/src/main/kotlin/Utilities.kt
 * build-logic/src/main/kotlin/polaris-shadow-jar.gradle.kts
 * build-logic/src/main/kotlin/polaris-runtime.gradle.kts
+* gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/DistributionSbom.kt
+* gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/FinalizeDistributionSbom.kt
+* gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/PackageKind.kt
+* gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/SbomCore.kt
+* gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/SbomSubject.kt
+* gradle/license-check-plugin/src/test/kotlin/org/apache/polaris/gradle/sbom/DistributionSbomTaskTest.kt
+* gradle/license-check-plugin/src/test/kotlin/org/apache/polaris/gradle/sbom/SbomCoreTest.kt
 * site/content/guides/assets/keycloak/iceberg-realm.json
 * tools/config-docs/annotations/src/main/java/org/apache/polaris/docs/ConfigDocs.java
 * tools/config-docs/generator/src/main/java/org/apache/polaris/docs/generator/DocGenDoclet.java
