@@ -32,7 +32,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.UUID;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.ProductionReadinessCheck;
 import org.apache.polaris.core.config.ProductionReadinessCheck.Error;
@@ -376,12 +375,18 @@ public class ProductionReadinessChecks {
   }
 
   /**
+   * Realm ID used to look up the defaults. The configuration source answers for a realm without
+   * overrides with the configured defaults, so any ID that has no realm overrides works; this one
+   * is not expected to be a real realm ID, and it names the lookup in debug logs.
+   */
+  private static final String DEFAULTS_REALM_ID = "<readiness-check-defaults>";
+
+  /**
    * The feature flags as a realm without overrides sees them: the configured defaults, and the
    * flags' code defaults for everything that is not configured.
    */
   private static RealmConfig defaultsConfig(RealmConfigurationSource configurationSource) {
-    // An ID that no realm with overrides can have.
-    return realmConfig(configurationSource, UUID.randomUUID().toString());
+    return realmConfig(configurationSource, DEFAULTS_REALM_ID);
   }
 
   /** The feature flags as requests in the given realm see them. */

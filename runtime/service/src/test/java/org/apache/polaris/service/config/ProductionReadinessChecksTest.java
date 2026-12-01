@@ -566,6 +566,22 @@ class ProductionReadinessChecksTest {
   }
 
   @Test
+  void aRealmOverridingOnlyAnUnrelatedFlagIsNotReportedAgain() {
+    // The realm inherits ALLOW_INSECURE_STORAGE_TYPES from the defaults, which are reported once.
+    FeaturesConfiguration config =
+        featuresConfig(
+            Map.of(INSECURE_STORAGE_KEY, "true"),
+            Map.of("r1", overrides(Map.of(SKIP_SUBSCOPING_KEY, "false"))));
+    ProductionReadinessCheck result =
+        checks.checkInsecureStorageSettings(config, configurationSource(config));
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error ->
+            assertThat(error.offendingProperty())
+                .isEqualTo("polaris.features.\"" + INSECURE_STORAGE_KEY + "\""));
+  }
+
+  @Test
   void insecureStorageTypesAllowedInARealmOverrideNamesTheRealm() {
     FeaturesConfiguration config =
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(INSECURE_STORAGE_KEY, "true"))));
