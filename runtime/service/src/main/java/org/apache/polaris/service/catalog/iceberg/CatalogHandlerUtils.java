@@ -163,20 +163,35 @@ public class CatalogHandlerUtils {
     }
   }
 
-  private <T> Pair<List<T>, String> paginate(
+  @VisibleForTesting
+  <T> Pair<List<T>, String> paginate(
       List<T> list, @Nullable String pageToken, @Nullable Integer pageSize) {
+    if (pageSize != null) {
+      Preconditions.checkArgument(pageSize >= 0, "Invalid page size");
+    }
     if (pageToken == null) {
       return Pair.of(list, null);
     }
 
-    int pageStart = INITIAL_PAGE_TOKEN.equals(pageToken) ? 0 : Integer.parseInt(pageToken);
-    if (pageStart >= list.size()) {
+    int pageStart;
+    if (INITIAL_PAGE_TOKEN.equals(pageToken)) {
+      pageStart = 0;
+    } else {
+      try {
+        pageStart = Integer.parseInt(pageToken);
+      } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("Invalid page token", e);
+      }
+      Preconditions.checkArgument(pageStart >= 0, "Invalid page token");
+    }
+
+    if (pageStart >= list.size() || (pageSize != null && pageSize == 0)) {
       return Pair.of(Collections.emptyList(), null);
     }
 
-    // if pageSize is null, return the rest of the list
-    pageSize = pageSize == null ? list.size() : pageSize;
-    int end = Math.min(pageStart + pageSize, list.size());
+    // Use long arithmetic so pageStart + pageSize cannot overflow int.
+    long requestedEnd = pageSize == null ? list.size() : (long) pageStart + pageSize;
+    int end = (int) Math.min(requestedEnd, (long) list.size());
     List<T> subList = list.subList(pageStart, end);
     String nextPageToken = end >= list.size() ? null : String.valueOf(end);
 
