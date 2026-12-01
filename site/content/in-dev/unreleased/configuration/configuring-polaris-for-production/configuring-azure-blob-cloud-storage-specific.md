@@ -149,7 +149,9 @@ The storage account that backs the catalog should be configured with:
   with HNS enabled and an ADLS endpoint (`dfs.core.windows.net`), Polaris can downscope a token to
   the directory (folder) that backs the requested namespace or table; without HNS, or with a Blob
   endpoint (`blob.core.windows.net`), the token can only be scoped at the container level.
-  Production deployments that need per-namespace isolation should enable HNS.
+  Production deployments that need per-namespace isolation should enable HNS and use `abfss://`
+  locations on the ADLS endpoint (`dfs.core.windows.net`); enabling HNS alone does not narrow
+  tokens for `wasbs://` locations on the Blob endpoint.
 - The `hierarchical` field in `storageConfigInfo` must match the actual state of the storage
   account. If they disagree, vended tokens are scoped against directory ACLs that do not exist
   on the storage side and runtime access errors result.
@@ -208,11 +210,13 @@ directory-level ACL. The 403 returned by ADLS includes the path that was denied;
 that exact prefix to recover.
 
 When HNS is disabled, set `hierarchical: false`. Polaris will then issue SAS tokens scoped at the
-container level rather than per-directory, as it always does for Blob endpoints; this is acceptable for small deployments but does not
-restrict cross-namespace access. The token carries the permissions of the grant on every object in
-the container, so a principal that may write to one table receives a token that can also add,
+container level rather than per-directory, as it always does for Blob endpoints; this is acceptable for small
+deployments but does not  restrict cross-namespace access. The token carries the permissions of the grant on every
+object in the container, so a principal that may write to one table receives a token that can also add,
 overwrite and delete objects under every other table in that container. Use one container per
-trust boundary, or enable HNS, when catalogs or namespaces must be isolated from each other.
+trust boundary, or enable HNS and use `abfss://` locations on the ADLS endpoint, when catalogs or
+namespaces must be isolated from each other. Enabling HNS alone does not isolate `wasbs://`
+locations on the Blob endpoint.
 
 ## Client configuration
 
