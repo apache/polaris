@@ -144,6 +144,8 @@ import org.slf4j.LoggerFactory;
 class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCatalogChangeCommit {
   private static final Logger LOGGER = LoggerFactory.getLogger(NoSqlMetaStore.class);
 
+  static final String INVALID_PAGINATION_TOKEN = "Invalid or expired NoSQL pagination token";
+
   private final Persistence persistence;
   private final Privileges privileges;
   private final MemoizedIndexedAccess memoizedIndexedAccess;
@@ -879,15 +881,14 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
                 ? memoizedIndexedAccess.catalogContent(catalogStableId)
                 : memoizedIndexedAccess.indexedAccess(catalogStableId, entityType.getCode());
     if (paginationToken.isPresent() && access.refObj().isEmpty()) {
-      throw new IllegalArgumentException("Invalid or expired NoSQL pagination token");
+      throw new IllegalArgumentException(INVALID_PAGINATION_TOKEN);
     }
-    // The token references the container state it was issued for, so the entity is still there.
+    // Resolve the entity ID against the container snapshot the token was issued for.
     var pageTokenOffset =
         paginationToken.map(token ->
             access
                 .nameKeyById(token.entityId())
-                .orElseThrow(() ->
-                    new IllegalArgumentException("Invalid or expired NoSQL pagination token")));
+                .orElseThrow(() -> new IllegalArgumentException(INVALID_PAGINATION_TOKEN)));
     var nameIndex = access.nameIndex().orElse(null);
 
     if (nameIndex == null) {
