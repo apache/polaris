@@ -21,10 +21,12 @@ package org.apache.polaris.core.storage.cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Expiry;
 import com.github.benmanes.caffeine.cache.LoadingCache;
+import com.github.benmanes.caffeine.cache.stats.StatsCounter;
 import com.google.common.annotations.VisibleForTesting;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.storage.StorageAccessConfig;
@@ -44,11 +46,18 @@ public class StorageCredentialCache {
 
   private final LoadingCache<StorageCredentialCacheKey, StorageCredentialCacheEntry> cache;
 
-  /** Initialize the creds cache */
+  /** Initialize the creds cache without recording statistics. */
   public StorageCredentialCache(StorageCredentialCacheConfig cacheConfig) {
+    this(cacheConfig, StatsCounter::disabledStatsCounter);
+  }
+
+  /** Initialize the creds cache, reporting hits, misses and loads to the given stats counter. */
+  public StorageCredentialCache(
+      StorageCredentialCacheConfig cacheConfig, Supplier<? extends StatsCounter> statsCounter) {
     cache =
         Caffeine.newBuilder()
             .maximumSize(cacheConfig.maxEntries())
+            .recordStats(statsCounter)
             .expireAfter(
                 Expiry.creating(
                     (StorageCredentialCacheKey key, StorageCredentialCacheEntry entry) -> {

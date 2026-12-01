@@ -20,6 +20,7 @@ package org.apache.polaris.core.storage.cache;
 
 import static org.apache.polaris.core.config.RealmConfigurationSource.EMPTY_CONFIG;
 
+import com.github.benmanes.caffeine.cache.stats.ConcurrentStatsCounter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -99,6 +100,47 @@ public class StorageCredentialCacheTest {
 
     // loader should only have been called once
     Assertions.assertThat(loadCount.get()).isEqualTo(1);
+  }
+
+  @Test
+  public void testStatsCounterSeesOneMissThenHitsForTheSameKey() {
+    ConcurrentStatsCounter stats = new ConcurrentStatsCounter();
+    StorageCredentialCache cache = new StorageCredentialCache(() -> 10_000, () -> stats);
+    List<StorageAccessConfig> configs = getFakeAccessConfigs(3, /* expireSoon= */ false);
+    AtomicInteger loadCount = new AtomicInteger();
+    StorageCredentialCacheKey key =
+        buildKey(
+            "config1",
+            true,
+            Set.of("s3://bucket1/path"),
+            Set.of(),
+            Optional.empty(),
+            () -> configs.get(loadCount.getAndIncrement()));
+
+    cache.getOrLoad(key);
+    cache.getOrLoad(key);
+    cache.getOrLoad(key);
+
+    Assertions.assertThat(stats.snapshot().missCount()).isEqualTo(1);
+    Assertions.assertThat(stats.snapshot().hitCount()).isEqualTo(2);
+    Assertions.assertThat(stats.snapshot().loadSuccessCount()).isEqualTo(1);
+  }
+
+  @Test
+  public void testStatsCounterSeesOneMissPerDistinctKey() {
+    ConcurrentStatsCounter stats = new ConcurrentStatsCounter();
+    StorageCredentialCache cache = new StorageCredentialCache(() -> 10_000, () -> stats);
+    List<StorageAccessConfig> configs = getFakeAccessConfigs(2, /* expireSoon= */ false);
+    AtomicInteger loadCount = new AtomicInteger();
+    Supplier<StorageAccessConfig> loader = () -> configs.get(loadCount.getAndIncrement());
+
+    cache.getOrLoad(
+        buildKey("config1", true, Set.of("s3://bucket1/t1"), Set.of(), Optional.empty(), loader));
+    cache.getOrLoad(
+        buildKey("config1", true, Set.of("s3://bucket1/t2"), Set.of(), Optional.empty(), loader));
+
+    Assertions.assertThat(stats.snapshot().missCount()).isEqualTo(2);
+    Assertions.assertThat(stats.snapshot().hitCount()).isEqualTo(0);
   }
 
   @Test
