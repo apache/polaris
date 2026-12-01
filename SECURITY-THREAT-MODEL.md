@@ -183,6 +183,20 @@ The following properties must hold:
 - Token issuance, token exchange, credential reset, and credential rotation must
   preserve the intended principal, realm, role scope, expiration, and revocation
   semantics.
+    - The built-in token broker requires the `polaris-cv` claim for token exchange.
+      A legacy token without this claim cannot be exchanged even if its issuing
+      secret is still valid.
+    - A reset replaces the previous client secrets. Tokens issued with those secrets can no longer
+      be exchanged for new tokens. Reset the credentials if a client secret may have been exposed.
+    - A routine rotation keeps the previous primary secret valid for requesting
+      tokens until the next rotation or reset. Unexpired tokens bound to that
+      secret can still be exchanged during that time. 
+    - An existing bearer token can still authenticate to Polaris until it expires, as long as the
+      principal exists and still meets the authentication requirements. At issuance, the broker
+      sets the token's lifetime.
+    - Revoking a role from a principal, immediately revokes that role from all active tokens.
+    - Deleting the principal blocks authentication to Polaris with its existing tokens.
+    - Any storage credentials already issued follow the storage provider's expiration and revocation rules.
 - Tokens, credentials, and secrets must not be logged, returned in API
   responses, or persisted in plaintext unless explicitly required and protected
   by deployment controls.
