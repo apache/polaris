@@ -86,6 +86,7 @@ public final class FlociAwsContainer extends FlociContainer
     this.accountId = getDefaultAccountId();
     this.region = Optional.ofNullable(region).or(() -> Optional.of(DEFAULT_REGION));
     this.region.ifPresent(super::withRegion);
+    withEnv("FLOCI_SERVICES_S3_REGION_REDIRECT", "false");
     if (iamEnforcement) {
       withIamEnforcement();
     }
