@@ -20,6 +20,7 @@ package org.apache.polaris.service.context;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.context.Scope;
@@ -29,6 +30,7 @@ import io.quarkus.arc.InjectableContext.ContextState;
 import io.quarkus.security.identity.CurrentIdentityAssociation;
 import io.quarkus.security.runtime.QuarkusSecurityIdentity;
 import io.quarkus.test.junit.QuarkusTest;
+import jakarta.enterprise.inject.IllegalProductException;
 import jakarta.inject.Inject;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -38,6 +40,7 @@ import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.nosql.async.AsyncExec;
 import org.apache.polaris.service.context.catalog.RealmContextHolder;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -142,6 +145,50 @@ class AsyncExecContextPropagationTest {
       firstSpan.end();
       secondSpan.end();
       completingSpan.end();
+      tracing.close();
+      if (original != null) {
+        context.activate(original);
+      }
+    }
+  }
+
+  @Test
+  void continuationAfterCallerRequestEndedRunsInNewRequestContext() throws Exception {
+    var shared = new CompletableFuture<String>();
+
+    var tracing = SdkTracerProvider.builder().build();
+    var callerSpan =
+        tracing.get("async-context-test").spanBuilder("caller").setNoParent().startSpan();
+
+    var context = Arc.container().requestContext();
+    ContextState original = context.isActive() ? context.getState() : null;
+    context.deactivate();
+    try {
+      context.activate();
+      CompletionStage<String> result;
+      try (Scope ignored = callerSpan.makeCurrent()) {
+        setCaller("caller");
+        result =
+            async
+                .contextualize(shared)
+                .thenApply(value -> {
+                  // ArC replaces the terminated request state with a new, empty one.
+                  assertThat(context.isActive()).isTrue();
+                  assertThatThrownBy(realmContext::getRealmIdentifier)
+                      .isInstanceOf(IllegalProductException.class);
+                  return Span.current().getSpanContext().getTraceId();
+                });
+      }
+      context.terminate();
+
+      shared.complete("result");
+      // Contexts other than CDI are still propagated.
+      assertThat(result.toCompletableFuture().get(10, SECONDS))
+          .isEqualTo(callerSpan.getSpanContext().getTraceId());
+      assertThat(context.isActive()).isFalse();
+    } finally {
+      context.deactivate();
+      callerSpan.end();
       tracing.close();
       if (original != null) {
         context.activate(original);

@@ -142,9 +142,13 @@ class VertxAsyncExec implements AsyncExec, AutoCloseable {
   }
 
   /**
-   * Builds the thread context that captures callers' context for {@link #contextualize}, using the
-   * MicroProfile defaults, which propagate CDI contexts so that continuations see the caller's
-   * request-scoped state.
+   * Builds the thread context that captures callers' context for {@link #contextualize}. It
+   * explicitly propagates all contexts, including CDI, so that continuations see the caller's
+   * request-scoped state. This intentionally differs from the task executor, which clears CDI.
+   *
+   * <p>If the caller's request has ended before a continuation runs, ArC runs the continuation in a
+   * new, empty request context, which has none of the caller's request-scoped state. Callers must
+   * capture the state they need before their request ends.
    *
    * @return the thread context, or {@code null} if no MicroProfile Context Propagation
    *     implementation is available
@@ -159,7 +163,11 @@ class VertxAsyncExec implements AsyncExec, AutoCloseable {
           e.getMessage());
       return null;
     }
-    return provider.getContextManager().newThreadContextBuilder().build();
+    return provider
+        .getContextManager()
+        .newThreadContextBuilder()
+        .propagated(ThreadContext.ALL_REMAINING)
+        .build();
   }
 
   @Override
