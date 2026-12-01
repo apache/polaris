@@ -512,6 +512,7 @@ jobs:
     permissions:
       contents: read
     strategy:
+      fail-fast: false
       matrix:
         include:
           - helm-version: 'v3.20.0'
@@ -538,7 +539,7 @@ jobs:
             x86_64|amd64) ARCH=amd64 ;;
             aarch64|arm64) ARCH=arm64 ;;
           esac
-          curl -sSLo ct.tar.gz "https://github.com/helm/chart-testing/releases/download/v${CT_VERSION}/chart-testing_${CT_VERSION}_linux_${ARCH}.tar.gz"
+          curl -fsSL --retry 3 --retry-all-errors -o ct.tar.gz "https://github.com/helm/chart-testing/releases/download/v${CT_VERSION}/chart-testing_${CT_VERSION}_linux_${ARCH}.tar.gz"
           sudo tar -xzf ct.tar.gz -C /usr/local/bin ct
           mkdir -p .ct
           tar -xzf ct.tar.gz --strip-components=1 -C .ct etc
@@ -562,7 +563,7 @@ jobs:
               exit 1
               ;;
           esac
-          curl -fsSL --retry 3 -o helm-docs.tar.gz "https://github.com/norwoodj/helm-docs/releases/download/v${HELM_DOCS_VERSION}/helm-docs_${HELM_DOCS_VERSION}_Linux_${ARCH}.tar.gz"
+          curl -fsSL --retry 3 --retry-all-errors -o helm-docs.tar.gz "https://github.com/norwoodj/helm-docs/releases/download/v${HELM_DOCS_VERSION}/helm-docs_${HELM_DOCS_VERSION}_Linux_${ARCH}.tar.gz"
           echo "${SHA256}  helm-docs.tar.gz" | sha256sum -c -
           sudo tar -xzf helm-docs.tar.gz -C /usr/local/bin helm-docs
           rm helm-docs.tar.gz
