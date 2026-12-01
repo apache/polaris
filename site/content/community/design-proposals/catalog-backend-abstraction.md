@@ -77,6 +77,7 @@ Safe commit retries inside persistence remain separate; unrelated administrative
 It would own its reads, caches, indexes and consistency mechanisms.
 Service preflight checks cannot substitute for dependency protection at publication.
 Existing JDBC/entity-manager implementations could provide this through adapters; native NoSQL could use its own state and publication mechanisms directly.
+The NoSQL metastore already offers a native commit path for multi-entity checks through `SupportsCatalogChangeCommit` ([#5963](https://github.com/apache/polaris/pull/5963)); callers must detect that backend-specific capability, which this interface would replace with a common contract.
 Shared semantics would require neither duplicated Iceberg implementations nor one mandatory entity-oriented execution engine.
 
 Shared protocol handling identifies the operation's semantic requirements, including requirements on tables it does not change.
@@ -103,6 +104,7 @@ A native implementation can avoid that path while meeting the same agreed operat
 Authorization integration must use the resolved targets and relevant context, including before protected external access.
 The design must define what changes require refreshed authorization on retry.
 An external policy service can change its decision independently of catalog publication; the authorization integration must define how that case is handled.
+Today the authorizer consumes Resolver output through `AuthorizationState`; the contract sketch must define who produces authorization inputs once backends own resolution, for example an RBAC adapter over backend-resolved targets, and whether the authorizer SPI changes.
 
 For supported atomic operations, requested catalog changes publish together or none publish, within the operation's defined catalog scope.
 Validation must protect relevant dependencies, including requirements on objects that are read but not updated.
@@ -138,18 +140,18 @@ The shared correctness contract needs a vocabulary.
 If observations and dependencies are expressed through entity paths, Resolver results and entity versions, every backend must project into that model to participate.
 This is where correctness and backend freedom meet: common catalog requirements need not prescribe a common entity execution model.
 
-[Dennis's manifest proposal](https://lists.apache.org/thread/qm60lz3xtnv15swwfb3w6xc1stmflsv3) can record observations and unchanged-entity requirements for conditional publication.
+The [resolution-manifest proposal](https://lists.apache.org/thread/qm60lz3xtnv15swwfb3w6xc1stmflsv3) can record observations and unchanged-entity requirements for conditional publication.
 It can provide correct dependency protection and remain useful inside a compatibility adapter.
 As proposed, it retains entity paths, Resolver observations and entity versions as the common vocabulary.
 It does not by itself remove the entity projection and execution workflow required of native backends.
 
-The [Manager/Primitives experiment](https://github.com/flyingImer/polaris/blob/prototype/durable-java-primitives/persistence/primitives/README.md) explores storage primitives beneath the existing manager.
+The [Manager/Primitives experiment](https://github.com/flyingImer/polaris/blob/4a5fef1ce230811597466843ce959340b3b5b5ff/persistence/primitives/README.md) explores storage primitives beneath the existing manager.
 Those primitives may also be useful inside a backend, but that boundary alone leaves the manager as the common execution engine.
 
 The catalog backend abstraction is preferred because it addresses both complete-operation responsibility and freedom from mandatory entity-oriented execution.
 It is not the only way to implement correct conditional publication.
 All alternatives should be tested against the same check-only dependency scenario described above.
-Passing establishes dependency protection; avoiding mandatory entity execution is a separate architectural criterion.
+Passing establishes dependency protection; the work a backend with its own state model must do to participate is a separate architectural criterion.
 If manifest or manager improvements meet both at lower integration and maintenance cost, that strengthens the case for the smaller change.
 
 Performance is secondary to correctness, but repeated reads, conversions and preparation are relevant costs.
@@ -171,7 +173,7 @@ The intended steady state removes duplicate service-owned resolution and commit 
 Production adoption needs parity for the selected route, deployment qualification and explicit criteria for retiring superseded orchestration.
 A transition flag without an exit criterion is an ongoing maintenance liability.
 
-The community is asked to agree to evaluate this division of responsibilities against the criteria above: protection of the check-only dependency scenario, freedom from mandatory entity execution, and integration and maintenance cost.
+The community is asked to agree to evaluate this division of responsibilities against the criteria above: protection of the check-only dependency scenario, the work a backend with its own state model must do to participate (entity projection, Resolver participation, conversions) and the resulting coupling, and overall integration and maintenance cost.
 This is not a decision to adopt the architecture or approve implementation changes.
 The next step would be a focused contract sketch with before/after responsibility walkthroughs for an existing JDBC route and native NoSQL, for review before any implementation slices.
 This proposal does not select a first milestone, approve existing code or establish a production rollout schedule.
