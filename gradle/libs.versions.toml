@@ -122,7 +122,7 @@ scala212-lang-library = { module = "org.scala-lang:scala-library", version.ref =
 scala212-lang-reflect = { module = "org.scala-lang:scala-reflect", version.ref = "scala212" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 slf4j-jdk14 = { module = "org.slf4j:slf4j-jdk14", version.ref = "slf4j" }
-smallrye-common-annotation = { module = "io.smallrye.common:smallrye-common-annotation", version = "2.21.1" }
+smallrye-common-annotation = { module = "io.smallrye.common:smallrye-common-annotation", version = "2.22.1" }
 smallrye-config-core = { module = "io.smallrye.config:smallrye-config-core", version = "4.2.2" }
 smallrye-jandex = { module = "io.smallrye:jandex", version = "3.6.1" }
 swagger-annotations = { module = "io.swagger:swagger-annotations", version.ref = "swagger" }
