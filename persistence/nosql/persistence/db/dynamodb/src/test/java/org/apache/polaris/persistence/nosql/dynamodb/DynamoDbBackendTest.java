@@ -32,6 +32,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,9 +40,12 @@ import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResul
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.BatchGetItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.BatchGetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
+import software.amazon.awssdk.services.dynamodb.model.KeysAndAttributes;
 import software.amazon.awssdk.services.dynamodb.model.PutRequest;
 import software.amazon.awssdk.services.dynamodb.model.WriteRequest;
 
@@ -108,10 +112,58 @@ class DynamoDbBackendTest {
         .sleepBeforeBatchWriteRetry(anyInt());
   }
 
+  @Test
+  void batchGetItemWithRetryResendsUnprocessedKeys() {
+    var client = mock(DynamoDbClient.class);
+    var backend =
+        spy(new DynamoDbBackend(new DynamoDbBackendConfig(false, client, Optional.empty())));
+    doNothing().when(backend).sleepBeforeBatchGetRetry(anyInt());
+
+    var requestItems = singletonMap("objs", sampleKeys("k1"));
+    var unprocessed = singletonMap("objs", sampleKeys("k1"));
+
+    when(client.batchGetItem(any(BatchGetItemRequest.class)))
+        .thenReturn(BatchGetItemResponse.builder().unprocessedKeys(unprocessed).build())
+        .thenReturn(BatchGetItemResponse.builder().unprocessedKeys(Map.of()).build());
+
+    backend.batchGetItemWithRetry(requestItems, new HashMap<>());
+
+    verify(client, times(2)).batchGetItem(any(BatchGetItemRequest.class));
+    verify(backend).sleepBeforeBatchGetRetry(0);
+  }
+
+  @Test
+  void batchGetItemWithRetryThrowsAfterMaxAttempts() {
+    var client = mock(DynamoDbClient.class);
+    var backend =
+        spy(new DynamoDbBackend(new DynamoDbBackendConfig(false, client, Optional.empty())));
+    doNothing().when(backend).sleepBeforeBatchGetRetry(anyInt());
+
+    var requestItems = singletonMap("objs", sampleKeys("k1"));
+    var unprocessed = singletonMap("objs", sampleKeys("k1"));
+    when(client.batchGetItem(any(BatchGetItemRequest.class)))
+        .thenReturn(BatchGetItemResponse.builder().unprocessedKeys(unprocessed).build());
+
+    assertThatThrownBy(() -> backend.batchGetItemWithRetry(requestItems, new HashMap<>()))
+        .isInstanceOf(UnknownOperationResultException.class)
+        .hasMessageContaining("unprocessed keys");
+
+    verify(client, times(DynamoDbBackend.MAX_BATCH_GET_ATTEMPTS))
+        .batchGetItem(any(BatchGetItemRequest.class));
+    verify(backend, times(DynamoDbBackend.MAX_BATCH_GET_ATTEMPTS - 1))
+        .sleepBeforeBatchGetRetry(anyInt());
+  }
+
   private static WriteRequest sampleWriteRequest(String key) {
     return WriteRequest.builder()
         .putRequest(
             PutRequest.builder().item(Map.of("k", AttributeValue.builder().s(key).build())).build())
+        .build();
+  }
+
+  private static KeysAndAttributes sampleKeys(String key) {
+    return KeysAndAttributes.builder()
+        .keys(List.of(Map.of("k", AttributeValue.builder().s(key).build())))
         .build();
   }
 }
