@@ -1161,7 +1161,7 @@ class OptionTree:
                         Argument(
                             Arguments.POLICY_DESCRIPTION,
                             str,
-                            "An optional description for the policy",
+                            "An optional description for the policy. If not given, the current description is kept",
                         ),
                     ],
                     input_name=Arguments.POLICY,
