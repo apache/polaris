@@ -25,12 +25,14 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import org.apache.iceberg.CatalogProperties;
@@ -130,7 +132,7 @@ public class PolarisRESTCatalogTest {
   }
 
   @Test
-  public void testInitializeWithInvalidPageSize() {
+  public void testInitializeWithInvalidPageSize() throws IOException {
     ConfigResponse configResponse =
         ConfigResponse.builder()
             .withDefaults(ImmutableMap.of())
@@ -150,6 +152,9 @@ public class PolarisRESTCatalogTest {
     assertThatThrownBy(() -> catalog.initialize("test", properties))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("must be a positive integer");
+
+    // once by the init client's try-with-resources, once by the cleanup of the catalog client
+    verify(mockClient, times(2)).close();
   }
 
   @Test

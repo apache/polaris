@@ -95,36 +95,45 @@ public class PolarisRESTCatalog implements PolarisCatalog, Closeable {
     this.closeables = new CloseableGroup();
     this.closeables.setSuppressCloseFailure(true);
 
-    AuthManager authManager = AuthManagers.loadAuthManager(name, props);
-    this.closeables.addCloseable(authManager);
+    try {
+      AuthManager authManager = AuthManagers.loadAuthManager(name, props);
+      this.closeables.addCloseable(authManager);
 
-    ConfigResponse config;
-    try (RESTClient initClient = clientBuilder.apply(props);
-        AuthSession initSession = authManager.initSession(initClient, props)) {
-      config = fetchConfig(initClient.withAuthSession(initSession), props);
-    } catch (IOException e) {
-      throw new UncheckedIOException("Failed to close HTTP client", e);
-    }
+      ConfigResponse config;
+      try (RESTClient initClient = clientBuilder.apply(props);
+          AuthSession initSession = authManager.initSession(initClient, props)) {
+        config = fetchConfig(initClient.withAuthSession(initSession), props);
+      } catch (IOException e) {
+        throw new UncheckedIOException("Failed to close HTTP client", e);
+      }
 
-    // call getConfig to get the server configurations
-    Map<String, String> mergedProps = config.merge(props);
-    if (config.endpoints().isEmpty()) {
-      this.endpoints = DEFAULT_ENDPOINTS;
-    } else {
-      this.endpoints = ImmutableSet.copyOf(config.endpoints());
-    }
+      // call getConfig to get the server configurations
+      Map<String, String> mergedProps = config.merge(props);
+      if (config.endpoints().isEmpty()) {
+        this.endpoints = DEFAULT_ENDPOINTS;
+      } else {
+        this.endpoints = ImmutableSet.copyOf(config.endpoints());
+      }
 
-    this.pathGenerator = PolarisResourcePaths.forCatalogProperties(mergedProps);
-    this.restClient = clientBuilder.apply(mergedProps);
-    this.closeables.addCloseable(this.restClient);
+      this.pathGenerator = PolarisResourcePaths.forCatalogProperties(mergedProps);
+      this.restClient = clientBuilder.apply(mergedProps);
+      this.closeables.addCloseable(this.restClient);
 
-    this.catalogAuth = authManager.catalogSession(restClient, mergedProps);
-    this.closeables.addCloseable(this.catalogAuth);
+      this.catalogAuth = authManager.catalogSession(restClient, mergedProps);
+      this.closeables.addCloseable(this.catalogAuth);
 
-    this.pageSize = PropertyUtil.propertyAsNullableInt(mergedProps, REST_PAGE_SIZE);
-    if (pageSize != null) {
-      Preconditions.checkArgument(
-          pageSize > 0, "Invalid value for %s, must be a positive integer", REST_PAGE_SIZE);
+      this.pageSize = PropertyUtil.propertyAsNullableInt(mergedProps, REST_PAGE_SIZE);
+      if (pageSize != null) {
+        Preconditions.checkArgument(
+            pageSize > 0, "Invalid value for %s, must be a positive integer", REST_PAGE_SIZE);
+      }
+    } catch (RuntimeException e) {
+      try {
+        closeables.close();
+      } catch (IOException closeFailure) {
+        e.addSuppressed(closeFailure);
+      }
+      throw e;
     }
   }
 
