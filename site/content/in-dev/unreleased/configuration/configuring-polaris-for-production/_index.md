@@ -154,7 +154,8 @@ QUARKUS_DATASOURCE_JDBC_URL=<jdbc-url-of-postgres>
 ```
 
 
-The relational JDBC metastore is a Quarkus-managed datasource and only supports Postgres and H2 as of now.
+The relational JDBC metastore is a Quarkus-managed datasource and supports PostgreSQL and CockroachDB
+for production use. H2 is available for tests only.
 Please refer to the documentation here:
 [Configure data sources in Quarkus](https://quarkus.io/guides/datasource)
 
