@@ -467,10 +467,8 @@ public class ServiceProducers {
     if (selected.isResolvable()) {
       return selected.get();
     }
-    // No reporter matched the configured type. Reporter implementations live in the
-    // polaris-extensions-metrics-reports(-jdbc) modules; a downstream build may legitimately omit
-    // them. Don't warn at startup (it would be a false alarm for such builds); instead return a
-    // reporter that fails loudly only if metrics are actually reported.
+    // No reporter matched the configured type (for example type=persisting without the jdbc
+    // extension). Don't warn at startup; fail loudly only if metrics are actually reported.
     return envelope -> {
       LOGGER.error(
           "No IcebergMetricsReporter is configured for type '{}'; cannot report Iceberg metrics."

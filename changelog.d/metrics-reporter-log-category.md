@@ -1,11 +1,14 @@
 ### Breaking changes
 
-- Default Iceberg metrics reporter is `no-op` (`polaris.iceberg-metrics.reporting.type=no-op`).
-  The logging reporter identifier is `log`; `default` still selects it.
+- Servers that only raised a metrics logger category and never set
+  `polaris.iceberg-metrics.reporting.type` no longer log Iceberg metrics
+  reports. Set `polaris.iceberg-metrics.reporting.type=log` (or `default`)
+  to keep logging.
 
-### Fixes
+### Upgrade notes
 
-- The logging reporter logs under `org.apache.polaris.service.metrics.LoggingMetricsReporter`.
-  Since 1.7.0 the default configuration still turned off
-  `org.apache.polaris.service.reporting`. To print reports, set
-  `polaris.iceberg-metrics.reporting.type=log` (or `default`) and that logger to `INFO`.
+- The default Iceberg metrics reporter is `no-op`
+  (`polaris.iceberg-metrics.reporting.type=no-op`). Unchanged installs that
+  never set `type` still discard reports. The logging reporter identifier
+  is `log`; `default` remains an alias for `log`. `type=log` logs reports
+  at INFO; no extra `quarkus.log.category` setting is required.

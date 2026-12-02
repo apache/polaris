@@ -30,10 +30,7 @@ import org.slf4j.LoggerFactory;
  * {@link IcebergMetricsReporter} that logs metrics to the configured logger.
  *
  * <p>Selected when {@code polaris.iceberg-metrics.reporting.type} is {@code log}. {@code default}
- * is kept as an alias for {@code log}. The configuration default is {@code no-op}.
- *
- * <p>Logging is disabled unless the logger level for {@code
- * org.apache.polaris.service.metrics.LoggingMetricsReporter} is set to {@code INFO}.
+ * is kept as an alias for {@code log}.
  *
  * @see IcebergMetricsReporter
  */
