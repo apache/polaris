@@ -49,9 +49,6 @@ public interface PolarisSecretsManager {
    * @param callCtx call context
    * @param clientId principal client id
    * @param principalId id of the principal
-   * @param reset if true, the current main secret is not kept as the secondary secret, and a
-   *     principal that is not marked as requiring a credential rotation becomes marked. Polaris
-   *     itself always passes false.
    * @param oldSecretHash main secret hash for the principal
    * @return the secrets associated to that principal and the id of the principal
    */
@@ -59,7 +56,6 @@ public interface PolarisSecretsManager {
       @NonNull PolarisCallContext callCtx,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
       @NonNull String oldSecretHash);
 
   /**

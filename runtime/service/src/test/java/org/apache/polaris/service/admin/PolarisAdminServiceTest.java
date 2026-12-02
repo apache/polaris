@@ -1406,8 +1406,7 @@ public class PolarisAdminServiceTest {
     when(metaStoreManager.loadPrincipalSecrets(any(), eq("test_client")))
         .thenReturn(new PrincipalSecretsResult(currentSecrets));
 
-    when(metaStoreManager.rotatePrincipalSecrets(
-            any(), eq("test_client"), eq(100L), eq(false), any()))
+    when(metaStoreManager.rotatePrincipalSecrets(any(), eq("test_client"), eq(100L), any()))
         .thenReturn(
             new PrincipalSecretsResult(
                 BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED,

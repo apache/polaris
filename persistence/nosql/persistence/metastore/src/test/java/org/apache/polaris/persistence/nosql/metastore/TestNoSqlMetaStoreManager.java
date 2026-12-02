@@ -239,7 +239,6 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
             callContext,
             secrets.getPrincipalClientId(),
             first.getPrincipal().getId(),
-            false,
             secrets.getMainSecretHash());
 
     assertThat(rotated.isSuccess()).isTrue();
