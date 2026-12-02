@@ -64,6 +64,8 @@ checksum.
 - Each Spark client bundle JAR has its SBOM published to Maven Central next to the JAR, with
   classifier `bundle-sbom-cyclonedx` and extension `json`. The same document is in the release
   files as `polaris-spark-S_C-V-bundle.jar.cdx.json`.
+- `apache_polaris-V-py3-none-any.whl.cdx.json` in the `python-client/V` release directory describes
+  the Python client wheel. It is not uploaded to PyPI; the wheel on PyPI has the same SHA-256.
 
 `V` is the Polaris version, `S` the Spark version and `C` the Scala version.
 
@@ -98,6 +100,11 @@ actually included in the bundle, with their Maven coordinates. Because those JAR
 as separate files, the SHA-256 of each original JAR is recorded in the property
 `distribution:input:sha256`.
 
+The Python client wheel SBOM describes the wheel with its SHA-256 and the runtime dependencies that
+the wheel declares. The wheel does not contain those dependencies: the installer resolves them. The
+SBOM therefore lists them without a version, and records each declared requirement, such as
+`urllib3<3.0.0,>=1.25.3`, in the property `python:requires-dist`.
+
 ### Limitations
 
 - The SBOMs do not claim to be complete: the composition of each document is marked as `unknown`.
@@ -111,6 +118,14 @@ as separate files, the SHA-256 of each original JAR is recorded in the property
 - If Quarkus reports a SHA-256 that does not match the file shipped in the archive, the SBOM
   records the SHA-256 of the shipped file. The value reported by Quarkus is kept in the property
   `distribution:producer:hashes`.
+- The Python client wheel SBOM lists the dependencies of the wheel without a version, because the
+  wheel declares version ranges and does not contain the dependencies. Vulnerability scanners
+  handle components without a version differently: Trivy skips them, while Grype reports every
+  known advisory for these packages, including advisories for versions that the declared
+  requirement excludes. Check such findings against the requirement in the property
+  `python:requires-dist`. CycloneDX 1.7 can describe the accepted version range, but scanners do
+  not use it yet, and scanner releases from before mid-2026 reject CycloneDX 1.7 documents, so the
+  SBOM uses CycloneDX 1.6.
 - License information in the SBOMs is informational. Polaris license compliance is checked during
   the build and documented by the `LICENSE` and `NOTICE` files of each artifact.
 - Container images do not include SBOMs. The Polaris server and admin tool do not provide SBOMs at
