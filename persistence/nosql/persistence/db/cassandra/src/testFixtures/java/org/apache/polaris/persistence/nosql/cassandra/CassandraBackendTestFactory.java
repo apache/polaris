@@ -24,6 +24,7 @@ import static org.apache.polaris.persistence.nosql.cassandra.CassandraBackendCon
 
 import com.datastax.oss.driver.api.core.CqlSession;
 import com.datastax.oss.driver.api.core.metadata.Node;
+import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -87,6 +88,27 @@ public class CassandraBackendTestFactory implements BackendTestFactory {
     maybeCreateKeyspace(config.client());
 
     return factory.buildBackend(config);
+  }
+
+  /** The contact point for the Cassandra driver, in {@code host:port} form. */
+  public String contactPoint() {
+    return host + ":" + port;
+  }
+
+  public String localDatacenter() {
+    return localDc;
+  }
+
+  /** Creates the default keyspace, which Polaris itself does not create. */
+  public void createKeyspace() {
+    try (var session =
+        CqlSession.builder()
+            .addContactPoint(
+                new InetSocketAddress(container.getHost(), container.getMappedPort(CQL_PORT)))
+            .withLocalDatacenter(localDc)
+            .build()) {
+      maybeCreateKeyspace(session);
+    }
   }
 
   private void maybeCreateKeyspace(CqlSession session) {
