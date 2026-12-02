@@ -233,8 +233,8 @@ class SbomCoreTest {
           )
         }
     assertThat(SbomCore.bomToJson(results[0])).isEqualTo(SbomCore.bomToJson(results[1]))
-    assertThat(results[0].metadata.component.components.single().externalReferences)
-      .containsExactly(dependencyVcs)
+    assertThat(results[0].metadata.component.components).isNull()
+    assertThat(results[0].components.single().externalReferences).containsExactly(dependencyVcs)
   }
 
   @ParameterizedTest

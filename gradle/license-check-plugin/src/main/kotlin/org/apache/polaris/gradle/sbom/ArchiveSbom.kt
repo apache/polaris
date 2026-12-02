@@ -169,6 +169,7 @@ internal object ArchiveSbom {
             assemblies = listOf(BomReference(root.bomRef))
           },
         )
+      SbomCore.flattenComponents(this)
       SbomCore.readBom(SbomCore.bomToJson(this).reader())
       SbomCore.checkBomReferences(this)
     }
