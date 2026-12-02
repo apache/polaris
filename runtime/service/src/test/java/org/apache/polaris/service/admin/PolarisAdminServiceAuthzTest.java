@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
+import org.apache.polaris.core.admin.model.ResetPrincipalRequest;
 import org.apache.polaris.core.admin.model.UpdateCatalogRequest;
 import org.apache.polaris.core.admin.model.UpdateCatalogRoleRequest;
 import org.apache.polaris.core.admin.model.UpdatePrincipalRequest;
@@ -970,8 +971,11 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
   }
 
   /**
-   * A credential that carries no credentials version, for example a token issued before credentials
-   * versions were tracked, must not be able to rotate the principal's own credentials.
+   * A credential that carries no credentials version must not be able to rotate the principal's own
+   * credentials. This covers tokens issued before credentials versions were tracked, and
+   * credentials not issued by Polaris, such as tokens from an external identity provider with the
+   * internal credential mode, which the authenticator maps to an internal principal without a
+   * version.
    */
   @Test
   void testRotateOwnCredentialsWithoutCredentialsVersionIsForbidden() {
@@ -984,7 +988,7 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
 
     assertThatThrownBy(() -> newTestAdminService((String) null).rotateCredentials(PRINCIPAL_NAME))
         .isInstanceOf(ForbiddenException.class)
-        .hasMessageContaining("no credentials version");
+        .hasMessageContaining("not bound");
 
     String secretHashAfter =
         metaStoreManager
@@ -1017,7 +1021,7 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
             newTestAdminService(staleSecrets.getCredentialsVersion())
                 .rotateCredentials(PRINCIPAL_NAME))
         .isInstanceOf(ForbiddenException.class)
-        .hasMessageContaining("previous credentials");
+        .hasMessageContaining("not bound");
 
     String secretHashAfter =
         metaStoreManager
@@ -1025,5 +1029,31 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
             .getPrincipalSecrets()
             .getMainSecretHash();
     assertThat(secretHashAfter).isEqualTo(secretHashBefore);
+  }
+
+  /**
+   * Resetting credentials does not depend on the caller's credentials version: the root principal,
+   * authenticated here with a credential that carries none, can reset its own credentials.
+   */
+  @Test
+  void testResetOwnCredentialsIsNotAffectedByCredentialsVersion() {
+    PrincipalEntity rootPrincipal =
+        metaStoreManager.findRootPrincipal(polarisContext).orElseThrow();
+    String clientId = rootPrincipal.getClientId();
+    String secretHashBefore =
+        metaStoreManager
+            .loadPrincipalSecrets(polarisContext, clientId)
+            .getPrincipalSecrets()
+            .getMainSecretHash();
+
+    newRootAdminService()
+        .resetCredentials(rootPrincipal.getName(), new ResetPrincipalRequest(null, null));
+
+    String secretHashAfter =
+        metaStoreManager
+            .loadPrincipalSecrets(polarisContext, clientId)
+            .getPrincipalSecrets()
+            .getMainSecretHash();
+    assertThat(secretHashAfter).isNotEqualTo(secretHashBefore);
   }
 }

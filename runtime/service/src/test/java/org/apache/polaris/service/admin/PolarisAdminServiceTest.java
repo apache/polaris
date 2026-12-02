@@ -61,8 +61,10 @@ import org.apache.polaris.core.auth.AuthorizationDecision;
 import org.apache.polaris.core.auth.AuthorizationRequest;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
 import org.apache.polaris.core.auth.PolarisPrincipal;
+import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
 import org.apache.polaris.core.collection.AttributeMap;
+import org.apache.polaris.core.collection.ImmutableAttributeMap;
 import org.apache.polaris.core.config.BehaviorChangeConfiguration;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
@@ -109,6 +111,8 @@ import org.apache.polaris.service.storage.S3CredentialVendingMechanisms;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -1415,5 +1419,65 @@ public class PolarisAdminServiceTest {
 
     assertThatThrownBy(() -> adminService.rotateCredentials(principalName))
         .isInstanceOf(CommitConflictException.class);
+  }
+
+  /**
+   * The credentials version check only applies when a principal rotates its own credentials: a
+   * caller authorized to rotate the credentials of another principal can do so regardless of its
+   * own credentials version.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void testRotateOtherPrincipalCredentialsIgnoresCallerCredentialsVersion(
+      boolean withStaleCredentialsVersion) {
+    String principalName = "test_principal";
+    PrincipalEntity principalEntity =
+        new PrincipalEntity.Builder()
+            .setName(principalName)
+            .setId(100L)
+            .setClientId("test_client")
+            .build();
+
+    PolarisResolvedPathWrapper wrapper = mock(PolarisResolvedPathWrapper.class);
+    when(wrapper.getRawLeafEntity()).thenReturn(principalEntity);
+    ResolvedPolarisEntity resolvedLeaf = mock(ResolvedPolarisEntity.class);
+    when(resolvedLeaf.getEntity()).thenReturn(principalEntity);
+    when(wrapper.getResolvedLeafEntity()).thenReturn(resolvedLeaf);
+    when(resolutionManifest.getResolvedTopLevelEntity(
+            eq(principalName), eq(PolarisEntityType.PRINCIPAL)))
+        .thenReturn(wrapper);
+
+    PolarisPrincipalSecrets currentSecrets =
+        new PolarisPrincipalSecrets(100L, "test_client", "main_secret");
+    when(metaStoreManager.loadPrincipalSecrets(any(), eq("test_client")))
+        .thenReturn(new PrincipalSecretsResult(currentSecrets));
+    PolarisPrincipalSecrets newSecrets =
+        new PolarisPrincipalSecrets(100L, "test_client", "new_secret");
+    when(metaStoreManager.rotatePrincipalSecrets(
+            any(), eq("test_client"), eq(100L), eq(false), any()))
+        .thenReturn(new PrincipalSecretsResult(newSecrets));
+    when(metaStoreManager.findPrincipalById(any(), eq(100L)))
+        .thenReturn(Optional.of(principalEntity));
+
+    // The caller is another principal, with a stale or missing credentials version.
+    ImmutableAttributeMap.Builder attributes = ImmutableAttributeMap.builder();
+    if (withStaleCredentialsVersion) {
+      attributes.put(PolarisPrincipalAttributes.CREDENTIALS_VERSION_ATTRIBUTE_KEY, "stale");
+    }
+    PolarisAdminService service =
+        new PolarisAdminService(
+            callContext,
+            resolutionManifestFactory,
+            metaStoreManager,
+            userSecretsManager,
+            identityProvider,
+            PolarisPrincipal.of("test", attributes.build(), Set.of()),
+            authorizer,
+            reservedProperties,
+            new S3CredentialVendingMechanisms(Map.of("STS", stsMechanism)),
+            new CatalogConfigValidators(List.of(new SigV4CatalogValidator(realmConfig))));
+
+    assertThat(service.rotateCredentials(principalName).getCredentials().getClientSecret())
+        .isEqualTo("new_secret");
   }
 }

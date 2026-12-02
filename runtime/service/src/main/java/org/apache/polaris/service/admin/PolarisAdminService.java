@@ -1371,12 +1371,15 @@ public class PolarisAdminService {
   }
 
   /**
-   * Rejects a principal rotating its own credentials with a credential issued under principal
-   * secrets that are no longer current, for example a token obtained before its credentials were
-   * reset. Rotation issues a new client secret, so, as with token exchange, a credential from a
-   * previous credentials version must not be able to obtain one. Credentials that carry no
-   * credentials version, such as tokens issued before credentials versions were tracked, are
-   * rejected too. External principals never reach this check, since they are not self entities.
+   * Rejects a principal rotating its own credentials with a credential that is not bound to its
+   * current secrets. Rotation issues a new client secret, so, as with token exchange, only a
+   * credential issued with the principal's current secrets may obtain one.
+   *
+   * <p>This rejects tokens obtained before the principal's credentials were reset, and credentials
+   * that carry no credentials version: tokens issued before credentials versions were tracked, and
+   * credentials not issued by Polaris, such as tokens from an external identity provider with the
+   * internal credential mode, or from a custom token broker. External principals never reach this
+   * check, since they are not self entities.
    */
   private void checkCallerCredentialsVersion(
       PolarisPrincipalSecrets currentSecrets, String principalName) {
@@ -1388,8 +1391,9 @@ public class PolarisAdminService {
             .orElse(false);
     if (!current) {
       throw new ForbiddenException(
-          "Principal '%s' cannot rotate its own credentials with a token issued for"
-              + " previous credentials or carrying no credentials version",
+          "Principal '%s' cannot rotate its own credentials: the credential is not bound to the"
+              + " principal's current secrets. Use a token obtained with the principal's current"
+              + " client credentials, or ask an administrator to reset them.",
           principalName);
     }
   }

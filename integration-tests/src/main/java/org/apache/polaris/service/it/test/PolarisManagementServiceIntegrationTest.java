@@ -1084,7 +1084,7 @@ public class PolarisManagementServiceIntegrationTest {
     try (Response response =
         managementApi
             .request("v1/principals/{p}/rotate", Map.of("p", principal.getName()))
-            .post(Entity.json(""))) {
+            .post(Entity.json(Map.of()))) {
       assertThat(response).returns(FORBIDDEN.getStatusCode(), Response::getStatus);
     }
 
@@ -1149,7 +1149,7 @@ public class PolarisManagementServiceIntegrationTest {
         client
             .managementApi(tokenBeforeReset)
             .request("v1/principals/{p}/rotate", Map.of("p", principalName))
-            .post(Entity.json(""))) {
+            .post(Entity.json(Map.of()))) {
       assertThat(response).returns(FORBIDDEN.getStatusCode(), Response::getStatus);
     }
 
