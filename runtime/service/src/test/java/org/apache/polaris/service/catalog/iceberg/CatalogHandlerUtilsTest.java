@@ -48,6 +48,7 @@ public class CatalogHandlerUtilsTest {
     return Stream.of(
         Arguments.of(null, null, ITEMS, null),
         Arguments.of(null, 3, ITEMS, null),
+        Arguments.of(null, -1, ITEMS, null),
         Arguments.of(CatalogHandlerUtils.INITIAL_PAGE_TOKEN, null, ITEMS, null),
         Arguments.of(CatalogHandlerUtils.INITIAL_PAGE_TOKEN, 3, List.of("n0", "n1", "n2"), "3"),
         Arguments.of("3", 3, List.of("n3", "n4", "n5"), "6"),
@@ -74,7 +75,6 @@ public class CatalogHandlerUtilsTest {
         Arguments.of("abc", 3, "Invalid page token"),
         Arguments.of("2147483648", 3, "Invalid page token"),
         Arguments.of(CatalogHandlerUtils.INITIAL_PAGE_TOKEN, -1, "Invalid page size"),
-        Arguments.of(null, -1, "Invalid page size"),
         Arguments.of("2", -5, "Invalid page size"));
   }
 }

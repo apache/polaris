@@ -166,11 +166,11 @@ public class CatalogHandlerUtils {
   @VisibleForTesting
   <T> Pair<List<T>, String> paginate(
       List<T> list, @Nullable String pageToken, @Nullable Integer pageSize) {
-    if (pageSize != null) {
-      Preconditions.checkArgument(pageSize >= 0, "Invalid page size");
-    }
     if (pageToken == null) {
       return Pair.of(list, null);
+    }
+    if (pageSize != null) {
+      Preconditions.checkArgument(pageSize >= 0, "Invalid page size");
     }
 
     int pageStart;

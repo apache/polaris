@@ -1,3 +1,3 @@
 ### Fixes
 
-- Validated `pageToken` and `pageSize` in `CatalogHandlerUtils.paginate` for federated catalog list endpoints, avoiding integer overflow, negative-index 500s, and `pageSize=0` endless pagination loops.
+- Federated catalog list endpoints now return 400 for invalid `pageToken` or `pageSize` instead of a 500 or an endless page loop.
