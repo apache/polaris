@@ -40,21 +40,6 @@ abstract class InternalPolarisToken implements PolarisCredential {
 
   private static final Splitter SCOPE_SPLITTER = Splitter.on(' ').omitEmptyStrings().trimResults();
 
-  static InternalPolarisToken of(
-      String principalName,
-      Long principalId,
-      String clientId,
-      String scope,
-      @Nullable String credentialsVersion) {
-    return ImmutableInternalPolarisToken.builder()
-        .principalName(principalName)
-        .principalId(principalId)
-        .clientId(clientId)
-        .scope(scope)
-        .credentialsVersion(credentialsVersion)
-        .build();
-  }
-
   @Override
   public final boolean isExternal() {
     return false;
@@ -78,6 +63,13 @@ abstract class InternalPolarisToken implements PolarisCredential {
   abstract String getClientId();
 
   abstract String getScope();
+
+  /**
+   * The token's {@code polaris-realm} claim, already checked against the realm of the broker that
+   * verified the token, or null for tokens issued before that claim was introduced.
+   */
+  @Nullable
+  abstract String getRealm();
 
   /**
    * The token's {@code polaris-cv} claim, or null for tokens issued before that claim was
