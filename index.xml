@@ -6191,7 +6191,19 @@ Global Options:
  --insecure Disable TLS certificate verification (not recommended)
  --debug Enable debug mode
  --page-size PAGE_SIZE Upper bound on the number of entries returned per API request where pagination is supported. Requires the server-side LIST_PAGINATION_ENABLED feature flag. If not set, fetches all results in a single API request.
-&lt;/code&gt;&lt;/pre&gt;&lt;p&gt;&lt;code&gt;COMMAND&lt;/code&gt; must be one of the following:&lt;/p&gt;</description></item><item><title>Release Verification Guide</title><link>https://polaris.apache.org/community/release-guides/release-verification-guide/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/release-guides/release-verification-guide/</guid><description>&lt;p&gt;&lt;strong&gt;Audience&lt;/strong&gt;: Committers and interested contributors.&lt;/p&gt;
+&lt;/code&gt;&lt;/pre&gt;&lt;p&gt;&lt;code&gt;COMMAND&lt;/code&gt; must be one of the following:&lt;/p&gt;</description></item><item><title>NoSQL Cassandra</title><link>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-cassandra/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-cassandra/</guid><description>&lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
+ 📝 Note&lt;/p&gt;
+ The Cassandra backend is currently in &lt;strong&gt;beta&lt;/strong&gt;.
+&lt;/div&gt;
+
+&lt;p&gt;The Cassandra backend stores Polaris metadata in Apache Cassandra and uses the Apache Cassandra
+Java driver directly. Polaris configures the driver from its normal configuration sources, as
+described below. The driver&amp;rsquo;s own configuration files, such as the &lt;code&gt;application.conf&lt;/code&gt; that
+standalone Java-driver applications commonly use, are not loaded, so settings placed there have
+no effect.&lt;/p&gt;
+&lt;h2 id="basic-configuration" id="basic-configuration"&gt;Basic configuration&lt;a class="heading-anchor" href="#basic-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Configure the NoSQL backend and its Java-driver contact points and local data center:&lt;/p&gt;</description></item><item><title>Release Verification Guide</title><link>https://polaris.apache.org/community/release-guides/release-verification-guide/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/release-guides/release-verification-guide/</guid><description>&lt;p&gt;&lt;strong&gt;Audience&lt;/strong&gt;: Committers and interested contributors.&lt;/p&gt;
 &lt;p&gt;This guide walks you through the process of &lt;strong&gt;verifying&lt;/strong&gt; a staged Apache Polaris release candidate.&lt;/p&gt;
 &lt;p&gt;Please keep the &lt;a href="https://www.apache.org/legal/release-policy.html#owned-controlled-hardware"&gt;ASF Release Policy&lt;/a&gt;,
 especially the section on &amp;ldquo;Owned and Controlled Hardware,&amp;rdquo; in mind:

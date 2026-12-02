@@ -33,7 +33,19 @@ please refer to the &lt;a href="https://quarkus.io/guides/config-reference"&gt;Q
 &lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;quarkus.mongodb.connection-string&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;mongodb://&amp;lt;username&amp;gt;:&amp;lt;password&amp;gt;@&amp;lt;host&amp;gt;:&amp;lt;port&amp;gt;&lt;/span&gt;
 &lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;h2 id="mongodb-atlas-configuration" id="mongodb-atlas-configuration"&gt;MongoDB Atlas Configuration&lt;a class="heading-anchor" href="#mongodb-atlas-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
-&lt;p&gt;For MongoDB Atlas deployments, use the &lt;code&gt;mongodb+srv://&lt;/code&gt; connection string format:&lt;/p&gt;</description></item><item><title>NoSQL DynamoDB</title><link>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-dynamodb/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-dynamodb/</guid><description>&lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
+&lt;p&gt;For MongoDB Atlas deployments, use the &lt;code&gt;mongodb+srv://&lt;/code&gt; connection string format:&lt;/p&gt;</description></item><item><title>NoSQL Cassandra</title><link>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-cassandra/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-cassandra/</guid><description>&lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
+ 📝 Note&lt;/p&gt;
+ The Cassandra backend is currently in &lt;strong&gt;beta&lt;/strong&gt;.
+&lt;/div&gt;
+
+&lt;p&gt;The Cassandra backend stores Polaris metadata in Apache Cassandra and uses the Apache Cassandra
+Java driver directly. Polaris configures the driver from its normal configuration sources, as
+described below. The driver&amp;rsquo;s own configuration files, such as the &lt;code&gt;application.conf&lt;/code&gt; that
+standalone Java-driver applications commonly use, are not loaded, so settings placed there have
+no effect.&lt;/p&gt;
+&lt;h2 id="basic-configuration" id="basic-configuration"&gt;Basic configuration&lt;a class="heading-anchor" href="#basic-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Configure the NoSQL backend and its Java-driver contact points and local data center:&lt;/p&gt;</description></item><item><title>NoSQL DynamoDB</title><link>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-dynamodb/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-dynamodb/</guid><description>&lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
  📝 Note&lt;/p&gt;
  The DynamoDB backend is experimental.
 &lt;/div&gt;
