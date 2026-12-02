@@ -148,11 +148,28 @@ public class StorageLocationTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
+        "s3:/",
+        "s3://",
+        "s3:///",
         "s3://bucket",
         "s3://bucket/",
+        "gs:/",
+        "gs://",
+        "gs:///",
+        "gs://bucket",
         "gs://bucket/",
+        "abfss:/",
+        "abfss://",
+        "abfss:///",
         "abfss://container@account.dfs.core.windows.net",
         "abfss://container@account.dfs.core.windows.net/",
+        "wasbs:/",
+        "wasbs://",
+        "wasbs:///",
+        "wasbs://container@account.blob.core.windows.net",
+        "wasbs://container@account.blob.core.windows.net/",
+        "file:/",
+        "file://",
         "file:///",
         "no-scheme/a/b",
       })
