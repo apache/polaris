@@ -21,6 +21,8 @@ package org.apache.polaris.test.floci.az;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.azure.core.http.HttpHeaderName;
+import com.azure.core.http.policy.HttpPipelinePolicy;
 import com.azure.storage.common.StorageSharedKeyCredential;
 import com.azure.storage.file.datalake.DataLakeServiceClient;
 import com.azure.storage.file.datalake.DataLakeServiceClientBuilder;
@@ -121,6 +123,36 @@ public class FlociAzureContainer extends GenericContainer<FlociAzureContainer>
     return new DataLakeServiceClientBuilder()
         .endpoint(endpoint())
         .credential(credential())
+        .buildClient();
+  }
+
+  @Override
+  public String dfsEndpoint() {
+    return String.format("http://%s:%d", accountFq, getMappedPort(DEFAULT_PORT));
+  }
+
+  @Override
+  public HttpPipelinePolicy emulatorRoutingPolicy() {
+    var emulatorHost = getHost();
+    return (context, next) -> {
+      var request = context.getHttpRequest();
+      var url = request.getUrl();
+      if (url.getHost().endsWith(".core.windows.net")) {
+        request.setHeader(HttpHeaderName.HOST, url.getHost() + ":" + url.getPort());
+        // Build the URL from the raw (already encoded) parts, do not re-encode those.
+        request.setUrl(
+            url.getProtocol() + "://" + emulatorHost + ":" + url.getPort() + url.getFile());
+      }
+      return next.process();
+    };
+  }
+
+  @Override
+  public DataLakeServiceClient dfsServiceClient() {
+    return new DataLakeServiceClientBuilder()
+        .endpoint(dfsEndpoint())
+        .credential(credential())
+        .addPolicy(emulatorRoutingPolicy())
         .buildClient();
   }
 
