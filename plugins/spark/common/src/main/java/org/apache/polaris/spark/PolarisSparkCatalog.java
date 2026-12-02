@@ -18,6 +18,8 @@
  */
 package org.apache.polaris.spark;
 
+import java.io.Closeable;
+import java.io.IOException;
 import java.util.Map;
 import org.apache.arrow.util.VisibleForTesting;
 import org.apache.iceberg.catalog.Namespace;
@@ -47,7 +49,7 @@ import org.slf4j.LoggerFactory;
  * interacts with is generic table APIs, and all table operations performed in this class are
  * expected to be for non-iceberg tables.
  */
-public class PolarisSparkCatalog implements TableCatalog {
+public class PolarisSparkCatalog implements TableCatalog, Closeable {
   private static final Logger LOGGER = LoggerFactory.getLogger(PolarisSparkCatalog.class);
 
   private PolarisCatalog polarisCatalog = null;
@@ -191,6 +193,13 @@ public class PolarisSparkCatalog implements TableCatalog {
           .toArray(Identifier[]::new);
     } catch (UnsupportedOperationException ex) {
       return new Identifier[0];
+    }
+  }
+
+  @Override
+  public void close() throws IOException {
+    if (polarisCatalog instanceof Closeable closeable) {
+      closeable.close();
     }
   }
 }

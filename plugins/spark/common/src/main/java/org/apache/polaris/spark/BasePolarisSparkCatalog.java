@@ -20,6 +20,8 @@ package org.apache.polaris.spark;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.Maps;
+import java.io.Closeable;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -61,7 +63,7 @@ import org.slf4j.LoggerFactory;
  * SparkCatalog implementation that is able to interact with both Iceberg SparkCatalog and Polaris.
  */
 public abstract class BasePolarisSparkCatalog
-    implements StagingTableCatalog, TableCatalog, SupportsNamespaces, FunctionCatalog {
+    implements StagingTableCatalog, TableCatalog, SupportsNamespaces, FunctionCatalog, Closeable {
 
   private static final Logger LOG = LoggerFactory.getLogger(BasePolarisSparkCatalog.class);
   private static final int MAX_POLARIS_REGISTRATION_RETRIES = 3;
@@ -126,9 +128,50 @@ public abstract class BasePolarisSparkCatalog
 
     // initialize the polaris spark catalog
     PolarisRESTCatalog restCatalog = new PolarisRESTCatalog();
-    restCatalog.initialize(name, options);
-    this.polarisSparkCatalog = new PolarisSparkCatalog(restCatalog, createCatalogUtils());
-    this.polarisSparkCatalog.initialize(name, resolvedOptions);
+    try {
+      restCatalog.initialize(name, options);
+      this.polarisSparkCatalog = new PolarisSparkCatalog(restCatalog, createCatalogUtils());
+      this.polarisSparkCatalog.initialize(name, resolvedOptions);
+    } catch (RuntimeException e) {
+      try {
+        closeAll(restCatalog, this.icebergsSparkCatalog);
+      } catch (IOException closeFailure) {
+        e.addSuppressed(closeFailure);
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Closes the underlying Polaris catalog resources (such as {@link PolarisRESTCatalog}) and the
+   * Iceberg Spark catalog if it implements {@link Closeable}. Spark's {@code CatalogPlugin}
+   * interface does not define a close lifecycle hook yet (tracked in apache/iceberg#14590), so
+   * embedders and tests should invoke {@link #close()} explicitly when discarding a catalog
+   * instance.
+   */
+  @Override
+  public void close() throws IOException {
+    closeAll(this.polarisSparkCatalog, this.icebergsSparkCatalog);
+  }
+
+  private static void closeAll(Object... candidates) throws IOException {
+    IOException failure = null;
+    for (Object candidate : candidates) {
+      if (candidate instanceof Closeable closeable) {
+        try {
+          closeable.close();
+        } catch (IOException e) {
+          if (failure == null) {
+            failure = e;
+          } else {
+            failure.addSuppressed(e);
+          }
+        }
+      }
+    }
+    if (failure != null) {
+      throw failure;
+    }
   }
 
   @Override
