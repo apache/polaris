@@ -26,8 +26,8 @@ The Relational JDBC metastore relies on a Quarkus-managed datasource. For more i
 the [Quarkus datasource documentation] and [Quarkus configuration reference].
 
 {{< alert important >}}
-The JDBC metastore supports PostgreSQL and CockroachDB databases. H2 is also available, but only for
-tests; Polaris reports it as not production ready.
+The JDBC metastore supports PostgreSQL and CockroachDB databases. H2 is also available, but is
+intended for tests only.
 {{< /alert >}}
 
 ## Configuration
@@ -101,7 +101,7 @@ polaris.persistence.relational.jdbc.max-duration-in-ms=10000
 polaris.persistence.relational.jdbc.initial-delay-in-ms=200
 
 # Explicitly set the database type instead of inferring it from JDBC metadata.
-# Supported values: postgresql, cockroachdb, h2 (h2 is for tests only)
+# Supported values: postgresql, cockroachdb
 polaris.persistence.relational.jdbc.database-type=postgresql
 ```
 
