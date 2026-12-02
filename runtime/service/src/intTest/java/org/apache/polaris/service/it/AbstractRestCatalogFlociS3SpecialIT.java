@@ -69,7 +69,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 
 abstract class AbstractRestCatalogFlociS3SpecialIT {
   protected static final String BUCKET_URI_PREFIX = "/floci-s3-test";
-  protected static final String TEST_REGION = "us-east-1";
+  protected static final String TEST_REGION = "us-west-2";
 
   protected static final Schema SCHEMA =
       new Schema(
