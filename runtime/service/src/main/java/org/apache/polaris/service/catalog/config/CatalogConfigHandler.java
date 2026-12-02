@@ -106,7 +106,7 @@ public class CatalogConfigHandler {
     // When false, the endpoint is not authorization-gated so upgrades do not 403 bootstrap.
     // When true, CATALOG_READ_CONFIG is required for the whole endpoint.
     // Catalog entity properties are not copied into Iceberg defaults. prefix and
-    // namespace-separator stay in overrides. Pagination stays on LIST_PAGINATION_* server flags.
+    // namespace-separator stay in overrides. This handler does not emit rest-page-size.
     boolean enforceAccessChecks =
         realmConfig.getConfig(FeatureConfiguration.ENFORCE_CATALOG_CONFIG_AUTHORIZATION);
     if (enforceAccessChecks) {
