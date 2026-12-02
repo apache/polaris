@@ -32,6 +32,7 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Nested
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -43,6 +44,8 @@ abstract class FinalizeDistributionSbom : DefaultTask() {
   @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val producer: RegularFileProperty
 
   @get:Nested abstract val subject: Property<SbomSubject>
+
+  @get:Input @get:Optional abstract val vexUrl: Property<String>
 
   @get:InputFile
   @get:PathSensitive(PathSensitivity.NONE)
@@ -85,6 +88,7 @@ abstract class FinalizeDistributionSbom : DefaultTask() {
         SbomCore.hash(subjectFile.get().asFile),
       )
 
+    vexUrl.orNull?.let { SbomCore.addVexReference(result, it) }
     SbomCore.writeBomFile(document.get().asFile, result)
   }
 }

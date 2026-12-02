@@ -57,6 +57,7 @@ class DistributionSbomTaskTest {
           org.apache.polaris.gradle.sbom.PackageKind.SHADED_JAR,
           providers.gradleProperty('subjectClassifier').getOrElse('')))
         document.set(layout.buildDirectory.file('document.json'))
+        vexUrl.set(providers.gradleProperty('vexUrl'))
       }
     """
           .trimIndent() + "\n",
@@ -129,6 +130,7 @@ class DistributionSbomTaskTest {
     assertThat(run().output)
       .contains("Configuration cache entry reused", ":finalizeDocument UP-TO-DATE")
     val first = output.readText()
+    assertThat(SbomCore.readBom(output).externalReferences).isNullOrEmpty()
     val producer = File(dir, "producer.json")
     producer.writeText(producer.readText().replace("2026-10-23T12:00:00Z", "2026-11-13T18:00:00Z"))
     assertThat(run().output).doesNotContain(":finalizeDocument UP-TO-DATE")
@@ -169,5 +171,17 @@ class DistributionSbomTaskTest {
       .isEqualTo("pkg:maven/another.group/another-bundle@3?classifier=tests&type=jar")
     assertThat(run(*overrides.toTypedArray()).output)
       .contains("Configuration cache entry reused", ":finalizeDocument UP-TO-DATE")
+    for (vexUrl in
+      listOf(
+        "https://assessments.invalid/polaris.vex.json",
+        "https://assessments.invalid/updated.vex.json",
+      )) {
+      overrides += "-PvexUrl=$vexUrl"
+      assertThat(run(*overrides.toTypedArray()).output)
+        .doesNotContain(":finalizeDocument UP-TO-DATE")
+      assertThat(SbomCore.readBom(output).externalReferences.single().url).isEqualTo(vexUrl)
+      assertThat(run(*overrides.toTypedArray()).output)
+        .contains("Configuration cache entry reused", ":finalizeDocument UP-TO-DATE")
+    }
   }
 }
