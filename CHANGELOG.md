@@ -56,6 +56,7 @@ see [changelog.d/README.md](changelog.d/README.md). Fragments are merged into th
   other way: external principals have no entity in the Polaris metastore, and such resolution now
   fails with an HTTP 500 error. Implementations should call `AuthorizationState.resolve()` and only 
   select the securables that are actually needed for authorization.
+- Removes `ALLOW_EXTERNAL_TABLE_LOCATION`. Use `ALLOW_EXTERNAL_METADATA_FILE_LOCATION` for external metadata file locations
 
 
 ### New Features

@@ -75,16 +75,6 @@ If set to true, Polaris allows metadata files to be located outside the table's 
 
 ---
 
-##### `polaris.features."ALLOW_EXTERNAL_TABLE_LOCATION"`
-
-Deprecated. Use ALLOW_EXTERNAL_METADATA_FILE_LOCATION instead. When enabled, this legacy compatibility flag relaxes metadata location checks; it does not control whether table locations may escape the structured namespace layout. Use ALLOW_UNSTRUCTURED_TABLE_LOCATION for that behavior.
-
-- **Type:** `Boolean`
-- **Default:** `false`
-- **Catalog Config:** `polaris.config.allow.external.table.location`
-
----
-
 ##### `polaris.features."ALLOW_FEDERATED_CATALOGS_CREDENTIAL_VENDING"`
 
 If set to true (default), allow credential vending for external catalogs. Note this requires ALLOW_EXTERNAL_CATALOG_CREDENTIAL_VENDING to be true first.
