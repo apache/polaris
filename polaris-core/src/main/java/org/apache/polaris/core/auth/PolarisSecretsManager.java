@@ -19,6 +19,7 @@
 package org.apache.polaris.core.auth;
 
 import org.apache.polaris.core.PolarisCallContext;
+import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.persistence.dao.entity.PrincipalSecretsResult;
 import org.jspecify.annotations.NonNull;
 
@@ -35,16 +36,24 @@ public interface PolarisSecretsManager {
       @NonNull PolarisCallContext callCtx, @NonNull String clientId);
 
   /**
-   * Rotate secrets
+   * Rotate the secrets of a principal: generate a new main secret, and keep the current main secret
+   * as the secondary secret, dropping the previous secondary secret. The client ID does not change.
+   *
+   * <p>If the principal is marked as requiring a credential rotation (see {@link
+   * PolarisEntityConstants#PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE}), the current main secret
+   * is not kept as the secondary secret, and the marker is cleared.
+   *
+   * <p>Not to be confused with {@link #resetPrincipalSecrets}, which replaces all the secrets of a
+   * principal.
    *
    * @param callCtx call context
    * @param clientId principal client id
    * @param principalId id of the principal
-   * @param reset true if the principal's secrets should be disabled and replaced with a one-time
-   *     password. if the principal's secret is already a one-time password, this flag is
-   *     automatically true
+   * @param reset if true, the current main secret is not kept as the secondary secret, and a
+   *     principal that is not marked as requiring a credential rotation becomes marked. Polaris
+   *     itself always passes false.
    * @param oldSecretHash main secret hash for the principal
-   * @return the secrets associated to that principal amd the id of the principal
+   * @return the secrets associated to that principal and the id of the principal
    */
   @NonNull PrincipalSecretsResult rotatePrincipalSecrets(
       @NonNull PolarisCallContext callCtx,
@@ -58,7 +67,12 @@ public interface PolarisSecretsManager {
    *
    * <p>This operation makes the specified secrets (either provided by the caller or newly
    * generated) the active credentials for the principal. It effectively overwrites any previous
-   * secrets and sets the provided values as the new client id/secret for the principal.
+   * secrets and sets the provided values as the new client id/secret for the principal. Unlike
+   * {@link #rotatePrincipalSecrets}, the previous secrets are not kept: they stop being valid,
+   * unless the caller provides one of them as the new secret.
+   *
+   * <p>Depending on the implementation, the existing secrets may have to be deleted first with
+   * {@link #deletePrincipalSecrets}.
    *
    * @param callCtx call context
    * @param principalId id of the principal

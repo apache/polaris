@@ -829,7 +829,10 @@ public class TransactionalMetaStoreManagerImpl extends BaseMetaStoreManager {
     ms.deletePrincipalSecrets(callCtx, clientId, principalId);
   }
 
-  /** See {@link #} */
+  /**
+   * Implements {@link #rotatePrincipalSecrets(PolarisCallContext, String, long, boolean, String)}
+   * in the current transaction.
+   */
   private @Nullable PolarisPrincipalSecrets rotatePrincipalSecrets(
       @NonNull PolarisCallContext callCtx,
       @NonNull TransactionalPersistence ms,
@@ -853,14 +856,14 @@ public class TransactionalMetaStoreManagerImpl extends BaseMetaStoreManager {
     PolarisBaseEntity.Builder principalBuilder = new PolarisBaseEntity.Builder(principal);
     Map<String, String> internalProps = principal.getInternalPropertiesAsMap();
 
-    boolean doReset =
+    boolean discardPreviousSecret =
         reset
             || internalProps.get(
                     PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE)
                 != null;
     PolarisPrincipalSecrets secrets =
         ms.rotatePrincipalSecretsInCurrentTxn(
-            callCtx, clientId, principalId, doReset, oldSecretHash);
+            callCtx, clientId, principalId, discardPreviousSecret, oldSecretHash);
 
     if (reset
         && !internalProps.containsKey(

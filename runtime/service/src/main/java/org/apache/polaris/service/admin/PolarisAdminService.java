@@ -103,6 +103,7 @@ import org.apache.polaris.core.entity.CatalogRoleEntity;
 import org.apache.polaris.core.entity.NamespaceEntity;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisEntity;
+import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
@@ -1316,13 +1317,13 @@ public class PolarisAdminService {
             newSecrets.getPrincipalClientId(), newSecrets.getMainSecret()));
   }
 
-  private @NonNull PrincipalWithCredentials rotateOrResetCredentialsHelper(
-      PolarisResolutionManifest resolutionManifest, String principalName, boolean shouldReset) {
+  private @NonNull PrincipalWithCredentials rotateCredentialsHelper(
+      PolarisResolutionManifest resolutionManifest, String principalName) {
     PrincipalEntity currentPrincipalEntity = getPrincipalByName(resolutionManifest, principalName);
 
     if (FederatedEntities.isFederated(currentPrincipalEntity)) {
       throw new ValidationException(
-          "Cannot rotate/reset credentials for a federated principal: %s", principalName);
+          "Cannot rotate credentials for a federated principal: %s", principalName);
     }
     PolarisPrincipalSecrets currentSecrets =
         metaStoreManager
@@ -1337,20 +1338,18 @@ public class PolarisAdminService {
             getCurrentPolarisContext(),
             currentPrincipalEntity.getClientId(),
             currentPrincipalEntity.getId(),
-            shouldReset,
+            false,
             currentSecrets.getMainSecretHash());
     if (rotateResult.getReturnStatus()
         == BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED) {
       throw new CommitConflictException(
-          "Failed to %s secrets for principal '%s' due to concurrent modification",
-          shouldReset ? "reset" : "rotate", principalName);
+          "Failed to rotate secrets for principal '%s' due to concurrent modification",
+          principalName);
     }
     PolarisPrincipalSecrets newSecrets = rotateResult.getPrincipalSecrets();
     if (newSecrets == null) {
       throw new IllegalStateException(
-          String.format(
-              "Failed to %s secrets for principal '%s'",
-              shouldReset ? "reset" : "rotate", principalName));
+          String.format("Failed to rotate secrets for principal '%s'", principalName));
     }
     Optional<PrincipalEntity> updatedPrincipalEntity =
         metaStoreManager.findPrincipalById(
@@ -1367,15 +1366,42 @@ public class PolarisAdminService {
             newSecrets.getPrincipalClientId(), newSecrets.getMainSecret()));
   }
 
+  /**
+   * Rotates the credentials of a principal: generates a new main client secret and keeps the
+   * previous main secret as the secondary secret, so that clients can switch over to the new
+   * secret. The client ID does not change.
+   *
+   * <p>If the principal is marked as requiring a credential rotation (see {@link
+   * PolarisEntityConstants#PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE}), the previous secret is
+   * dropped instead of being kept as the secondary secret, and the marker is cleared.
+   *
+   * <p>A principal may always rotate its own credentials. Rotating the credentials of another
+   * principal is authorized as {@link PolarisAuthorizableOperation#ROTATE_CREDENTIALS}; with the
+   * default authorizer, it requires the {@link PolarisPrivilege#PRINCIPAL_ROTATE_CREDENTIALS}
+   * privilege on the target principal.
+   *
+   * @see #resetCredentials(String, ResetPrincipalRequest)
+   */
   public @NonNull PrincipalWithCredentials rotateCredentials(String principalName) {
     PolarisAuthorizableOperation op = PolarisAuthorizableOperation.ROTATE_CREDENTIALS;
     PolarisResolutionManifest resolutionManifest =
         authorizeBasicTopLevelEntityOperationOrThrow(
             op, principalName, PolarisEntityType.PRINCIPAL);
 
-    return rotateOrResetCredentialsHelper(resolutionManifest, principalName, false);
+    return rotateCredentialsHelper(resolutionManifest, principalName);
   }
 
+  /**
+   * Resets the credentials of a principal: deletes all of its client secrets, and replaces them
+   * with new ones, either generated or provided in the request. The request may also provide a new
+   * client ID. Unlike {@link #rotateCredentials(String)}, the previous secrets are not kept: they
+   * stop being valid, unless the request provides one of them as the new secret.
+   *
+   * <p>Requires {@link FeatureConfiguration#ENABLE_CREDENTIAL_RESET} to be enabled. The operation
+   * is authorized as {@link PolarisAuthorizableOperation#RESET_CREDENTIALS}, including for a
+   * principal resetting its own credentials; the default authorizer only allows the root principal
+   * to perform it.
+   */
   public @NonNull PrincipalWithCredentials resetCredentials(
       String principalName, ResetPrincipalRequest resetPrincipalRequest) {
     FeatureConfiguration.enforceFeatureEnabledOrThrow(

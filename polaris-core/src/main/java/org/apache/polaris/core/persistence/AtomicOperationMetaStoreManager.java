@@ -810,7 +810,7 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
     PrincipalEntity principal = principalLookup.get();
     Map<String, String> internalProps = principal.getInternalPropertiesAsMap();
 
-    boolean doReset =
+    boolean discardPreviousSecret =
         reset
             || internalProps.get(
                     PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE)
@@ -819,7 +819,8 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
     try {
       secrets =
           ((IntegrationPersistence) ms)
-              .rotatePrincipalSecrets(callCtx, clientId, principalId, doReset, oldSecretHash);
+              .rotatePrincipalSecrets(
+                  callCtx, clientId, principalId, discardPreviousSecret, oldSecretHash);
     } catch (RetryOnConcurrencyException e) {
       return new PrincipalSecretsResult(
           BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED, e.getMessage());
