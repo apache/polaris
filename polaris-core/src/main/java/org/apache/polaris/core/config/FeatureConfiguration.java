@@ -89,8 +89,8 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "new access type exists in Ranger Admin; a Polaris upgrade does not update "
                   + "Ranger Admin. This flag is temporary. The default will not flip until "
                   + "client-facing catalog configuration is defined. A production-readiness warning "
-                  + "is emitted while the flag remains false only when using the internal Polaris "
-                  + "authorizer (`polaris.authorization.type=internal`).")
+                  + "is emitted while the flag remains false only when a realm uses the internal "
+                  + "Polaris authorizer (`polaris.authorization.authorizer.type=internal`).")
           .defaultValue(false)
           .buildFeatureConfiguration();
 
