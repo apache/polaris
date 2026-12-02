@@ -77,6 +77,10 @@ dependencies {
     exclude(group = "com.fasterxml.jackson.core", module = "jackson-annotations")
     exclude(group = "com.google.protobuf", module = "protobuf-java")
     exclude(group = "com.google.protobuf", module = "protobuf-java-util")
+    // The Quarkus platform manages kafka-clients 4.2.1, which would otherwise override the version
+    // in libs.versions.toml. Remove this once the Quarkus platform manages the same or a newer
+    // version.
+    exclude(group = "org.apache.kafka", module = "kafka-clients")
   }
   implementation("io.quarkus:quarkus-container-image-docker")
   implementation("io.quarkus:quarkus-cyclonedx")
