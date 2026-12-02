@@ -31,6 +31,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -447,6 +448,54 @@ class ManifestFileCleanupTaskHandlerTest {
     assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(manifestFile.path());
   }
 
+  @Test
+  public void testCleanupFilesWithBulkOperationsChunksLargeManifestAndDeletesManifestLast()
+      throws IOException {
+    BulkInMemoryFileIO fileIO = new BulkInMemoryFileIO();
+    TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
+    ManifestFileCleanupTaskHandler handler = newManifestFileCleanupTaskHandler(fileIO);
+
+    int totalFiles = ManifestFileCleanupTaskHandler.CONTENT_FILE_DELETE_BATCH_SIZE * 2 + 5;
+    List<String> dataFilePaths = new ArrayList<>(totalFiles);
+    for (int i = 0; i < totalFiles; i++) {
+      String path = TASK_LOCATION + "dataFile" + i + ".parquet";
+      fileIO.addFile(path, new byte[0]);
+      dataFilePaths.add(path);
+    }
+
+    ManifestFile manifestFile =
+        TaskTestUtils.manifestFile(
+            fileIO,
+            TASK_LOCATION + "manifest-large.avro",
+            100L,
+            dataFilePaths.toArray(String[]::new));
+
+    TaskEntity task = manifestCleanupTask(tableIdentifier, manifestFile);
+
+    handler.handleTask(task, polarisCallContext);
+
+    assertThat(fileIO.getBulkDeleteCalls())
+        .hasSize(3)
+        .satisfies(calls -> {
+          assertThat(calls.get(0))
+              .hasSize(ManifestFileCleanupTaskHandler.CONTENT_FILE_DELETE_BATCH_SIZE);
+          assertThat(calls.get(1))
+              .hasSize(ManifestFileCleanupTaskHandler.CONTENT_FILE_DELETE_BATCH_SIZE);
+          assertThat(calls.get(2)).hasSize(5);
+        });
+    assertThat(fileIO.getBulkDeleteCalls().stream().flatMap(List::stream))
+        .containsExactlyInAnyOrderElementsOf(dataFilePaths);
+    assertThat(fileIO.getDeleteEvents())
+        .containsExactly(
+            "bulk:" + ManifestFileCleanupTaskHandler.CONTENT_FILE_DELETE_BATCH_SIZE,
+            "bulk:" + ManifestFileCleanupTaskHandler.CONTENT_FILE_DELETE_BATCH_SIZE,
+            "bulk:5",
+            "single:" + manifestFile.path());
+
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(manifestFile.path());
+    assertThat(dataFilePaths).noneMatch(path -> TaskUtils.exists(path, fileIO));
+  }
+
   private TaskEntity manifestCleanupTask(TableIdentifier tableId, ManifestFile manifestFile) {
     return addTaskLocation(
         new TaskEntity.Builder()
@@ -459,6 +508,7 @@ class ManifestFileCleanupTaskHandlerTest {
 
   private static class BulkInMemoryFileIO extends InMemoryFileIO implements SupportsBulkOperations {
     private final List<List<String>> bulkDeleteCalls = new CopyOnWriteArrayList<>();
+    private final List<String> deleteEvents = new CopyOnWriteArrayList<>();
     private final AtomicInteger failureCount = new AtomicInteger(0);
     private int maxFailures = 0;
 
@@ -470,15 +520,26 @@ class ManifestFileCleanupTaskHandlerTest {
       return bulkDeleteCalls;
     }
 
+    public List<String> getDeleteEvents() {
+      return deleteEvents;
+    }
+
+    @Override
+    public void deleteFile(String location) {
+      deleteEvents.add("single:" + location);
+      super.deleteFile(location);
+    }
+
     @Override
     public void deleteFiles(Iterable<String> pathsToDelete) throws BulkDeletionFailureException {
       List<String> paths = StreamSupport.stream(pathsToDelete.spliterator(), false).toList();
       bulkDeleteCalls.add(paths);
+      deleteEvents.add("bulk:" + paths.size());
       if (failureCount.incrementAndGet() <= maxFailures) {
         throw new BulkDeletionFailureException(1);
       }
       for (String path : paths) {
-        deleteFile(path);
+        super.deleteFile(path);
       }
     }
 
