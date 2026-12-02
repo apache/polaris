@@ -600,7 +600,16 @@ public class DynamoDbBasePersistence implements BasePersistence {
                     .put(Put.builder().tableName(tableName).item(item).build())
                     .build())
             .toList();
-    client.transactWriteItems(b -> b.transactItems(items));
+    try {
+      client.transactWriteItems(b -> b.transactItems(items));
+    } catch (TransactionCanceledException e) {
+      if (!onlyConflicts(e)) {
+        throw e;
+      }
+      // The write is idempotent, so a concurrent conflict is safe to retry.
+      throw new RetryOnConcurrencyException(
+          e, "Write of a grant record conflicted with a concurrent write");
+    }
   }
 
   @Override
@@ -620,7 +629,16 @@ public class DynamoDbBasePersistence implements BasePersistence {
                     .delete(Delete.builder().tableName(tableName).key(keyItem).build())
                     .build())
             .toList();
-    client.transactWriteItems(b -> b.transactItems(items));
+    try {
+      client.transactWriteItems(b -> b.transactItems(items));
+    } catch (TransactionCanceledException e) {
+      if (!onlyConflicts(e)) {
+        throw e;
+      }
+      // The delete is idempotent, so a concurrent conflict is safe to retry.
+      throw new RetryOnConcurrencyException(
+          e, "Delete of a grant record conflicted with a concurrent write");
+    }
   }
 
   @Override
