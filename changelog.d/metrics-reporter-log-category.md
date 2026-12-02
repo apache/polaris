@@ -1,7 +1,11 @@
+### Breaking changes
+
+- Default Iceberg metrics reporter is `no-op` (`polaris.iceberg-metrics.reporting.type=no-op`).
+  The logging reporter identifier is `log`; `default` still selects it.
+
 ### Fixes
 
-- The default Iceberg metrics reporter no longer logs every scan and commit report at `INFO`. Since
-  1.7.0 the reporter logs under `org.apache.polaris.service.metrics.LoggingMetricsReporter`, while
-  the default configuration still turned off the old `org.apache.polaris.service.reporting`
-  category. To see the reports, set the `org.apache.polaris.service.metrics.LoggingMetricsReporter`
-  logger level to `INFO`.
+- The logging reporter logs under `org.apache.polaris.service.metrics.LoggingMetricsReporter`.
+  Since 1.7.0 the default configuration still turned off
+  `org.apache.polaris.service.reporting`. To print reports, set
+  `polaris.iceberg-metrics.reporting.type=log` (or `default`) and that logger to `INFO`.

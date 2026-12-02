@@ -27,20 +27,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Default implementation of {@link IcebergMetricsReporter} that logs metrics to the configured
- * logger.
+ * {@link IcebergMetricsReporter} that logs metrics to the configured logger.
  *
- * <p>This implementation is selected when {@code polaris.iceberg-metrics.reporting.type} is set to
- * {@code "default"} (the default value).
+ * <p>Selected when {@code polaris.iceberg-metrics.reporting.type} is {@code log}. {@code default}
+ * is kept as an alias for {@code log}. The configuration default is {@code no-op}.
  *
- * <p>By default, logging is disabled. To enable metrics logging, set the logger level for {@code
- * org.apache.polaris.service.metrics.LoggingMetricsReporter} to {@code INFO} in your logging
- * configuration.
+ * <p>Logging is disabled unless the logger level for {@code
+ * org.apache.polaris.service.metrics.LoggingMetricsReporter} is set to {@code INFO}.
  *
  * @see IcebergMetricsReporter
  */
 @ApplicationScoped
-@Identifier("default")
+@Identifier("log")
 public class LoggingMetricsReporter implements IcebergMetricsReporter {
   private static final Logger LOGGER = LoggerFactory.getLogger(LoggingMetricsReporter.class);
 

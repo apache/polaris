@@ -27,7 +27,7 @@ import org.jspecify.annotations.NonNull;
 /**
  * No-op implementation of {@link IcebergMetricsReporter} that silently discards all metrics.
  *
- * <p>Selected when {@code polaris.iceberg-metrics.reporting.type} is set to {@code "no-op"}.
+ * <p>Selected when {@code polaris.iceberg-metrics.reporting.type} is {@code "no-op"} (the default).
  */
 @ApplicationScoped
 @Identifier("no-op")
