@@ -104,6 +104,16 @@ Allow usage of FileIO implementations that are considered insecure. Enabling thi
 
 ---
 
+##### `polaris.features."ALLOW_NAMESPACE_CUSTOM_LOCATION"`
+
+If set to true, allow namespaces with completely arbitrary locations. This should not affect credential vending.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+- **Catalog Config:** `polaris.config.namespace-custom-location.enabled`
+
+---
+
 ##### `polaris.features."ALLOW_NAMESPACE_LOCATION_OVERLAP"`
 
 If set to true, allow one namespace's location to reside within another namespace's location. This is only enforced within a parent catalog or namespace.
@@ -384,6 +394,15 @@ If set to true, require that principals must rotate their credentials before bei
 
 ---
 
+##### `polaris.features."ENTITY_CACHE_SOFT_VALUES"`
+
+Whether or not to use soft values in the entity cache
+
+- **Type:** `Boolean`
+- **Default:** `false`
+
+---
+
 ##### `polaris.features."ENTITY_CACHE_WEIGHER_TARGET"`
 
 The maximum weight for the entity cache. Weights approximate the size in bytes of the cached entities and of their grant records, so the default corresponds to roughly 100 MiB of entity data. This is a heuristic: actual heap usage is higher than the configured weight, and fine-tuning requires experimentation in the specific deployment environment.
@@ -596,6 +615,15 @@ Test/dev-only. If true, bypass credential subscoping entirely: FileIO falls back
 
 ---
 
+##### `polaris.features."STORAGE_CONFIGURATION_MAX_LOCATIONS"`
+
+How many locations can be associated with a storage configuration, or -1 for unlimited locations
+
+- **Type:** `Integer`
+- **Default:** `-1`
+
+---
+
 ##### `polaris.features."STORAGE_CREDENTIAL_CACHE_DURATION_SECONDS"`
 
 How long to store storage credentials in the local cache. This should be less than STORAGE_CREDENTIAL_DURATION_SECONDS
@@ -657,5 +685,32 @@ Metadata batch size for tasks that clean up dropped tables' files.
 
 - **Type:** `Integer`
 - **Default:** `10`
+
+---
+
+##### `polaris.features."TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT"`
+
+If true, BasePolarisTableOperations should mark the metadata that is passed into `commit` as current, and reuse it to skip a trip to object storage to re-construct the committed metadata again.
+
+- **Type:** `Boolean`
+- **Default:** `true`
+
+---
+
+##### `polaris.features."VALIDATE_VIEW_LOCATION_OVERLAP"`
+
+If true, validate that view locations don't overlap when views are created
+
+- **Type:** `Boolean`
+- **Default:** `true`
+
+---
+
+##### `polaris.features."VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT"`
+
+If true, BasePolarisViewOperations should mark the metadata that is passed into `commit` as current, and reuse it to skip a trip to object storage to re-construct the committed metadata again.
+
+- **Type:** `Boolean`
+- **Default:** `true`
 
 ---

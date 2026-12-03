@@ -935,4 +935,59 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "*_LIST on the parent receive a 403.")
           .defaultValue(false)
           .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> VALIDATE_VIEW_LOCATION_OVERLAP =
+      PolarisConfiguration.<Boolean>builder()
+          .key("VALIDATE_VIEW_LOCATION_OVERLAP")
+          .description("If true, validate that view locations don't overlap when views are created")
+          .defaultValue(true)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Integer> STORAGE_CONFIGURATION_MAX_LOCATIONS =
+      PolarisConfiguration.<Integer>builder()
+          .key("STORAGE_CONFIGURATION_MAX_LOCATIONS")
+          .description(
+              "How many locations can be associated with a storage configuration, or -1 for"
+                  + " unlimited locations")
+          .defaultValue(-1)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> ENTITY_CACHE_SOFT_VALUES =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ENTITY_CACHE_SOFT_VALUES")
+          .description("Whether or not to use soft values in the entity cache")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean>
+      TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT =
+          PolarisConfiguration.<Boolean>builder()
+              .key("TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT")
+              .description(
+                  "If true, BasePolarisTableOperations should mark the metadata that is passed into"
+                      + " `commit` as current, and reuse it to skip a trip to object storage to re-construct"
+                      + " the committed metadata again.")
+              .defaultValue(true)
+              .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean>
+      VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT =
+          PolarisConfiguration.<Boolean>builder()
+              .key("VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT")
+              .description(
+                  "If true, BasePolarisViewOperations should mark the metadata that is passed into"
+                      + " `commit` as current, and reuse it to skip a trip to object storage to re-construct"
+                      + " the committed metadata again.")
+              .defaultValue(true)
+              .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> ALLOW_NAMESPACE_CUSTOM_LOCATION =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ALLOW_NAMESPACE_CUSTOM_LOCATION")
+          .catalogConfig("polaris.config.namespace-custom-location.enabled")
+          .description(
+              "If set to true, allow namespaces with completely arbitrary locations. This should not affect"
+                  + " credential vending.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
 }

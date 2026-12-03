@@ -405,7 +405,8 @@ class ProductionReadinessChecksTest {
   }
 
   private static FeaturesConfiguration featuresConfig(
-      Map<String, String> defaults, Map<String, RealmOverridable.RealmOverrides> realmOverrides) {
+      Map<String, String> defaults,
+      Map<String, FeaturesConfiguration.RealmOverrides> realmOverrides) {
     // CALLS_REAL_METHODS keeps the interface's default parseDefaults/parseRealmOverrides working.
     FeaturesConfiguration config =
         mock(FeaturesConfiguration.class, withSettings().defaultAnswer(CALLS_REAL_METHODS));
@@ -414,8 +415,9 @@ class ProductionReadinessChecksTest {
     return config;
   }
 
-  private static RealmOverridable.RealmOverrides overrides(Map<String, String> values) {
-    RealmOverridable.RealmOverrides realmOverrides = mock(RealmOverridable.RealmOverrides.class);
+  private static FeaturesConfiguration.RealmOverrides overrides(Map<String, String> values) {
+    FeaturesConfiguration.RealmOverrides realmOverrides =
+        mock(FeaturesConfiguration.RealmOverrides.class);
     when(realmOverrides.overrides()).thenReturn(values);
     return realmOverrides;
   }

@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import org.apache.polaris.core.config.BehaviorChangeConfiguration;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.PolarisConfiguration;
 import org.apache.polaris.core.config.PolarisConfigurationStore;
@@ -129,14 +128,14 @@ public class PolarisConfigurationStoreTest {
             .defaultValue(true)
             .buildFeatureConfiguration();
 
-    BehaviorChangeConfiguration<Boolean> behaviorChangeConfig =
+    FeatureConfiguration<Boolean> otherFeatureConfig =
         PolarisConfiguration.<Boolean>builder()
             .key("example2")
             .description("example")
             .defaultValue(true)
-            .buildBehaviorChangeConfiguration();
+            .buildFeatureConfiguration();
 
-    consumer.consumeConfiguration(behaviorChangeConfig, () -> 21, 22);
+    consumer.consumeConfiguration(otherFeatureConfig, () -> 21, 22);
 
     consumer.consumeConfiguration(featureConfig, () -> 42, 43);
   }

@@ -163,47 +163,25 @@ public class DocGenDoclet implements Doclet {
   }
 
   private void polarisConfigPages(PolarisConfigurationConfigs polarisConfigs) {
-    if (polarisConfigs.featureConfigs().isEmpty()
-        && polarisConfigs.behaviorChangeConfigs().isEmpty()) {
+    if (polarisConfigs.featureConfigs().isEmpty()) {
       return;
     }
 
-    if (!polarisConfigs.featureConfigs().isEmpty()) {
-      System.out.println("... generating polaris feature configurations page");
-      var page =
-          new PolarisConfigurationSectionPage(
-              "Feature configurations for Polaris. These are stable, user-facing settings.");
+    System.out.println("... generating polaris feature configurations page");
+    var page =
+        new PolarisConfigurationSectionPage(
+            "Feature configurations for Polaris. These are stable, user-facing settings.");
 
-      polarisConfigs.featureConfigs().stream()
-          .sorted(Comparator.comparing(PolarisConfigurationInfo::propertyName))
-          .forEach(page::addProperty);
+    polarisConfigs.featureConfigs().stream()
+        .sorted(Comparator.comparing(PolarisConfigurationInfo::propertyName))
+        .forEach(page::addProperty);
 
-      var file = outputDirectory.resolve("flags-polaris_features.md");
-      try (var pw =
-          new PrintWriter(Files.newBufferedWriter(file, UTF_8, CREATE, TRUNCATE_EXISTING))) {
-        page.writeTo(pw);
-      } catch (IOException e) {
-        throw new RuntimeException(e);
-      }
-    }
-
-    if (!polarisConfigs.behaviorChangeConfigs().isEmpty()) {
-      System.out.println("... generating polaris behavior change configurations page");
-      var page =
-          new PolarisConfigurationSectionPage(
-              "Internal behavior change configurations. These are unstable and may be removed.");
-
-      polarisConfigs.behaviorChangeConfigs().stream()
-          .sorted(Comparator.comparing(PolarisConfigurationInfo::propertyName))
-          .forEach(page::addProperty);
-
-      var file = outputDirectory.resolve("flags-polaris_behavior_changes.md");
-      try (var pw =
-          new PrintWriter(Files.newBufferedWriter(file, UTF_8, CREATE, TRUNCATE_EXISTING))) {
-        page.writeTo(pw);
-      } catch (IOException e) {
-        throw new RuntimeException(e);
-      }
+    var file = outputDirectory.resolve("flags-polaris_features.md");
+    try (var pw =
+        new PrintWriter(Files.newBufferedWriter(file, UTF_8, CREATE, TRUNCATE_EXISTING))) {
+      page.writeTo(pw);
+    } catch (IOException e) {
+      throw new RuntimeException(e);
     }
   }
 

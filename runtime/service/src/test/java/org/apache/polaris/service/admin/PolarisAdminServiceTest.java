@@ -65,7 +65,6 @@ import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
 import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
-import org.apache.polaris.core.config.BehaviorChangeConfiguration;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.connection.AuthenticationParametersDpo;
@@ -1172,7 +1171,7 @@ public class PolarisAdminServiceTest {
       SecretReference secretReference, AuthenticationParameters.AuthenticationTypeEnum authType) {
     when(realmConfig.getConfig(FeatureConfiguration.ALLOW_OVERLAPPING_CATALOG_URLS))
         .thenReturn(true);
-    when(realmConfig.getConfig(BehaviorChangeConfiguration.STORAGE_CONFIGURATION_MAX_LOCATIONS))
+    when(realmConfig.getConfig(FeatureConfiguration.STORAGE_CONFIGURATION_MAX_LOCATIONS))
         .thenReturn(-1);
     when(realmConfig.getConfig(FeatureConfiguration.ENABLE_CATALOG_FEDERATION)).thenReturn(true);
     when(realmConfig.getConfig(
