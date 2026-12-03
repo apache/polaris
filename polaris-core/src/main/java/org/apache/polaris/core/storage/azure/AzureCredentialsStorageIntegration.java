@@ -235,8 +235,9 @@ public class AzureCredentialsStorageIntegration
         .addKeyValue(StructuredLogKeys.CONTAINER, location.getContainer())
         .addKeyValue(StructuredLogKeys.FILE_PATH, filePath)
         .log("Subscope Azure SAS");
+    boolean hierarchical = Boolean.TRUE.equals(azureStorageConfig.isHierarchical());
     String sasToken;
-    if (location.getEndpoint().equalsIgnoreCase(AzureLocation.BLOB_ENDPOINT)) {
+    if (location.isBlob() && !hierarchical) {
       sasToken =
           getBlobUserDelegationSas(
               startTime,
@@ -246,9 +247,11 @@ public class AzureCredentialsStorageIntegration
               location.getContainer(),
               blobSasPermission,
               Mono.just(accessToken));
-    } else if (location.getEndpoint().equalsIgnoreCase(AzureLocation.ADLS_ENDPOINT)) {
+    } else if (location.isBlob() || location.isAdls()) {
+      // Directory-scoped SAS tokens are valid for both the BLOB and ADLS endpoints of a
+      // hierarchical namespace account.
       String path = null;
-      if (Boolean.TRUE.equals(azureStorageConfig.isHierarchical())) {
+      if (hierarchical) {
         Preconditions.checkArgument(
             locations.size() <= 1, "Allowed read locations must not have more that one entry");
         Preconditions.checkArgument(
