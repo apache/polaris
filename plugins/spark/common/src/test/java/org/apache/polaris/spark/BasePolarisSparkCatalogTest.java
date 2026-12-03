@@ -20,7 +20,6 @@ package org.apache.polaris.spark;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -161,7 +160,7 @@ public class BasePolarisSparkCatalogTest {
   }
 
   @Test
-  public void testCloseClosesAllAndSuppressesSecondaryFailure() {
+  public void testCloseClosesAllAndSuppressesFailure() {
     TestPolarisSparkCatalog catalog = new TestPolarisSparkCatalog();
     IOException polarisFailure = new IOException("polaris close failed");
     IOException icebergFailure = new IOException("iceberg close failed");
@@ -170,9 +169,7 @@ public class BasePolarisSparkCatalogTest {
 
     catalog.setCatalogs(icebergCatalog, new PolarisSparkCatalog(polarisCatalog, null));
 
-    assertThatThrownBy(catalog::close)
-        .isSameAs(polarisFailure)
-        .hasSuppressedException(icebergFailure);
+    assertThatCode(catalog::close).doesNotThrowAnyException();
     assertThat(polarisCatalog.closeCount()).isEqualTo(1);
     assertThat(icebergCatalog.closeCount()).isEqualTo(1);
   }
