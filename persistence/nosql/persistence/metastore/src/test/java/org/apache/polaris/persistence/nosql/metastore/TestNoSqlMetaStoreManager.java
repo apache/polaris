@@ -39,6 +39,7 @@ import io.smallrye.common.annotation.Identifier;
 import jakarta.inject.Inject;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -190,15 +191,165 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
   @Test
   public void rejectsPaginationTokenWhenReferencedSnapshotDoesNotExist() {
     var noSqlToken =
-        NoSqlPaginationToken.paginationToken(
-            objRef(CatalogsObj.TYPE, Long.MAX_VALUE), key("catalog"));
+        NoSqlPaginationToken.paginationToken(objRef(CatalogsObj.TYPE, Long.MAX_VALUE), 42L);
     var responsePage = Page.page(PageToken.fromLimit(1), List.of("catalog"), noSqlToken);
     var pageToken = PageToken.build(responsePage.encodedResponseToken(), null, -1, () -> true);
 
     assertThatIllegalArgumentException()
         .isThrownBy(() ->
             metaStore.listFullEntities(callContext, List.of(), CATALOG, NULL_SUBTYPE, pageToken))
-        .withMessage("Invalid or expired NoSQL pagination token");
+        .withMessage(NoSqlMetaStore.INVALID_PAGINATION_TOKEN);
+  }
+
+  @Test
+  public void rejectsPaginationTokenWhenReferencedEntityDoesNotExist() {
+    createPrincipalRoles("unknownEntityRoleA", "unknownEntityRoleB");
+    var firstPage =
+        metaStore.listFullEntities(
+            callContext,
+            List.of(),
+            PolarisEntityType.PRINCIPAL_ROLE,
+            NULL_SUBTYPE,
+            PageToken.fromLimit(1));
+    var containerObjRef =
+        PageToken.build(firstPage.encodedResponseToken(), null, -1, () -> true)
+            .valueAs(NoSqlPaginationToken.class)
+            .orElseThrow()
+            .containerObjRef();
+
+    // The snapshot exists, but no entity in it has this ID.
+    var noSqlToken = NoSqlPaginationToken.paginationToken(containerObjRef, -1L);
+    var responsePage = Page.page(PageToken.fromLimit(1), List.of(), noSqlToken);
+    var pageToken = PageToken.build(responsePage.encodedResponseToken(), null, -1, () -> true);
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() ->
+            metaStore.listFullEntities(
+                callContext, List.of(), PolarisEntityType.PRINCIPAL_ROLE, NULL_SUBTYPE, pageToken))
+        .withMessage(NoSqlMetaStore.INVALID_PAGINATION_TOKEN);
+  }
+
+  @Test
+  public void paginationResumesFromEntityId() {
+    createPrincipalRoles("paginationRoleA", "paginationRoleB");
+    assertPaginatesOneEntityPerPage(List.of(), PolarisEntityType.PRINCIPAL_ROLE, NULL_SUBTYPE);
+  }
+
+  /** Covers both catalog content listings: the catalog root and the children of a namespace. */
+  @Test
+  public void paginationResumesFromEntityIdInCatalogContent() {
+    var catalog =
+        metaStore
+            .createCatalog(
+                callContext,
+                new PolarisBaseEntity(
+                    PolarisEntityConstants.getNullId(),
+                    metaStore.generateNewEntityId(callContext).getId(),
+                    PolarisEntityType.CATALOG,
+                    PolarisEntitySubType.NULL_SUBTYPE,
+                    PolarisEntityConstants.getRootEntityId(),
+                    "paginationCatalog"),
+                List.of())
+            .getCatalog();
+    var namespaces = new HashMap<String, PolarisBaseEntity>();
+    for (var name : List.of("a", "b", "c")) {
+      namespaces.put(
+          name,
+          createEntity(
+                  List.of(catalog),
+                  PolarisEntityType.NAMESPACE,
+                  PolarisEntitySubType.NULL_SUBTYPE,
+                  name,
+                  Map.of())
+              .getEntity());
+    }
+    var nsB = namespaces.get("b");
+    // Tables before and after "b" in the index, plus a child namespace of "b" with its own table,
+    // so that resuming within "b" has to respect both the prefix and the direct-child level.
+    createTables(List.of(catalog, namespaces.get("a")), "x");
+    createTables(List.of(catalog, nsB), "t1", "t2", "t3");
+    createTables(List.of(catalog, namespaces.get("c")), "y");
+    var child =
+        createEntity(
+                List.of(catalog, nsB),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                "child",
+                Map.of())
+            .getEntity();
+    createTables(List.of(catalog, nsB, child), "deep");
+
+    assertPaginatesOneEntityPerPage(
+        List.of(catalog), PolarisEntityType.NAMESPACE, PolarisEntitySubType.ANY_SUBTYPE);
+    assertPaginatesOneEntityPerPage(
+        List.of(catalog, nsB), PolarisEntityType.TABLE_LIKE, PolarisEntitySubType.ANY_SUBTYPE);
+  }
+
+  /**
+   * Pages through a listing one entity at a time and checks that it returns the same entities, in
+   * the same order, as reading everything at once.
+   */
+  private void assertPaginatesOneEntityPerPage(
+      List<PolarisBaseEntity> catalogPath,
+      PolarisEntityType entityType,
+      PolarisEntitySubType entitySubType) {
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    var path = (List<PolarisEntityCore>) (List) catalogPath;
+    var expected =
+        metaStore
+            .listFullEntities(
+                callContext, path, entityType, entitySubType, PageToken.readEverything())
+            .items()
+            .stream()
+            .map(PolarisBaseEntity::getName)
+            .toList();
+    assertThat(expected).hasSizeGreaterThan(1);
+
+    var paged = new ArrayList<String>();
+    var pages = 0;
+    var request = PageToken.fromLimit(1);
+    while (true) {
+      var page = metaStore.listFullEntities(callContext, path, entityType, entitySubType, request);
+      pages++;
+      // Fail instead of looping forever if a page does not advance.
+      assertThat(pages).isLessThanOrEqualTo(expected.size());
+      page.items().forEach(entity -> paged.add(entity.getName()));
+      if (page.encodedResponseToken() == null) {
+        break;
+      }
+      request = PageToken.build(page.encodedResponseToken(), null, -1, () -> true);
+    }
+    assertThat(paged).containsExactlyElementsOf(expected);
+    // One entity per page, so every page but the last resumed from a token.
+    assertThat(pages).isEqualTo(expected.size());
+  }
+
+  private void createTables(List<PolarisBaseEntity> catalogPath, String... names) {
+    for (var name : names) {
+      assertThat(
+              createEntity(
+                      catalogPath,
+                      PolarisEntityType.TABLE_LIKE,
+                      PolarisEntitySubType.ICEBERG_TABLE,
+                      name,
+                      Map.of())
+                  .isSuccess())
+          .isTrue();
+    }
+  }
+
+  private void createPrincipalRoles(String... names) {
+    for (var name : names) {
+      var role =
+          new PolarisBaseEntity(
+              PolarisEntityConstants.getNullId(),
+              metaStore.generateNewEntityId(callContext).getId(),
+              PolarisEntityType.PRINCIPAL_ROLE,
+              PolarisEntitySubType.NULL_SUBTYPE,
+              PolarisEntityConstants.getRootEntityId(),
+              name);
+      assertThat(metaStore.createEntityIfNotExists(callContext, null, role).isSuccess()).isTrue();
+    }
   }
 
   @Test
