@@ -34,8 +34,7 @@ not contact Cloudflare to vend a credential. For details on R2 tokens and creden
 [Temporary credentials](https://developers.cloudflare.com/r2/api/s3/temporary-credentials/) in the
 Cloudflare R2 documentation.
 
-The Polaris server bundle includes the `polaris-extensions-storage-cloudflare-r2` module that
-provides local signing.
+R2 support is included in the Polaris server by default.
 
 {{< alert warning >}}
 Setting `stsUnavailable` to `true` turns off credential vending. The [S3-compatible
@@ -61,20 +60,32 @@ Configure the parent token only on the Polaris server. The catalog's storage con
 no secrets. R2 has no ambient credential chain, so Polaris cannot vend credentials for a catalog
 without a configured token.
 
-Set the default parent token:
+Set the default parent token through environment variables, so the secret stays out of
+configuration files. In Kubernetes, use the property names as the variable names and take the
+values from a `Secret` or an external secret store. Do not put the secret access key in the pod
+spec as plain text.
 
-```properties
-polaris.storage.cloudflare-r2.access-key=<access key ID>
-polaris.storage.cloudflare-r2.secret-key=<secret access key>
+```yaml
+env:
+- name: "polaris.storage.cloudflare-r2.access-key"
+  valueFrom:
+    secretKeyRef:
+      name: polaris-r2-parent-token
+      key: access-key
+- name: "polaris.storage.cloudflare-r2.secret-key"
+  valueFrom:
+    secretKeyRef:
+      name: polaris-r2-parent-token
+      key: secret-key
 ```
+
+From a shell or a script, use `POLARIS_STORAGE_CLOUDFLARE_R2_ACCESS_KEY` and
+`POLARIS_STORAGE_CLOUDFLARE_R2_SECRET_KEY`. See
+[Configuring Polaris]({{% relref "../configuring-polaris" %}}) for the two naming conventions.
 
 Set both properties for the default token. If you set only one, Polaris ignores the token and the
 production readiness checks report the missing property. Polaris reads tokens at startup. To change
 a token, update its properties and restart Polaris.
-
-The matching environment variables are `POLARIS_STORAGE_CLOUDFLARE_R2_ACCESS_KEY` and
-`POLARIS_STORAGE_CLOUDFLARE_R2_SECRET_KEY`. In Kubernetes, store the secret access key in a
-`Secret` or an external secret store. Do not put it in the pod spec as plain text.
 
 For the full list of `polaris.storage.cloudflare-r2` properties, see the
 [configuration reference]({{% relref "../configuration-reference#polarisstoragecloudflare-r2" %}}).
@@ -89,8 +100,20 @@ storage name.
 
 ```properties
 polaris.features."RESOLVE_CREDENTIALS_BY_STORAGE_NAME"=true
-polaris.storage.cloudflare-r2.team-a.access-key=<access key ID>
-polaris.storage.cloudflare-r2.team-a.secret-key=<secret access key>
+```
+
+```yaml
+env:
+- name: "polaris.storage.cloudflare-r2.team-a.access-key"
+  valueFrom:
+    secretKeyRef:
+      name: polaris-r2-team-a-token
+      key: access-key
+- name: "polaris.storage.cloudflare-r2.team-a.secret-key"
+  valueFrom:
+    secretKeyRef:
+      name: polaris-r2-team-a-token
+      key: secret-key
 ```
 
 Set `storageName` in the catalog's storage configuration as shown in
@@ -104,11 +127,10 @@ name without falling back to the default token.
 Set both `access-key` and `secret-key` for each named token. If you set only one, Polaris fails
 to start.
 
-Use environment variables only for storage names made up of lowercase letters and digits with no
-separators. For example, `POLARIS_STORAGE_CLOUDFLARE_R2_PROD_ACCESS_KEY` sets the access key for
-`prod`. Polaris silently ignores variables such as
-`POLARIS_STORAGE_CLOUDFLARE_R2_TEAM_A_ACCESS_KEY`. For other names, set the token in
-`application.properties` or as a `-D` system property.
+A variable named after the property works for any storage name. The uppercase form works only for
+storage names made up of lowercase letters and digits with no separators. For example,
+`POLARIS_STORAGE_CLOUDFLARE_R2_PROD_ACCESS_KEY` sets the access key for `prod`, but Polaris
+silently ignores `POLARIS_STORAGE_CLOUDFLARE_R2_TEAM_A_ACCESS_KEY`.
 
 Quote any storage name that contains a dot, as in
 `polaris.storage.cloudflare-r2."prod.eu".access-key`. Without the quotes, Polaris fails to start.
