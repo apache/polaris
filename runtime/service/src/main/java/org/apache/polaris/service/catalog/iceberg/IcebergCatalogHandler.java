@@ -1547,7 +1547,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     // against the evolving metadata, so conflicts are detected correctly.
     // See also the TODO in TransactionWorkspaceMetaStoreManager for a more general (but more
     // complex) alternative that would intercept at the MetaStoreManager layer.
-    List<TableMetadata> tableMetadataObjs = new ArrayList<>();
+    Map<TableIdentifier, TableMetadata> tableMetadataByIdentifier = new LinkedHashMap<>();
     Map<TableIdentifier, FileIO> tableFileIOs = new HashMap<>();
     boolean persistenceAttempted = false;
     try {
@@ -1598,7 +1598,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
           tableFileIOs.put(tableIdentifier, tableOps.io());
         }
 
-        tableMetadataObjs.add(currentMetadata);
+        tableMetadataByIdentifier.put(tableIdentifier, currentMetadata);
       });
 
       List<EntityWithPath> pendingUpdates = transactionMetaStoreManager.getPendingUpdates();
@@ -1632,7 +1632,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       cleanup.deleteRemovedMetadataFiles();
     }
 
-    eventAttributeMap().put(EventAttributes.TABLE_METADATAS, tableMetadataObjs);
+    eventAttributeMap().put(EventAttributes.TABLE_METADATAS, tableMetadataByIdentifier);
   }
 
   /**
