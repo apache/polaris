@@ -313,19 +313,6 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .defaultValue(true)
           .buildFeatureConfiguration();
 
-  public static final FeatureConfiguration<Boolean> VALIDATE_AWS_ENDPOINT_URIS =
-      PolarisConfiguration.<Boolean>builder()
-          .key("VALIDATE_AWS_ENDPOINT_URIS")
-          .description(
-              "If set to true (default), Polaris validates the endpoint, endpointInternal and stsEndpoint "
-                  + "of AWS storage configurations, and the stsEndpoint of SigV4 connection configurations, "
-                  + "on catalog create and update. Each must be an absolute http or https URI with a host. "
-                  + "Plain http endpoints log a warning on every validation.\n"
-                  + "If set to false, these URI checks are skipped. Use this to keep updating existing catalogs "
-                  + "whose endpoints do not pass the checks.")
-          .defaultValue(true)
-          .buildFeatureConfiguration();
-
   public static final FeatureConfiguration<Boolean> ALLOW_TABLE_LOCATION_OVERLAP =
       PolarisConfiguration.<Boolean>builder()
           .key("ALLOW_TABLE_LOCATION_OVERLAP")

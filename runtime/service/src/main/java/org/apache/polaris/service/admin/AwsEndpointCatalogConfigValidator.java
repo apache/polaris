@@ -26,6 +26,7 @@ import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.ExternalCatalog;
 import org.apache.polaris.core.admin.model.SigV4AuthenticationParameters;
+import org.apache.polaris.core.catalog.CatalogConfigValidator;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.slf4j.Logger;
@@ -79,10 +80,6 @@ public class AwsEndpointCatalogConfigValidator implements CatalogConfigValidator
         throw new IllegalArgumentException(
             "This catalog disables STS, which the realm configuration does not allow.");
       }
-    }
-
-    if (!realmConfig.getConfig(FeatureConfiguration.VALIDATE_AWS_ENDPOINT_URIS)) {
-      return;
     }
 
     String catalogName = catalog.getName();

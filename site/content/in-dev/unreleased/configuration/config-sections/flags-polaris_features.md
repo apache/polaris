@@ -714,12 +714,3 @@ If true, BasePolarisViewOperations should mark the metadata that is passed into 
 - **Default:** `true`
 
 ---
-
-##### `polaris.features."VALIDATE_AWS_ENDPOINT_URIS"`
-
-If set to true (default), Polaris validates the endpoint, endpointInternal and stsEndpoint of AWS storage configurations, and the stsEndpoint of SigV4 connection configurations, on catalog create and update. Each must be an absolute http or https URI with a host. Plain http endpoints log a warning on every validation. If set to false, these URI checks are skipped. Use this to keep updating existing catalogs whose endpoints do not pass the checks.
-
-- **Type:** `Boolean`
-- **Default:** `true`
-
----

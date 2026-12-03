@@ -58,7 +58,7 @@ class AwsEndpointCatalogConfigValidatorTest {
         "https://sts.example.com/#fragment"
       })
   void validSigV4StsEndpointPasses(String stsEndpoint) {
-    AwsEndpointCatalogConfigValidator validator = validator(true, true);
+    AwsEndpointCatalogConfigValidator validator = validator(true);
 
     assertThatCode(() -> validator.validate(sigV4Catalog(stsEndpoint))).doesNotThrowAnyException();
   }
@@ -66,7 +66,7 @@ class AwsEndpointCatalogConfigValidatorTest {
   @ParameterizedTest
   @MethodSource("invalidStorageEndpoints")
   void invalidAwsStorageEndpointRejected(String fieldName, AwsStorageConfigInfo storage) {
-    AwsEndpointCatalogConfigValidator validator = validator(true, true);
+    AwsEndpointCatalogConfigValidator validator = validator(true);
 
     assertThatThrownBy(() -> validator.validate(awsCatalog(storage)))
         .isInstanceOf(IllegalArgumentException.class)
@@ -83,7 +83,7 @@ class AwsEndpointCatalogConfigValidatorTest {
         "not a uri"
       })
   void invalidSigV4StsEndpointRejected(String stsEndpoint) {
-    AwsEndpointCatalogConfigValidator validator = validator(true, true);
+    AwsEndpointCatalogConfigValidator validator = validator(true);
 
     assertThatThrownBy(() -> validator.validate(sigV4Catalog(stsEndpoint)))
         .isInstanceOf(IllegalArgumentException.class)
@@ -93,7 +93,7 @@ class AwsEndpointCatalogConfigValidatorTest {
   @ParameterizedTest
   @MethodSource("storageWithS3Endpoint")
   void s3EndpointsRejectedOnEveryValidationWhenS3EndpointsDisabled(AwsStorageConfigInfo storage) {
-    AwsEndpointCatalogConfigValidator validator = validator(false, true);
+    AwsEndpointCatalogConfigValidator validator = validator(false);
 
     assertThatThrownBy(() -> validator.validate(awsCatalog(storage)))
         .isInstanceOf(IllegalArgumentException.class)
@@ -104,7 +104,7 @@ class AwsEndpointCatalogConfigValidatorTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void stsDisabledRejectedWhenS3EndpointsDisabled(boolean stsUnavailable) {
-    AwsEndpointCatalogConfigValidator validator = validator(false, true);
+    AwsEndpointCatalogConfigValidator validator = validator(false);
     AwsStorageConfigInfo storage =
         AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
             .setRoleArn("arn:aws:iam::123456789012:role/polaris-test")
@@ -119,7 +119,7 @@ class AwsEndpointCatalogConfigValidatorTest {
 
   @Test
   void awsStorageWithoutEndpointsPassesWhenS3EndpointsDisabled() {
-    AwsEndpointCatalogConfigValidator validator = validator(false, true);
+    AwsEndpointCatalogConfigValidator validator = validator(false);
 
     assertThatCode(() -> validator.validate(awsCatalog(awsStorage(null, null, null))))
         .doesNotThrowAnyException();
@@ -127,7 +127,7 @@ class AwsEndpointCatalogConfigValidatorTest {
 
   @Test
   void validAwsStorageEndpointsPass() {
-    AwsEndpointCatalogConfigValidator validator = validator(true, true);
+    AwsEndpointCatalogConfigValidator validator = validator(true);
 
     assertThatCode(() ->
             validator.validate(
@@ -141,7 +141,7 @@ class AwsEndpointCatalogConfigValidatorTest {
 
   @Test
   void sigV4StsEndpointRejectedWhenS3EndpointsDisabled() {
-    AwsEndpointCatalogConfigValidator validator = validator(false, true);
+    AwsEndpointCatalogConfigValidator validator = validator(false);
 
     assertThatThrownBy(() -> validator.validate(sigV4Catalog(S3_ENDPOINT)))
         .isInstanceOf(IllegalArgumentException.class)
@@ -152,36 +152,14 @@ class AwsEndpointCatalogConfigValidatorTest {
 
   @Test
   void sigV4WithoutStsEndpointPassesWhenS3EndpointsDisabled() {
-    AwsEndpointCatalogConfigValidator validator = validator(false, true);
+    AwsEndpointCatalogConfigValidator validator = validator(false);
 
     assertThatCode(() -> validator.validate(sigV4Catalog(null))).doesNotThrowAnyException();
   }
 
   @Test
-  void uriChecksAreSkippedWhenValidateAwsEndpointUrisDisabled() {
-    AwsEndpointCatalogConfigValidator validator = validator(true, false);
-
-    assertThatCode(() ->
-            validator.validate(
-                awsCatalog(awsStorage("ftp://s3.example.com", "not a uri", "file:///tmp"))))
-        .doesNotThrowAnyException();
-    assertThatCode(() -> validator.validate(sigV4Catalog("not a uri"))).doesNotThrowAnyException();
-  }
-
-  @Test
-  void s3EndpointsFlagStillRejectsSigV4StsEndpointWhenUriChecksDisabled() {
-    AwsEndpointCatalogConfigValidator validator = validator(false, false);
-
-    assertThatThrownBy(() -> validator.validate(sigV4Catalog(S3_ENDPOINT)))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage(
-            "This catalog sets a custom SigV4 STS endpoint, "
-                + "which the realm configuration does not allow.");
-  }
-
-  @Test
   void internalCatalogWithoutEndpointsPasses() {
-    AwsEndpointCatalogConfigValidator validator = validator(true, true);
+    AwsEndpointCatalogConfigValidator validator = validator(true);
 
     assertThatCode(() -> validator.validate(awsCatalog(awsStorage(null, null, null))))
         .doesNotThrowAnyException();
@@ -189,7 +167,7 @@ class AwsEndpointCatalogConfigValidatorTest {
 
   @Test
   void nonAwsStorageIsNotEndpointValidated() {
-    AwsEndpointCatalogConfigValidator validator = validator(true, true);
+    AwsEndpointCatalogConfigValidator validator = validator(true);
     FileStorageConfigInfo fileStorage =
         FileStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.FILE)
             .setAllowedLocations(List.of("file://tmp"))
@@ -229,16 +207,10 @@ class AwsEndpointCatalogConfigValidatorTest {
                 Arguments.of("storageConfigInfo.stsEndpoint", awsStorage(null, null, value))));
   }
 
-  private static AwsEndpointCatalogConfigValidator validator(
-      boolean allowS3Endpoints, boolean validateUris) {
+  private static AwsEndpointCatalogConfigValidator validator(boolean allowS3Endpoints) {
     RealmConfig realmConfig =
         TestServices.builder()
-            .config(
-                Map.of(
-                    FeatureConfiguration.ALLOW_SETTING_S3_ENDPOINTS.key(),
-                    allowS3Endpoints,
-                    FeatureConfiguration.VALIDATE_AWS_ENDPOINT_URIS.key(),
-                    validateUris))
+            .config(Map.of(FeatureConfiguration.ALLOW_SETTING_S3_ENDPOINTS.key(), allowS3Endpoints))
             .build()
             .realmConfig();
     return new AwsEndpointCatalogConfigValidator(realmConfig);

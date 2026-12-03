@@ -264,7 +264,7 @@ public class ManagementServiceTest {
 
   @Test
   public void testPropertiesOnlyUpdateRejectedWhenS3EndpointsDisallowed() {
-    Map<String, Object> config = mutableRealmConfig(true, true);
+    Map<String, Object> config = mutableRealmConfig(true);
     TestServices testServices = TestServices.builder().config(config).build();
     String catalogName = "endpoint-catalog";
     createS3Catalog(
@@ -280,29 +280,8 @@ public class ManagementServiceTest {
   }
 
   @Test
-  public void testPropertiesOnlyUpdateChecksStoredEndpointUrisWhenValidationEnabled() {
-    Map<String, Object> config = mutableRealmConfig(true, false);
-    TestServices testServices = TestServices.builder().config(config).build();
-    String catalogName = "legacy-endpoint-catalog";
-    createS3Catalog(
-        testServices, catalogName, s3StorageConfig().setEndpoint("ftp://s3.example.com").build());
-
-    config.put("VALIDATE_AWS_ENDPOINT_URIS", true);
-    UpdateCatalogRequest updateRequest =
-        new UpdateCatalogRequest(currentEntityVersion(testServices, catalogName), Map.of(), null);
-    assertThatThrownBy(() -> updateCatalog(testServices, catalogName, updateRequest))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("storageConfigInfo.endpoint must be an absolute http or https URI.");
-
-    config.put("VALIDATE_AWS_ENDPOINT_URIS", false);
-    try (Response response = updateCatalog(testServices, catalogName, updateRequest)) {
-      assertThat(response).returns(Response.Status.OK.getStatusCode(), Response::getStatus);
-    }
-  }
-
-  @Test
   public void testPropertiesOnlyUpdateRejectedWhenStsDisabledAndS3EndpointsDisallowed() {
-    Map<String, Object> config = mutableRealmConfig(true, true);
+    Map<String, Object> config = mutableRealmConfig(true);
     TestServices testServices = TestServices.builder().config(config).build();
     String catalogName = "sts-disabled-catalog";
     createS3Catalog(testServices, catalogName, s3StorageConfig().setStsUnavailable(true).build());
@@ -317,7 +296,7 @@ public class ManagementServiceTest {
 
   @Test
   public void testPropertiesOnlyUpdateAllowedWhenS3EndpointsDisallowedAndCatalogHasNone() {
-    Map<String, Object> config = mutableRealmConfig(true, true);
+    Map<String, Object> config = mutableRealmConfig(true);
     TestServices testServices = TestServices.builder().config(config).build();
     String catalogName = "plain-catalog";
     createS3Catalog(testServices, catalogName, s3StorageConfig().build());
@@ -341,12 +320,10 @@ public class ManagementServiceTest {
             testServices.securityContext());
   }
 
-  private static Map<String, Object> mutableRealmConfig(
-      boolean allowS3Endpoints, boolean validateUris) {
+  private static Map<String, Object> mutableRealmConfig(boolean allowS3Endpoints) {
     Map<String, Object> config = new HashMap<>();
     config.put("SUPPORTED_CATALOG_STORAGE_TYPES", List.of("S3", "GCS", "AZURE"));
     config.put("ALLOW_SETTING_S3_ENDPOINTS", allowS3Endpoints);
-    config.put("VALIDATE_AWS_ENDPOINT_URIS", validateUris);
     config.put("ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS", Boolean.FALSE);
     config.put("ENABLE_CATALOG_FEDERATION", Boolean.TRUE);
     return config;
