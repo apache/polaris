@@ -1426,7 +1426,7 @@ polaris profiles delete dev
 
 #### get
 
-The `get` subcommand removes a stored profile.
+The `get` subcommand displays a stored profile, with its client secret masked.
 
 ```
 usage: polaris profiles get [-h] [options] PROFILE_NAME
