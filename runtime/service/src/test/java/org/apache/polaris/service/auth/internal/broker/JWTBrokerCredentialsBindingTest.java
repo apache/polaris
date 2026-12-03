@@ -114,8 +114,9 @@ public class JWTBrokerCredentialsBindingTest {
             TokenType.ACCESS_TOKEN);
     Mockito.clearInvocations(metaStore);
 
-    assertThat(verifyRecognized(response.getAccessToken()).getPrincipalId())
-        .isEqualTo(PRINCIPAL_ID);
+    PolarisCredential credential = verifyRecognized(response.getAccessToken());
+    assertThat(credential.getPrincipalId()).isEqualTo(PRINCIPAL_ID);
+    assertThat(credential.getCredentialsVersion()).isEqualTo(secrets.getCredentialsVersion());
     // Bearer verify is signature/claims only — no secrets load on the hot path.
     verify(metaStore, never()).loadPrincipalSecrets(callContext, CLIENT_ID);
   }
@@ -222,7 +223,9 @@ public class JWTBrokerCredentialsBindingTest {
   void verifyAcceptsLegacyTokenWithoutCredentialsVersionClaim() {
     // Intended upgrade soft-landing: claim-less bearers verify until expiry; exchange rejects.
     String legacy = legacyToken();
-    assertThat(verifyRecognized(legacy).getPrincipalId()).isEqualTo(PRINCIPAL_ID);
+    PolarisCredential credential = verifyRecognized(legacy);
+    assertThat(credential.getPrincipalId()).isEqualTo(PRINCIPAL_ID);
+    assertThat(credential.getCredentialsVersion()).isNull();
     verify(metaStore, never()).loadPrincipalSecrets(callContext, CLIENT_ID);
   }
 

@@ -43,6 +43,7 @@ import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
 import org.apache.iceberg.exceptions.BadRequestException;
+import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.polaris.core.PolarisCallContext;
@@ -1333,6 +1334,9 @@ public class PolarisAdminService {
       throw new IllegalArgumentException(
           String.format("Failed to load current secrets for principal '%s'", principalName));
     }
+    if (isSelfEntity(currentPrincipalEntity)) {
+      checkCallerCredentialsVersion(currentSecrets, principalName);
+    }
     PrincipalSecretsResult rotateResult =
         metaStoreManager.rotatePrincipalSecrets(
             getCurrentPolarisContext(),
@@ -1367,6 +1371,34 @@ public class PolarisAdminService {
   }
 
   /**
+   * Rejects a principal rotating its own credentials with a credential that is not bound to its
+   * current secrets. Rotation issues a new client secret, so, as with token exchange, only a
+   * credential issued with the principal's current secrets may obtain one.
+   *
+   * <p>This rejects tokens obtained before the principal's credentials were reset, and credentials
+   * that carry no credentials version: tokens issued before credentials versions were tracked, and
+   * credentials not issued by Polaris, such as tokens from an external identity provider with the
+   * internal credential mode, or from a custom token broker. External principals never reach this
+   * check, since they are not self entities.
+   */
+  private void checkCallerCredentialsVersion(
+      PolarisPrincipalSecrets currentSecrets, String principalName) {
+    boolean current =
+        polarisPrincipal
+            .getAttributes()
+            .getOptional(PolarisPrincipalAttributes.CREDENTIALS_VERSION_ATTRIBUTE_KEY)
+            .map(currentSecrets::matchesCredentialsVersion)
+            .orElse(false);
+    if (!current) {
+      throw new ForbiddenException(
+          "Principal '%s' cannot rotate its own credentials: the credential is not bound to the"
+              + " principal's current secrets. Use a token obtained with the principal's current"
+              + " client credentials, or ask an administrator to reset them.",
+          principalName);
+    }
+  }
+
+  /**
    * Rotates the credentials of a principal: generates a new main client secret and keeps the
    * previous main secret as the secondary secret, so that clients can switch over to the new
    * secret. The client ID does not change.
@@ -1375,10 +1407,11 @@ public class PolarisAdminService {
    * PolarisEntityConstants#PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE}), the previous secret is
    * dropped instead of being kept as the secondary secret, and the marker is cleared.
    *
-   * <p>A principal may always rotate its own credentials. Rotating the credentials of another
-   * principal is authorized as {@link PolarisAuthorizableOperation#ROTATE_CREDENTIALS}; with the
-   * default authorizer, it requires the {@link PolarisPrivilege#PRINCIPAL_ROTATE_CREDENTIALS}
-   * privilege on the target principal.
+   * <p>A principal may rotate its own credentials without any privilege, provided that it is
+   * authenticated with a credential issued with its current secrets. Rotating the credentials of
+   * another principal is authorized as {@link PolarisAuthorizableOperation#ROTATE_CREDENTIALS};
+   * with the default authorizer, it requires the {@link
+   * PolarisPrivilege#PRINCIPAL_ROTATE_CREDENTIALS} privilege on the target principal.
    *
    * @see #resetCredentials(String, ResetPrincipalRequest)
    */

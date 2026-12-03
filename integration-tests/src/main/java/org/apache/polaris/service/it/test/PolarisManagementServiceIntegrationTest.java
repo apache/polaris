@@ -1084,7 +1084,7 @@ public class PolarisManagementServiceIntegrationTest {
     try (Response response =
         managementApi
             .request("v1/principals/{p}/rotate", Map.of("p", principal.getName()))
-            .post(Entity.json(""))) {
+            .post(Entity.json(Map.of()))) {
       assertThat(response).returns(FORBIDDEN.getStatusCode(), Response::getStatus);
     }
 
@@ -1126,6 +1126,42 @@ public class PolarisManagementServiceIntegrationTest {
 
     // TODO: Test the validity of the old secret for getting tokens, here and then after a second
     // rotation that makes the old secret fall off retention.
+  }
+
+  @Test
+  public void testTokenIssuedBeforeResetCannotRotateOwnCredentials() {
+    PrincipalWithCredentials creds =
+        managementApi.createPrincipal(client.newEntityName("reset_then_rotate"));
+    String principalName = creds.getPrincipal().getName();
+    String tokenBeforeReset = client.obtainToken(creds);
+
+    PrincipalWithCredentials resetCreds;
+    try (Response response =
+        managementApi
+            .request("v1/principals/{p}/reset", Map.of("p", principalName))
+            .post(Entity.json(Map.of()))) {
+      assertThat(response).returns(Response.Status.OK.getStatusCode(), Response::getStatus);
+      resetCreds = response.readEntity(PrincipalWithCredentials.class);
+    }
+
+    // A token issued before the reset must not be able to obtain new credentials.
+    try (Response response =
+        client
+            .managementApi(tokenBeforeReset)
+            .request("v1/principals/{p}/rotate", Map.of("p", principalName))
+            .post(Entity.json(Map.of()))) {
+      assertThat(response).returns(FORBIDDEN.getStatusCode(), Response::getStatus);
+    }
+
+    // A token issued with the new credentials can rotate them.
+    String tokenAfterReset = client.obtainToken(resetCreds);
+    try (Response response =
+        client
+            .managementApi(tokenAfterReset)
+            .request("v1/principals/{p}/rotate", Map.of("p", principalName))
+            .post(Entity.json(Map.of()))) {
+      assertThat(response).returns(Response.Status.OK.getStatusCode(), Response::getStatus);
+    }
   }
 
   @Test
