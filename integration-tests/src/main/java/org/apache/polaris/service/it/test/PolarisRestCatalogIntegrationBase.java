@@ -1095,7 +1095,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
 
     // Create the new catalog with the source catalog's storage config and register the table
     createPolarisCatalog(targetCatalog);
-    managementApi.makeAdmin(principalRoleName, targetCatalog);
+    makeAdmin(principalRoleName, targetCatalog);
 
     try (RESTCatalog targetRestCatalog =
         IcebergHelper.restCatalog(endpoints, newCatalogName, restCatalogConfig, principalToken)) {
