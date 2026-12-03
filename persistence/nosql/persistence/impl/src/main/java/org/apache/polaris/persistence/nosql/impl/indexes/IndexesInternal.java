@@ -58,6 +58,10 @@ final class IndexesInternal {
 
   static <V> IndexSpi<V> deserializeStoreIndex(
       ByteBuffer serialized, IndexValueSerializer<V> ser, IndexAccess access) {
+    if (serialized.get(serialized.position()) == V2IndexFormat.VERSION) {
+      var index = new ReadOnlyV2IndexImpl<>(serialized, ser);
+      return access.mutable() ? new MutableV2IndexImpl<>(index) : index;
+    }
     return access.mutable()
         ? IndexImpl.deserializeStoreIndex(serialized.slice(), ser)
         : new ReadOnlyIndexImpl<>(serialized, ser);

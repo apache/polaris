@@ -358,6 +358,40 @@ public class TestUpdatableIndexImpl {
   }
 
   @Test
+  public void updatesVersion2EmbeddedIndex() {
+    var kept = key("kept");
+    var obsolete = key("obsolete");
+    var added = key("added");
+    var value = randomObjId();
+
+    var source = newStoreIndex(OBJ_REF_SERIALIZER);
+    source.add(indexElement(kept, value));
+    source.add(indexElement(obsolete, null));
+    var container =
+        ImmutableIndexContainer.<ObjRef>builder()
+            .embedded(V2IndexWriter.write(source, OBJ_REF_SERIALIZER))
+            .build();
+
+    var updatable =
+        IndexesProvider.buildEagerWriteIndex(container, persistence, OBJ_REF_SERIALIZER);
+    soft.assertThat(updatable.embedded).isInstanceOf(MutableV2IndexImpl.class);
+    updatable.put(added, value);
+
+    var indexed = updatable.toIndexed("idx-", (name, obj) -> soft.fail("Unexpected obj persist"));
+    soft.assertThat(indexed.embedded().get(indexed.embedded().position()))
+        .isEqualTo((byte) V2IndexFormat.VERSION);
+    var embedded =
+        IndexesInternal.deserializeStoreIndex(
+            indexed.embedded(), OBJ_REF_SERIALIZER, IndexAccess.READ_ONLY);
+    soft.assertThat(embedded.asKeyList()).containsExactly(added, kept);
+
+    var read = IndexesProvider.buildReadIndex(indexed, persistence, OBJ_REF_SERIALIZER);
+    soft.assertThat(read.get(kept)).isEqualTo(value);
+    soft.assertThat(read.get(added)).isEqualTo(value);
+    soft.assertThat(read.contains(obsolete)).isFalse();
+  }
+
+  @Test
   public void removeExistsInReferenceAndUpdates() {
     var foo = key("foo");
     var bar = key("bar");
