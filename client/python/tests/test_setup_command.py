@@ -18,6 +18,8 @@
 #
 
 import io
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Optional
 from unittest.mock import call, patch, MagicMock, mock_open
@@ -188,6 +190,127 @@ class TestSetupCommand(CLITestBase):
         )
 
         self.assertEqual(command._failure_count, 1)
+
+    def _prepare_policy_file_setup(
+        self,
+        directory: str,
+        mock_policy_api: MagicMock,
+        mock_catalog_api: MagicMock,
+    ) -> tuple[MagicMock, MagicMock, Path]:
+        policy_api = mock_policy_api.return_value
+        policy_api.load_policy.side_effect = NotFoundException()
+        mock_catalog_api.return_value.list_namespaces.return_value = SimpleNamespace(
+            namespaces=[["ns"]], next_page_token=None
+        )
+        mock_client = self.build_mock_client()
+        mock_client.list_catalogs.return_value.catalogs = [SimpleNamespace(name="demo")]
+        config = Path(directory) / "setup.yaml"
+        config.write_text(
+            """catalogs:
+  - name: demo
+    policies:
+      - name: expiry
+        namespace: [ns]
+        type: system.snapshot-expiry
+        file: expiry.json
+        attach:
+          - type: namespace
+            path: ns
+""",
+            encoding="utf-8",
+        )
+        return mock_client, policy_api, config
+
+    @patch("apache_polaris.cli.command.setup.PoliciesCommand")
+    @patch("apache_polaris.cli.command.setup.IcebergCatalogAPI")
+    @patch("apache_polaris.cli.command.setup.PolicyAPI")
+    def test_setup_dry_run_reports_missing_policy_file(
+        self,
+        mock_policy_api: MagicMock,
+        mock_catalog_api: MagicMock,
+        mock_attachment_command: MagicMock,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            mock_client, policy_api, config = self._prepare_policy_file_setup(
+                directory, mock_policy_api, mock_catalog_api
+            )
+            with self.assertLogs(
+                "apache_polaris.cli.command.setup", level="INFO"
+            ) as logs:
+                with self.assertRaises(CliError) as cm:
+                    self.mock_execute(
+                        mock_client, ["setup", "apply", str(config), "--dry-run"]
+                    )
+        self.assertEqual(cm.exception.exit_code, CLI_ERROR_EXIT_CODE)
+        output = "\n".join(logs.output)
+        self.assertIn("expiry.json", output)
+        self.assertNotIn("Would create policy expiry", output)
+        self.assertNotIn("Would attach policy", output)
+        policy_api.create_policy.assert_not_called()
+        mock_attachment_command.assert_not_called()
+
+    @patch("apache_polaris.cli.command.setup.PoliciesCommand")
+    @patch("apache_polaris.cli.command.setup.IcebergCatalogAPI")
+    @patch("apache_polaris.cli.command.setup.PolicyAPI")
+    def test_setup_dry_run_reports_malformed_policy_file(
+        self,
+        mock_policy_api: MagicMock,
+        mock_catalog_api: MagicMock,
+        mock_attachment_command: MagicMock,
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            mock_client, policy_api, config = self._prepare_policy_file_setup(
+                directory, mock_policy_api, mock_catalog_api
+            )
+            config.with_name("expiry.json").write_text(
+                "{ invalid json", encoding="utf-8"
+            )
+            with self.assertLogs(
+                "apache_polaris.cli.command.setup", level="INFO"
+            ) as logs:
+                with self.assertRaises(CliError) as cm:
+                    self.mock_execute(
+                        mock_client, ["setup", "apply", str(config), "--dry-run"]
+                    )
+        self.assertEqual(cm.exception.exit_code, CLI_ERROR_EXIT_CODE)
+        output = "\n".join(logs.output)
+        self.assertIn("expiry.json", output)
+        self.assertNotIn("Would create policy expiry", output)
+        self.assertNotIn("Would attach policy", output)
+        policy_api.create_policy.assert_not_called()
+        mock_attachment_command.assert_not_called()
+
+    @patch("apache_polaris.cli.command.setup.PoliciesCommand")
+    @patch("apache_polaris.cli.command.setup.IcebergCatalogAPI")
+    @patch("apache_polaris.cli.command.setup.PolicyAPI")
+    def test_setup_apply_and_dry_run_accept_valid_policy_file(
+        self,
+        mock_policy_api: MagicMock,
+        mock_catalog_api: MagicMock,
+        mock_attachment_command: MagicMock,
+    ) -> None:
+        valid_json = '{"enable": true}'
+        with TemporaryDirectory() as directory:
+            mock_client, policy_api, config = self._prepare_policy_file_setup(
+                directory, mock_policy_api, mock_catalog_api
+            )
+            config.with_name("expiry.json").write_text(valid_json, encoding="utf-8")
+            with self.assertLogs(
+                "apache_polaris.cli.command.setup", level="INFO"
+            ) as logs:
+                self.mock_execute(
+                    mock_client, ["setup", "apply", str(config), "--dry-run"]
+                )
+            output = "\n".join(logs.output)
+            self.assertIn("Would create policy expiry", output)
+            self.assertIn("Would attach policy", output)
+            policy_api.create_policy.assert_not_called()
+            mock_attachment_command.assert_not_called()
+
+            self.mock_execute(mock_client, ["setup", "apply", str(config)])
+        policy_api.create_policy.assert_called_once()
+        request = policy_api.create_policy.call_args.kwargs["create_policy_request"]
+        self.assertEqual(request.content, valid_json)
 
     @patch("apache_polaris.cli.command.setup.IcebergCatalogAPI")
     def test_setup_dry_run_namespace_detects_existing_namespaces(
@@ -1213,19 +1336,13 @@ class TestSetupCommand(CLITestBase):
             if namespace == f"ns1{UNIT_SEPARATOR}ns1a":
                 return SimpleNamespace(
                     identifiers=[
-                        SimpleNamespace(
-                            namespace=["ns1", "ns1a"], name="my_table_b"
-                        ),
-                        SimpleNamespace(
-                            namespace=["ns1", "ns1a"], name="my_table_a"
-                        ),
+                        SimpleNamespace(namespace=["ns1", "ns1a"], name="my_table_b"),
+                        SimpleNamespace(namespace=["ns1", "ns1a"], name="my_table_a"),
                     ]
                 )
             if namespace == "ns2":
                 return SimpleNamespace(
-                    identifiers=[
-                        SimpleNamespace(namespace=["ns2"], name="my_table_c")
-                    ]
+                    identifiers=[SimpleNamespace(namespace=["ns2"], name="my_table_c")]
                 )
             return SimpleNamespace(identifiers=[])
 
@@ -1266,9 +1383,7 @@ class TestSetupCommand(CLITestBase):
         )
         namespaces = [["ns1", "ns1a"], ["ns2"]]
 
-        tables = command._export_tables_for_catalog(
-            MagicMock(), "catalog", namespaces
-        )
+        tables = command._export_tables_for_catalog(MagicMock(), "catalog", namespaces)
         views = command._export_views_for_catalog(MagicMock(), "catalog", namespaces)
 
         # Results are sorted
@@ -1500,7 +1615,9 @@ class TestSetupCommand(CLITestBase):
         )
 
         catalog_api.register_table.assert_called_once()
-        table_req = catalog_api.register_table.call_args.kwargs["register_table_request"]
+        table_req = catalog_api.register_table.call_args.kwargs[
+            "register_table_request"
+        ]
         self.assertEqual(table_req.name, "my_table")
         self.assertEqual(
             table_req.metadata_location,
@@ -1529,9 +1646,7 @@ class TestSetupCommand(CLITestBase):
             setup_subcommand=Subcommands.APPLY,
             _catalog_api=MagicMock(),
         )
-        with self.assertLogs(
-            "apache_polaris.cli.command.setup", level="INFO"
-        ) as logs:
+        with self.assertLogs("apache_polaris.cli.command.setup", level="INFO") as logs:
             command._register_tables(
                 MagicMock(),
                 "catalog",
@@ -1578,9 +1693,7 @@ class TestSetupCommand(CLITestBase):
             dry_run=True,
             _catalog_api=MagicMock(),
         )
-        with self.assertLogs(
-            "apache_polaris.cli.command.setup", level="INFO"
-        ) as logs:
+        with self.assertLogs("apache_polaris.cli.command.setup", level="INFO") as logs:
             command._register_tables(
                 MagicMock(),
                 "catalog",
