@@ -340,3 +340,452 @@ h6:hover .heading-anchor {
     transition-duration: 0.01ms !important;
   }
 }
+
+// Learning paths (for example, Polaris 101), see `layouts/shortcodes/learning-path/`.
+// Uses the homepage palette so the guides match the refreshed landing page.
+$learning-ink: #0b333d;
+$learning-deep: #03242d;
+$learning-teal: #073b47;
+$learning-accent: #72e8dd;
+$learning-accent-strong: #0f766e;
+$learning-muted: #5b6f74;
+$learning-line: #d8e3e3;
+$learning-surface: #f6f8f7;
+
+.learning-hero {
+  position: relative;
+  overflow: hidden;
+  margin: 1.5rem 0 2.5rem;
+  padding: 2.25rem 2rem;
+  border-radius: 1rem;
+  color: #fff;
+  background:
+    radial-gradient(circle at 85% 0, rgba($learning-accent, 0.22), rgba($learning-accent, 0) 55%),
+    linear-gradient(135deg, $learning-deep, $learning-teal);
+  box-shadow: 0 1rem 2.5rem rgba($learning-deep, 0.18);
+}
+
+.learning-hero__eyebrow {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0 0 1rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid rgba($learning-accent, 0.45);
+  border-radius: 999px;
+  color: $learning-accent;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.learning-hero__lead {
+  max-width: 46rem;
+  margin: 0 0 1.5rem;
+  color: rgba(#fff, 0.9);
+  font-size: clamp(1.1rem, 1.6vw, 1.3rem);
+  line-height: 1.6;
+}
+
+.learning-hero__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1.75rem;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: inline-flex;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.4rem 0.8rem;
+    border-radius: 0.5rem;
+    color: rgba(#fff, 0.88);
+    background: rgba(#fff, 0.08);
+    font-size: 0.9rem;
+  }
+
+  i {
+    color: $learning-accent;
+  }
+}
+
+.learning-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.learning-button {
+  display: inline-flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.7rem 1.1rem;
+  border: 1px solid rgba(#fff, 0.5);
+  border-radius: 0.5rem;
+  color: #fff;
+  background: rgba(#fff, 0.04);
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+
+  &:hover {
+    color: #fff;
+    border-color: rgba(#fff, 0.85);
+    background: rgba(#fff, 0.14);
+    transform: translateY(-2px);
+  }
+
+  &:focus-visible {
+    outline: 3px solid $learning-accent;
+    outline-offset: 3px;
+  }
+}
+
+.learning-button--primary {
+  color: $learning-deep;
+  border-color: $learning-accent;
+  background: $learning-accent;
+
+  &:hover {
+    color: $learning-deep;
+    border-color: #a1f5ed;
+    background: #a1f5ed;
+  }
+}
+
+// Environment diagram
+.learning-env {
+  margin: 1.5rem 0 2.5rem;
+  padding: 1.5rem;
+  border: 1px solid $learning-line;
+  border-radius: 1rem;
+  background: $learning-surface;
+
+  figcaption {
+    margin-top: 1.25rem;
+    color: $learning-muted;
+    font-size: 0.95rem;
+    text-align: center;
+  }
+}
+
+.learning-env__diagram {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 1rem;
+  align-items: center;
+}
+
+.learning-env__label {
+  margin: 0 0 0.6rem;
+  color: $learning-muted;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.learning-env__nodes {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.learning-env__node {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid $learning-line;
+  border-radius: 0.6rem;
+  color: $learning-ink;
+  background: #fff;
+  font-weight: 600;
+
+  > i {
+    width: 1.25rem;
+    color: $learning-accent-strong;
+    text-align: center;
+  }
+}
+
+.learning-env__node--polaris,
+.learning-env__node--storage {
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 1.25rem 1rem;
+  text-align: center;
+
+  span {
+    color: $learning-muted;
+    font-size: 0.85rem;
+    font-weight: 400;
+  }
+}
+
+.learning-env__node--polaris {
+  border-color: transparent;
+  color: #fff;
+  background: linear-gradient(135deg, $learning-deep, $learning-teal);
+  box-shadow: 0 0.75rem 1.75rem rgba($learning-deep, 0.2);
+
+  img {
+    margin-bottom: 0.25rem;
+  }
+
+  strong {
+    font-size: 1.1rem;
+  }
+
+  span {
+    color: rgba(#fff, 0.78);
+  }
+}
+
+.learning-env__node--storage > i {
+  width: auto;
+  font-size: 1.75rem;
+}
+
+.learning-env__link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: center;
+  color: $learning-accent-strong;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+
+  i {
+    font-size: 1.5rem;
+  }
+}
+
+// Chapter timeline
+.learning-path {
+  margin: 1.5rem 0 2.5rem;
+}
+
+.learning-part + .learning-part {
+  margin-top: 2.25rem;
+}
+
+.learning-part__header {
+  margin-bottom: 1rem;
+}
+
+.learning-part__index {
+  margin: 0;
+  color: $learning-accent-strong;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.learning-part .learning-part__title {
+  margin: 0.15rem 0 0.25rem;
+  color: $learning-ink;
+}
+
+.learning-part__summary {
+  margin: 0;
+  color: $learning-muted;
+}
+
+.learning-steps {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  // Vertical line connecting the step markers.
+  &::before {
+    position: absolute;
+    top: 1.25rem;
+    bottom: 1.25rem;
+    left: 1.2rem;
+    width: 2px;
+    background: $learning-line;
+    content: "";
+  }
+}
+
+.learning-step {
+  position: relative;
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  margin: 0;
+
+  & + & {
+    margin-top: 0.75rem;
+  }
+}
+
+.learning-step__marker {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: 0 0 auto;
+  width: 2.4rem;
+  height: 2.4rem;
+  margin-top: 0.9rem;
+  place-items: center;
+  border-radius: 50%;
+  color: $learning-deep;
+  background: $learning-accent;
+  box-shadow: 0 0 0 4px #fff;
+  font-weight: 800;
+}
+
+.learning-step__card {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 1rem;
+  align-items: center;
+  min-width: 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid $learning-line;
+  border-radius: 0.8rem;
+  color: $learning-ink;
+  background: #fff;
+  text-decoration: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+a.learning-step__card {
+  &:hover {
+    color: $learning-ink;
+    border-color: $learning-accent-strong;
+    box-shadow: 0 0.75rem 1.75rem rgba($learning-deep, 0.12);
+    transform: translateY(-2px);
+
+    .learning-step__arrow {
+      transform: translateX(4px);
+    }
+  }
+
+  &:focus-visible {
+    outline: 3px solid $learning-accent-strong;
+    outline-offset: 3px;
+  }
+}
+
+.learning-step__icon {
+  display: grid;
+  flex: 0 0 auto;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border-radius: 0.6rem;
+  color: $learning-accent-strong;
+  background: rgba($learning-accent, 0.18);
+  font-size: 1.2rem;
+}
+
+.learning-step__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.learning-step__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.learning-step__duration {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  color: $learning-muted;
+  font-size: 0.8rem;
+}
+
+.learning-step__title {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.learning-step__summary {
+  color: $learning-muted;
+  font-size: 0.95rem;
+}
+
+.learning-step__arrow {
+  flex: 0 0 auto;
+  color: $learning-accent-strong;
+  transition: transform 160ms ease;
+}
+
+.learning-badge {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.learning-badge--concept {
+  color: #5b3fa8;
+  background: #efeafd;
+}
+
+.learning-badge--hands-on {
+  color: $learning-accent-strong;
+  background: rgba($learning-accent, 0.22);
+}
+
+.learning-badge--soon {
+  color: $learning-muted;
+  background: #eef1f1;
+}
+
+.learning-step--soon .learning-step__card {
+  border-style: dashed;
+  background: $learning-surface;
+}
+
+.learning-step--soon .learning-step__marker {
+  color: $learning-muted;
+  background: $learning-line;
+}
+
+@include media-breakpoint-down(md) {
+  .learning-hero {
+    padding: 1.75rem 1.25rem;
+  }
+
+  .learning-env__diagram {
+    grid-template-columns: 1fr;
+  }
+
+  .learning-env__link i {
+    transform: rotate(90deg);
+  }
+
+  .learning-step__icon {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .learning-button,
+  .learning-step__card,
+  .learning-step__arrow {
+    transition: none;
+  }
+}
