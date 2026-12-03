@@ -26,8 +26,7 @@ The Relational JDBC metastore relies on a Quarkus-managed datasource. For more i
 the [Quarkus datasource documentation] and [Quarkus configuration reference].
 
 {{< alert important >}}
-The JDBC metastore supports PostgreSQL and CockroachDB databases. H2 is also available, but is
-intended for tests only.
+The JDBC metastore currently supports only PostgreSQL and CockroachDB databases.
 {{< /alert >}}
 
 ## Configuration
