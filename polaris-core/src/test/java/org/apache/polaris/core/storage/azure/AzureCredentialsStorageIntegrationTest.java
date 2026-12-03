@@ -36,10 +36,18 @@ import com.azure.storage.blob.BlobServiceClient;
 import com.azure.storage.blob.BlobServiceClientBuilder;
 import com.azure.storage.blob.models.UserDelegationKey;
 import com.azure.storage.blob.sas.BlobServiceSasSignatureValues;
+import com.azure.storage.file.datalake.DataLakeDirectoryClient;
+import com.azure.storage.file.datalake.DataLakeFileSystemClient;
+import com.azure.storage.file.datalake.DataLakeFileSystemClientBuilder;
+import com.azure.storage.file.datalake.DataLakePathClientBuilder;
+import com.azure.storage.file.datalake.DataLakeServiceClient;
+import com.azure.storage.file.datalake.DataLakeServiceClientBuilder;
+import com.azure.storage.file.datalake.sas.DataLakeServiceSasSignatureValues;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -247,6 +255,111 @@ public class AzureCredentialsStorageIntegrationTest {
         .isEqualTo(cacheKey("team-a", Mockito.mock(TokenCredential.class)))
         .isNotEqualTo(cacheKey("team-b", credential))
         .isNotEqualTo(cacheKey(null, credential));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "wasbs,blob,false,blob-container",
+    "wasbs,blob,true,adls-directory",
+    "abfss,dfs,false,adls-filesystem",
+    "abfss,dfs,true,adls-directory"
+  })
+  void sasKindFollowsEndpointAndHierarchicalFlag(
+      String scheme, String endpoint, boolean hierarchical, String expectedSas) {
+    String location = scheme + "://container@account." + endpoint + ".core.windows.net/path";
+    TokenCredential credential = credentialWithToken("access-token");
+    AzureStorageConfigurationInfo storageConfig =
+        AzureStorageConfigurationInfo.builder()
+            .addAllowedLocation(location)
+            .tenantId("tenant-id")
+            .hierarchical(hierarchical)
+            .build();
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            storageConfig,
+            false,
+            Set.of(location),
+            Set.of(),
+            credential,
+            realmConfigWithDuration(3600));
+
+    BlobServiceClient blobServiceClient = Mockito.mock(BlobServiceClient.class);
+    Mockito.when(blobServiceClient.getUserDelegationKey(Mockito.any(), Mockito.any()))
+        .thenReturn(Mockito.mock(UserDelegationKey.class));
+    BlobContainerClient blobContainerClient = Mockito.mock(BlobContainerClient.class);
+    Mockito.when(
+            blobContainerClient.generateUserDelegationSas(
+                Mockito.any(BlobServiceSasSignatureValues.class), Mockito.any()))
+        .thenReturn("blob-container");
+
+    DataLakeServiceClient dataLakeServiceClient = Mockito.mock(DataLakeServiceClient.class);
+    Mockito.when(dataLakeServiceClient.getUserDelegationKey(Mockito.any(), Mockito.any()))
+        .thenReturn(Mockito.mock(com.azure.storage.file.datalake.models.UserDelegationKey.class));
+    DataLakeDirectoryClient directoryClient = Mockito.mock(DataLakeDirectoryClient.class);
+    Mockito.when(
+            directoryClient.generateUserDelegationSas(
+                Mockito.any(DataLakeServiceSasSignatureValues.class), Mockito.any()))
+        .thenReturn("adls-directory");
+    DataLakeFileSystemClient fileSystemClient = Mockito.mock(DataLakeFileSystemClient.class);
+    Mockito.when(
+            fileSystemClient.generateUserDelegationSas(
+                Mockito.any(DataLakeServiceSasSignatureValues.class), Mockito.any()))
+        .thenReturn("adls-filesystem");
+
+    List<DataLakePathClientBuilder> pathBuilders = new ArrayList<>();
+    try (MockedConstruction<BlobServiceClientBuilder> ignored1 =
+            Mockito.mockConstruction(
+                BlobServiceClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(blobServiceClient));
+        MockedConstruction<BlobContainerClientBuilder> ignored2 =
+            Mockito.mockConstruction(
+                BlobContainerClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(blobContainerClient));
+        MockedConstruction<DataLakeServiceClientBuilder> ignored3 =
+            Mockito.mockConstruction(
+                DataLakeServiceClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(dataLakeServiceClient));
+        MockedConstruction<DataLakePathClientBuilder> ignored4 =
+            Mockito.mockConstruction(
+                DataLakePathClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) -> {
+                  pathBuilders.add(builder);
+                  Mockito.when(builder.buildDirectoryClient()).thenReturn(directoryClient);
+                });
+        MockedConstruction<DataLakeFileSystemClientBuilder> ignored5 =
+            Mockito.mockConstruction(
+                DataLakeFileSystemClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(fileSystemClient))) {
+      StorageAccessConfig accessConfig = AzureCredentialsStorageIntegration.compute(key);
+
+      Assertions.assertThat(
+              accessConfig
+                  .credentials()
+                  .get(StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName()))
+          .isEqualTo(expectedSas);
+      Assertions.assertThat(accessConfig.credentials())
+          .containsKey(
+              StorageAccessProperty.AZURE_SAS_TOKEN_ACCOUNT_HOST.getPropertyName()
+                  + ".account."
+                  + endpoint
+                  + ".core.windows.net");
+      if (expectedSas.equals("adls-directory")) {
+        Assertions.assertThat(pathBuilders).hasSize(1);
+        Mockito.verify(pathBuilders.get(0)).pathName("path");
+      } else {
+        Assertions.assertThat(pathBuilders).isEmpty();
+      }
+    }
   }
 
   private static VendedCredentials vendCredentials(int configuredDurationSeconds) {
