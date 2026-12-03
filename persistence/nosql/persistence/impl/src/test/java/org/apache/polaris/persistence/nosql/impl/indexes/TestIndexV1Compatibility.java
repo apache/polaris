@@ -279,6 +279,23 @@ class TestIndexV1Compatibility {
     }
   }
 
+  @ParameterizedTest
+  @EnumSource(Reader.class)
+  void readsPositionedInput(Reader reader) {
+    var golden = golden(Golden.COUNT128);
+    var embedded = ByteBuffer.allocate(golden.length + 8);
+    embedded.put(new byte[] {9, 9, 9, 9}).put(golden).put(new byte[] {9, 9, 9, 9});
+    var input = embedded.position(4).limit(4 + golden.length);
+
+    var index = reader.load(input, INDEX_KEY_SERIALIZER);
+
+    assertThat(input.position()).isEqualTo(4);
+    assertThat(input.limit()).isEqualTo(4 + golden.length);
+    assertContents(index, goldenContents(Golden.COUNT128), INDEX_KEY_SERIALIZER);
+    assertThat(index.estimatedSerializedSize()).isEqualTo(golden.length);
+    assertThat(copy(index.serialize())).containsExactly(golden);
+  }
+
   private static List<IndexKey> keys() {
     var keys = new ArrayList<IndexKey>();
     for (var i = 0; i < 48; i++) {
