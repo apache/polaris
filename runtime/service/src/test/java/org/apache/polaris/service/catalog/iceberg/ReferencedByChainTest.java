@@ -188,6 +188,30 @@ class ReferencedByChainTest {
         .hasMessageContaining("referenced-by");
   }
 
+  // ---- percent-decoding ----
+
+  @Test
+  void percentDecodeCopiesLiteralCharactersUnchanged() {
+    // non-ASCII, a supplementary character and a lone surrogate must not be altered or replaced
+    String literal = "caf\u00e9 \ud83d\ude00 a\ud800b +";
+    assertThat(ReferencedByChain.percentDecode(literal)).isEqualTo(literal);
+    assertThat(ReferencedByChain.percentDecode(literal + "%25")).isEqualTo(literal + "%");
+  }
+
+  @Test
+  void percentDecodeMixesLiteralAndEncodedCharacters() {
+    assertThat(ReferencedByChain.percentDecode("caf%C3%A9-%F0%9F%98%80-\u00e9%2B+%20"))
+        .isEqualTo("caf\u00e9-\ud83d\ude00-\u00e9++ ");
+  }
+
+  @Test
+  void percentDecodeRejectsAUtf8SequenceSplitByALiteral() {
+    org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+        .isThrownBy(() -> ReferencedByChain.percentDecode("%C3x%A9"));
+    org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+        .isThrownBy(() -> ReferencedByChain.percentDecode("%C3"));
+  }
+
   // ---- reading the request ----
 
   @ParameterizedTest

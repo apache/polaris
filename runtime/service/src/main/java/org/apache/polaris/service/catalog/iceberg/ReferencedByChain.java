@@ -20,14 +20,15 @@ package org.apache.polaris.service.catalog.iceberg;
 
 import com.google.common.base.Splitter;
 import jakarta.ws.rs.core.UriInfo;
-import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -217,8 +218,8 @@ final class ReferencedByChain {
   }
 
   /**
-   * Plain percent-decoding: {@code %XX} sequences are decoded as UTF-8, everything else, a bare
-   * {@code +} included, is kept as is.
+   * Plain percent-decoding: runs of {@code %XX} sequences are decoded as UTF-8, everything else, a
+   * bare {@code +} included, is copied through unchanged.
    *
    * @throws IllegalArgumentException on a malformed percent sequence or malformed UTF-8
    */
@@ -226,48 +227,35 @@ final class ReferencedByChain {
     if (encoded.indexOf('%') < 0) {
       return encoded;
     }
-    ByteArrayOutputStream bytes = new ByteArrayOutputStream(encoded.length());
+    int length = encoded.length();
+    StringBuilder decoded = new StringBuilder(length);
+    // a run of consecutive escapes holds at most length / 3 bytes
+    byte[] bytes = new byte[length / 3];
+    CharsetDecoder utf8 =
+        StandardCharsets.UTF_8
+            .newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT);
     int i = 0;
-    while (i < encoded.length()) {
-      char c = encoded.charAt(i);
-      if (c == '%') {
-        int hi = i + 1 < encoded.length() ? hexValue(encoded.charAt(i + 1)) : -1;
-        int lo = i + 2 < encoded.length() ? hexValue(encoded.charAt(i + 2)) : -1;
-        if (hi < 0 || lo < 0) {
-          throw new IllegalArgumentException("invalid percent-encoding");
+    while (i < length) {
+      if (encoded.charAt(i) != '%') {
+        decoded.append(encoded.charAt(i++));
+        continue;
+      }
+      int count = 0;
+      try {
+        for (; i < length && encoded.charAt(i) == '%'; i += 3) {
+          // two hex digits give 0..255: the narrowing cast keeps all 8 bits, 0x80 and above
+          // becoming negative bytes with the same bit pattern, as the UTF-8 decoder expects
+          bytes[count++] = (byte) HexFormat.fromHexDigits(encoded, i + 1, i + 3);
         }
-        bytes.write((hi << 4) | lo);
-        i += 3;
-      } else {
-        int codePoint = encoded.codePointAt(i);
-        byte[] utf8 = new String(Character.toChars(codePoint)).getBytes(StandardCharsets.UTF_8);
-        bytes.write(utf8, 0, utf8.length);
-        i += Character.charCount(codePoint);
+        decoded.append(utf8.decode(ByteBuffer.wrap(bytes, 0, count)));
+      } catch (IndexOutOfBoundsException | NumberFormatException e) {
+        throw new IllegalArgumentException("invalid percent-encoding");
+      } catch (CharacterCodingException e) {
+        throw new IllegalArgumentException("invalid UTF-8 in percent-encoding");
       }
     }
-    try {
-      return StandardCharsets.UTF_8
-          .newDecoder()
-          .onMalformedInput(CodingErrorAction.REPORT)
-          .onUnmappableCharacter(CodingErrorAction.REPORT)
-          .decode(ByteBuffer.wrap(bytes.toByteArray()))
-          .toString();
-    } catch (CharacterCodingException e) {
-      throw new IllegalArgumentException("invalid UTF-8 in percent-encoding");
-    }
-  }
-
-  /** The value of an ASCII hexadecimal digit, -1 for any other character. */
-  private static int hexValue(char c) {
-    if (c >= '0' && c <= '9') {
-      return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-      return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F') {
-      return c - 'A' + 10;
-    }
-    return -1;
+    return decoded.toString();
   }
 }
