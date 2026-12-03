@@ -1676,7 +1676,7 @@ Command Options:
   --catalog CATALOG                        The name of a catalog
   --namespace NAMESPACE                    A period-delimited namespace
   --policy-file POLICY_FILE                Path to the JSON file containing the policy definition
-  --policy-description POLICY_DESCRIPTION  An optional description for the policy
+  --policy-description POLICY_DESCRIPTION  An optional description for the policy. If not given, the current description is kept
 ```
 
 ##### Examples
