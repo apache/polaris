@@ -651,13 +651,12 @@ record NoSqlMetaStoreManager(
       @NonNull PolarisCallContext callCtx,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
       @NonNull String oldSecretHash) {
-    return rotatePrincipalSecrets(ms(callCtx), principalId, reset, oldSecretHash);
+    return rotatePrincipalSecrets(ms(callCtx), principalId, oldSecretHash);
   }
 
   PrincipalSecretsResult rotatePrincipalSecrets(
-      NoSqlMetaStore ms, long principalId, boolean reset, String oldSecretHash) {
+      NoSqlMetaStore ms, long principalId, String oldSecretHash) {
     try {
       return ms.updatePrincipalSecrets(
           PrincipalSecretsResult.class,
@@ -669,7 +668,7 @@ record NoSqlMetaStoreManager(
             // rotate the secrets, dropping the previous secret when the principal is required to
             // rotate its credentials, so the secret issued before does not remain usable as the
             // secondary secret
-            var discardPreviousSecret = reset || principal.credentialRotationRequired();
+            var discardPreviousSecret = principal.credentialRotationRequired();
             principalSecrets.rotateSecrets(oldSecretHash);
             if (discardPreviousSecret) {
               principalSecrets.rotateSecrets(principalSecrets.getMainSecretHash());
@@ -677,7 +676,7 @@ record NoSqlMetaStoreManager(
 
             updatedPrincipalBuilder
                 .entityVersion(principal.entityVersion() + 1)
-                .credentialRotationRequired(reset && !principal.credentialRotationRequired())
+                .credentialRotationRequired(false)
                 .clientId(principalSecrets.getPrincipalClientId())
                 .mainSecretHash(principalSecrets.getMainSecretHash())
                 .secondarySecretHash(principalSecrets.getSecondarySecretHash())

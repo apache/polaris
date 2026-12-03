@@ -182,7 +182,6 @@ public class TransactionWorkspaceMetaStoreManager implements PolarisMetaStoreMan
       @NonNull PolarisCallContext callCtx,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
       @NonNull String oldSecretHash) {
     throw illegalMethodError("rotatePrincipalSecrets");
   }

@@ -1342,7 +1342,6 @@ public class PolarisAdminService {
             getCurrentPolarisContext(),
             currentPrincipalEntity.getClientId(),
             currentPrincipalEntity.getId(),
-            false,
             currentSecrets.getMainSecretHash());
     if (rotateResult.getReturnStatus()
         == BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED) {

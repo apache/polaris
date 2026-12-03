@@ -830,15 +830,14 @@ public class TransactionalMetaStoreManagerImpl extends BaseMetaStoreManager {
   }
 
   /**
-   * Implements {@link #rotatePrincipalSecrets(PolarisCallContext, String, long, boolean, String)}
-   * in the current transaction.
+   * Implements {@link #rotatePrincipalSecrets(PolarisCallContext, String, long, String)} in the
+   * current transaction.
    */
   private @Nullable PolarisPrincipalSecrets rotatePrincipalSecrets(
       @NonNull PolarisCallContext callCtx,
       @NonNull TransactionalPersistence ms,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
       @NonNull String oldSecretHash) {
     // if not found, the principal must have been dropped
     EntityResult loadEntityResult =
@@ -853,28 +852,19 @@ public class TransactionalMetaStoreManagerImpl extends BaseMetaStoreManager {
     }
 
     PolarisBaseEntity principal = loadEntityResult.getEntity();
-    PolarisBaseEntity.Builder principalBuilder = new PolarisBaseEntity.Builder(principal);
     Map<String, String> internalProps = principal.getInternalPropertiesAsMap();
 
+    // A principal required to rotate its credentials must not keep its initial secret as the
+    // secondary secret.
     boolean discardPreviousSecret =
-        reset
-            || internalProps.get(
-                    PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE)
-                != null;
+        internalProps.containsKey(
+            PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE);
     PolarisPrincipalSecrets secrets =
         ms.rotatePrincipalSecretsInCurrentTxn(
             callCtx, clientId, principalId, discardPreviousSecret, oldSecretHash);
 
-    if (reset
-        && !internalProps.containsKey(
-            PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE)) {
-      internalProps.put(
-          PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE, "true");
-      principalBuilder.internalPropertiesAsMap(internalProps);
-      principalBuilder.entityVersion(principal.getEntityVersion() + 1);
-      ms.writeEntityInCurrentTxn(callCtx, principalBuilder.build(), true, principal);
-    } else if (internalProps.containsKey(
-        PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE)) {
+    if (discardPreviousSecret) {
+      PolarisBaseEntity.Builder principalBuilder = new PolarisBaseEntity.Builder(principal);
       internalProps.remove(PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE);
       principalBuilder.internalPropertiesAsMap(internalProps);
       principalBuilder.entityVersion(principal.getEntityVersion() + 1);
@@ -889,7 +879,6 @@ public class TransactionalMetaStoreManagerImpl extends BaseMetaStoreManager {
       @NonNull PolarisCallContext callCtx,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
       @NonNull String oldSecretHash) {
     // get metastore we should be using
     TransactionalPersistence ms = ((TransactionalPersistence) callCtx.getMetaStore());
@@ -898,9 +887,7 @@ public class TransactionalMetaStoreManagerImpl extends BaseMetaStoreManager {
     PolarisPrincipalSecrets secrets =
         ms.runInTransaction(
             callCtx,
-            () ->
-                this.rotatePrincipalSecrets(
-                    callCtx, ms, clientId, principalId, reset, oldSecretHash));
+            () -> this.rotatePrincipalSecrets(callCtx, ms, clientId, principalId, oldSecretHash));
 
     return (secrets == null)
         ? new PrincipalSecretsResult(BaseResult.ReturnStatus.ENTITY_NOT_FOUND, null)

@@ -681,7 +681,6 @@ public class DefaultAuthenticatorTest {
             .findPrincipalByName(callContext.getPolarisCallContext(), name)
             .orElseThrow()
             .getId(),
-        false,
         credentials.getClientSecret()); // This should actually be the secret's hash
 
     PrincipalEntity principalEntity =
