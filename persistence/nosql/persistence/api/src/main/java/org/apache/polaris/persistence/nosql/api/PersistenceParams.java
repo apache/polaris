@@ -84,9 +84,25 @@ public interface PersistenceParams {
   @WithDefault(DEFAULT_MAX_SERIALIZED_VALUE_SIZE_STRING)
   MemorySize maxSerializedValueSize();
 
+  String DEFAULT_PREFERRED_INDEX_WRITE_VERSION_STRING = "1";
+  int DEFAULT_PREFERRED_INDEX_WRITE_VERSION =
+      Integer.parseInt(DEFAULT_PREFERRED_INDEX_WRITE_VERSION_STRING);
+
+  /**
+   * The serialization format version of new and rewritten NoSQL indexes, either {@code 1} or {@code
+   * 2}. Both versions can always be read. Indexes that already use version 2 keep using version 2.
+   * Only set this to {@code 2} when all nodes, including the binaries for a potential rollback, can
+   * read version 2.
+   */
+  @WithDefault(DEFAULT_PREFERRED_INDEX_WRITE_VERSION_STRING)
+  int preferredIndexWriteVersion();
+
   @Value.Check
   default void check() {
     checkState(bucketizedBulkFetchSize() > 0, "bucketizedBulkFetchSize must be positive");
+    checkState(
+        preferredIndexWriteVersion() == 1 || preferredIndexWriteVersion() == 2,
+        "preferredIndexWriteVersion must be 1 or 2");
   }
 
   @PolarisImmutable
@@ -135,6 +151,12 @@ public interface PersistenceParams {
     @Value.Default
     default MemorySize maxSerializedValueSize() {
       return DEFAULT_MAX_SERIALIZED_VALUE_SIZE;
+    }
+
+    @Override
+    @Value.Default
+    default int preferredIndexWriteVersion() {
+      return DEFAULT_PREFERRED_INDEX_WRITE_VERSION;
     }
   }
 }

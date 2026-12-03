@@ -150,6 +150,12 @@ The current writer stores up to 64 entries per block. Applying changes copies bl
 Blocks with changes are re-encoded, copying the key records and values of unchanged entries where
 possible. A block that grows beyond 64 entries is split, a block without entries is removed.
 
+## Version selection
+
+`polaris.persistence.preferred-index-write-version` selects the version of new indexes and of
+version 1 indexes when they are changed. Indexes in version 2 are never rewritten in version 1, and
+all indexes of a container with a version 2 embedded index are written in version 2.
+
 ## Validation
 
 Readers validate the header and the directory when an index is loaded. Blocks are validated when
