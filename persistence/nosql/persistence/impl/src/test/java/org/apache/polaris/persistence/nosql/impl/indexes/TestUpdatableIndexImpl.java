@@ -326,6 +326,35 @@ public class TestUpdatableIndexImpl {
   }
 
   @Test
+  public void noSpillKeepsOnlyRemovalMarkersThatShadowReference() {
+    var shadowing = key("shadowing");
+    var obsolete = key("obsolete");
+    var kept = key("kept");
+    var referenced = randomObjId();
+    var value = randomObjId();
+
+    var updatable =
+        updatableIndexForTest(
+            List.of(indexElement(shadowing, referenced)),
+            List.of(
+                indexElement(shadowing, null),
+                indexElement(obsolete, null),
+                indexElement(kept, value)),
+            OBJ_REF_SERIALIZER);
+    updatable.put(key("added"), value);
+
+    var indexed = updatable.toIndexed("idx-", (name, obj) -> soft.fail("Unexpected obj persist"));
+    var embedded = IndexesInternal.deserializeStoreIndex(indexed.embedded(), OBJ_REF_SERIALIZER);
+
+    soft.assertThat(embedded.asKeyList()).containsExactly(key("added"), kept, shadowing);
+    soft.assertThat(embedded.get(kept)).isEqualTo(value);
+    soft.assertThat(embedded.getElement(shadowing))
+        .isNotNull()
+        .extracting(InternalIndexElement::hasValue)
+        .isEqualTo(false);
+  }
+
+  @Test
   public void removeExistsInReferenceAndUpdates() {
     var foo = key("foo");
     var bar = key("bar");
