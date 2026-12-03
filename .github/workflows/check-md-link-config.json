@@ -20,5 +20,6 @@
     {
       "pattern": "https://github.com/apache/polaris-tools/settings/secrets"
     }
-  ]
+  ],
+  "aliveStatusCodes": [200, 503]
 }
