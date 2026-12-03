@@ -187,8 +187,15 @@ curl -X POST https://<polaris-host>/management/v1/catalogs \
       }'
 ```
 
-`default-base-location` must use the `abfss://` scheme together with the ADLS Gen2 endpoint
-(`<account>.dfs.core.windows.net`). The `wasbs://` scheme is not supported.
+For new catalogs, use the `abfss://` scheme together with the ADLS Gen2 endpoint
+(`<account>.dfs.core.windows.net`) in `default-base-location` and `allowedLocations`.
+
+Polaris also accepts `wasb://` and `wasbs://` locations, so that catalogs can use data written with
+the legacy Hadoop WASB driver. To read and write such locations, set `polaris.file-io.type=wasb`
+(`fileIo.type` in the Helm chart). Polaris then rewrites `wasb(s)://` paths to `abfs(s)://` before
+passing them to the Azure file IO. The scope of a vended SAS token does not depend on the scheme or
+the endpoint of a location, only on the `hierarchical` setting (see
+[SAS token scoping and HNS ACLs](#sas-token-scoping-and-hns-acls)).
 
 `AzureStorageConfigurationInfo` also accepts `multiTenantAppName` and `consentUrl`. Current
 Apache Polaris code does not use these fields when communicating with Azure APIs; they are
