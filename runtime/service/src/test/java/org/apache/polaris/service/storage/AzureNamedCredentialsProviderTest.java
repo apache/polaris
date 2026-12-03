@@ -21,6 +21,7 @@ package org.apache.polaris.service.storage;
 import static org.apache.polaris.core.config.FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.type;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,6 +32,7 @@ import com.azure.identity.DefaultAzureCredentialBuilder;
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -43,6 +45,7 @@ import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.storage.PolarisStorageIntegration;
+import org.apache.polaris.core.storage.azure.AzureCredential;
 import org.apache.polaris.core.storage.azure.AzureCredentialsStorageIntegration;
 import org.apache.polaris.core.storage.azure.AzureStorageConfigurationInfo;
 import org.junit.jupiter.api.AfterEach;
@@ -164,10 +167,47 @@ class AzureNamedCredentialsProviderTest {
     try (MockedConstruction<DefaultAzureCredentialBuilder> builders =
         Mockito.mockConstruction(
             DefaultAzureCredentialBuilder.class,
-            Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF))) {
+            Mockito.withSettings().defaultAnswer(Answers.RETURNS_DEEP_STUBS))) {
       action.run();
       return builders.constructed().size();
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void azureIntegrationReceivesConfiguredSharedKey(boolean configured) {
+    Map<String, String> properties = new HashMap<>();
+    if (configured) {
+      properties.put("polaris.storage.azure.team-a.account-name", "account");
+      properties.put("polaris.storage.azure.team-a.account-key", "test-key");
+    } else {
+      properties.putAll(teamA());
+    }
+    PolarisStorageIntegrationProviderImpl provider = provider(resolveByName(), properties);
+
+    List<Object> creds = new ArrayList<>();
+    try (MockedConstruction<AzureCredentialsStorageIntegration> integrations =
+        Mockito.mockConstruction(
+            AzureCredentialsStorageIntegration.class,
+            (integration, context) -> creds.add(context.arguments().get(0)))) {
+      provider.getStorageIntegration(entityPath(PolarisEntityType.CATALOG, "team-a", TENANT));
+
+      assertThat(integrations.constructed()).hasSize(1);
+    }
+
+    assertThat(creds)
+        .singleElement()
+        .asInstanceOf(type(AzureCredential.class))
+        .satisfies(e -> {
+          if (configured) {
+            assertThat(e.token()).isEmpty();
+            assertThat(e.key()).isPresent();
+            assertThat(e.key().get().getAccountName()).isEqualTo("account");
+          } else {
+            assertThat(e.token()).isPresent();
+            assertThat(e.key()).isEmpty();
+          }
+        });
   }
 
   @ParameterizedTest
@@ -245,7 +285,7 @@ class AzureNamedCredentialsProviderTest {
         defaultCredentialBuilds(() ->
             assertThatThrownBy(
                     () -> provider.getStorageIntegration(entityPath(type, "unknown", TENANT)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("unknown")
                 .hasMessageContaining("not configured"));
 
@@ -262,7 +302,7 @@ class AzureNamedCredentialsProviderTest {
             assertThatThrownBy(() ->
                     provider.getStorageIntegration(
                         entityPath(PolarisEntityType.CATALOG, "team-a", catalogTenant)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("team-a")
                 .hasMessageContaining("tenant")
                 .hasMessageNotContaining(TENANT));
@@ -348,34 +388,11 @@ class AzureNamedCredentialsProviderTest {
             assertThatThrownBy(() ->
                     provider.getStorageIntegration(
                         entityPath(PolarisEntityType.CATALOG, null, catalogTenant)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("polaris.storage.azure.tenant-id")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("tenant")
                 .hasMessageNotContaining(TENANT));
 
     assertThat(defaultBuilds).isZero();
     assertThat(builds).hasValue(0);
-  }
-
-  @Test
-  void incompleteUnnamedPropertiesFailNamingOnlyTheMissingOnes() {
-    Map<String, String> properties = new HashMap<>(teamA());
-    properties.put("polaris.storage.azure.tenant-id", TENANT);
-    properties.put("polaris.storage.azure.client-secret", "secret-unnamed");
-    PolarisStorageIntegrationProviderImpl provider = provider(resolveByName(), properties);
-
-    int defaultBuilds =
-        defaultCredentialBuilds(() ->
-            assertThatThrownBy(() ->
-                    provider.getStorageIntegration(
-                        entityPath(PolarisEntityType.CATALOG, null, TENANT)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("polaris.storage.azure.client-id")
-                .hasMessageNotContaining("tenant-id")
-                .hasMessageNotContaining("secret-unnamed"));
-
-    assertThat(defaultBuilds).isZero();
-    // A named credential is unaffected.
-    provider.getStorageIntegration(entityPath(PolarisEntityType.CATALOG, "team-a", TENANT));
-    assertThat(builtClientIds()).containsExactly("app-team-a");
   }
 }

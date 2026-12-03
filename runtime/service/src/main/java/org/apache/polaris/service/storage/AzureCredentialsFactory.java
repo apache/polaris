@@ -21,16 +21,21 @@ package org.apache.polaris.service.storage;
 import com.azure.core.credential.TokenCredential;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.storage.common.StorageSharedKeyCredential;
+import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Inject;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.apache.polaris.core.config.FeatureConfiguration;
+import org.apache.polaris.core.config.ProductionReadinessCheck;
+import org.apache.polaris.core.config.ProductionReadinessCheck.Error;
 import org.apache.polaris.core.config.RealmConfig;
+import org.apache.polaris.core.storage.azure.AzureCredential;
 import org.apache.polaris.core.storage.azure.AzureStorageConfigurationInfo;
-import org.apache.polaris.service.storage.StorageConfiguration.AzureNamedStorageConfig;
 import org.apache.polaris.service.storage.StorageConfiguration.AzureStorageConfig;
 
 /**
@@ -43,11 +48,9 @@ import org.apache.polaris.service.storage.StorageConfiguration.AzureStorageConfi
  * <p>The messages can reach API clients, so they never include a configured value.
  */
 @ApplicationScoped
-class AzureCredentialsFactory {
+public class AzureCredentialsFactory {
 
-  private static final String PREFIX = "polaris.storage.azure.";
-
-  private final AzureStorageConfig azure;
+  private final StorageConfiguration config;
   private final RealmConfig realmConfig;
   private final Supplier<TokenCredential> defaultCredential =
       Suppliers.memoize(() -> new DefaultAzureCredentialBuilder().build());
@@ -56,14 +59,15 @@ class AzureCredentialsFactory {
    * For the client proxy ArC generates for this normal-scoped bean: the proxy subclass needs a
    * no-args constructor. A working instance always comes from the constructor below.
    */
+  @SuppressWarnings("unused") // needed for CDI
   protected AzureCredentialsFactory() {
-    this.azure = null;
+    this.config = null;
     this.realmConfig = null;
   }
 
   @Inject
   AzureCredentialsFactory(StorageConfiguration storageConfiguration, RealmConfig realmConfig) {
-    this.azure = storageConfiguration.azure();
+    this.config = storageConfiguration;
     this.realmConfig = realmConfig;
   }
 
@@ -73,71 +77,88 @@ class AzureCredentialsFactory {
    * falls back. Otherwise the unnamed properties are used if set, else the {@code
    * DefaultAzureCredential} chain.
    */
-  TokenCredential credential(AzureStorageConfigurationInfo storageConfig) {
+  AzureCredential credential(AzureStorageConfigurationInfo storageConfig) {
+    if (realmConfig == null || config == null) {
+      throw new IllegalStateException("AzureCredentialsFactory was not initialized");
+    }
+
+    Optional<AzureStorageConfig> named;
     String storageName = storageConfig.getStorageName();
-    if (storageName != null
-        && realmConfig.getConfig(FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME)) {
-      AzureNamedStorageConfig named = azure.storages().get(storageName);
-      if (named == null) {
-        throw new IllegalArgumentException(
-            "Storage name '" + storageName + "' is not configured on the server");
-      }
-      checkTenant(
-          named.tenantId(),
-          storageConfig.getTenantId(),
-          "the tenant configured for storage name '" + storageName + "'");
-      return build(
-          "for storage name '" + storageName + "'",
-          named.tenantId(),
-          named.clientId(),
-          named.clientSecret());
+    if (storageName == null
+        || !realmConfig.getConfig(FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME)) {
+      named = config.azure(null);
+    } else {
+      named = config.azure(storageName);
+      Preconditions.checkState(
+          named.isPresent(),
+          "Named Azure storage credentials are not configured for " + storageName);
     }
-    List<String> missing = new ArrayList<>();
-    if (azure.tenantId().isEmpty()) {
-      missing.add(PREFIX + "tenant-id");
-    }
-    if (azure.clientId().isEmpty()) {
-      missing.add(PREFIX + "client-id");
-    }
-    if (azure.clientSecret().isEmpty()) {
-      missing.add(PREFIX + "client-secret");
-    }
-    if (missing.size() == 3) {
-      // Reads the AZURE_* environment variables, among other sources.
-      return defaultCredential.get();
-    }
-    if (!missing.isEmpty()) {
-      throw new IllegalStateException(
-          "Incomplete Azure credentials on the server, missing: " + String.join(", ", missing));
-    }
-    checkTenant(azure.tenantId().get(), storageConfig.getTenantId(), PREFIX + "tenant-id");
-    return build(
-        "from " + PREFIX + "*",
-        azure.tenantId().get(),
-        azure.clientId().get(),
-        azure.clientSecret().get());
-  }
 
-  /** A client secret credential only obtains tokens for its own tenant. */
-  private static void checkTenant(String configured, String requested, String what) {
-    if (!configured.equalsIgnoreCase(requested)) {
-      throw new IllegalArgumentException(
-          "The tenantId of this storage configuration does not match " + what);
-    }
-  }
-
-  private static TokenCredential build(
-      String what, String tenantId, String clientId, String clientSecret) {
     try {
-      return new ClientSecretCredentialBuilder()
-          .tenantId(tenantId)
-          .clientId(clientId)
-          .clientSecret(clientSecret)
-          .build();
-    } catch (RuntimeException e) {
-      // Only the failure type is in the message. The cause is kept for the server log.
+      if (named.isPresent()) {
+        if (named.get().hasKey()) {
+          return new AzureCredential(
+              new StorageSharedKeyCredential(
+                  named.get().accountName().orElseThrow(), named.get().accountKey().orElseThrow()));
+        } else if (named.get().hasPrincipal()) {
+          String requested = storageConfig.getTenantId();
+          if (!named.get().tenantId().orElseThrow().equalsIgnoreCase(requested)) {
+            throw new IllegalArgumentException(
+                "The tenantId of this storage configuration does not match the tenant configured for storage name '"
+                    + storageName
+                    + "'");
+          }
+          return new AzureCredential(
+              new ClientSecretCredentialBuilder()
+                  .tenantId(named.get().tenantId().orElseThrow())
+                  .clientId(named.get().clientId().orElseThrow())
+                  .clientSecret(named.get().clientSecret().orElseThrow())
+                  .build());
+        }
+      }
+
+      return new AzureCredential(defaultCredential.get());
+    } catch (RuntimeException ex) {
       throw new IllegalStateException(
-          "Failed to build Azure credentials " + what + ": " + e.getClass().getSimpleName(), e);
+          "Invalid Azure credential config for storage name: "
+              + storageName
+              + ": "
+              + ex.getMessage(),
+          ex);
     }
+  }
+
+  @Produces
+  public ProductionReadinessCheck check() {
+    if (config == null) {
+      return ProductionReadinessCheck.of(
+          Error.ofSevere("Azure credentials factory not initialized", "none"));
+    }
+
+    return ProductionReadinessCheck.of(
+        config.azure().entrySet().stream()
+            .map(e -> {
+              if (e.getValue().hasPrincipal() && e.getValue().hasKey()) {
+                return Error.ofSevere(
+                    "Only tenant-id, client-id, client-secret or account-name, account-key can be set,"
+                        + " but not both groups",
+                    "polaris.storage.azure." + e.getKey());
+              }
+
+              if (e.getValue().hasPrincipal() && !e.getValue().hasFullPrincipal()) {
+                return Error.ofSevere(
+                    "All three tenant-id, client-id, client-secret properties should be set together",
+                    "polaris.storage.azure." + e.getKey());
+              }
+
+              if (e.getValue().hasKey() && !e.getValue().hasFullKey()) {
+                return Error.ofSevere(
+                    "Both account-name and account-key should be set together",
+                    "polaris.storage.azure." + e.getKey());
+              }
+              return null;
+            })
+            .filter(Objects::nonNull)
+            .toList());
   }
 }

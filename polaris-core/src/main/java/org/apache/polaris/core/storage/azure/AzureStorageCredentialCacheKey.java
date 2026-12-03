@@ -18,7 +18,6 @@
  */
 package org.apache.polaris.core.storage.azure;
 
-import com.azure.core.credential.TokenCredential;
 import java.util.Set;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.storage.StorageAccessConfig;
@@ -54,7 +53,7 @@ public interface AzureStorageCredentialCacheKey extends StorageCredentialCacheKe
 
   @Value.Parameter(order = 6)
   @Value.Auxiliary
-  TokenCredential credential();
+  AzureCredential credential();
 
   @Override
   @Value.Parameter(order = 7)
@@ -72,7 +71,7 @@ public interface AzureStorageCredentialCacheKey extends StorageCredentialCacheKe
       boolean allowedListAction,
       Set<String> allowedReadLocations,
       Set<String> allowedWriteLocations,
-      TokenCredential credential,
+      AzureCredential credential,
       RealmConfig realmConfig) {
     return ImmutableAzureStorageCredentialCacheKey.of(
         realmId,

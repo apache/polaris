@@ -26,18 +26,21 @@ import static org.mockito.Mockito.verify;
 import com.azure.core.credential.TokenCredential;
 import com.azure.identity.ClientSecretCredential;
 import com.azure.identity.ClientSecretCredentialBuilder;
-import io.smallrye.config.ConfigValidationException;
+import com.azure.storage.common.StorageSharedKeyCredential;
 import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import org.apache.polaris.core.config.ProductionReadinessCheck;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.config.RealmConfigImpl;
 import org.apache.polaris.core.storage.azure.AzureStorageConfigurationInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Answers;
 import org.mockito.MockedConstruction;
@@ -94,7 +97,10 @@ class AzureNamedCredentialsTest {
     Map<String, Object> flags = Map.of(RESOLVE_CREDENTIALS_BY_STORAGE_NAME.key(), true);
     RealmConfig realmConfig =
         new RealmConfigImpl((rc, flag) -> flags.get(flag), () -> "test-realm");
-    return new AzureCredentialsFactory(config, realmConfig).credential(storage(name, tenantId));
+    return new AzureCredentialsFactory(config, realmConfig)
+        .credential(storage(name, tenantId))
+        .token()
+        .orElseThrow();
   }
 
   /** Builds the credential and returns the builder that built it, to check what it was given. */
@@ -113,12 +119,85 @@ class AzureNamedCredentialsTest {
     }
   }
 
+  private static final String UNNAMED_ACCOUNT = "polaris.storage.azure.account-";
+  private static final String NAMED_ACCOUNT = "polaris.storage.azure.team-a.account-";
+
+  @Test
+  void sharedKeyCredentialIsAbsentUnlessConfigured() {
+    assertThat(
+            factoryOf(properties("team-a", SECRET_A), true)
+                .credential(storage("team-a", TENANT))
+                .key())
+        .isEmpty();
+  }
+
+  @Test
+  void configuredSharedKeyCredentialUsesAccountName() {
+    StorageSharedKeyCredential sharedKey =
+        factoryOf(Map.of(UNNAMED_ACCOUNT + "name", "myaccount", UNNAMED_ACCOUNT + "key", "a2V5"))
+            .credential(storage(null, TENANT))
+            .key()
+            .orElseThrow();
+
+    assertThat(sharedKey.getAccountName()).isEqualTo("myaccount");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"true,teamaccount", "false,defaultaccount"})
+  void namedSharedKeyCredentialIsUsedOnlyWhenResolvingByStorageName(
+      boolean resolveByName, String expectedAccount) {
+    Map<String, String> properties = new HashMap<>(properties("team-a", SECRET_A));
+    properties.put(UNNAMED_ACCOUNT + "name", "defaultaccount");
+    properties.put(UNNAMED_ACCOUNT + "key", "test-key");
+    properties.put(NAMED_ACCOUNT + "name", "teamaccount");
+    properties.put(NAMED_ACCOUNT + "key", "test-key");
+
+    assertThat(
+            factoryOf(properties, resolveByName)
+                .credential(storage("team-a", TENANT))
+                .key()
+                .orElseThrow()
+                .getAccountName())
+        .isEqualTo(expectedAccount);
+  }
+
+  @Test
+  void namedStorageNeverFallsBackToTheUnnamedSharedKey() {
+    Map<String, String> properties = new HashMap<>(properties("team-a", SECRET_A));
+    properties.put(UNNAMED_ACCOUNT + "name", "defaultaccount");
+    properties.put(UNNAMED_ACCOUNT + "key", "a2V5");
+
+    assertThat(factoryOf(properties, true).credential(storage("team-a", TENANT)).key()).isEmpty();
+  }
+
+  @Test
+  void unknownNameFailsToResolveSharedKey() {
+    AzureCredentialsFactory factory = factoryOf(properties("team-a", SECRET_A), true);
+
+    assertThatThrownBy(() -> factory.credential(storage("unknown", TENANT)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("unknown")
+        .hasMessageContaining("not configured");
+  }
+
+  private static AzureCredentialsFactory factoryOf(Map<String, String> properties) {
+    return factoryOf(properties, false);
+  }
+
+  private static AzureCredentialsFactory factoryOf(
+      Map<String, String> properties, boolean resolveByName) {
+    Map<String, Object> flags = Map.of(RESOLVE_CREDENTIALS_BY_STORAGE_NAME.key(), resolveByName);
+    return new AzureCredentialsFactory(
+        configFrom(properties),
+        new RealmConfigImpl((rc, flag) -> flags.get(flag), () -> "test-realm"));
+  }
+
   @Test
   void eachNameUsesItsOwnServicePrincipal() {
     StorageConfiguration config = configFrom(twoNames());
 
-    assertThat(config.azure().storages()).containsOnlyKeys("team-a", "team-b");
-    assertThat(config.azure().storages().get("team-a").tenantId()).isEqualTo(TENANT);
+    assertThat(config.azure()).containsOnlyKeys("team-a", "team-b");
+    assertThat(config.azure().get("team-a").tenantId()).contains(TENANT);
     ClientSecretCredentialBuilder builderA = builderOf(config, "team-a");
     verify(builderA).tenantId(TENANT);
     verify(builderA).clientId("app-team-a");
@@ -133,7 +212,7 @@ class AzureNamedCredentialsTest {
     StorageConfiguration config = configFrom(properties("team-a", SECRET_A));
 
     assertThatThrownBy(() -> credentialOf(config, "unknown"))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("unknown")
         .hasMessageContaining("not configured");
   }
@@ -144,9 +223,9 @@ class AzureNamedCredentialsTest {
     StorageConfiguration config = configFrom(properties("team-a", SECRET_A));
 
     assertThatThrownBy(() -> credentialOf(config, "team-a", requestedTenant))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(IllegalStateException.class)
+        .hasCauseInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("team-a")
-        .hasMessageContaining("tenant")
         .hasMessageNotContaining(TENANT);
   }
 
@@ -168,22 +247,9 @@ class AzureNamedCredentialsTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("team-a")
         .hasMessageNotContaining(SECRET_A)
-        .hasMessageNotContaining("not/a/tenant")
-        .hasCauseInstanceOf(IllegalArgumentException.class);
+        .hasMessageNotContaining("not/a/tenant");
     TokenCredential teamB = credentialOf(config, "team-b");
     assertThat(teamB).isNotNull();
-  }
-
-  @Test
-  void incompleteEntryFailsAtStartupNamingThePropertyButNoValues() {
-    assertThatThrownBy(() ->
-            configFrom(
-                Map.of(
-                    "polaris.storage.azure.team-a.tenant-id", TENANT,
-                    "polaris.storage.azure.team-a.client-secret", SECRET_A)))
-        .isInstanceOf(ConfigValidationException.class)
-        .hasMessageContaining("polaris.storage.azure.team-a.client-id")
-        .hasMessageNotContaining(SECRET_A);
   }
 
   @Test
@@ -208,19 +274,71 @@ class AzureNamedCredentialsTest {
     properties.put("polaris.storage.azure.client-secret", "secret-value-unnamed");
     StorageConfiguration config = configFrom(properties);
 
-    assertThat(config.azure().storages()).containsOnlyKeys("team-a");
-    assertThat(config.azure().tenantId()).contains(OTHER_TENANT);
-    assertThat(config.azure().clientId()).contains("app-unnamed");
-    assertThat(config.azure().clientSecret()).contains("secret-value-unnamed");
-    assertThat(config.azure().storages().get("team-a").tenantId()).isEqualTo(TENANT);
+    Optional<StorageConfiguration.AzureStorageConfig> azure = config.azure(null);
+    assertThat(azure).isPresent();
+    assertThat(azure.get().tenantId()).contains(OTHER_TENANT);
+    assertThat(azure.get().clientId()).contains("app-unnamed");
+    assertThat(azure.get().clientSecret()).contains("secret-value-unnamed");
+
+    assertThat(config.azure("team-a").orElseThrow().tenantId()).contains(TENANT);
   }
 
   @Test
   void unnamedPropertiesAreOptional() {
     StorageConfiguration config = configFrom(properties("team-a", SECRET_A));
+    assertThat(config.azure(null)).isEmpty();
+  }
 
-    assertThat(config.azure().tenantId()).isEmpty();
-    assertThat(config.azure().clientId()).isEmpty();
-    assertThat(config.azure().clientSecret()).isEmpty();
+  @Test
+  void readinessCheckEmpty() {
+    assertThat(factoryOf(Map.of(), true).check().ready()).isTrue();
+  }
+
+  @Test
+  void readinessCheckToken() {
+    Map<String, String> properties = new HashMap<>();
+    properties.put("polaris.storage.azure.tenant-id", "not/a/tenant");
+    properties.put("polaris.storage.azure.team-b.client-id", "test-client");
+    ProductionReadinessCheck check = factoryOf(properties, true).check();
+    assertThat(check.ready()).isFalse();
+    assertThat(check.getErrors())
+        .allSatisfy(e -> {
+          assertThat(e.message()).contains("tenant-id");
+          assertThat(e.message()).contains("client-id");
+          assertThat(e.message()).contains("client-secret");
+          assertThat(e.message()).doesNotContain(SECRET_A);
+          assertThat(e.message()).doesNotContain("not/a/tenant");
+        });
+    assertThat(check.getErrors())
+        .anySatisfy(e -> {
+          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.<default>");
+        });
+    assertThat(check.getErrors())
+        .anySatisfy(e -> {
+          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.team-b");
+        });
+  }
+
+  @Test
+  void readinessCheckKey() {
+    Map<String, String> properties = new HashMap<>();
+    properties.put("polaris.storage.azure.account-key", "test-key");
+    properties.put("polaris.storage.azure.team-b.account-name", "test-name");
+    ProductionReadinessCheck check = factoryOf(properties, true).check();
+    assertThat(check.ready()).isFalse();
+    assertThat(check.getErrors())
+        .allSatisfy(e -> {
+          assertThat(e.message()).contains("account-key");
+          assertThat(e.message()).contains("account-name");
+          assertThat(e.message()).doesNotContain("test-key");
+        });
+    assertThat(check.getErrors())
+        .anySatisfy(e -> {
+          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.<default>");
+        });
+    assertThat(check.getErrors())
+        .anySatisfy(e -> {
+          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.team-b");
+        });
   }
 }
