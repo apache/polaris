@@ -1340,6 +1340,28 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
     }
   }
 
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "POST|plan|{}",
+        "GET|plan/plan-1|",
+        "DELETE|plan/plan-1|",
+        "POST|tasks|{\"plan-task\": \"task-1\"}"
+      })
+  public void testScanPlanningEndpointsNotSupported(String method, String path, String body) {
+    Invocation.Builder endpoint =
+        catalogApi.request(
+            "v1/{cat}/namespaces/ns1/tables/tbl1/" + path, Map.of("cat", currentCatalogName));
+    try (Response response =
+        body == null ? endpoint.method(method) : endpoint.method(method, Entity.json(body))) {
+      assertThat(response)
+          .returns(Response.Status.NOT_ACCEPTABLE.getStatusCode(), Response::getStatus)
+          .extracting(r -> r.readEntity(ErrorResponse.class))
+          .returns("Server-side scan planning is not supported", ErrorResponse::message);
+    }
+  }
+
   @Test
   public void testSendNotificationInternalCatalog() {
     Map<String, String> payload =
