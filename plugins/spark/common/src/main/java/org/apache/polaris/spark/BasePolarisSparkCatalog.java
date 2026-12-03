@@ -28,6 +28,7 @@ import java.util.stream.Stream;
 import org.apache.arrow.util.VisibleForTesting;
 import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.CatalogUtil;
+import org.apache.iceberg.io.CloseableGroup;
 import org.apache.iceberg.util.PropertyUtil;
 import org.apache.iceberg.util.Tasks;
 import org.apache.polaris.spark.utils.DeltaHelper;
@@ -124,19 +125,11 @@ public abstract class BasePolarisSparkCatalog
     this.icebergsSparkCatalog.initialize(name, resolvedOptions);
 
     // initialize the polaris spark catalog
+    PolarisCatalogUtils catalogUtils = createCatalogUtils();
     PolarisRESTCatalog restCatalog = new PolarisRESTCatalog();
-    try {
-      restCatalog.initialize(name, options);
-      this.polarisSparkCatalog = new PolarisSparkCatalog(restCatalog, createCatalogUtils());
-      this.polarisSparkCatalog.initialize(name, resolvedOptions);
-    } catch (RuntimeException e) {
-      try {
-        closeAll(restCatalog, this.icebergsSparkCatalog);
-      } catch (IOException closeFailure) {
-        e.addSuppressed(closeFailure);
-      }
-      throw e;
-    }
+    restCatalog.initialize(name, options);
+    this.polarisSparkCatalog = new PolarisSparkCatalog(restCatalog, catalogUtils);
+    this.polarisSparkCatalog.initialize(name, resolvedOptions);
   }
 
   /**
@@ -148,27 +141,13 @@ public abstract class BasePolarisSparkCatalog
    */
   @Override
   public void close() throws IOException {
-    closeAll(this.polarisSparkCatalog, this.icebergsSparkCatalog);
-  }
-
-  private static void closeAll(Object... candidates) throws IOException {
-    IOException failure = null;
-    for (Object candidate : candidates) {
-      if (candidate instanceof Closeable closeable) {
-        try {
-          closeable.close();
-        } catch (IOException e) {
-          if (failure == null) {
-            failure = e;
-          } else {
-            failure.addSuppressed(e);
-          }
-        }
-      }
+    CloseableGroup closeables = new CloseableGroup();
+    closeables.setSuppressCloseFailure(true);
+    closeables.addCloseable(this.polarisSparkCatalog);
+    if (this.icebergsSparkCatalog instanceof Closeable closeable) {
+      closeables.addCloseable(closeable);
     }
-    if (failure != null) {
-      throw failure;
-    }
+    closeables.close();
   }
 
   @Override
