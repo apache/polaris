@@ -23,6 +23,7 @@ import static org.apache.polaris.persistence.varint.VarInt.varIntLen;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 
 /**
  * Constants and helpers for the version 2 index serialization format, which is specified in {@code
@@ -72,6 +73,20 @@ final class V2IndexFormat {
 
   static int fileHeaderSize(int entryCount) {
     return 1 + varIntLen(entryCount) + DIRECTORY_POINTER;
+  }
+
+  /**
+   * Upper bound of the serialized size of an index with only the given entry, see {@link
+   * IndexImpl#singleEntrySerializedSizeUpperBound(IndexKey, int)}.
+   */
+  static long singleEntrySerializedSizeUpperBound(IndexKey key, int valueSerializedSize) {
+    return (long) fileHeaderSize(1)
+        + DIRECTORY_HEADER
+        + DESCRIPTOR
+        + key.serializedSize()
+        + BLOCK_HEADER
+        + Integer.BYTES
+        + valueSerializedSize;
   }
 
   /** The smallest width of an unsigned offset that can represent {@code maxValue}. */
