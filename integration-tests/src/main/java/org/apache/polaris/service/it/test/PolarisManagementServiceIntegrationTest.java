@@ -23,6 +23,7 @@ import static jakarta.ws.rs.core.Response.Status.FORBIDDEN;
 import static org.apache.polaris.service.it.env.PolarisClient.polarisClient;
 import static org.apache.polaris.service.it.test.PolarisApplicationIntegrationTest.PRINCIPAL_ROLE_ALL;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.JWTCreator;
@@ -43,6 +44,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.iceberg.rest.responses.ErrorResponse;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
@@ -89,6 +91,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * @implSpec @implSpec This test expects the server to be configured with the following features
@@ -348,6 +353,30 @@ public class PolarisManagementServiceIntegrationTest {
     try (Response response = managementApi.request("v1/catalogs").post(Entity.json(requestNode))) {
       assertThat(response)
           .returns(Response.Status.BAD_REQUEST.getStatusCode(), Response::getStatus);
+    }
+  }
+
+  static Stream<Arguments> requestsWithNullWrappedField() {
+    return Stream.of(
+        arguments("POST", "v1/principals", "principal"),
+        arguments("POST", "v1/principal-roles", "principalRole"),
+        arguments("POST", "v1/catalogs/c/catalog-roles", "catalogRole"),
+        arguments("PUT", "v1/principals/p/principal-roles", "principalRole"),
+        arguments("PUT", "v1/principal-roles/pr/catalog-roles/c", "catalogRole"),
+        arguments("PUT", "v1/catalogs/c/catalog-roles/cr/grants", "grant"),
+        arguments("POST", "v1/catalogs/c/catalog-roles/cr/grants", "grant"));
+  }
+
+  @ParameterizedTest(name = "{0} {1}")
+  @MethodSource("requestsWithNullWrappedField")
+  public void testNullWrappedFieldIsRejectedByValidation(
+      String httpMethod, String path, String field) {
+    ObjectNode body = JsonMapper.builder().build().createObjectNode().putNull(field);
+    try (Response response = managementApi.request(path).method(httpMethod, Entity.json(body))) {
+      assertThat(response)
+          .returns(Response.Status.BAD_REQUEST.getStatusCode(), Response::getStatus);
+      assertThat(response.readEntity(ErrorResponse.class).message())
+          .contains(field + ": must not be null");
     }
   }
 
