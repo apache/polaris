@@ -21,11 +21,13 @@ package org.apache.polaris.service.storage;
 import com.azure.core.credential.TokenCredential;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.storage.common.StorageSharedKeyCredential;
 import com.google.common.base.Suppliers;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
@@ -116,6 +118,43 @@ class AzureCredentialsFactory {
         azure.tenantId().get(),
         azure.clientId().get(),
         azure.clientSecret().get());
+  }
+
+  /**
+   * Returns the storage account key credential of the storage configuration, if an account name and
+   * key are set. The same properties are used as for {@link #credential}: with {@code
+   * RESOLVE_CREDENTIALS_BY_STORAGE_NAME}, a storage name selects its named properties and never
+   * falls back to the unnamed ones.
+   */
+  Optional<StorageSharedKeyCredential> sharedKeyCredential(
+      AzureStorageConfigurationInfo storageConfig) {
+    String storageName = storageConfig.getStorageName();
+    if (storageName != null
+        && realmConfig.getConfig(FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME)) {
+      AzureNamedStorageConfig named = azure.storages().get(storageName);
+      if (named == null) {
+        throw new IllegalArgumentException(
+            "Storage name '" + storageName + "' is not configured on the server");
+      }
+      return sharedKey(
+          named.accountName(), named.accountKey(), PREFIX + "<storage>.", "storage name");
+    }
+    return sharedKey(azure.accountName(), azure.accountKey(), PREFIX, "the server");
+  }
+
+  private static Optional<StorageSharedKeyCredential> sharedKey(
+      Optional<String> accountName, Optional<String> accountKey, String prefix, String where) {
+    if (accountName.isPresent() != accountKey.isPresent()) {
+      throw new IllegalStateException(
+          "Incomplete Azure shared key credentials for "
+              + where
+              + ", "
+              + prefix
+              + "account-name and "
+              + prefix
+              + "account-key must be set together");
+    }
+    return accountName.map(name -> new StorageSharedKeyCredential(name, accountKey.orElseThrow()));
   }
 
   /** A client secret credential only obtains tokens for its own tenant. */

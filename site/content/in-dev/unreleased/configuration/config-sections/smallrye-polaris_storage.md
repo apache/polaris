@@ -39,9 +39,13 @@ Applies to the STS client pool and to Iceberg S3 clients created for table opera
 | `polaris.storage.azure.tenant-id` |  | `string` | The Microsoft Entra tenant of the service principal to use for authentication. If the tenant, client ID and client secret are not present, the `DefaultAzureCredential` chain is used. It must match the `tenantId` of every storage configuration that uses these credentials. |
 | `polaris.storage.azure.client-id` |  | `string` | The application (client) ID of the service principal to use for authentication. If the tenant, client ID and client secret are not present, the `DefaultAzureCredential` chain is used. |
 | `polaris.storage.azure.client-secret` |  | `string` | The client secret of the service principal to use for authentication. If the tenant, client ID and client secret are not present, the `DefaultAzureCredential` chain is used. |
+| `polaris.storage.azure.account-name` |  | `string` | The storage account name for shared key authentication (mutually exclusive alternative to `client-id`). It must be set together with `account-key`. |
+| `polaris.storage.azure.account-key` |  | `string` | The storage account key for shared key authentication. It must be set together with `account-name`. |
 | `polaris.storage.azure.`_`<storage>`_`.tenant-id` |  | `string` | The Microsoft Entra tenant of the service principal when using named storages. It must match the `tenantId` of every storage configuration that uses this name. |
 | `polaris.storage.azure.`_`<storage>`_`.client-id` |  | `string` | The application (client) ID of the service principal when using named storages.  |
 | `polaris.storage.azure.`_`<storage>`_`.client-secret` |  | `string` | The client secret of the service principal when using named storages.  |
+| `polaris.storage.azure.`_`<storage>`_`.account-name` |  | `string` | The storage account name for shared key authentication (mutually exclusive alternative to `client-id`). It must be set together with `account-key`. |
+| `polaris.storage.azure.`_`<storage>`_`.account-key` |  | `string` | The storage account key for shared key authentication. It must be set together with `account-name`. |
 | `polaris.storage.clients-cache-max-size` |  | `int` | Maximum number of entries to keep in the STS clients cache.  |
 | `polaris.storage.max-http-connections` |  | `int` | Override the default maximum number of pooled connections.  |
 | `polaris.storage.read-timeout` |  | `duration` | Override the default connection read timeout.  |
