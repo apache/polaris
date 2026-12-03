@@ -20,15 +20,19 @@ package org.apache.polaris.service.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.ProductionReadinessCheck;
 import org.apache.polaris.core.config.RealmConfigurationSource;
+import org.apache.polaris.service.context.RealmContextConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,7 +62,7 @@ class ProductionReadinessChecksGcsAttributionTest {
     FeaturesConfiguration config = mockConfig(Map.of(ENABLED_KEY, "false"), Map.of());
 
     ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(config, configurationSource(config));
+        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isTrue();
   }
@@ -75,7 +79,7 @@ class ProductionReadinessChecksGcsAttributionTest {
             Map.of());
 
     ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(config, configurationSource(config));
+        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isTrue();
   }
@@ -91,7 +95,7 @@ class ProductionReadinessChecksGcsAttributionTest {
             Map.of());
 
     ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(config, configurationSource(config));
+        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
@@ -111,7 +115,7 @@ class ProductionReadinessChecksGcsAttributionTest {
             Map.of());
 
     ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(config, configurationSource(config));
+        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
@@ -123,7 +127,7 @@ class ProductionReadinessChecksGcsAttributionTest {
     FeaturesConfiguration config = mockConfig(Map.of(ENABLED_KEY, "true"), Map.of());
 
     ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(config, configurationSource(config));
+        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(3);
@@ -143,13 +147,12 @@ class ProductionReadinessChecksGcsAttributionTest {
                         KEY_FILE_KEY, "\"/etc/polaris/signing-key.pem\""))));
 
     ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(config, configurationSource(config));
+        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
-    assertThat(result.getErrors().get(0).offendingProperty())
-        .contains("test-realm")
-        .contains(AUDIENCE_KEY);
+    assertThat(result.getErrors().get(0).message()).startsWith("Realm 'test-realm': ");
+    assertThat(result.getErrors().get(0).offendingProperty()).contains(AUDIENCE_KEY);
   }
 
   @Test
@@ -163,9 +166,27 @@ class ProductionReadinessChecksGcsAttributionTest {
             Map.of("test-realm", mockRealmOverrides(Map.of(ENABLED_KEY, "true"))));
 
     ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(config, configurationSource(config));
+        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isTrue();
+  }
+
+  @Test
+  void realmOverridingAnUnrelatedFlagIsNotReportedAgain() {
+    // The realm inherits the incomplete defaults, which are reported once.
+    FeaturesConfiguration config =
+        mockConfig(
+            Map.of(ENABLED_KEY, "true"),
+            Map.of(
+                "test-realm",
+                mockRealmOverrides(
+                    Map.of(FeatureConfiguration.DROP_WITH_PURGE_ENABLED.key(), "true"))));
+
+    ProductionReadinessCheck result =
+        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
+
+    assertThat(result.getErrors()).hasSize(3);
+    assertThat(result.getErrors()).noneMatch(e -> e.message().contains("test-realm"));
   }
 
   @Test
@@ -176,10 +197,25 @@ class ProductionReadinessChecksGcsAttributionTest {
             Map.of("test-realm", mockRealmOverrides(Map.of(ENABLED_KEY, "false"))));
 
     ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(config, configurationSource(config));
+        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
 
     // default-level errors still reported, but realm override is clean
-    assertThat(result.getErrors()).noneMatch(e -> e.offendingProperty().contains("test-realm"));
+    assertThat(result.getErrors()).noneMatch(e -> e.message().contains("test-realm"));
+  }
+
+  /** The realms the realm context resolver accepts. */
+  private static RealmContextConfiguration realms(String... realmIds) {
+    RealmContextConfiguration realms = mock(RealmContextConfiguration.class);
+    lenient().when(realms.realms()).thenReturn(List.of(realmIds));
+    return realms;
+  }
+
+  /** A default realm and each realm that has overrides. */
+  private static RealmContextConfiguration configuredRealms(FeaturesConfiguration config) {
+    var realmIds = new ArrayList<String>();
+    realmIds.add("default-realm");
+    realmIds.addAll(config.realmOverrides().keySet());
+    return realms(realmIds.toArray(new String[0]));
   }
 
   /** The configuration source the server builds from the same feature configuration. */

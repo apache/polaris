@@ -29,7 +29,9 @@ import static org.mockito.Mockito.withSettings;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.inject.Instance;
 import java.lang.annotation.Annotation;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -46,6 +48,7 @@ import org.apache.polaris.service.auth.external.OidcConfiguration;
 import org.apache.polaris.service.auth.external.tenant.OidcTenantConfiguration;
 import org.apache.polaris.service.authz.AuthorizationConfiguration;
 import org.apache.polaris.service.authz.AuthorizationRealmConfiguration;
+import org.apache.polaris.service.context.RealmContextConfiguration;
 import org.apache.polaris.service.credentials.connection.AuthType;
 import org.apache.polaris.service.storage.S3CredentialVendingMechanisms;
 import org.eclipse.microprofile.config.Config;
@@ -412,6 +415,21 @@ class ProductionReadinessChecksTest {
     return new S3CredentialVendingMechanisms(mechanisms);
   }
 
+  /** The realms the realm context resolver accepts. */
+  private static RealmContextConfiguration realms(String... realmIds) {
+    RealmContextConfiguration realms = mock(RealmContextConfiguration.class);
+    lenient().when(realms.realms()).thenReturn(List.of(realmIds));
+    return realms;
+  }
+
+  /** A default realm and each realm that has overrides. */
+  private static RealmContextConfiguration configuredRealms(FeaturesConfiguration config) {
+    var realmIds = new ArrayList<String>();
+    realmIds.add("default-realm");
+    realmIds.addAll(config.realmOverrides().keySet());
+    return realms(realmIds.toArray(new String[0]));
+  }
+
   /** The configuration source the server builds from the same feature configuration. */
   private static RealmConfigurationSource configurationSource(FeaturesConfiguration config) {
     return new DefaultConfigurationStore(new ObjectMapper(), config);
@@ -443,7 +461,7 @@ class ProductionReadinessChecksTest {
             Map.of("r1", overrides(Map.of(MECHANISMS_KEY, "[\"STS\"]"))));
     ProductionReadinessCheck result =
         checks.checkS3CredentialVendingMechanisms(
-            config, configurationSource(config), installed("STS"));
+            configurationSource(config), configuredRealms(config), installed("STS"));
     assertThat(result.ready()).isTrue();
   }
 
@@ -453,7 +471,7 @@ class ProductionReadinessChecksTest {
         featuresConfig(Map.of(MECHANISMS_KEY, "[\"STS\",\"BOGUS\"]"), Map.of());
     ProductionReadinessCheck result =
         checks.checkS3CredentialVendingMechanisms(
-            config, configurationSource(config), installed("STS"));
+            configurationSource(config), configuredRealms(config), installed("STS"));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -469,7 +487,7 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config = featuresConfig(Map.of(), Map.of());
     ProductionReadinessCheck result =
         checks.checkS3CredentialVendingMechanisms(
-            config, configurationSource(config), installed("SECOND"));
+            configurationSource(config), configuredRealms(config), installed("SECOND"));
     assertThat(result.getErrors())
         .filteredOn(error -> !error.severe())
         .singleElement()
@@ -485,7 +503,7 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config = featuresConfig(Map.of(), Map.of());
     ProductionReadinessCheck result =
         checks.checkS3CredentialVendingMechanisms(
-            config, configurationSource(config), installed("STS"));
+            configurationSource(config), configuredRealms(config), installed("STS"));
     assertThat(result.ready()).isTrue();
   }
 
@@ -495,14 +513,33 @@ class ProductionReadinessChecksTest {
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(MECHANISMS_KEY, "[\"NOPE\"]"))));
     ProductionReadinessCheck result =
         checks.checkS3CredentialVendingMechanisms(
-            config, configurationSource(config), installed("STS"));
+            configurationSource(config), configuredRealms(config), installed("STS"));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
           assertThat(error.severe()).isFalse();
-          assertThat(error.offendingProperty()).contains("r1").contains(MECHANISMS_KEY);
+          assertThat(error.offendingProperty())
+              .isEqualTo("polaris.features.\"" + MECHANISMS_KEY + "\"");
+          assertThat(error.message()).startsWith("Realm 'r1': ");
           assertThat(error.message()).contains("NOPE").contains("STS");
         });
+  }
+
+  @Test
+  void anAllowlistedUninstalledMechanismInDefaultsIsNotReportedAgainForAnUnrelatedRealmOverride() {
+    // The realm inherits the allowlist from the defaults, which are reported once.
+    FeaturesConfiguration config =
+        featuresConfig(
+            Map.of(MECHANISMS_KEY, "[\"STS\",\"BOGUS\"]"),
+            Map.of("r1", overrides(Map.of(SKIP_SUBSCOPING_KEY, "false"))));
+    ProductionReadinessCheck result =
+        checks.checkS3CredentialVendingMechanisms(
+            configurationSource(config), configuredRealms(config), installed("STS"));
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error ->
+            assertThat(error.offendingProperty())
+                .isEqualTo("polaris.features.\"" + MECHANISMS_KEY + "\""));
   }
 
   @Test
@@ -510,7 +547,7 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config = featuresConfig(Map.of(MECHANISMS_KEY, "[\"SECOND\"]"), Map.of());
     ProductionReadinessCheck result =
         checks.checkS3CredentialVendingMechanisms(
-            config, configurationSource(config), installed("SECOND"));
+            configurationSource(config), configuredRealms(config), installed("SECOND"));
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors())
         .singleElement()
@@ -531,7 +568,7 @@ class ProductionReadinessChecksTest {
   void unconfiguredStorageSettingsAreReady() {
     FeaturesConfiguration config = featuresConfig(Map.of(), Map.of());
     ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(config, configurationSource(config));
+        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
     assertThat(result.ready()).isTrue();
   }
 
@@ -539,7 +576,7 @@ class ProductionReadinessChecksTest {
   void insecureStorageTypesAllowedInDefaultsIsSevere() {
     FeaturesConfiguration config = featuresConfig(Map.of(INSECURE_STORAGE_KEY, "true"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(config, configurationSource(config));
+        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -555,7 +592,7 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config =
         featuresConfig(Map.of(INSECURE_STORAGE_KEY, "\"true\""), Map.of());
     ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(config, configurationSource(config));
+        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -573,7 +610,7 @@ class ProductionReadinessChecksTest {
             Map.of(INSECURE_STORAGE_KEY, "true"),
             Map.of("r1", overrides(Map.of(SKIP_SUBSCOPING_KEY, "false"))));
     ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(config, configurationSource(config));
+        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error ->
@@ -586,17 +623,63 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config =
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(INSECURE_STORAGE_KEY, "true"))));
     ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(config, configurationSource(config));
+        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
           assertThat(error.severe()).isTrue();
           assertThat(error.offendingProperty())
-              .isEqualTo(
-                  "polaris.features.realm-overrides.\"r1\".overrides.\""
-                      + INSECURE_STORAGE_KEY
-                      + "\"");
+              .isEqualTo("polaris.features.\"" + INSECURE_STORAGE_KEY + "\"");
+          assertThat(error.message()).startsWith("Realm 'r1': ");
         });
+  }
+
+  @Test
+  void aRealmReportsOnlyTheErrorsItDoesNotShareWithTheDefaults() {
+    // r1 inherits ALLOW_INSECURE_STORAGE_TYPES from the defaults and adds an insecure storage type.
+    FeaturesConfiguration config =
+        featuresConfig(
+            Map.of(INSECURE_STORAGE_KEY, "true"),
+            Map.of("r1", overrides(Map.of(STORAGE_TYPES_KEY, "[\"FILE\"]"))));
+    ProductionReadinessCheck result =
+        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
+    assertThat(result.getErrors())
+        .extracting(ProductionReadinessCheck.Error::message)
+        .satisfiesExactly(
+            message -> assertThat(message).startsWith("Must not enable"),
+            message -> assertThat(message).startsWith("Realm 'r1': ").contains("'FILE'"));
+  }
+
+  @Test
+  void aRealmThatIsNotConfiguredIsNotChecked() {
+    FeaturesConfiguration config =
+        featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(INSECURE_STORAGE_KEY, "true"))));
+    ProductionReadinessCheck result =
+        checks.checkInsecureStorageSettings(configurationSource(config), realms("r2"));
+    assertThat(result.ready()).isTrue();
+  }
+
+  @Test
+  void aConfiguredRealmWithoutOverridesIsReportedWithTheDefaults() {
+    FeaturesConfiguration config = featuresConfig(Map.of(INSECURE_STORAGE_KEY, "true"), Map.of());
+    ProductionReadinessCheck result =
+        checks.checkInsecureStorageSettings(configurationSource(config), realms("r1", "r2"));
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error -> assertThat(error.message()).startsWith("Must not enable"));
+  }
+
+  @Test
+  void aRealmOverridingAFlagWithTheDefaultValueIsReportedWithTheDefaults() {
+    FeaturesConfiguration config =
+        featuresConfig(
+            Map.of(INSECURE_STORAGE_KEY, "true"),
+            Map.of("r1", overrides(Map.of(INSECURE_STORAGE_KEY, "true"))));
+    ProductionReadinessCheck result =
+        checks.checkInsecureStorageSettings(configurationSource(config), realms("r1"));
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error -> assertThat(error.message()).startsWith("Must not enable"));
   }
 
   @Test
@@ -604,7 +687,7 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config =
         featuresConfig(Map.of(STORAGE_TYPES_KEY, "[\"S3\",\"FILE\"]"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(config, configurationSource(config));
+        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -620,18 +703,32 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config =
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(STORAGE_TYPES_KEY, "[\"FILE\"]"))));
     ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(config, configurationSource(config));
+        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
           assertThat(error.severe()).isTrue();
           assertThat(error.message()).contains("'FILE'");
           assertThat(error.offendingProperty())
-              .isEqualTo(
-                  "polaris.features.realm-overrides.\"r1\".overrides.\""
-                      + STORAGE_TYPES_KEY
-                      + "\"");
+              .isEqualTo("polaris.features.\"" + STORAGE_TYPES_KEY + "\"");
+          assertThat(error.message()).startsWith("Realm 'r1': ");
         });
+  }
+
+  @Test
+  void anInsecureSupportedStorageTypeInDefaultsIsNotReportedAgainForAnUnrelatedRealmOverride() {
+    // The realm inherits the storage types from the defaults, which are reported once.
+    FeaturesConfiguration config =
+        featuresConfig(
+            Map.of(STORAGE_TYPES_KEY, "[\"S3\",\"FILE\"]"),
+            Map.of("r1", overrides(Map.of(SKIP_SUBSCOPING_KEY, "false"))));
+    ProductionReadinessCheck result =
+        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error ->
+            assertThat(error.offendingProperty())
+                .isEqualTo("polaris.features.\"" + STORAGE_TYPES_KEY + "\""));
   }
 
   private static final String SKIP_SUBSCOPING_KEY =
@@ -641,7 +738,8 @@ class ProductionReadinessChecksTest {
   void credentialSubscopingNotSkippedIsReady() {
     FeaturesConfiguration config = featuresConfig(Map.of(), Map.of());
     ProductionReadinessCheck result =
-        checks.checkSkipCredentialSubscopingIndirection(config, configurationSource(config));
+        checks.checkSkipCredentialSubscopingIndirection(
+            configurationSource(config), configuredRealms(config));
     assertThat(result.ready()).isTrue();
   }
 
@@ -649,7 +747,8 @@ class ProductionReadinessChecksTest {
   void skippingCredentialSubscopingInDefaultsIsAWarning() {
     FeaturesConfiguration config = featuresConfig(Map.of(SKIP_SUBSCOPING_KEY, "true"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkSkipCredentialSubscopingIndirection(config, configurationSource(config));
+        checks.checkSkipCredentialSubscopingIndirection(
+            configurationSource(config), configuredRealms(config));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -664,17 +763,33 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config =
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(SKIP_SUBSCOPING_KEY, "true"))));
     ProductionReadinessCheck result =
-        checks.checkSkipCredentialSubscopingIndirection(config, configurationSource(config));
+        checks.checkSkipCredentialSubscopingIndirection(
+            configurationSource(config), configuredRealms(config));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
           assertThat(error.severe()).isFalse();
           assertThat(error.offendingProperty())
-              .isEqualTo(
-                  "polaris.features.realm-overrides.\"r1\".overrides.\""
-                      + SKIP_SUBSCOPING_KEY
-                      + "\"");
+              .isEqualTo("polaris.features.\"" + SKIP_SUBSCOPING_KEY + "\"");
+          assertThat(error.message()).startsWith("Realm 'r1': ");
         });
+  }
+
+  @Test
+  void skippingCredentialSubscopingInDefaultsIsNotReportedAgainForAnUnrelatedRealmOverride() {
+    // The realm inherits the flag from the defaults, which are reported once.
+    FeaturesConfiguration config =
+        featuresConfig(
+            Map.of(SKIP_SUBSCOPING_KEY, "true"),
+            Map.of("r1", overrides(Map.of(INSECURE_STORAGE_KEY, "false"))));
+    ProductionReadinessCheck result =
+        checks.checkSkipCredentialSubscopingIndirection(
+            configurationSource(config), configuredRealms(config));
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error ->
+            assertThat(error.offendingProperty())
+                .isEqualTo("polaris.features.\"" + SKIP_SUBSCOPING_KEY + "\""));
   }
 
   private static final String FEDERATION_KEY = FeatureConfiguration.ENABLE_CATALOG_FEDERATION.key();
@@ -768,6 +883,32 @@ class ProductionReadinessChecksTest {
     ProductionReadinessCheck result =
         checks.checkConnectionCredentialVendors(
             vendorsFor("OAUTH"), config, configurationSource(config));
+    assertThat(result.ready()).isTrue();
+  }
+
+  @Test
+  void aRealmConfiguringItsOwnAuthenticationTypesIsChecked() {
+    FeaturesConfiguration config =
+        featuresConfig(
+            Map.of(),
+            Map.of("r1", overrides(Map.of(FEDERATION_KEY, "true", AUTH_TYPES_KEY, "[\"OAUTH\"]"))));
+    ProductionReadinessCheck result =
+        checks.checkConnectionCredentialVendors(vendorsFor(), config, configurationSource(config));
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error -> {
+          assertThat(error.severe()).isTrue();
+          assertThat(error.message()).contains("'OAUTH'");
+        });
+  }
+
+  @Test
+  void aRealmEnablingFederationWithoutConfiguredTypesChecksNoCredentialVendor() {
+    // The flag's code default includes GCP, which has no vendor (#6303).
+    FeaturesConfiguration config =
+        featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(FEDERATION_KEY, "true"))));
+    ProductionReadinessCheck result =
+        checks.checkConnectionCredentialVendors(vendorsFor(), config, configurationSource(config));
     assertThat(result.ready()).isTrue();
   }
 

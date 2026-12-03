@@ -28,13 +28,16 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.ProductionReadinessCheck;
 import org.apache.polaris.core.config.RealmConfigurationSource;
 import org.apache.polaris.service.authz.AuthorizationConfiguration;
 import org.apache.polaris.service.authz.AuthorizationRealmConfiguration;
+import org.apache.polaris.service.context.RealmContextConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -61,7 +64,7 @@ class ProductionReadinessChecksCatalogConfigAuthTest {
 
     ProductionReadinessCheck result =
         checks.checkCatalogConfigAuthorization(
-            config, configurationSource(config), authorizationConfig("internal"));
+            configurationSource(config), configuredRealms(config), authorizationConfig("internal"));
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors())
@@ -78,7 +81,7 @@ class ProductionReadinessChecksCatalogConfigAuthTest {
 
     ProductionReadinessCheck result =
         checks.checkCatalogConfigAuthorization(
-            config, configurationSource(config), authorizationConfig("internal"));
+            configurationSource(config), configuredRealms(config), authorizationConfig("internal"));
 
     assertThat(result.ready()).isTrue();
   }
@@ -86,12 +89,11 @@ class ProductionReadinessChecksCatalogConfigAuthTest {
   @Test
   void flagEnabledInConfigurationSourceReturnsOk() {
     // The check asks the configuration source the runtime uses, not the raw feature configuration.
-    FeaturesConfiguration config = mock(FeaturesConfiguration.class);
-    when(config.realmOverrides()).thenReturn(Map.of());
     RealmConfigurationSource source = (realmContext, name) -> FLAG_KEY.equals(name) ? true : null;
 
     ProductionReadinessCheck result =
-        checks.checkCatalogConfigAuthorization(config, source, authorizationConfig("internal"));
+        checks.checkCatalogConfigAuthorization(
+            source, realms("realm1"), authorizationConfig("internal"));
 
     assertThat(result.ready()).isTrue();
   }
@@ -102,7 +104,7 @@ class ProductionReadinessChecksCatalogConfigAuthTest {
 
     ProductionReadinessCheck result =
         checks.checkCatalogConfigAuthorization(
-            config, configurationSource(config), authorizationConfig("internal"));
+            configurationSource(config), configuredRealms(config), authorizationConfig("internal"));
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
@@ -117,26 +119,28 @@ class ProductionReadinessChecksCatalogConfigAuthTest {
 
     ProductionReadinessCheck result =
         checks.checkCatalogConfigAuthorization(
-            config, configurationSource(config), authorizationConfig("internal"));
+            configurationSource(config), configuredRealms(config), authorizationConfig("internal"));
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors())
         .singleElement()
-        .satisfies(error ->
-            assertThat(error.offendingProperty()).contains("test-realm").contains(FLAG_KEY));
+        .satisfies(error -> {
+          assertThat(error.message()).startsWith("Realm 'test-realm': ");
+          assertThat(error.offendingProperty()).isEqualTo("polaris.features.\"" + FLAG_KEY + "\"");
+        });
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"opa", "ranger", "custom"})
   void nonInternalAuthorizerReturnsOk(String type) {
-    FeaturesConfiguration config = mock(FeaturesConfiguration.class);
     RealmConfigurationSource source = mock(RealmConfigurationSource.class);
+    RealmContextConfiguration realms = realms("realm1");
 
     ProductionReadinessCheck result =
-        checks.checkCatalogConfigAuthorization(config, source, authorizationConfig(type));
+        checks.checkCatalogConfigAuthorization(source, realms, authorizationConfig(type));
 
     assertThat(result.ready()).isTrue();
-    verifyNoInteractions(config, source);
+    verifyNoInteractions(source, realms);
   }
 
   @Test
@@ -148,8 +152,8 @@ class ProductionReadinessChecksCatalogConfigAuthTest {
 
     ProductionReadinessCheck result =
         checks.checkCatalogConfigAuthorization(
-            config,
             configurationSource(config),
+            configuredRealms(config),
             authorizationConfig(Map.of(DEFAULT_REALM_KEY, "internal", "opa-realm", "opa")));
 
     assertThat(result.ready()).isTrue();
@@ -161,12 +165,14 @@ class ProductionReadinessChecksCatalogConfigAuthTest {
 
     ProductionReadinessCheck result =
         checks.checkCatalogConfigAuthorization(
-            config,
             configurationSource(config),
+            realms("realm0", "realm1"),
             authorizationConfig(Map.of(DEFAULT_REALM_KEY, "opa", "realm1", "internal")));
 
-    assertThat(result.ready()).isFalse();
-    assertThat(result.getErrors()).hasSize(1);
+    // Only realm1 uses the internal authorizer, so only realm1 is reported.
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error -> assertThat(error.message()).startsWith("Realm 'realm1': "));
   }
 
   private static AuthorizationConfiguration authorizationConfig(String type) {
@@ -189,6 +195,21 @@ class ProductionReadinessChecksCatalogConfigAuthTest {
     AuthorizationConfiguration config = mock(AuthorizationConfiguration.class);
     when(config.authorizer()).thenReturn(authorizerConfig);
     return config;
+  }
+
+  /** The realms the realm context resolver accepts. */
+  private static RealmContextConfiguration realms(String... realmIds) {
+    RealmContextConfiguration realms = mock(RealmContextConfiguration.class);
+    lenient().when(realms.realms()).thenReturn(List.of(realmIds));
+    return realms;
+  }
+
+  /** A default realm and each realm that has overrides. */
+  private static RealmContextConfiguration configuredRealms(FeaturesConfiguration config) {
+    var realmIds = new ArrayList<String>();
+    realmIds.add("default-realm");
+    realmIds.addAll(config.realmOverrides().keySet());
+    return realms(realmIds.toArray(new String[0]));
   }
 
   /** The configuration source the server builds from the same feature configuration. */

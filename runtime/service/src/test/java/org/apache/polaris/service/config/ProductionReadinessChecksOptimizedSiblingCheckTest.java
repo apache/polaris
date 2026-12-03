@@ -20,15 +20,19 @@ package org.apache.polaris.service.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.ProductionReadinessCheck;
 import org.apache.polaris.core.config.RealmConfigurationSource;
+import org.apache.polaris.service.context.RealmContextConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -51,7 +55,8 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
   void disabledByDefaultReturnsOk() {
     FeaturesConfiguration config = mockConfig(Map.of(), Map.of());
     ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(config, configurationSource(config));
+        checks.checkOverlappingSiblingCheckSettings(
+            configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isTrue();
   }
@@ -60,7 +65,8 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
   void enabledWithoutAcknowledgementReturnsSevereError() {
     FeaturesConfiguration config = mockConfig(Map.of(OPTIMIZED_KEY, "true"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(config, configurationSource(config));
+        checks.checkOverlappingSiblingCheckSettings(
+            configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
@@ -73,7 +79,8 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
     FeaturesConfiguration config =
         mockConfig(Map.of(OPTIMIZED_KEY, "true", ALLOW_KEY, "true"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(config, configurationSource(config));
+        checks.checkOverlappingSiblingCheckSettings(
+            configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isTrue();
   }
@@ -84,13 +91,13 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
         mockConfig(
             Map.of(), Map.of("test-realm", mockRealmOverrides(Map.of(OPTIMIZED_KEY, "true"))));
     ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(config, configurationSource(config));
+        checks.checkOverlappingSiblingCheckSettings(
+            configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
-    assertThat(result.getErrors().get(0).offendingProperty())
-        .contains("test-realm")
-        .contains(OPTIMIZED_KEY);
+    assertThat(result.getErrors().get(0).message()).startsWith("Realm 'test-realm': ");
+    assertThat(result.getErrors().get(0).offendingProperty()).contains(OPTIMIZED_KEY);
   }
 
   @Test
@@ -102,7 +109,8 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
             Map.of(ALLOW_KEY, "true"),
             Map.of("test-realm", mockRealmOverrides(Map.of(OPTIMIZED_KEY, "true"))));
     ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(config, configurationSource(config));
+        checks.checkOverlappingSiblingCheckSettings(
+            configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isTrue();
   }
@@ -116,13 +124,13 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
             Map.of(OPTIMIZED_KEY, "true", ALLOW_KEY, "true"),
             Map.of("test-realm", mockRealmOverrides(Map.of(ALLOW_KEY, "false"))));
     ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(config, configurationSource(config));
+        checks.checkOverlappingSiblingCheckSettings(
+            configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
-    assertThat(result.getErrors().get(0).offendingProperty())
-        .contains("test-realm")
-        .contains(OPTIMIZED_KEY);
+    assertThat(result.getErrors().get(0).message()).startsWith("Realm 'test-realm': ");
+    assertThat(result.getErrors().get(0).offendingProperty()).contains(OPTIMIZED_KEY);
   }
 
   @Test
@@ -136,7 +144,8 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
                 "test-realm",
                 mockRealmOverrides(Map.of(OPTIMIZED_KEY, "false", ALLOW_KEY, "false"))));
     ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(config, configurationSource(config));
+        checks.checkOverlappingSiblingCheckSettings(
+            configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isTrue();
   }
@@ -152,11 +161,27 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
                 mockRealmOverrides(
                     Map.of(FeatureConfiguration.DROP_WITH_PURGE_ENABLED.key(), "true"))));
     ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(config, configurationSource(config));
+        checks.checkOverlappingSiblingCheckSettings(
+            configurationSource(config), configuredRealms(config));
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
-    assertThat(result.getErrors()).noneMatch(e -> e.offendingProperty().contains("test-realm"));
+    assertThat(result.getErrors()).noneMatch(e -> e.message().contains("test-realm"));
+  }
+
+  /** The realms the realm context resolver accepts. */
+  private static RealmContextConfiguration realms(String... realmIds) {
+    RealmContextConfiguration realms = mock(RealmContextConfiguration.class);
+    lenient().when(realms.realms()).thenReturn(List.of(realmIds));
+    return realms;
+  }
+
+  /** A default realm and each realm that has overrides. */
+  private static RealmContextConfiguration configuredRealms(FeaturesConfiguration config) {
+    var realmIds = new ArrayList<String>();
+    realmIds.add("default-realm");
+    realmIds.addAll(config.realmOverrides().keySet());
+    return realms(realmIds.toArray(new String[0]));
   }
 
   /** The configuration source the server builds from the same feature configuration. */
