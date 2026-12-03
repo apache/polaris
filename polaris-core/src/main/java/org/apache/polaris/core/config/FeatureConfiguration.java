@@ -553,6 +553,26 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .defaultValue(-1)
           .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Integer> ENTITY_LOCATION_CHECK_DEFAULT_PAGE_SIZE =
+      PolarisConfiguration.<Integer>builder()
+          .key("ENTITY_LOCATION_CHECK_DEFAULT_PAGE_SIZE")
+          .description(
+              "The number of entities examined per page by the entity location check API when a"
+                  + " request supplies no pageSize. The API always paginates; it ignores"
+                  + " LIST_PAGINATION_ENABLED. Values below 1 are treated as 1.")
+          .defaultValue(100)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Integer> ENTITY_LOCATION_CHECK_MAX_PAGE_SIZE =
+      PolarisConfiguration.<Integer>builder()
+          .key("ENTITY_LOCATION_CHECK_MAX_PAGE_SIZE")
+          .description(
+              "The largest number of entities a single request to the entity location check API"
+                  + " may examine. Larger requested page sizes are reduced to this value. Values"
+                  + " below 1 are treated as 1.")
+          .defaultValue(1000)
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Integer> METRICS_QUERY_DEFAULT_PAGE_SIZE =
       PolarisConfiguration.<Integer>builder()
           .key("METRICS_QUERY_DEFAULT_PAGE_SIZE")

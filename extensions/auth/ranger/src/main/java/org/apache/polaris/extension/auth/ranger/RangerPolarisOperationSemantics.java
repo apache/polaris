@@ -66,6 +66,7 @@ public record RangerPolarisOperationSemantics(
   private static final String CATALOG_CREATE = "catalog-create";
   private static final String CATALOG_DROP = "catalog-drop";
   private static final String CATALOG_LIST = "catalog-list";
+  private static final String CATALOG_MANAGE_METADATA = "catalog-metadata-manage";
   private static final String CATALOG_READ_CONFIG = "catalog-config-read";
   private static final String CATALOG_READ_PROPERTIES = "catalog-properties-read";
   private static final String CATALOG_WRITE_PROPERTIES = "catalog-properties-write";
@@ -307,6 +308,10 @@ public record RangerPolarisOperationSemantics(
         PolarisAuthorizableOperation.GET_CATALOG_CONFIG,
         new RangerPolarisOperationSemantics(
             toSet(CATALOG_READ_CONFIG), null, ResolvedPathRooting.ROOT));
+    RBAC_SEMANTICS_BY_OPERATION.put(
+        PolarisAuthorizableOperation.CHECK_ENTITY_LOCATIONS,
+        new RangerPolarisOperationSemantics(
+            toSet(CATALOG_MANAGE_METADATA), null, ResolvedPathRooting.ROOT));
     RBAC_SEMANTICS_BY_OPERATION.put(
         PolarisAuthorizableOperation.UPDATE_CATALOG,
         new RangerPolarisOperationSemantics(

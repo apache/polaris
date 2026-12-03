@@ -54,8 +54,10 @@ import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogGrant;
 import org.apache.polaris.core.admin.model.CatalogPrivilege;
 import org.apache.polaris.core.admin.model.CatalogRole;
+import org.apache.polaris.core.admin.model.CheckEntityLocationsResponse;
 import org.apache.polaris.core.admin.model.ConnectionConfigInfo;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
+import org.apache.polaris.core.admin.model.EntityLocationCheckMode;
 import org.apache.polaris.core.admin.model.ExternalCatalog;
 import org.apache.polaris.core.admin.model.GrantResource;
 import org.apache.polaris.core.admin.model.NamespaceGrant;
@@ -982,6 +984,57 @@ public class PolarisAdminService {
         authorizeBasicTopLevelEntityOperationOrThrow(op, name, PolarisEntityType.CATALOG);
 
     return getCatalogByName(resolutionManifest, name);
+  }
+
+  /**
+   * Examines one page of the tables and views of a catalog for locations that are incompatible with
+   * structured table locations. See {@link EntityLocationChecker}.
+   */
+  public CheckEntityLocationsResponse checkEntityLocations(
+      String catalogName,
+      @Nullable EntityLocationCheckMode requestedMode,
+      @Nullable String pageToken,
+      @Nullable Integer requestedPageSize) {
+    PolarisResolutionManifest resolutionManifest =
+        authorizeBasicTopLevelEntityOperationOrThrow(
+            PolarisAuthorizableOperation.CHECK_ENTITY_LOCATIONS,
+            catalogName,
+            PolarisEntityType.CATALOG);
+    CatalogEntity catalog = getCatalogByName(resolutionManifest, catalogName);
+    EntityLocationCheckMode mode =
+        requestedMode != null ? requestedMode : EntityLocationCheckMode.EFFECTIVE;
+
+    // The check always paginates, and ignores LIST_PAGINATION_ENABLED, so that no request can
+    // make the server examine an unbounded number of entities.
+    int maxPageSize =
+        Math.max(
+            1, realmConfig.getConfig(FeatureConfiguration.ENTITY_LOCATION_CHECK_MAX_PAGE_SIZE));
+    int defaultPageSize =
+        Math.max(
+            1, realmConfig.getConfig(FeatureConfiguration.ENTITY_LOCATION_CHECK_DEFAULT_PAGE_SIZE));
+    int pageSize =
+        Math.min(requestedPageSize != null ? requestedPageSize : defaultPageSize, maxPageSize);
+
+    EntityLocationChecker checker =
+        new EntityLocationChecker(metaStoreManager, getCurrentPolarisContext(), realmConfig);
+    EntityLocationChecker.Result result = checker.check(catalog, mode, pageToken, pageSize);
+
+    // The structured rules never apply to external catalogs, regardless of their setting.
+    boolean structured =
+        catalog.getCatalogType() != Catalog.TypeEnum.EXTERNAL
+            && checker.evaluatesAsStructured(catalog, mode);
+    return CheckEntityLocationsResponse.builder()
+        .setCatalog(catalogName)
+        .setAllowUnstructuredTableLocation(
+            realmConfig.getConfig(FeatureConfiguration.ALLOW_UNSTRUCTURED_TABLE_LOCATION, catalog))
+        .setEvaluatedAs(
+            structured
+                ? CheckEntityLocationsResponse.EvaluatedAsEnum.STRUCTURED
+                : CheckEntityLocationsResponse.EvaluatedAsEnum.UNSTRUCTURED)
+        .setCheckedEntities(result.checkedEntities())
+        .setFindings(result.findings())
+        .setNextPageToken(result.nextPageToken())
+        .build();
   }
 
   /**

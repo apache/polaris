@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
+import org.apache.polaris.core.admin.model.EntityLocationCheckMode;
 import org.apache.polaris.core.admin.model.UpdateCatalogRequest;
 import org.apache.polaris.core.admin.model.UpdateCatalogRoleRequest;
 import org.apache.polaris.core.admin.model.UpdatePrincipalRequest;
@@ -183,6 +184,23 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
         .shouldPassWith(PolarisPrivilege.CATALOG_MANAGE_METADATA)
         .shouldPassWith(PolarisPrivilege.CATALOG_WRITE_PROPERTIES)
         .shouldPassWith(PolarisPrivilege.SERVICE_MANAGE_ACCESS)
+        .createTests();
+  }
+
+  @TestFactory
+  Stream<DynamicNode> testCheckEntityLocationsPrivileges() {
+    return authzTestsBuilder("checkEntityLocations")
+        .action(() ->
+            newTestAdminService()
+                .checkEntityLocations(CATALOG_NAME, EntityLocationCheckMode.STRUCTURED, null, null))
+        .grantAction(privilege ->
+            newRootAdminService()
+                .grantPrivilegeOnRootContainerToPrincipalRole(PRINCIPAL_ROLE1, privilege))
+        .revokeAction(privilege ->
+            newRootAdminService()
+                .revokePrivilegeOnRootContainerFromPrincipalRole(PRINCIPAL_ROLE1, privilege))
+        .shouldPassWith(PolarisPrivilege.CATALOG_MANAGE_METADATA)
+        .shouldPassWith(PolarisPrivilege.CATALOG_MANAGE_CONTENT)
         .createTests();
   }
 

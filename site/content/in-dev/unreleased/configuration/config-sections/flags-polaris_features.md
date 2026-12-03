@@ -393,6 +393,24 @@ The maximum weight for the entity cache. Weights approximate the size in bytes o
 
 ---
 
+##### `polaris.features."ENTITY_LOCATION_CHECK_DEFAULT_PAGE_SIZE"`
+
+The number of entities examined per page by the entity location check API when a request supplies no pageSize. The API always paginates; it ignores LIST_PAGINATION_ENABLED. Values below 1 are treated as 1.
+
+- **Type:** `Integer`
+- **Default:** `100`
+
+---
+
+##### `polaris.features."ENTITY_LOCATION_CHECK_MAX_PAGE_SIZE"`
+
+The largest number of entities a single request to the entity location check API may examine. Larger requested page sizes are reduced to this value. Values below 1 are treated as 1.
+
+- **Type:** `Integer`
+- **Default:** `1000`
+
+---
+
 ##### `polaris.features."GCS_PRINCIPAL_ATTRIBUTION_ENABLED"`
 
 Enables GCS principal attribution via Workload Identity Federation. When true, credential vending chains a catalog-signed JWT through an STS token exchange and service-account impersonation so the Polaris principal appears in GCS Data Access audit logs (serviceAccountDelegationInfo.principalSubject). Requires GCS_PRINCIPAL_ATTRIBUTION_WIF_AUDIENCE, GCS_PRINCIPAL_ATTRIBUTION_TOKEN_ISSUER, and GCS_PRINCIPAL_ATTRIBUTION_SIGNING_KEY_FILE to also be set; a missing required value is a fatal configuration error. Also requires a gcpServiceAccount on the catalog StorageConfiguration. Default: false (attribution disabled).

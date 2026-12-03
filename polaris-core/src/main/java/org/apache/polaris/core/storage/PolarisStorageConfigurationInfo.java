@@ -151,7 +151,7 @@ public abstract class PolarisStorageConfigurationInfo {
     return entity.getPropertiesAsMap().get(PolarisEntityConstants.ENTITY_BASE_LOCATION);
   }
 
-  private static @Nullable String getParentLocation(
+  public static @Nullable String getParentLocation(
       List<PolarisEntity> entityPath, boolean leafIsTableLike) {
     List<PolarisEntity> parentPath =
         leafIsTableLike ? entityPath.subList(0, entityPath.size() - 1) : entityPath;

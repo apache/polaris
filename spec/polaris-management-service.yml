@@ -137,6 +137,57 @@ paths:
         404:
           description: "The catalog does not exist"
 
+  /catalogs/{catalogName}/entity-locations/check:
+    parameters:
+      - name: catalogName
+        in: path
+        description: The name of the catalog whose tables and views are checked
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: '^(?!\s*[sS][yY][sS][tT][eE][mM]\$).*$'
+    get:
+      operationId: checkEntityLocations
+      description: >-
+        **Beta:** The entity location check API is under active development and may change in a
+        future release.
+
+        Report the Iceberg tables and views of a catalog whose stored locations are incompatible
+        with structured table locations. The operation is read-only. It checks the base location
+        and write paths stored on each entity, and does not read metadata files, so locations
+        found only in metadata files are not checked.
+
+        With `mode=EFFECTIVE`, the catalog's current setting of `ALLOW_UNSTRUCTURED_TABLE_LOCATION`
+        applies. With `mode=STRUCTURED`, the catalog is evaluated as if it were `false`.
+
+        A page can have no findings and still carry a `nextPageToken`. The check is complete only
+        on the page without one. Pages are computed on request, so the report is not a
+        point-in-time snapshot.
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          description: How the catalog setting for unstructured table locations is evaluated
+          schema:
+            $ref: "#/components/schemas/EntityLocationCheckMode"
+        - $ref: "polaris-pagination.yaml#/components/parameters/PolarisPageToken"
+        - $ref: "polaris-pagination.yaml#/components/parameters/PolarisPageSize"
+      responses:
+        200:
+          description: One page of the entity location check
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckEntityLocationsResponse"
+        400:
+          description: "The page token is invalid, or was issued for a different mode"
+        403:
+          description: "The caller does not have permission to check the entity locations of the catalog"
+        404:
+          description: "The catalog does not exist"
+
   /principals:
     get:
       operationId: listPrincipals
@@ -841,6 +892,108 @@ components:
           scopes: {}
 
   schemas:
+    EntityLocationCheckMode:
+      type: string
+      description: >-
+        How the catalog setting for unstructured table locations is evaluated. `EFFECTIVE` uses the
+        current setting. `STRUCTURED` evaluates the catalog as if unstructured table locations were
+        not allowed.
+      enum:
+        - EFFECTIVE
+        - STRUCTURED
+      default: EFFECTIVE
+
+    EntityLocationFindingReason:
+      type: string
+      description: >-
+        Why an entity location is incompatible. `OUTSIDE_NAMESPACE_LOCATION` means the location is
+        not under the location of the closest ancestor that has one. `OUTSIDE_TABLE_LOCATION`
+        means a write path is under the namespace location but not under the base location of the
+        table or view. `OUTSIDE_ALLOWED_LOCATIONS` means the location is not under the allowed
+        locations of the catalog. `UNKNOWN_LOCATION` means that no location is stored on the
+        entity, so it cannot be checked.
+      enum:
+        - OUTSIDE_NAMESPACE_LOCATION
+        - OUTSIDE_TABLE_LOCATION
+        - OUTSIDE_ALLOWED_LOCATIONS
+        - UNKNOWN_LOCATION
+
+    EntityLocationFinding:
+      type: object
+      description: A table or view whose stored location is incompatible
+      properties:
+        namespace:
+          type: array
+          description: The levels of the namespace that contains the entity
+          items:
+            type: string
+        name:
+          type: string
+          description: The name of the table or view
+        type:
+          type: string
+          description: The type of the entity
+          enum:
+            - ICEBERG_TABLE
+            - ICEBERG_VIEW
+        locations:
+          type: array
+          description: The stored locations of the entity that were checked
+          items:
+            type: string
+        namespaceLocation:
+          type: string
+          description: The location of the closest ancestor that has one, if any
+        reason:
+          $ref: "#/components/schemas/EntityLocationFindingReason"
+      required:
+        - namespace
+        - name
+        - type
+        - locations
+        - reason
+
+    CheckEntityLocationsResponse:
+      type: object
+      description: One page of the entity location check of a catalog
+      properties:
+        catalog:
+          type: string
+          description: The name of the catalog
+        allowUnstructuredTableLocation:
+          type: boolean
+          description: The effective setting of the catalog for unstructured table locations
+        evaluatedAs:
+          type: string
+          description: Whether the entities were evaluated as structured or unstructured
+          enum:
+            - STRUCTURED
+            - UNSTRUCTURED
+        checkedEntities:
+          type: integer
+          format: int32
+          description: >-
+            The number of Iceberg tables and views checked on this page, including those without
+            findings
+        findings:
+          type: array
+          description: >-
+            The incompatible entities found on this page. An empty list with a `nextPageToken`
+            means that nothing was found so far, not that there are no violations.
+          items:
+            $ref: "#/components/schemas/EntityLocationFinding"
+        nextPageToken:
+          description: >-
+            The token for the next page. It is absent on the last page, which is the only page
+            that completes the check.
+          $ref: "polaris-pagination.yaml#/components/schemas/PolarisPageToken"
+      required:
+        - catalog
+        - allowUnstructuredTableLocation
+        - evaluatedAs
+        - checkedEntities
+        - findings
+
     Catalogs:
       type: object
       description: A list of Catalog objects
