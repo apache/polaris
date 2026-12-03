@@ -97,7 +97,8 @@ class SbomCoreTest {
           .withVersion(version)
           .withQualifier("type", "jar")
           .apply { if (classifier.isNotEmpty()) withQualifier("classifier", classifier) }
-          .build(),
+          .build()
+          .canonicalize(),
       )
       bomRef = purl
     }
