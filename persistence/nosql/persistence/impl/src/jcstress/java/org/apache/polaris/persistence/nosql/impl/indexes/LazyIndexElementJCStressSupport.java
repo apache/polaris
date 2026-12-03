@@ -28,6 +28,7 @@ import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.
 import org.apache.polaris.persistence.nosql.api.index.Index;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
+import org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.IndexAccess;
 
 final class LazyIndexElementJCStressSupport {
   static final IndexKey ITERATOR_KEY_1 = key("key-1");
@@ -47,7 +48,7 @@ final class LazyIndexElementJCStressSupport {
   static IndexSpi<ObjRef> singleElementIndex(IndexKey key, ObjRef value) {
     var index = newStoreIndex(OBJ_REF_SERIALIZER);
     index.add(indexElement(key, value));
-    return deserializeStoreIndex(index.serialize(), OBJ_REF_SERIALIZER);
+    return deserializeStoreIndex(index.serialize(), OBJ_REF_SERIALIZER, IndexAccess.MUTABLE);
   }
 
   static IndexSpi<ObjRef> iteratorIndex() {
@@ -55,7 +56,7 @@ final class LazyIndexElementJCStressSupport {
     index.add(indexElement(ITERATOR_KEY_1, value()));
     index.add(indexElement(ITERATOR_KEY_2, null));
     index.add(indexElement(ITERATOR_KEY_3, value()));
-    return deserializeStoreIndex(index.serialize(), OBJ_REF_SERIALIZER);
+    return deserializeStoreIndex(index.serialize(), OBJ_REF_SERIALIZER, IndexAccess.MUTABLE);
   }
 
   static int count(Index<ObjRef> index) {
