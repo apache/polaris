@@ -153,10 +153,10 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
   // subpath shouldn't start with a slash, as it is appended to the base URI
   private static final String CATALOG_LOCATION_SUBPATH =
       Optional.ofNullable(System.getenv("INTEGRATION_TEST_CATALOG_LOCATION_SUBPATH"))
-          .orElse("path/to/data");
+          .orElse("path/to/data-" + UUID.randomUUID());
   private static final String EXTERNAL_CATALOG_LOCATION_SUBPATH =
       Optional.ofNullable(System.getenv("INTEGRATION_TEST_EXTERNAL_CATALOG_LOCATION_SUBPATH"))
-          .orElse("external-catalog");
+          .orElse("external-catalog-" + UUID.randomUUID());
   private static ClientPrincipal adminPrincipal;
   private static PolarisApiEndpoints endpoints;
   private static PolarisClient client;
@@ -356,6 +356,10 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
 
     restCatalogConfig = restCatalogConfigBuilder.buildKeepingLast();
     restCatalog = initCatalog(currentCatalogName, Map.of());
+  }
+
+  protected boolean vendsCredentials() {
+    return true;
   }
 
   protected void makeAdmin(String principalRoleName, Catalog catalog) {
@@ -858,6 +862,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
 
   @Test
   public void testLoadCredentialsEndpoint() {
+    Assumptions.assumeThat(vendsCredentials()).isTrue();
     Namespace ns1 = Namespace.of("ns1");
     restCatalog.createNamespace(ns1);
     try {
@@ -1083,7 +1088,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
         assertThat(registerResponse.tableMetadata().location()).isEqualTo(tableMetadata.location());
         assertThat(registerResponse.metadataLocation()).isEqualTo(fileLocation);
 
-        if (getStorageConfigInfo().getStorageType() != StorageConfigInfo.StorageTypeEnum.FILE) {
+        if (vendsCredentials()) {
           assertThat(registerResponse.credentials())
               .as("Cloud storage should vend credentials")
               .isNotEmpty();
@@ -1128,7 +1133,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
         assertThat(registerResponse.tableMetadata().location()).isEqualTo(tableMetadata.location());
         assertThat(registerResponse.metadataLocation()).isEqualTo(fileLocation);
 
-        if (getStorageConfigInfo().getStorageType() != StorageConfigInfo.StorageTypeEnum.FILE) {
+        if (vendsCredentials()) {
           assertThat(registerResponse.credentials())
               .as("Cloud storage should vend credentials")
               .isNotEmpty();
@@ -1216,7 +1221,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
         assertThat(registerResponse.metadataLocation())
             .isEqualTo(tableMetadata.metadataFileLocation());
 
-        if (getStorageConfigInfo().getStorageType() != StorageConfigInfo.StorageTypeEnum.FILE) {
+        if (vendsCredentials()) {
           assertThat(registerResponse.credentials())
               .as("Cloud storage should vend credentials")
               .isNotEmpty();
