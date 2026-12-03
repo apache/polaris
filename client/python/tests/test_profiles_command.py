@@ -236,6 +236,18 @@ class TestProfilesCommand(CLITestBase):
         "apache_polaris.cli.command.profiles.load_profiles",
         return_value={},
     )
+    def test_profile_delete_missing_fails(
+        self, mock_load_profiles: MagicMock
+    ) -> None:
+        mock_client = self.build_mock_client()
+
+        with self.assertRaises(CliError):
+            self.mock_execute(mock_client, ["profiles", "delete", "missing"])
+
+    @patch(
+        "apache_polaris.cli.command.profiles.load_profiles",
+        return_value={},
+    )
     def test_profile_update_missing_fails(
         self, mock_load_profiles: MagicMock
     ) -> None:
