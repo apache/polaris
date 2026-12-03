@@ -26,6 +26,7 @@ import jakarta.enterprise.event.Startup;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Inject;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -92,6 +93,17 @@ public class ProductionReadinessChecks {
   private static final String WARNING_SIGN_PLAIN = "!!!";
 
   private static final String SEVERE_SIGN_PLAIN = "***STOP***";
+
+  private final RealmConfigurationSource configurationSource;
+  private final RealmContextConfiguration realmContextConfiguration;
+
+  @Inject
+  public ProductionReadinessChecks(
+      RealmConfigurationSource configurationSource,
+      RealmContextConfiguration realmContextConfiguration) {
+    this.configurationSource = configurationSource;
+    this.realmContextConfiguration = realmContextConfiguration;
+  }
 
   public void warnOnFailedChecks(
       @Observes Startup event,
@@ -388,13 +400,12 @@ public class ProductionReadinessChecks {
    * The feature flags as a realm without overrides sees them: the configured defaults, and the
    * flags' code defaults for everything that is not configured.
    */
-  private static RealmConfig defaultsConfig(RealmConfigurationSource configurationSource) {
-    return realmConfig(configurationSource, DEFAULTS_REALM_ID);
+  private RealmConfig defaultsConfig() {
+    return realmConfig(DEFAULTS_REALM_ID);
   }
 
   /** The feature flags as requests in the given realm see them. */
-  private static RealmConfig realmConfig(
-      RealmConfigurationSource configurationSource, String realmId) {
+  private RealmConfig realmConfig(String realmId) {
     return new RealmConfigImpl(configurationSource, () -> realmId);
   }
 
@@ -405,14 +416,12 @@ public class ProductionReadinessChecks {
    * when the realm sets the same value itself; any other error of a realm names the realm in its
    * message. Realms that are not in {@link RealmContextConfiguration#realms()} are not checked.
    */
-  private static ProductionReadinessCheck checkDefaultsAndRealms(
-      RealmConfigurationSource configurationSource,
-      RealmContextConfiguration realmContextConfiguration,
+  private ProductionReadinessCheck checkDefaultsAndRealms(
       BiFunction<String, RealmConfig, List<Error>> check) {
-    List<Error> defaultErrors = check.apply(DEFAULTS_REALM_ID, defaultsConfig(configurationSource));
+    List<Error> defaultErrors = check.apply(DEFAULTS_REALM_ID, defaultsConfig());
     Set<Error> errors = new LinkedHashSet<>(defaultErrors);
     for (String realmId : realmContextConfiguration.realms()) {
-      for (Error error : check.apply(realmId, realmConfig(configurationSource, realmId))) {
+      for (Error error : check.apply(realmId, realmConfig(realmId))) {
         if (!defaultErrors.contains(error)) {
           String message = format("Realm '%s': %s", realmId, error.message());
           errors.add(
@@ -426,34 +435,29 @@ public class ProductionReadinessChecks {
   }
 
   @Produces
-  public ProductionReadinessCheck checkInsecureStorageSettings(
-      RealmConfigurationSource configurationSource,
-      RealmContextConfiguration realmContextConfiguration) {
+  public ProductionReadinessCheck checkInsecureStorageSettings() {
     var insecure = FeatureConfiguration.ALLOW_INSECURE_STORAGE_TYPES;
     var storageTypes = FeatureConfiguration.SUPPORTED_CATALOG_STORAGE_TYPES;
-    return checkDefaultsAndRealms(
-        configurationSource,
-        realmContextConfiguration,
-        (realmId, realm) -> {
-          var errors = new ArrayList<Error>();
-          if (realm.getConfig(insecure)) {
-            errors.add(
-                Error.ofSevere(
-                    "Must not enable a configuration that exposes known and severe security risks: "
-                        + insecure.description(),
-                    format("polaris.features.\"%s\"", insecure.key())));
-          }
-          realm.getConfig(storageTypes).stream()
-              .filter(n -> !IcebergPropertiesValidation.safeStorageType(n))
-              .forEach(t ->
-                  errors.add(
-                      Error.ofSevere(
-                          format(
-                              "The storage type '%s' is considered insecure and exposes the service to severe security risks!",
-                              t),
-                          format("polaris.features.\"%s\"", storageTypes.key()))));
-          return errors;
-        });
+    return checkDefaultsAndRealms((realmId, realm) -> {
+      var errors = new ArrayList<Error>();
+      if (realm.getConfig(insecure)) {
+        errors.add(
+            Error.ofSevere(
+                "Must not enable a configuration that exposes known and severe security risks: "
+                    + insecure.description(),
+                format("polaris.features.\"%s\"", insecure.key())));
+      }
+      realm.getConfig(storageTypes).stream()
+          .filter(n -> !IcebergPropertiesValidation.safeStorageType(n))
+          .forEach(t ->
+              errors.add(
+                  Error.ofSevere(
+                      format(
+                          "The storage type '%s' is considered insecure and exposes the service to severe security risks!",
+                          t),
+                      format("polaris.features.\"%s\"", storageTypes.key()))));
+      return errors;
+    });
   }
 
   /**
@@ -468,8 +472,6 @@ public class ProductionReadinessChecks {
    */
   @Produces
   public ProductionReadinessCheck checkS3CredentialVendingMechanisms(
-      RealmConfigurationSource configurationSource,
-      RealmContextConfiguration realmContextConfiguration,
       S3CredentialVendingMechanisms mechanisms) {
     var flag = FeatureConfiguration.SUPPORTED_S3_CREDENTIAL_VENDING_MECHANISMS;
     var errors = new ArrayList<Error>();
@@ -485,8 +487,6 @@ public class ProductionReadinessChecks {
     }
     errors.addAll(
         checkDefaultsAndRealms(
-                configurationSource,
-                realmContextConfiguration,
                 (realmId, realm) -> {
                   var realmErrors = new ArrayList<Error>();
                   realm
@@ -522,8 +522,6 @@ public class ProductionReadinessChecks {
 
   @Produces
   public ProductionReadinessCheck checkCatalogConfigAuthorization(
-      RealmConfigurationSource configurationSource,
-      RealmContextConfiguration realmContextConfiguration,
       AuthorizationConfiguration authorizationConfiguration) {
     AuthorizationConfiguration.AuthorizerConfiguration authorizerConfiguration =
         authorizationConfiguration.authorizer();
@@ -537,51 +535,38 @@ public class ProductionReadinessChecks {
             + "authorization-gated. Consider granting CATALOG_READ_CONFIG to the roles that "
             + "need access to catalogs and then enabling this flag. CATALOG_READ_CONFIG is "
             + "subsumed by many stronger permissions at the catalog level, but not at entity levels.";
-    return checkDefaultsAndRealms(
-        configurationSource,
-        realmContextConfiguration,
-        (realmId, realm) ->
-            !realm.getConfig(flag)
-                    && authorizerConfiguration.forRealm(realmId).effectiveType().equals("internal")
-                ? List.of(Error.of(message, format("polaris.features.\"%s\"", flag.key())))
-                : List.of());
+    return checkDefaultsAndRealms((realmId, realm) ->
+        !realm.getConfig(flag)
+                && authorizerConfiguration.forRealm(realmId).effectiveType().equals("internal")
+            ? List.of(Error.of(message, format("polaris.features.\"%s\"", flag.key())))
+            : List.of());
   }
 
   @Produces
-  public ProductionReadinessCheck checkSkipCredentialSubscopingIndirection(
-      RealmConfigurationSource configurationSource,
-      RealmContextConfiguration realmContextConfiguration) {
+  public ProductionReadinessCheck checkSkipCredentialSubscopingIndirection() {
     var flag = FeatureConfiguration.SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION;
     var message =
         "SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION is enabled. This flag is test/dev-only and returns "
             + "the Polaris server's ambient credentials to every client, breaking defense-in-depth. "
             + "For S3-compatible storage without STS, set stsUnavailable: true on the storage "
             + "config instead.";
-    return checkDefaultsAndRealms(
-        configurationSource,
-        realmContextConfiguration,
-        (realmId, realm) ->
-            realm.getConfig(flag)
-                ? List.of(Error.of(message, format("polaris.features.\"%s\"", flag.key())))
-                : List.of());
+    return checkDefaultsAndRealms((realmId, realm) ->
+        realm.getConfig(flag)
+            ? List.of(Error.of(message, format("polaris.features.\"%s\"", flag.key())))
+            : List.of());
   }
 
   @Produces
-  public ProductionReadinessCheck checkOverlappingSiblingCheckSettings(
-      RealmConfigurationSource configurationSource,
-      RealmContextConfiguration realmContextConfiguration) {
+  public ProductionReadinessCheck checkOverlappingSiblingCheckSettings() {
     var optimizedSiblingCheck = FeatureConfiguration.OPTIMIZED_SIBLING_CHECK;
     var allowOverlap = FeatureConfiguration.ALLOW_OPTIMIZED_SIBLING_CHECK;
-    return checkDefaultsAndRealms(
-        configurationSource,
-        realmContextConfiguration,
-        (realmId, realm) ->
-            realm.getConfig(optimizedSiblingCheck) && !realm.getConfig(allowOverlap)
-                ? List.of(
-                    Error.ofSevere(
-                        "This setting should be used with care and only enabled in new realms. Enabling it in previously used realms and may lead to incorrect behavior, due to missing data for location_without_scheme column. Set the ALLOW_OPTIMIZED_SIBLING_CHECK flag to acknowledge this warning and enable Polaris to start.",
-                        format("polaris.features.\"%s\"", optimizedSiblingCheck.key())))
-                : List.of());
+    return checkDefaultsAndRealms((realmId, realm) ->
+        realm.getConfig(optimizedSiblingCheck) && !realm.getConfig(allowOverlap)
+            ? List.of(
+                Error.ofSevere(
+                    "This setting should be used with care and only enabled in new realms. Enabling it in previously used realms and may lead to incorrect behavior, due to missing data for location_without_scheme column. Set the ALLOW_OPTIMIZED_SIBLING_CHECK flag to acknowledge this warning and enable Polaris to start.",
+                    format("polaris.features.\"%s\"", optimizedSiblingCheck.key())))
+            : List.of());
   }
 
   @Produces
@@ -616,48 +601,42 @@ public class ProductionReadinessChecks {
   }
 
   @Produces
-  public ProductionReadinessCheck checkGcsPrincipalAttribution(
-      RealmConfigurationSource configurationSource,
-      RealmContextConfiguration realmContextConfiguration) {
+  public ProductionReadinessCheck checkGcsPrincipalAttribution() {
     var enabled = FeatureConfiguration.GCS_PRINCIPAL_ATTRIBUTION_ENABLED;
     var audience = FeatureConfiguration.GCS_PRINCIPAL_ATTRIBUTION_WIF_AUDIENCE;
     var issuer = FeatureConfiguration.GCS_PRINCIPAL_ATTRIBUTION_TOKEN_ISSUER;
     var keyFile = FeatureConfiguration.GCS_PRINCIPAL_ATTRIBUTION_SIGNING_KEY_FILE;
-    return checkDefaultsAndRealms(
-        configurationSource,
-        realmContextConfiguration,
-        (realmId, realm) -> {
-          var errors = new ArrayList<Error>();
-          if (!realm.getConfig(enabled)) {
-            return errors;
-          }
-          if (realm.getConfig(audience).isEmpty()) {
-            errors.add(
-                Error.of(
-                    "GCS_PRINCIPAL_ATTRIBUTION_ENABLED is true but GCS_PRINCIPAL_ATTRIBUTION_WIF_AUDIENCE is not set.",
-                    format("polaris.features.\"%s\"", audience.key())));
-          }
-          if (realm.getConfig(issuer).isEmpty()) {
-            errors.add(
-                Error.of(
-                    "GCS_PRINCIPAL_ATTRIBUTION_ENABLED is true but GCS_PRINCIPAL_ATTRIBUTION_TOKEN_ISSUER is not set.",
-                    format("polaris.features.\"%s\"", issuer.key())));
-          }
-          if (realm.getConfig(keyFile).isEmpty()) {
-            errors.add(
-                Error.of(
-                    "GCS_PRINCIPAL_ATTRIBUTION_ENABLED is true but GCS_PRINCIPAL_ATTRIBUTION_SIGNING_KEY_FILE is not set.",
-                    format("polaris.features.\"%s\"", keyFile.key())));
-          }
-          return errors;
-        });
+    return checkDefaultsAndRealms((realmId, realm) -> {
+      var errors = new ArrayList<Error>();
+      if (!realm.getConfig(enabled)) {
+        return errors;
+      }
+      if (realm.getConfig(audience).isEmpty()) {
+        errors.add(
+            Error.of(
+                "GCS_PRINCIPAL_ATTRIBUTION_ENABLED is true but GCS_PRINCIPAL_ATTRIBUTION_WIF_AUDIENCE is not set.",
+                format("polaris.features.\"%s\"", audience.key())));
+      }
+      if (realm.getConfig(issuer).isEmpty()) {
+        errors.add(
+            Error.of(
+                "GCS_PRINCIPAL_ATTRIBUTION_ENABLED is true but GCS_PRINCIPAL_ATTRIBUTION_TOKEN_ISSUER is not set.",
+                format("polaris.features.\"%s\"", issuer.key())));
+      }
+      if (realm.getConfig(keyFile).isEmpty()) {
+        errors.add(
+            Error.of(
+                "GCS_PRINCIPAL_ATTRIBUTION_ENABLED is true but GCS_PRINCIPAL_ATTRIBUTION_SIGNING_KEY_FILE is not set.",
+                format("polaris.features.\"%s\"", keyFile.key())));
+      }
+      return errors;
+    });
   }
 
   @Produces
   public ProductionReadinessCheck checkConnectionCredentialVendors(
       @Any Instance<ConnectionCredentialVendor> credentialVendors,
-      FeaturesConfiguration featureConfiguration,
-      RealmConfigurationSource configurationSource) {
+      FeaturesConfiguration featureConfiguration) {
     var federation = FeatureConfiguration.ENABLE_CATALOG_FEDERATION;
     var authTypes = FeatureConfiguration.SUPPORTED_EXTERNAL_CATALOG_AUTHENTICATION_TYPES;
     var authTypesKey = authTypes.key();
@@ -668,7 +647,7 @@ public class ProductionReadinessChecks {
     boolean authTypesInDefaults = featureConfiguration.defaults().containsKey(authTypesKey);
 
     var allAuthTypes = new java.util.HashSet<String>();
-    var defaults = defaultsConfig(configurationSource);
+    var defaults = defaultsConfig();
     if (authTypesInDefaults && defaults.getConfig(federation)) {
       allAuthTypes.addAll(defaults.getConfig(authTypes));
     }
@@ -679,7 +658,7 @@ public class ProductionReadinessChecks {
           if (!authTypesInDefaults && !overrides.overrides().containsKey(authTypesKey)) {
             return;
           }
-          var realm = realmConfig(configurationSource, realmId);
+          var realm = realmConfig(realmId);
           if (realm.getConfig(federation)) {
             allAuthTypes.addAll(realm.getConfig(authTypes));
           }

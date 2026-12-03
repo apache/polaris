@@ -33,7 +33,6 @@ import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.ProductionReadinessCheck;
 import org.apache.polaris.core.config.RealmConfigurationSource;
 import org.apache.polaris.service.context.RealmContextConfiguration;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -50,19 +49,11 @@ class ProductionReadinessChecksGcsAttributionTest {
   private static final String KEY_FILE_KEY =
       FeatureConfiguration.GCS_PRINCIPAL_ATTRIBUTION_SIGNING_KEY_FILE.key();
 
-  private ProductionReadinessChecks checks;
-
-  @BeforeEach
-  void setUp() {
-    checks = new ProductionReadinessChecks();
-  }
-
   @Test
   void attributionDisabledReturnsOk() {
     FeaturesConfiguration config = mockConfig(Map.of(ENABLED_KEY, "false"), Map.of());
 
-    ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkGcsPrincipalAttribution();
 
     assertThat(result.ready()).isTrue();
   }
@@ -78,8 +69,7 @@ class ProductionReadinessChecksGcsAttributionTest {
                 KEY_FILE_KEY, "\"/etc/polaris/signing-key.pem\""),
             Map.of());
 
-    ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkGcsPrincipalAttribution();
 
     assertThat(result.ready()).isTrue();
   }
@@ -94,8 +84,7 @@ class ProductionReadinessChecksGcsAttributionTest {
                 KEY_FILE_KEY, "\"/etc/polaris/signing-key.pem\""),
             Map.of());
 
-    ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkGcsPrincipalAttribution();
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
@@ -114,8 +103,7 @@ class ProductionReadinessChecksGcsAttributionTest {
                 KEY_FILE_KEY, "\"/etc/polaris/signing-key.pem\""),
             Map.of());
 
-    ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkGcsPrincipalAttribution();
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
@@ -126,8 +114,7 @@ class ProductionReadinessChecksGcsAttributionTest {
   void attributionEnabledWithAllRequiredFieldsMissingReturnsThreeErrors() {
     FeaturesConfiguration config = mockConfig(Map.of(ENABLED_KEY, "true"), Map.of());
 
-    ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkGcsPrincipalAttribution();
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(3);
@@ -146,8 +133,7 @@ class ProductionReadinessChecksGcsAttributionTest {
                         ISSUER_KEY, "\"https://polaris.example.com\"",
                         KEY_FILE_KEY, "\"/etc/polaris/signing-key.pem\""))));
 
-    ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkGcsPrincipalAttribution();
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
@@ -165,8 +151,7 @@ class ProductionReadinessChecksGcsAttributionTest {
                 KEY_FILE_KEY, "\"/etc/polaris/signing-key.pem\""),
             Map.of("test-realm", mockRealmOverrides(Map.of(ENABLED_KEY, "true"))));
 
-    ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkGcsPrincipalAttribution();
 
     assertThat(result.ready()).isTrue();
   }
@@ -182,8 +167,7 @@ class ProductionReadinessChecksGcsAttributionTest {
                 mockRealmOverrides(
                     Map.of(FeatureConfiguration.DROP_WITH_PURGE_ENABLED.key(), "true"))));
 
-    ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkGcsPrincipalAttribution();
 
     assertThat(result.getErrors()).hasSize(3);
     assertThat(result.getErrors()).noneMatch(e -> e.message().contains("test-realm"));
@@ -196,8 +180,7 @@ class ProductionReadinessChecksGcsAttributionTest {
             Map.of(ENABLED_KEY, "true"),
             Map.of("test-realm", mockRealmOverrides(Map.of(ENABLED_KEY, "false"))));
 
-    ProductionReadinessCheck result =
-        checks.checkGcsPrincipalAttribution(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkGcsPrincipalAttribution();
 
     // default-level errors still reported, but realm override is clean
     assertThat(result.getErrors()).noneMatch(e -> e.message().contains("test-realm"));
@@ -211,6 +194,10 @@ class ProductionReadinessChecksGcsAttributionTest {
   }
 
   /** A default realm and each realm that has overrides. */
+  private static ProductionReadinessChecks checksFor(FeaturesConfiguration config) {
+    return new ProductionReadinessChecks(configurationSource(config), configuredRealms(config));
+  }
+
   private static RealmContextConfiguration configuredRealms(FeaturesConfiguration config) {
     var realmIds = new ArrayList<String>();
     realmIds.add("default-realm");

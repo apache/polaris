@@ -70,7 +70,9 @@ class ProductionReadinessChecksTest {
 
   @BeforeEach
   void setUp() {
-    checks = new ProductionReadinessChecks();
+    checks =
+        new ProductionReadinessChecks(
+            mock(RealmConfigurationSource.class), mock(RealmContextConfiguration.class));
   }
 
   @Test
@@ -423,6 +425,10 @@ class ProductionReadinessChecksTest {
   }
 
   /** A default realm and each realm that has overrides. */
+  private static ProductionReadinessChecks checksFor(FeaturesConfiguration config) {
+    return new ProductionReadinessChecks(configurationSource(config), configuredRealms(config));
+  }
+
   private static RealmContextConfiguration configuredRealms(FeaturesConfiguration config) {
     var realmIds = new ArrayList<String>();
     realmIds.add("default-realm");
@@ -460,8 +466,7 @@ class ProductionReadinessChecksTest {
             Map.of(MECHANISMS_KEY, "[\"STS\"]"),
             Map.of("r1", overrides(Map.of(MECHANISMS_KEY, "[\"STS\"]"))));
     ProductionReadinessCheck result =
-        checks.checkS3CredentialVendingMechanisms(
-            configurationSource(config), configuredRealms(config), installed("STS"));
+        checksFor(config).checkS3CredentialVendingMechanisms(installed("STS"));
     assertThat(result.ready()).isTrue();
   }
 
@@ -470,8 +475,7 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config =
         featuresConfig(Map.of(MECHANISMS_KEY, "[\"STS\",\"BOGUS\"]"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkS3CredentialVendingMechanisms(
-            configurationSource(config), configuredRealms(config), installed("STS"));
+        checksFor(config).checkS3CredentialVendingMechanisms(installed("STS"));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -486,8 +490,7 @@ class ProductionReadinessChecksTest {
   void anUnconfiguredAllowlistChecksTheCodeDefault() {
     FeaturesConfiguration config = featuresConfig(Map.of(), Map.of());
     ProductionReadinessCheck result =
-        checks.checkS3CredentialVendingMechanisms(
-            configurationSource(config), configuredRealms(config), installed("SECOND"));
+        checksFor(config).checkS3CredentialVendingMechanisms(installed("SECOND"));
     assertThat(result.getErrors())
         .filteredOn(error -> !error.severe())
         .singleElement()
@@ -502,8 +505,7 @@ class ProductionReadinessChecksTest {
   void anUnconfiguredAllowlistIsReadyWhenStsIsInstalled() {
     FeaturesConfiguration config = featuresConfig(Map.of(), Map.of());
     ProductionReadinessCheck result =
-        checks.checkS3CredentialVendingMechanisms(
-            configurationSource(config), configuredRealms(config), installed("STS"));
+        checksFor(config).checkS3CredentialVendingMechanisms(installed("STS"));
     assertThat(result.ready()).isTrue();
   }
 
@@ -512,8 +514,7 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config =
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(MECHANISMS_KEY, "[\"NOPE\"]"))));
     ProductionReadinessCheck result =
-        checks.checkS3CredentialVendingMechanisms(
-            configurationSource(config), configuredRealms(config), installed("STS"));
+        checksFor(config).checkS3CredentialVendingMechanisms(installed("STS"));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -533,8 +534,7 @@ class ProductionReadinessChecksTest {
             Map.of(MECHANISMS_KEY, "[\"STS\",\"BOGUS\"]"),
             Map.of("r1", overrides(Map.of(SKIP_SUBSCOPING_KEY, "false"))));
     ProductionReadinessCheck result =
-        checks.checkS3CredentialVendingMechanisms(
-            configurationSource(config), configuredRealms(config), installed("STS"));
+        checksFor(config).checkS3CredentialVendingMechanisms(installed("STS"));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error ->
@@ -546,8 +546,7 @@ class ProductionReadinessChecksTest {
   void aMissingStsMechanismIsASevereError() {
     FeaturesConfiguration config = featuresConfig(Map.of(MECHANISMS_KEY, "[\"SECOND\"]"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkS3CredentialVendingMechanisms(
-            configurationSource(config), configuredRealms(config), installed("SECOND"));
+        checksFor(config).checkS3CredentialVendingMechanisms(installed("SECOND"));
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors())
         .singleElement()
@@ -567,16 +566,14 @@ class ProductionReadinessChecksTest {
   @Test
   void unconfiguredStorageSettingsAreReady() {
     FeaturesConfiguration config = featuresConfig(Map.of(), Map.of());
-    ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkInsecureStorageSettings();
     assertThat(result.ready()).isTrue();
   }
 
   @Test
   void insecureStorageTypesAllowedInDefaultsIsSevere() {
     FeaturesConfiguration config = featuresConfig(Map.of(INSECURE_STORAGE_KEY, "true"), Map.of());
-    ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkInsecureStorageSettings();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -591,8 +588,7 @@ class ProductionReadinessChecksTest {
     // The runtime converts the JSON string "true" to the flag's boolean type, so the flag is on.
     FeaturesConfiguration config =
         featuresConfig(Map.of(INSECURE_STORAGE_KEY, "\"true\""), Map.of());
-    ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkInsecureStorageSettings();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -609,8 +605,7 @@ class ProductionReadinessChecksTest {
         featuresConfig(
             Map.of(INSECURE_STORAGE_KEY, "true"),
             Map.of("r1", overrides(Map.of(SKIP_SUBSCOPING_KEY, "false"))));
-    ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkInsecureStorageSettings();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error ->
@@ -622,8 +617,7 @@ class ProductionReadinessChecksTest {
   void insecureStorageTypesAllowedInARealmOverrideNamesTheRealm() {
     FeaturesConfiguration config =
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(INSECURE_STORAGE_KEY, "true"))));
-    ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkInsecureStorageSettings();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -641,8 +635,7 @@ class ProductionReadinessChecksTest {
         featuresConfig(
             Map.of(INSECURE_STORAGE_KEY, "true"),
             Map.of("r1", overrides(Map.of(STORAGE_TYPES_KEY, "[\"FILE\"]"))));
-    ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkInsecureStorageSettings();
     assertThat(result.getErrors())
         .extracting(ProductionReadinessCheck.Error::message)
         .satisfiesExactly(
@@ -655,7 +648,8 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config =
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(INSECURE_STORAGE_KEY, "true"))));
     ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), realms("r2"));
+        new ProductionReadinessChecks(configurationSource(config), realms("r2"))
+            .checkInsecureStorageSettings();
     assertThat(result.ready()).isTrue();
   }
 
@@ -663,7 +657,8 @@ class ProductionReadinessChecksTest {
   void aConfiguredRealmWithoutOverridesIsReportedWithTheDefaults() {
     FeaturesConfiguration config = featuresConfig(Map.of(INSECURE_STORAGE_KEY, "true"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), realms("r1", "r2"));
+        new ProductionReadinessChecks(configurationSource(config), realms("r1", "r2"))
+            .checkInsecureStorageSettings();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> assertThat(error.message()).startsWith("Must not enable"));
@@ -676,7 +671,8 @@ class ProductionReadinessChecksTest {
             Map.of(INSECURE_STORAGE_KEY, "true"),
             Map.of("r1", overrides(Map.of(INSECURE_STORAGE_KEY, "true"))));
     ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), realms("r1"));
+        new ProductionReadinessChecks(configurationSource(config), realms("r1"))
+            .checkInsecureStorageSettings();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> assertThat(error.message()).startsWith("Must not enable"));
@@ -686,8 +682,7 @@ class ProductionReadinessChecksTest {
   void anInsecureSupportedStorageTypeInDefaultsIsSevere() {
     FeaturesConfiguration config =
         featuresConfig(Map.of(STORAGE_TYPES_KEY, "[\"S3\",\"FILE\"]"), Map.of());
-    ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkInsecureStorageSettings();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -702,8 +697,7 @@ class ProductionReadinessChecksTest {
   void anInsecureSupportedStorageTypeInARealmOverrideNamesTheRealm() {
     FeaturesConfiguration config =
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(STORAGE_TYPES_KEY, "[\"FILE\"]"))));
-    ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkInsecureStorageSettings();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -722,8 +716,7 @@ class ProductionReadinessChecksTest {
         featuresConfig(
             Map.of(STORAGE_TYPES_KEY, "[\"S3\",\"FILE\"]"),
             Map.of("r1", overrides(Map.of(SKIP_SUBSCOPING_KEY, "false"))));
-    ProductionReadinessCheck result =
-        checks.checkInsecureStorageSettings(configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkInsecureStorageSettings();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error ->
@@ -737,18 +730,14 @@ class ProductionReadinessChecksTest {
   @Test
   void credentialSubscopingNotSkippedIsReady() {
     FeaturesConfiguration config = featuresConfig(Map.of(), Map.of());
-    ProductionReadinessCheck result =
-        checks.checkSkipCredentialSubscopingIndirection(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkSkipCredentialSubscopingIndirection();
     assertThat(result.ready()).isTrue();
   }
 
   @Test
   void skippingCredentialSubscopingInDefaultsIsAWarning() {
     FeaturesConfiguration config = featuresConfig(Map.of(SKIP_SUBSCOPING_KEY, "true"), Map.of());
-    ProductionReadinessCheck result =
-        checks.checkSkipCredentialSubscopingIndirection(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkSkipCredentialSubscopingIndirection();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -762,9 +751,7 @@ class ProductionReadinessChecksTest {
   void skippingCredentialSubscopingInARealmOverrideNamesTheRealm() {
     FeaturesConfiguration config =
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(SKIP_SUBSCOPING_KEY, "true"))));
-    ProductionReadinessCheck result =
-        checks.checkSkipCredentialSubscopingIndirection(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkSkipCredentialSubscopingIndirection();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -782,9 +769,7 @@ class ProductionReadinessChecksTest {
         featuresConfig(
             Map.of(SKIP_SUBSCOPING_KEY, "true"),
             Map.of("r1", overrides(Map.of(INSECURE_STORAGE_KEY, "false"))));
-    ProductionReadinessCheck result =
-        checks.checkSkipCredentialSubscopingIndirection(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkSkipCredentialSubscopingIndirection();
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error ->
@@ -816,7 +801,7 @@ class ProductionReadinessChecksTest {
   void federationDisabledChecksNoCredentialVendor() {
     FeaturesConfiguration config = featuresConfig(Map.of(AUTH_TYPES_KEY, "[\"OAUTH\"]"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkConnectionCredentialVendors(vendorsFor(), config, configurationSource(config));
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
     assertThat(result.ready()).isTrue();
   }
 
@@ -826,8 +811,7 @@ class ProductionReadinessChecksTest {
         featuresConfig(
             Map.of(FEDERATION_KEY, "true", AUTH_TYPES_KEY, "[\"OAUTH\",\"BEARER\"]"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkConnectionCredentialVendors(
-            vendorsFor("OAUTH", "BEARER"), config, configurationSource(config));
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor("OAUTH", "BEARER"), config);
     assertThat(result.ready()).isTrue();
   }
 
@@ -837,8 +821,7 @@ class ProductionReadinessChecksTest {
         featuresConfig(
             Map.of(FEDERATION_KEY, "true", AUTH_TYPES_KEY, "[\"OAUTH\",\"BEARER\"]"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkConnectionCredentialVendors(
-            vendorsFor("OAUTH"), config, configurationSource(config));
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor("OAUTH"), config);
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -853,7 +836,7 @@ class ProductionReadinessChecksTest {
   void federationWithoutConfiguredTypesChecksNoCredentialVendor() {
     FeaturesConfiguration config = featuresConfig(Map.of(FEDERATION_KEY, "true"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkConnectionCredentialVendors(vendorsFor(), config, configurationSource(config));
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
     assertThat(result.ready()).isTrue();
   }
 
@@ -864,7 +847,7 @@ class ProductionReadinessChecksTest {
             Map.of(AUTH_TYPES_KEY, "[\"OAUTH\"]"),
             Map.of("r1", overrides(Map.of(FEDERATION_KEY, "true"))));
     ProductionReadinessCheck result =
-        checks.checkConnectionCredentialVendors(vendorsFor(), config, configurationSource(config));
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -881,8 +864,7 @@ class ProductionReadinessChecksTest {
             Map.of(
                 "r1", overrides(Map.of(FEDERATION_KEY, "false", AUTH_TYPES_KEY, "[\"BEARER\"]"))));
     ProductionReadinessCheck result =
-        checks.checkConnectionCredentialVendors(
-            vendorsFor("OAUTH"), config, configurationSource(config));
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor("OAUTH"), config);
     assertThat(result.ready()).isTrue();
   }
 
@@ -893,7 +875,7 @@ class ProductionReadinessChecksTest {
             Map.of(),
             Map.of("r1", overrides(Map.of(FEDERATION_KEY, "true", AUTH_TYPES_KEY, "[\"OAUTH\"]"))));
     ProductionReadinessCheck result =
-        checks.checkConnectionCredentialVendors(vendorsFor(), config, configurationSource(config));
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -908,7 +890,7 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config =
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(FEDERATION_KEY, "true"))));
     ProductionReadinessCheck result =
-        checks.checkConnectionCredentialVendors(vendorsFor(), config, configurationSource(config));
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
     assertThat(result.ready()).isTrue();
   }
 
@@ -917,7 +899,7 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config =
         featuresConfig(Map.of(FEDERATION_KEY, "true", AUTH_TYPES_KEY, "[\"NOPE\"]"), Map.of());
     ProductionReadinessCheck result =
-        checks.checkConnectionCredentialVendors(vendorsFor(), config, configurationSource(config));
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {

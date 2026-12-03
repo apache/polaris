@@ -33,7 +33,6 @@ import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.ProductionReadinessCheck;
 import org.apache.polaris.core.config.RealmConfigurationSource;
 import org.apache.polaris.service.context.RealmContextConfiguration;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -44,19 +43,10 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
   private static final String OPTIMIZED_KEY = FeatureConfiguration.OPTIMIZED_SIBLING_CHECK.key();
   private static final String ALLOW_KEY = FeatureConfiguration.ALLOW_OPTIMIZED_SIBLING_CHECK.key();
 
-  private ProductionReadinessChecks checks;
-
-  @BeforeEach
-  void setUp() {
-    checks = new ProductionReadinessChecks();
-  }
-
   @Test
   void disabledByDefaultReturnsOk() {
     FeaturesConfiguration config = mockConfig(Map.of(), Map.of());
-    ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkOverlappingSiblingCheckSettings();
 
     assertThat(result.ready()).isTrue();
   }
@@ -64,9 +54,7 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
   @Test
   void enabledWithoutAcknowledgementReturnsSevereError() {
     FeaturesConfiguration config = mockConfig(Map.of(OPTIMIZED_KEY, "true"), Map.of());
-    ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkOverlappingSiblingCheckSettings();
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
@@ -78,9 +66,7 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
   void enabledAndAcknowledgedReturnsOk() {
     FeaturesConfiguration config =
         mockConfig(Map.of(OPTIMIZED_KEY, "true", ALLOW_KEY, "true"), Map.of());
-    ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkOverlappingSiblingCheckSettings();
 
     assertThat(result.ready()).isTrue();
   }
@@ -90,9 +76,7 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
     FeaturesConfiguration config =
         mockConfig(
             Map.of(), Map.of("test-realm", mockRealmOverrides(Map.of(OPTIMIZED_KEY, "true"))));
-    ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkOverlappingSiblingCheckSettings();
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
@@ -108,9 +92,7 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
         mockConfig(
             Map.of(ALLOW_KEY, "true"),
             Map.of("test-realm", mockRealmOverrides(Map.of(OPTIMIZED_KEY, "true"))));
-    ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkOverlappingSiblingCheckSettings();
 
     assertThat(result.ready()).isTrue();
   }
@@ -123,9 +105,7 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
         mockConfig(
             Map.of(OPTIMIZED_KEY, "true", ALLOW_KEY, "true"),
             Map.of("test-realm", mockRealmOverrides(Map.of(ALLOW_KEY, "false"))));
-    ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkOverlappingSiblingCheckSettings();
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
@@ -143,9 +123,7 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
             Map.of(
                 "test-realm",
                 mockRealmOverrides(Map.of(OPTIMIZED_KEY, "false", ALLOW_KEY, "false"))));
-    ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkOverlappingSiblingCheckSettings();
 
     assertThat(result.ready()).isTrue();
   }
@@ -160,9 +138,7 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
                 "test-realm",
                 mockRealmOverrides(
                     Map.of(FeatureConfiguration.DROP_WITH_PURGE_ENABLED.key(), "true"))));
-    ProductionReadinessCheck result =
-        checks.checkOverlappingSiblingCheckSettings(
-            configurationSource(config), configuredRealms(config));
+    ProductionReadinessCheck result = checksFor(config).checkOverlappingSiblingCheckSettings();
 
     assertThat(result.ready()).isFalse();
     assertThat(result.getErrors()).hasSize(1);
@@ -177,6 +153,10 @@ class ProductionReadinessChecksOptimizedSiblingCheckTest {
   }
 
   /** A default realm and each realm that has overrides. */
+  private static ProductionReadinessChecks checksFor(FeaturesConfiguration config) {
+    return new ProductionReadinessChecks(configurationSource(config), configuredRealms(config));
+  }
+
   private static RealmContextConfiguration configuredRealms(FeaturesConfiguration config) {
     var realmIds = new ArrayList<String>();
     realmIds.add("default-realm");
