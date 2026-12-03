@@ -1,3 +1,10 @@
+### Breaking Changes
+
+- A table using BLOB endpoints in its storage locations in a `hierarchical` catalog is allowed
+  at most one base location. This is required for issuing directory-scoped SAS tokens. 
+  Do not enable the `hierarchical` flag on catalogs affected by this, in which case SAS tokens 
+  will continue to be scoped to the container.
+
 ### Changes
 
 - For Azure storage configurations with `hierarchical` set to true, credential vending now
