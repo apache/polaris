@@ -150,6 +150,21 @@ public interface StorageConfiguration extends S3AccessConfig {
     @WithName("client-secret")
     Optional<String> clientSecret();
 
+    /**
+     * The storage account name for shared key authentication. It must be set together with {@link
+     * #accountKey()}. For locations in this storage account, SAS tokens are signed with the account
+     * key instead of a user delegation key.
+     */
+    @WithName("account-name")
+    Optional<String> accountName();
+
+    /**
+     * The storage account key for shared key authentication. It must be set together with {@link
+     * #accountName()}.
+     */
+    @WithName("account-key")
+    Optional<String> accountKey();
+
     @WithParentName
     @ConfigDocs.ConfigPropertyName("storage")
     Map<String, AzureNamedStorageConfig> storages();

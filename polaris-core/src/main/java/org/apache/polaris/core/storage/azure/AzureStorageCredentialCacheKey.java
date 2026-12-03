@@ -19,12 +19,14 @@
 package org.apache.polaris.core.storage.azure;
 
 import com.azure.core.credential.TokenCredential;
+import com.azure.storage.common.StorageSharedKeyCredential;
 import java.util.Set;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.cache.StorageCredentialCacheKey;
 import org.apache.polaris.immutables.PolarisImmutable;
 import org.immutables.value.Value;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Cache key for vended Azure SAS credentials. Azure SAS tokens do not support session tags, so
@@ -61,6 +63,14 @@ public interface AzureStorageCredentialCacheKey extends StorageCredentialCacheKe
   @Value.Auxiliary
   RealmConfig realmConfig();
 
+  /**
+   * An optional storage account key credential. When it is for the storage account of the requested
+   * location, the SAS is signed with the account key instead of a user delegation key.
+   */
+  @Value.Parameter(order = 8)
+  @Value.Auxiliary
+  @Nullable StorageSharedKeyCredential sharedKeyCredential();
+
   @Override
   default StorageAccessConfig load() {
     return AzureCredentialsStorageIntegration.compute(this);
@@ -74,6 +84,26 @@ public interface AzureStorageCredentialCacheKey extends StorageCredentialCacheKe
       Set<String> allowedWriteLocations,
       TokenCredential credential,
       RealmConfig realmConfig) {
+    return of(
+        realmId,
+        storageConfig,
+        allowedListAction,
+        allowedReadLocations,
+        allowedWriteLocations,
+        credential,
+        realmConfig,
+        null);
+  }
+
+  static AzureStorageCredentialCacheKey of(
+      String realmId,
+      AzureStorageConfigurationInfo storageConfig,
+      boolean allowedListAction,
+      Set<String> allowedReadLocations,
+      Set<String> allowedWriteLocations,
+      TokenCredential credential,
+      RealmConfig realmConfig,
+      @Nullable StorageSharedKeyCredential sharedKeyCredential) {
     return ImmutableAzureStorageCredentialCacheKey.of(
         realmId,
         storageConfig,
@@ -81,6 +111,7 @@ public interface AzureStorageCredentialCacheKey extends StorageCredentialCacheKe
         allowedReadLocations,
         allowedWriteLocations,
         credential,
-        realmConfig);
+        realmConfig,
+        sharedKeyCredential);
   }
 }

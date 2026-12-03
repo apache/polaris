@@ -26,6 +26,7 @@ import static org.mockito.Mockito.verify;
 import com.azure.core.credential.TokenCredential;
 import com.azure.identity.ClientSecretCredential;
 import com.azure.identity.ClientSecretCredentialBuilder;
+import com.azure.storage.common.StorageSharedKeyCredential;
 import io.smallrye.config.ConfigValidationException;
 import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.PropertiesConfigSource;
@@ -111,6 +112,41 @@ class AzureNamedCredentialsTest {
       assertThat(builders.constructed()).hasSize(1);
       return builders.constructed().get(0);
     }
+  }
+
+  @Test
+  void sharedKeyCredentialIsAbsentUnlessConfigured() {
+    assertThat(factoryOf(Map.of()).sharedKeyCredential()).isEmpty();
+  }
+
+  @Test
+  void configuredSharedKeyCredentialUsesAccountName() {
+    StorageSharedKeyCredential sharedKey =
+        factoryOf(
+                Map.of(
+                    "polaris.storage.azure.account-name", "myaccount",
+                    "polaris.storage.azure.account-key", "a2V5"))
+            .sharedKeyCredential()
+            .orElseThrow();
+
+    assertThat(sharedKey.getAccountName()).isEqualTo("myaccount");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"account-name", "account-key"})
+  void incompleteSharedKeyCredentialIsRejectedWithoutLeakingValues(String property) {
+    AzureCredentialsFactory factory =
+        factoryOf(Map.of("polaris.storage.azure." + property, "secret-value"));
+
+    assertThatThrownBy(factory::sharedKeyCredential)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("account-name and polaris.storage.azure.account-key")
+        .hasMessageNotContaining("secret-value");
+  }
+
+  private static AzureCredentialsFactory factoryOf(Map<String, String> properties) {
+    return new AzureCredentialsFactory(
+        configFrom(properties), new RealmConfigImpl((rc, flag) -> null, () -> "test-realm"));
   }
 
   @Test

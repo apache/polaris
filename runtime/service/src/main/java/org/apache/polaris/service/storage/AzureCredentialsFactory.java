@@ -21,11 +21,13 @@ package org.apache.polaris.service.storage;
 import com.azure.core.credential.TokenCredential;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.storage.common.StorageSharedKeyCredential;
 import com.google.common.base.Suppliers;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
@@ -116,6 +118,24 @@ class AzureCredentialsFactory {
         azure.tenantId().get(),
         azure.clientId().get(),
         azure.clientSecret().get());
+  }
+
+  /**
+   * Returns the storage account key credential, if {@code polaris.storage.azure.account-name} and
+   * {@code account-key} are set.
+   */
+  Optional<StorageSharedKeyCredential> sharedKeyCredential() {
+    if (azure.accountName().isPresent() != azure.accountKey().isPresent()) {
+      throw new IllegalStateException(
+          "Incomplete Azure shared key credentials on the server, "
+              + PREFIX
+              + "account-name and "
+              + PREFIX
+              + "account-key must be set together");
+    }
+    return azure
+        .accountName()
+        .map(name -> new StorageSharedKeyCredential(name, azure.accountKey().orElseThrow()));
   }
 
   /** A client secret credential only obtains tokens for its own tenant. */

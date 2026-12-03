@@ -84,7 +84,11 @@ public class PolarisStorageIntegrationProviderImpl implements PolarisStorageInte
     this.azureFactory =
         storageConfig ->
             new AzureCredentialsStorageIntegration(
-                azureCredentials.credential(storageConfig), cache, storageConfig, realmConfig);
+                azureCredentials.credential(storageConfig),
+                azureCredentials.sharedKeyCredential().orElse(null),
+                cache,
+                storageConfig,
+                realmConfig);
   }
 
   public PolarisStorageIntegrationProviderImpl(
