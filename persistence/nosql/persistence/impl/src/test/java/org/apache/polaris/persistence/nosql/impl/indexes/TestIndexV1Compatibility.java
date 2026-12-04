@@ -28,11 +28,14 @@ import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Random;
 import java.util.TreeMap;
@@ -42,6 +45,7 @@ import org.apache.polaris.persistence.nosql.api.index.IndexValueSerializer;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -61,6 +65,15 @@ class TestIndexV1Compatibility {
     };
 
     abstract <V> IndexSpi<V> load(ByteBuffer bytes, IndexValueSerializer<V> codec);
+  }
+
+  enum Golden {
+    EMPTY,
+    SINGLETON,
+    PREFIX_NULL,
+    ESCAPED_BINARY,
+    OBJREF_PARTS,
+    COUNT128;
   }
 
   @ParameterizedTest
@@ -226,40 +239,41 @@ class TestIndexV1Compatibility {
     }
   }
 
-  @Test
-  void readsAndWritesV1Goldens() throws IOException {
-    var contents = goldenContents();
-    var names = List.of("empty", "singleton", "prefix-null", "escaped-binary", "count128");
-    for (var i = 0; i < names.size(); i++) {
-      var entries = contents.get(i);
-      var golden = golden(names.get(i));
-      var written = IndexesInternal.newStoreIndex(INDEX_KEY_SERIALIZER);
-      entries.forEach((key, value) -> written.add(indexElement(key, value)));
-      assertThat(copy(written.serialize())).containsExactly(golden);
-      for (var reader : Reader.values()) {
-        var index = reader.load(ByteBuffer.wrap(golden), INDEX_KEY_SERIALIZER);
-        assertThat(index.isModified()).isFalse();
-        assertContents(index, entries, INDEX_KEY_SERIALIZER);
-        assertThat(copy(index.serialize())).containsExactly(golden);
-      }
-      var index = Reader.MUTABLE.load(ByteBuffer.wrap(golden), INDEX_KEY_SERIALIZER);
-      var updated = new TreeMap<>(entries);
-      updated.put(key("golden-new"), key("updated"));
-      index.put(key("golden-new"), key("updated"));
-      for (var reader : Reader.values()) {
-        assertContents(
-            reader.load(index.serialize(), INDEX_KEY_SERIALIZER), updated, INDEX_KEY_SERIALIZER);
-      }
+  @ParameterizedTest
+  @EnumSource(value = Golden.class, names = "OBJREF_PARTS", mode = EnumSource.Mode.EXCLUDE)
+  void readsAndWritesV1Goldens(Golden name) {
+    var entries = goldenContents(name);
+    var golden = golden(name);
+    var written = IndexesInternal.newStoreIndex(INDEX_KEY_SERIALIZER);
+    entries.forEach((key, value) -> written.add(indexElement(key, value)));
+    assertThat(copy(written.serialize())).containsExactly(golden);
+    for (var reader : Reader.values()) {
+      var index = reader.load(ByteBuffer.wrap(golden), INDEX_KEY_SERIALIZER);
+      assertThat(index.isModified()).isFalse();
+      assertContents(index, entries, INDEX_KEY_SERIALIZER);
+      assertThat(copy(index.serialize())).containsExactly(golden);
     }
+    var index = Reader.MUTABLE.load(ByteBuffer.wrap(golden), INDEX_KEY_SERIALIZER);
+    var updated = new TreeMap<>(entries);
+    updated.put(key("golden-new"), key("updated"));
+    index.put(key("golden-new"), key("updated"));
+    for (var reader : Reader.values()) {
+      assertContents(
+          reader.load(index.serialize(), INDEX_KEY_SERIALIZER), updated, INDEX_KEY_SERIALIZER);
+    }
+  }
+
+  @Test
+  void readsAndWritesObjRefGolden() {
     var reference = objRef("test", 17, 128);
     var expected = new TreeMap<IndexKey, ObjRef>();
     expected.put(key("entry"), reference);
     var written = IndexesInternal.newStoreIndex(OBJ_REF_SERIALIZER);
     written.put(key("entry"), reference);
-    assertThat(copy(written.serialize())).containsExactly(golden("objref-parts"));
+    assertThat(copy(written.serialize())).containsExactly(golden(Golden.OBJREF_PARTS));
     for (var reader : Reader.values()) {
       assertContents(
-          reader.load(ByteBuffer.wrap(golden("objref-parts")), OBJ_REF_SERIALIZER),
+          reader.load(ByteBuffer.wrap(golden(Golden.OBJREF_PARTS)), OBJ_REF_SERIALIZER),
           expected,
           OBJ_REF_SERIALIZER);
     }
@@ -305,7 +319,7 @@ class TestIndexV1Compatibility {
         .containsExactlyElementsOf(
             model.entrySet().stream()
                 .filter(entry -> entry.getValue() != null)
-                .map(entry -> entry.getKey())
+                .map(Map.Entry::getKey)
                 .toList());
     for (var entry : model.entrySet()) {
       assertThat(index.containsElement(entry.getKey())).isTrue();
@@ -342,10 +356,12 @@ class TestIndexV1Compatibility {
     return bytes;
   }
 
-  private static byte[] golden(String name) throws IOException {
+  private static byte[] golden(Golden fixture) {
+    var filename =
+        "v1-goldens/" + fixture.name().toLowerCase(Locale.ROOT).replace('_', '-') + ".txt";
     try (var input =
         requireNonNull(
-            TestIndexV1Compatibility.class.getResourceAsStream("v1-goldens/" + name + ".txt"))) {
+            TestIndexV1Compatibility.class.getResourceAsStream(filename), fixture.name())) {
       var hex =
           new String(input.readAllBytes(), UTF_8)
               .lines()
@@ -353,25 +369,42 @@ class TestIndexV1Compatibility {
               .map(String::trim)
               .collect(Collectors.joining());
       return HexFormat.of().parseHex(hex);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
   }
 
-  private static List<NavigableMap<IndexKey, IndexKey>> goldenContents() {
-    var empty = new TreeMap<IndexKey, IndexKey>();
-    var singleton = new TreeMap<IndexKey, IndexKey>();
-    singleton.put(key("a"), key("v"));
-    var prefix = new TreeMap<IndexKey, IndexKey>();
-    prefix.put(key("namespace/table-a"), key("first"));
-    prefix.put(key("namespace/table-b"), null);
-    prefix.put(key("namespace/table-c"), key("last"));
-    var binary = new TreeMap<IndexKey, IndexKey>();
-    binary.put(key(ByteBuffer.wrap(new byte[] {0, 1, 2, (byte) 255})), key("é"));
-    binary.put(key(ByteBuffer.wrap(new byte[] {0, 1, 2, (byte) 255, 0})), null);
-    var boundary = new TreeMap<IndexKey, IndexKey>();
-    for (var i = 0; i < 128; i++) {
-      boundary.put(key(String.format("ns/%03d", i)), i % 2 == 0 ? key("v".repeat(128)) : null);
-    }
-    return List.of(empty, singleton, prefix, binary, boundary);
+  private static TreeMap<IndexKey, IndexKey> goldenContents(Golden fixture) {
+    return switch (fixture) {
+      case EMPTY -> new TreeMap<>();
+      case SINGLETON -> {
+        var singleton = new TreeMap<IndexKey, IndexKey>();
+        singleton.put(key("a"), key("v"));
+        yield singleton;
+      }
+      case PREFIX_NULL -> {
+        var prefix = new TreeMap<IndexKey, IndexKey>();
+        prefix.put(key("namespace/table-a"), key("first"));
+        prefix.put(key("namespace/table-b"), null);
+        prefix.put(key("namespace/table-c"), key("last"));
+        yield prefix;
+      }
+      case ESCAPED_BINARY -> {
+        var binary = new TreeMap<IndexKey, IndexKey>();
+        binary.put(key(ByteBuffer.wrap(new byte[] {0, 1, 2, (byte) 255})), key("é"));
+        binary.put(key(ByteBuffer.wrap(new byte[] {0, 1, 2, (byte) 255, 0})), null);
+        yield binary;
+      }
+      case COUNT128 -> {
+        var boundary = new TreeMap<IndexKey, IndexKey>();
+        for (var i = 0; i < 128; i++) {
+          boundary.put(key(String.format("ns/%03d", i)), i % 2 == 0 ? key("v".repeat(128)) : null);
+        }
+        yield boundary;
+      }
+      case OBJREF_PARTS ->
+          throw new IllegalArgumentException("unimplemented for golden: " + fixture);
+    };
   }
 
   private record Snapshot<V>(
