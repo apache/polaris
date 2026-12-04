@@ -18,9 +18,12 @@
  */
 package org.apache.polaris.service.lineage;
 
+import io.openlineage.server.OpenLineage;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import org.apache.polaris.service.lineage.LineageDatasetKey.Role;
 
 /**
  * Per-dataset outcome of the ingest authorization pass for one event, plus the aggregates the
@@ -103,7 +106,8 @@ public final class LineageAuthorizationResult {
    * for no security gain.
    */
   public boolean isNoOp() {
-    return !eventEnumerable || (!dispositions.isEmpty() && count(Disposition.AUTHORIZED) == 0);
+    return !eventEnumerable
+        || (!dispositions.isEmpty() && countDatasetsWith(Disposition.AUTHORIZED) == 0);
   }
 
   /**
@@ -114,20 +118,80 @@ public final class LineageAuthorizationResult {
     return dispositions.values().stream().anyMatch(disposition -> !disposition.isRetained());
   }
 
-  public int authorizedCount() {
-    return count(Disposition.AUTHORIZED);
-  }
-
-  public int externalCount() {
-    return count(Disposition.EXTERNAL);
-  }
-
-  /** Datasets omitted, for any reason. */
-  public int omittedCount() {
-    return count(Disposition.OMITTED);
-  }
-
-  private int count(Disposition disposition) {
+  /** The number of dataset occurrences in this event that were given {@code disposition}. */
+  public int countDatasetsWith(Disposition disposition) {
     return (int) dispositions.values().stream().filter(d -> d == disposition).count();
+  }
+
+  /**
+   * Returns {@code event} with every omitted dataset removed, or {@code event} itself when nothing
+   * was omitted.
+   *
+   * <p>Filtering the event itself, rather than passing the original along with advisory metadata,
+   * is what makes the guarantee structural: {@link OpenLineageIngestProvider} is a pluggable SPI,
+   * and a provider that ignores every contract Polaris states about what it may persist still
+   * cannot write a forged edge, because the omitted dataset is not in the object it was handed.
+   *
+   * <p>The {@code OpenLineage.*Event} classes are {@code final} but expose public all-args
+   * constructors, so an event can be rebuilt field for field. The one field a rebuild cannot carry
+   * over is {@code additionalProperties}, which has no public setter; that loss is confined to
+   * events that actually had a dataset omitted, since an event with nothing omitted is returned as
+   * the very same object.
+   *
+   * <p>Must not be called for a result that {@link #isNoOp() is a no-op}; such an event is never
+   * forwarded at all.
+   */
+  public OpenLineage.BaseEvent removeOmitted(OpenLineage.BaseEvent event) {
+    if (!requiresFiltering()) {
+      // Nothing was dropped, so the event already says only what the caller may assert. Returning
+      // the original preserves additionalProperties and avoids a pointless copy.
+      return event;
+    }
+
+    if (event instanceof OpenLineage.RunEvent runEvent) {
+      return new OpenLineage.RunEvent(
+          runEvent.getEventTime(),
+          runEvent.getProducer(),
+          runEvent.getSchemaURL(),
+          runEvent.getEventType(),
+          runEvent.getRun(),
+          runEvent.getJob(),
+          retain(runEvent.getInputs(), Role.INPUT),
+          retain(runEvent.getOutputs(), Role.OUTPUT));
+    }
+
+    if (event instanceof OpenLineage.JobEvent jobEvent) {
+      return new OpenLineage.JobEvent(
+          jobEvent.getEventTime(),
+          jobEvent.getProducer(),
+          jobEvent.getSchemaURL(),
+          jobEvent.getJob(),
+          retain(jobEvent.getInputs(), Role.INPUT),
+          retain(jobEvent.getOutputs(), Role.OUTPUT));
+    }
+
+    if (event instanceof OpenLineage.DatasetEvent) {
+      // A DatasetEvent carries exactly one dataset. If it had been dropped nothing would be
+      // authorized, so the no-op rule would have short-circuited before reaching here; reaching
+      // here means the dataset was retained and there is nothing to remove.
+      return event;
+    }
+
+    throw new IllegalStateException(
+        "Cannot filter lineage event of unenumerable shape: "
+            + (event == null ? "null" : event.getClass().getName()));
+  }
+
+  /**
+   * Keeps only the retained datasets of {@code datasets}, preserving a null list as null so an
+   * event that omitted the field is rebuilt having still omitted it.
+   */
+  private <T extends OpenLineage.Dataset> List<T> retain(List<T> datasets, Role role) {
+    if (datasets == null) {
+      return null;
+    }
+    return datasets.stream()
+        .filter(dataset -> isRetained(LineageDatasetKey.of(role, dataset)))
+        .toList();
   }
 }

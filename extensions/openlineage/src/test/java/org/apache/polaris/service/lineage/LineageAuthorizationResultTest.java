@@ -34,8 +34,8 @@ import org.apache.polaris.service.lineage.LineageAuthorizationResult.Disposition
 import org.apache.polaris.service.lineage.LineageDatasetKey.Role;
 import org.junit.jupiter.api.Test;
 
-/** Tests for {@link LineageEventFilter}. */
-class LineageEventFilterTest {
+/** Tests for {@link LineageAuthorizationResult#removeOmitted}. */
+class LineageAuthorizationResultTest {
 
   private static final String NS = "s3://warehouse";
 
@@ -52,8 +52,7 @@ class LineageEventFilterTest {
                 new LineageDatasetKey(Role.INPUT, NS, "cat.ns.secret"), Disposition.OMITTED,
                 new LineageDatasetKey(Role.OUTPUT, NS, "cat.ns.dst"), Disposition.AUTHORIZED));
 
-    OpenLineage.RunEvent filtered =
-        (OpenLineage.RunEvent) LineageEventFilter.retainAuthorized(event, result);
+    OpenLineage.RunEvent filtered = (OpenLineage.RunEvent) result.removeOmitted(event);
 
     assertThat(filtered.getInputs())
         .extracting(OpenLineage.Dataset::getName)
@@ -73,8 +72,7 @@ class LineageEventFilterTest {
                 new LineageDatasetKey(Role.INPUT, NS, "cat.ns.gone"), Disposition.OMITTED,
                 new LineageDatasetKey(Role.OUTPUT, NS, "cat.ns.dst"), Disposition.AUTHORIZED));
 
-    OpenLineage.RunEvent filtered =
-        (OpenLineage.RunEvent) LineageEventFilter.retainAuthorized(event, result);
+    OpenLineage.RunEvent filtered = (OpenLineage.RunEvent) result.removeOmitted(event);
 
     assertThat(filtered.getEventTime()).isEqualTo(event.getEventTime());
     assertThat(filtered.getProducer()).isEqualTo(event.getProducer());
@@ -94,8 +92,7 @@ class LineageEventFilterTest {
                 new LineageDatasetKey(Role.INPUT, NS, "cat.ns.gone"), Disposition.OMITTED,
                 new LineageDatasetKey(Role.OUTPUT, NS, "cat.ns.dst"), Disposition.AUTHORIZED));
 
-    OpenLineage.JobEvent filtered =
-        (OpenLineage.JobEvent) LineageEventFilter.retainAuthorized(event, result);
+    OpenLineage.JobEvent filtered = (OpenLineage.JobEvent) result.removeOmitted(event);
 
     assertThat(filtered.getInputs()).isEmpty();
     assertThat(filtered.getOutputs())
@@ -117,7 +114,7 @@ class LineageEventFilterTest {
                 new LineageDatasetKey(Role.INPUT, NS, "kafka_topic"), Disposition.EXTERNAL,
                 new LineageDatasetKey(Role.OUTPUT, NS, "cat.ns.dst"), Disposition.AUTHORIZED));
 
-    assertThat(LineageEventFilter.retainAuthorized(event, result)).isSameAs(event);
+    assertThat(result.removeOmitted(event)).isSameAs(event);
   }
 
   @Test
@@ -133,8 +130,7 @@ class LineageEventFilterTest {
                 new LineageDatasetKey(Role.INPUT, NS, "cat.ns.secret"), Disposition.OMITTED,
                 new LineageDatasetKey(Role.OUTPUT, NS, "cat.ns.dst"), Disposition.AUTHORIZED));
 
-    OpenLineage.RunEvent filtered =
-        (OpenLineage.RunEvent) LineageEventFilter.retainAuthorized(event, result);
+    OpenLineage.RunEvent filtered = (OpenLineage.RunEvent) result.removeOmitted(event);
 
     assertThat(filtered.getInputs())
         .extracting(OpenLineage.Dataset::getName)
@@ -153,8 +149,7 @@ class LineageEventFilterTest {
                 new LineageDatasetKey(Role.OUTPUT, NS, "cat.ns.dst"), Disposition.AUTHORIZED,
                 new LineageDatasetKey(Role.OUTPUT, NS, "cat.ns.no"), Disposition.OMITTED));
 
-    OpenLineage.RunEvent filtered =
-        (OpenLineage.RunEvent) LineageEventFilter.retainAuthorized(event, result);
+    OpenLineage.RunEvent filtered = (OpenLineage.RunEvent) result.removeOmitted(event);
 
     assertThat(filtered.getInputs()).isNull();
     assertThat(filtered.getOutputs())
@@ -170,7 +165,7 @@ class LineageEventFilterTest {
             Map.of(
                 new LineageDatasetKey(Role.STANDALONE, NS, "cat.ns.tbl"), Disposition.AUTHORIZED));
 
-    assertThat(LineageEventFilter.retainAuthorized(event, result)).isSameAs(event);
+    assertThat(result.removeOmitted(event)).isSameAs(event);
   }
 
   private static LineageAuthorizationResult result(
