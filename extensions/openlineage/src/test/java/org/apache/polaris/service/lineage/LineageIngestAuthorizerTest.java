@@ -86,10 +86,11 @@ class LineageIngestAuthorizerTest {
   }
 
   @Test
-  void anUnreadableInputIsOmittedWhileAWritableOutputIsAuthorized() {
+  void anUnreadableInputRejectsTheEventEvenWithAWritableOutput() {
     // THE FORGERY VECTOR. A caller who can write cat.ns.dst must not be able to assert that dst was
-    // derived from cat.ns.secret, a table they cannot even read. The output stands; the input does
-    // not, so no edge involving secret can be persisted.
+    // derived from cat.ns.secret, a table they cannot even read. secret exists, so the whole event
+    // is
+    // rejected and no edge involving it can be persisted.
     catalog.tableExists("cat", "ns", "secret");
     catalog.tableExists("cat", "ns", "dst");
     catalog.grant(INGEST_TABLE_LINEAGE, table("cat", "ns", "dst"));
@@ -101,15 +102,13 @@ class LineageIngestAuthorizerTest {
                 List.of(sparkInput("cat", "ns.secret")), List.of(sparkOutput("cat", "ns.dst"))));
 
     assertThat(result.dispositions().values())
-        .containsExactly(Disposition.OMITTED, Disposition.AUTHORIZED);
-    assertThat(result.isNoOp()).isFalse();
-    assertThat(result.requiresFiltering()).isTrue();
-    assertThat(result.countDatasetsWith(Disposition.OMITTED)).isEqualTo(1);
+        .containsExactly(Disposition.UNAUTHORIZED, Disposition.AUTHORIZED);
+    assertThat(result.isRejected()).isTrue();
   }
 
   @Test
-  void aMissingDatasetAndAnUnauthorizedOneAreIndistinguishable() {
-    // A caller walking candidate names must not be able to read existence off the result.
+  void aMissingDatasetIsOmittedButAnUnauthorizedOneRejectsTheEvent() {
+    // Only an entity that exists has to be authorized; a missing one is simply left out.
     catalog.tableExists("cat", "ns", "denied");
 
     LineageAuthorizationResult result =
@@ -118,8 +117,9 @@ class LineageIngestAuthorizerTest {
                 List.of(sparkInput("cat", "ns.denied"), sparkInput("cat", "ns.missing")),
                 List.of()));
 
-    assertThat(result.dispositions().values()).containsOnly(Disposition.OMITTED);
-    assertThat(result.countDatasetsWith(Disposition.OMITTED)).isEqualTo(2);
+    assertThat(result.dispositions().values())
+        .containsExactly(Disposition.UNAUTHORIZED, Disposition.OMITTED);
+    assertThat(result.isRejected()).isTrue();
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -149,7 +149,7 @@ class LineageIngestAuthorizerTest {
         ingestAuthorizer.authorize(
             runEvent(List.of(sparkInput("cat", "ns.v")), List.of(sparkOutput("cat", "ns.v"))));
 
-    assertThat(result.dispositions().values()).containsOnly(Disposition.OMITTED);
+    assertThat(result.dispositions().values()).containsOnly(Disposition.UNAUTHORIZED);
   }
 
   @ParameterizedTest
@@ -192,13 +192,13 @@ class LineageIngestAuthorizerTest {
   }
 
   @Test
-  void aNamespaceFallbackWithoutTheNamespaceGrantIsOmitted() {
+  void aNamespaceFallbackWithoutTheNamespaceGrantRejectsTheEvent() {
     catalog.namespaceExists("cat", "ns");
 
     LineageAuthorizationResult result =
         ingestAuthorizer.authorize(runEvent(List.of(), List.of(sparkOutput("cat", "ns.fresh"))));
 
-    assertThat(result.dispositions().values()).containsExactly(Disposition.OMITTED);
+    assertThat(result.dispositions().values()).containsExactly(Disposition.UNAUTHORIZED);
   }
 
   @Test
@@ -211,7 +211,7 @@ class LineageIngestAuthorizerTest {
     LineageAuthorizationResult result =
         ingestAuthorizer.authorize(runEvent(List.of(), List.of(sparkOutput("cat", "ns.dst"))));
 
-    assertThat(result.dispositions().values()).containsExactly(Disposition.OMITTED);
+    assertThat(result.dispositions().values()).containsExactly(Disposition.UNAUTHORIZED);
   }
 
   @Test
@@ -280,7 +280,7 @@ class LineageIngestAuthorizerTest {
             runEvent(List.of(sparkInput("cat", "ns.t")), List.of(sparkOutput("cat", "ns.t"))));
 
     assertThat(result.dispositions().values())
-        .containsExactly(Disposition.AUTHORIZED, Disposition.OMITTED);
+        .containsExactly(Disposition.AUTHORIZED, Disposition.UNAUTHORIZED);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -473,13 +473,13 @@ class LineageIngestAuthorizerTest {
   // ---------------------------------------------------------------------------------------------
 
   @Test
-  void anEventWhereEverythingIsDeniedIsANoOp() {
+  void anEventWhereEverythingIsDeniedIsRejected() {
     catalog.tableExists("cat", "ns", "a");
 
     LineageAuthorizationResult result =
         ingestAuthorizer.authorize(runEvent(List.of(sparkInput("cat", "ns.a")), List.of()));
 
-    assertThat(result.isNoOp()).isTrue();
+    assertThat(result.isRejected()).isTrue();
   }
 
   @Test
