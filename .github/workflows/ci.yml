@@ -612,38 +612,56 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.base_ref || github.event.repository.default_branch }}
         run: |
-          BASE_PATH="${PATH}"
+          FAILED_VERSIONS=()
           for HELM_VERSION in ${HELM_VERSIONS}; do
-            echo "::group::Set up Helm ${HELM_VERSION}"
-            HELM_TARBALL="helm-${HELM_VERSION}-linux-amd64.tar.gz"
-            HELM_DIR="${RUNNER_TEMP}/helm-${HELM_VERSION}"
-            mkdir -p "${HELM_DIR}"
-            curl -fsSL --retry 3 --retry-all-errors -o "${RUNNER_TEMP}/${HELM_TARBALL}" "https://get.helm.sh/${HELM_TARBALL}"
-            curl -fsSL --retry 3 --retry-all-errors -o "${RUNNER_TEMP}/${HELM_TARBALL}.sha256sum" "https://get.helm.sh/${HELM_TARBALL}.sha256sum"
-            (cd "${RUNNER_TEMP}" && sha256sum -c "${HELM_TARBALL}.sha256sum")
-            tar -xzf "${RUNNER_TEMP}/${HELM_TARBALL}" -C "${HELM_DIR}" --strip-components=1 linux-amd64/helm
-            export PATH="${HELM_DIR}:${BASE_PATH}"
-            # The plugins installed above are not needed below, and might not load with other Helm versions.
-            export HELM_PLUGINS="${HELM_DIR}/plugins"
-            helm version
-            echo "::endgroup::"
-
-            for f in helm/polaris/values.yaml helm/polaris/ci/*.yaml; do
-              echo "::group::Helm ${HELM_VERSION}: helm template $f"
-              helm template --debug --namespace polaris-ns --values "$f" helm/polaris
+            # Each Helm version runs in a subshell that stops at the first error, and the loop continues
+            # with the next version, like the former matrix with `fail-fast: false`.
+            # `set -e` in the subshell would be ignored if the subshell were part of an `if` or `||`.
+            set +e
+            (
+              set -e
+              echo "::group::Set up Helm ${HELM_VERSION}"
+              HELM_TARBALL="helm-${HELM_VERSION}-linux-amd64.tar.gz"
+              HELM_DIR="${RUNNER_TEMP}/helm-${HELM_VERSION}"
+              mkdir -p "${HELM_DIR}"
+              curl -fsSL --retry 3 --retry-all-errors -o "${RUNNER_TEMP}/${HELM_TARBALL}" "https://get.helm.sh/${HELM_TARBALL}"
+              curl -fsSL --retry 3 --retry-all-errors -o "${RUNNER_TEMP}/${HELM_TARBALL}.sha256sum" "https://get.helm.sh/${HELM_TARBALL}.sha256sum"
+              (cd "${RUNNER_TEMP}" && sha256sum -c "${HELM_TARBALL}.sha256sum")
+              tar -xzf "${RUNNER_TEMP}/${HELM_TARBALL}" -C "${HELM_DIR}" --strip-components=1 linux-amd64/helm
+              export PATH="${HELM_DIR}:${PATH}"
+              # The plugins installed above are not needed below, and might not load with other Helm versions.
+              export HELM_PLUGINS="${HELM_DIR}/plugins"
+              helm version
               echo "::endgroup::"
-            done
 
-            echo "::group::Helm ${HELM_VERSION}: chart-testing (lint)"
-            ct lint --target-branch "${DEFAULT_BRANCH}" --debug --charts ./helm/polaris --validate-maintainers=false
-            echo "::endgroup::"
+              for f in helm/polaris/values.yaml helm/polaris/ci/*.yaml; do
+                echo "::group::Helm ${HELM_VERSION}: helm template $f"
+                helm template --debug --namespace polaris-ns --values "$f" helm/polaris
+                echo "::endgroup::"
+              done
 
-            echo "::group::Helm ${HELM_VERSION}: chart-testing (install)"
-            ct install --target-branch "${DEFAULT_BRANCH}" \
-              --namespace polaris-ns \
-              --debug --charts ./helm/polaris
-            echo "::endgroup::"
+              echo "::group::Helm ${HELM_VERSION}: chart-testing (lint)"
+              ct lint --target-branch "${DEFAULT_BRANCH}" --debug --charts ./helm/polaris --validate-maintainers=false
+              echo "::endgroup::"
+
+              echo "::group::Helm ${HELM_VERSION}: chart-testing (install)"
+              ct install --target-branch "${DEFAULT_BRANCH}" \
+                --namespace polaris-ns \
+                --debug --charts ./helm/polaris
+              echo "::endgroup::"
+            )
+            RC=$?
+            set -e
+            if [[ ${RC} -ne 0 ]]; then
+              echo "::endgroup::"
+              echo "::error::Helm tests failed with Helm ${HELM_VERSION}"
+              FAILED_VERSIONS+=("${HELM_VERSION}")
+            fi
           done
+          if [[ ${#FAILED_VERSIONS[@]} -gt 0 ]]; then
+            echo "Helm tests failed with Helm versions: ${FAILED_VERSIONS[*]}"
+            exit 1
+          fi
 
   python-client:
     name: Polaris Python Client Tests
