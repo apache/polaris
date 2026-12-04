@@ -27,8 +27,9 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.Target;
 
 /**
- * Provides the {@linkplain TaskBehaviorId task behavior ID} using the
- * Jackson-polymorphism-mechanism.
+ * Provides the type ID of a task parameter type, used to serialize task parameters polymorphically
+ * with Jackson. Usually the same value as the {@linkplain TaskBehaviorId ID of the task behavior}
+ * using the type.
  */
 @Target(TYPE)
 @Retention(RUNTIME)

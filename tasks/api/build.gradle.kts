@@ -35,8 +35,6 @@ dependencies {
   implementation(libs.slf4j.api)
 
   compileOnly(libs.smallrye.config.core)
-  compileOnly(platform(libs.quarkus.bom))
-  compileOnly("io.quarkus:quarkus-core")
 
   compileOnly(project(":polaris-immutables"))
   annotationProcessor(project(":polaris-immutables", configuration = "processor"))

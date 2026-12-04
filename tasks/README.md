@@ -38,7 +38,8 @@ The most important distinction between the two former examples is that there can
 
 A task is submitted via the `Tasks` interface, giving the `submit()` function the _task behavior_ and _task
 parameters_. The returned object contains the _task ID_ and a `CompletionStage` to which call sites can subscribe to.
-_Task functions_ can return a ("non-void") result, which can be further processed via the `CompletionState`.
+_Task functions_ can return a ("non-void") result, which can be further processed via the `CompletionStage`.
+Task functions without a result return `TaskResult.EmptyTaskResult`.
 
 Every task belongs to a realm. Tasks that are not related to a particular realm, for example maintenance of the
 backend database, belong to the reserved global realm (`TaskId.GLOBAL_REALM_ID`). Only Polaris internal code may
@@ -120,7 +121,7 @@ The state of a task can be one of the following:
 |-------------|--------------------------------------------------------------------------|--------------------------------------------------------|
 | `SCHEDULED` | The task is scheduled but has not been executed yet.                     | `RUNNING`                                              |
 | `RUNNING`   | The task is currently running on a node.                                 | `SUCCESS`, `FAILURE`, or `RUNNING` (lost task restart) |
-| `SUCCESS`   | The task finished successfully. Its result, if present, is recorded.     | `RUNNING` (if rescheduled) or removed                  |
+| `SUCCESS`   | The task finished successfully. Its result is recorded.                  | `RUNNING` (if rescheduled) or removed                  |
 | `FAILURE`   | The task execution failed or was lost too often. The error is recorded.  | `RUNNING` (if rescheduled) or removed                  |
 
 Tasks that are eligible for being executed have their _next scheduled timestamp_ attribute set.
