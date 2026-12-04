@@ -78,15 +78,7 @@ paths:
 
   /catalogs/{catalogName}:
     parameters:
-      - name: catalogName
-        in: path
-        description: The name of the catalog
-        required: true
-        schema:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: '^(?!\s*[sS][yY][sS][tT][eE][mM]\$).*$'
+      - $ref: "#/components/parameters/CatalogName"
     get:
       operationId: getCatalog
       description: Get the details of a catalog
@@ -516,15 +508,7 @@ paths:
           minLength: 1
           maxLength: 256
           pattern: '^(?!\s*[sS][yY][sS][tT][eE][mM]\$).*$'
-      - name: catalogName
-        in: path
-        required: true
-        description: The name of the catalog where the catalogRoles reside
-        schema:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: '^(?!\s*[sS][yY][sS][tT][eE][mM]\$).*$'
+      - $ref: "#/components/parameters/CatalogName"
     get:
       operationId: listCatalogRolesForPrincipalRole
       description: Get the catalog roles mapped to the principal role
@@ -567,15 +551,7 @@ paths:
           minLength: 1
           maxLength: 256
           pattern: '^(?!\s*[sS][yY][sS][tT][eE][mM]\$).*$'
-      - name: catalogName
-        in: path
-        description: The name of the catalog that contains the role to revoke
-        required: true
-        schema:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: '^(?!\s*[sS][yY][sS][tT][eE][mM]\$).*$'
+      - $ref: "#/components/parameters/CatalogName"
       - name: catalogRoleName
         in: path
         description: The name of the catalog role that should be revoked
@@ -598,15 +574,7 @@ paths:
 
   /catalogs/{catalogName}/catalog-roles:
     parameters:
-      - name: catalogName
-        in: path
-        description: The catalog for which we are reading/updating roles
-        required: true
-        schema:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: '^(?!\s*[sS][yY][sS][tT][eE][mM]\$).*$'
+      - $ref: "#/components/parameters/CatalogName"
     get:
       operationId: listCatalogRoles
       description: List existing roles in the catalog
@@ -639,15 +607,7 @@ paths:
 
   /catalogs/{catalogName}/catalog-roles/{catalogRoleName}:
     parameters:
-      - name: catalogName
-        in: path
-        description: The catalog for which we are retrieving roles
-        required: true
-        schema:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: '^(?!\s*[sS][yY][sS][tT][eE][mM]\$).*$'
+      - $ref: "#/components/parameters/CatalogName"
       - name: catalogRoleName
         in: path
         description: The name of the role
@@ -707,15 +667,7 @@ paths:
 
   /catalogs/{catalogName}/catalog-roles/{catalogRoleName}/principal-roles:
     parameters:
-      - name: catalogName
-        in: path
-        required: true
-        description: The name of the catalog where the catalog role resides
-        schema:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: '^(?!\s*[sS][yY][sS][tT][eE][mM]\$).*$'
+      - $ref: "#/components/parameters/CatalogName"
       - name: catalogRoleName
         in: path
         required: true
@@ -742,15 +694,7 @@ paths:
 
   /catalogs/{catalogName}/catalog-roles/{catalogRoleName}/grants:
     parameters:
-      - name: catalogName
-        in: path
-        required: true
-        description: The name of the catalog where the role will receive the grant
-        schema:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: '^(?!\s*[sS][yY][sS][tT][eE][mM]\$).*$'
+      - $ref: "#/components/parameters/CatalogName"
       - name: catalogRoleName
         in: path
         required: true
@@ -815,7 +759,7 @@ paths:
 
   /catalogs/{catalogName}/storage-configurations:
     parameters:
-      - $ref: "#/components/parameters/StorageCatalogName"
+      - $ref: "#/components/parameters/CatalogName"
     get:
       operationId: listStorageConfigurations
       description: |
@@ -889,7 +833,7 @@ paths:
 
   /catalogs/{catalogName}/storage-configurations/{storageConfigurationName}:
     parameters:
-      - $ref: "#/components/parameters/StorageCatalogName"
+      - $ref: "#/components/parameters/CatalogName"
       - $ref: "#/components/parameters/StorageConfigurationName"
     get:
       operationId: getStorageConfiguration
@@ -936,7 +880,7 @@ paths:
 
   /catalogs/{catalogName}/storage-mappings:
     parameters:
-      - $ref: "#/components/parameters/StorageCatalogName"
+      - $ref: "#/components/parameters/CatalogName"
     get:
       operationId: listStorageMappings
       description: |
@@ -987,8 +931,7 @@ paths:
           required: false
           description: List all the mappings to this storage configuration, at any level of the catalog.
           schema:
-            type: string
-            pattern: '^[a-zA-Z0-9_-]{1,128}$'
+            $ref: "#/components/schemas/StorageConfigurationName"
         - name: targetExists
           in: query
           required: false
@@ -1093,7 +1036,7 @@ paths:
 
   /catalogs/{catalogName}/storage-mappings/remove:
     parameters:
-      - $ref: "#/components/parameters/StorageCatalogName"
+      - $ref: "#/components/parameters/CatalogName"
     post:
       operationId: removeStorageMapping
       description: |
@@ -1141,10 +1084,10 @@ components:
           scopes: {}
 
   parameters:
-    StorageCatalogName:
+    CatalogName:
       name: catalogName
       in: path
-      description: The catalog that holds the storage configurations and storage mappings
+      description: The name of the catalog
       required: true
       schema:
         type: string
@@ -1157,8 +1100,7 @@ components:
       description: The name of the storage configuration
       required: true
       schema:
-        type: string
-        pattern: '^[a-zA-Z0-9_-]{1,128}$'
+        $ref: "#/components/schemas/StorageConfigurationName"
 
   schemas:
     Catalogs:
@@ -1924,6 +1866,11 @@ components:
         - currentEntityVersion
         - properties
 
+    StorageConfigurationName:
+      type: string
+      description: The name of a storage configuration, unique within its catalog. Case sensitive.
+      pattern: '^[a-zA-Z0-9_-]{1,128}$'
+
     StorageConfigurations:
       type: object
       description: A page of storage configurations
@@ -1995,10 +1942,7 @@ components:
         a name in the server's configuration, which is how they are rotated.
       properties:
         name:
-          type: string
-          pattern: '^[a-zA-Z0-9_-]{1,128}$'
-          description: >-
-            The name of the storage configuration, unique within its catalog. Case sensitive.
+          $ref: "#/components/schemas/StorageConfigurationName"
         storageConfigInfo:
           $ref: "#/components/schemas/StorageConfigInfo"
           description: >-
@@ -2071,8 +2015,7 @@ components:
         target:
           $ref: "#/components/schemas/StorageMappingTarget"
         storageConfigurationName:
-          type: string
-          pattern: '^[a-zA-Z0-9_-]{1,128}$'
+          $ref: "#/components/schemas/StorageConfigurationName"
           description: The name of the storage configuration the target is mapped to.
         targetExists:
           type: boolean
@@ -2102,8 +2045,7 @@ components:
         target:
           $ref: "#/components/schemas/StorageMappingTarget"
         storageConfigurationName:
-          type: string
-          pattern: '^[a-zA-Z0-9_-]{1,128}$'
+          $ref: "#/components/schemas/StorageConfigurationName"
           description: The name of the storage configuration to map the target to.
       required:
         - target
