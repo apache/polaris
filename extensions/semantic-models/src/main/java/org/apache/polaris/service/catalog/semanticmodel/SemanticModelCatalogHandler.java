@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.service.catalog.semanticmodel;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.polaris.core.auth.AuthorizationRequest;
@@ -53,6 +54,9 @@ public abstract class SemanticModelCatalogHandler extends CatalogHandler {
 
   private SemanticModelCatalog semanticModelCatalog;
 
+  /** The shared runtime {@link ObjectMapper}, used to validate semantic-model document bodies. */
+  protected abstract ObjectMapper objectMapper();
+
   @Override
   protected void initializeCatalog() {
     this.semanticModelCatalog =
@@ -61,7 +65,8 @@ public abstract class SemanticModelCatalogHandler extends CatalogHandler {
             callContext(),
             this.resolutionManifest,
             resolutionManifestFactory(),
-            polarisPrincipal());
+            polarisPrincipal(),
+            objectMapper());
   }
 
   public LoadSemanticModelResponse createSemanticModel(

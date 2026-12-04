@@ -28,6 +28,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Arrays;
 import java.util.List;
 import org.apache.iceberg.catalog.Namespace;
@@ -85,6 +87,10 @@ class SemanticModelCatalogTest {
   private static final String VALID_MODEL_JSON =
       "{\"name\":\"m\",\"datasets\":[{\"name\":\"d\",\"source\":\"sales.store_sales\"}]}";
 
+  // Mirrors the shared runtime mapper, which rejects content after the first JSON value.
+  private static final ObjectMapper MAPPER =
+      new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+
   private PolarisResolutionManifestCatalogView view;
   private PolarisMetaStoreManager metaStoreManager;
   private ResolutionManifestFactory resolutionManifestFactory;
@@ -116,7 +122,7 @@ class SemanticModelCatalogTest {
 
     catalog =
         new SemanticModelCatalog(
-            metaStoreManager, callContext, view, resolutionManifestFactory, principal);
+            metaStoreManager, callContext, view, resolutionManifestFactory, principal, MAPPER);
   }
 
   private SemanticModelDocument doc(String semanticModelJson) {
