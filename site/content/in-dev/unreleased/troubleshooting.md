@@ -27,14 +27,17 @@ This page lists recurring Polaris errors, their causes, and how to fix them.
 
 ## Credential vending and STS
 
-### Cloud credential vending failures (`403` / `AccessDenied`)
+### Cloud credential vending failures (`403` / `500`)
 
-- **Symptom:** A `403 Forbidden` (or `500`) error from the cloud provider during table load or creation—for example an AWS `sts:AssumeRole` `AccessDenied` error, an Azure `AuthorizationPermissionMismatch` error, or `Unable to fetch access credentials <reason>` on GCP. In earlier Polaris releases, these were prefixed with `Failed to get subscoped credentials:`.
-- **Cause:** Polaris's own server identity lacks permission to mint short-lived credentials for the catalog's storage (for example `sts:AssumeRole` on the catalog's `roleArn`), or the catalog's role/tenant configuration does not grant access to the target bucket or container.
+- **Symptom:** An error from the cloud provider during table load or creation (prefixed with `Failed to get subscoped credentials:` in earlier Polaris releases):
+  - **AWS S3 / STS:** `403 Forbidden` (for example `sts:AssumeRole` `AccessDenied`).
+  - **Azure ADLS:** `403 Forbidden` (for example `AuthorizationPermissionMismatch`).
+  - **GCP:** `500 Internal Server Error` with `Unable to fetch access credentials <reason>` when downscoped credential refresh fails in Polaris, or `403 Forbidden` on direct GCS `StorageException` errors.
+- **Cause:** Polaris's own server identity lacks permission to mint short-lived credentials for the catalog's storage (for example `sts:AssumeRole` on the catalog's `roleArn`), the catalog's role/tenant configuration does not grant access to the target bucket or container, or—on GCS buckets with Hierarchical Namespace (HNS) enabled—HNS ACLs are missing on the base path or subpath for scoped (vended) tokens even when IAM roles are present.
 - **Fix:**
   - **AWS S3:** Verify the Polaris server's IAM identity can call `sts:AssumeRole` on the catalog's `roleArn`, the role's trust policy allows Polaris (including `externalId` if set), and the role has read/write permissions on the table's bucket and prefix.
   - **Azure ADLS:** Verify `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, and `AZURE_TENANT_ID`, and ensure the service principal has `Storage Blob Data Contributor` (or equivalent) on the storage account or container.
-  - **GCP:** Verify the Polaris service account has `roles/iam.serviceAccountTokenCreator` (when impersonating) and storage permissions on the target bucket.
+  - **GCP:** Verify the Polaris service account has the required IAM role (for example `roles/storage.objectAdmin`) on the target bucket. If Hierarchical Namespace (HNS) is enabled on the bucket, verify that HNS ACLs are also configured on the base path or relevant subpath for scoped (vended) tokens.
 - **See also:** [Vended Credentials Reference]({{% relref "./vended-credentials" %}}), [Configuring AWS S3 Cloud Storage]({{% relref "./configuration/configuring-polaris-for-production/configuring-aws-s3-cloud-storage-specific" %}}), [Configuring Azure Blob Cloud Storage]({{% relref "./configuration/configuring-polaris-for-production/configuring-azure-blob-cloud-storage-specific#verifying-the-setup" %}}), [Configuring GCS Cloud Storage]({{% relref "./configuration/configuring-polaris-for-production/configuring-gcs-cloud-storage-specific" %}}).
 
 ### STS on S3-compatible storage (`stsUnavailable`)
@@ -49,7 +52,7 @@ This page lists recurring Polaris errors, their causes, and how to fix them.
 ### STS session-policy size limit
 
 - **Symptom:** `400 Bad Request` with `Packed policy consumes <N>% of allotted space, please use smaller policy.` (prefixed with `Failed to get subscoped credentials:` in earlier releases).
-- **Cause:** AWS STS limits packed inline session policies in `AssumeRole` to 2,048 characters. Deeply nested namespaces, long bucket or namespace names, or many table locations in one request can exceed that limit.
+- **Cause:** AWS STS rejects `AssumeRole` with `PackedPolicyTooLarge` when the packed (compressed) inline session policy exceeds AWS STS's packed session token size limit (which is separate from the 2,048-character plaintext policy limit). Deeply nested namespaces, long bucket or namespace names, or many table locations in one request can exceed that packed limit.
 - **Fix:** Shorten namespace or prefix names or reduce namespace nesting depth so the generated path ARNs fit within the STS limit. If per-table subscoped STS policies are not required, set `"stsUnavailable": true` on the catalog and configure storage credentials directly on the client.
 - **See also:** [Vended Credentials Reference — AWS S3]({{% relref "./vended-credentials#aws-s3" %}}), [apache/polaris#3243](https://github.com/apache/polaris/issues/3243).
 
@@ -57,11 +60,13 @@ This page lists recurring Polaris errors, their causes, and how to fix them.
 
 ### Diagnosing `403 Forbidden` errors
 
-- **Symptom:** `403 Forbidden` with `Principal '<principal>' with activated PrincipalRoles '<roles>' and activated grants via '<entities>' is not authorized for op <OPERATION>` (or `Authorization denied`).
-- **Cause:** The principal is missing a link in the RBAC grant chain (`principal → principal role → catalog role → privilege` on the target catalog, namespace, table, or view), or the token's `scope` did not activate the expected principal role.
+**Note:** This section applies to Polaris's built-in RBAC authorizer only. External Policy Decision Points such as OPA and Apache Ranger evaluate authorization outside Polaris (and Ranger uses a different denial message); see [External Policy Decision Point]({{% relref "./managing-security/external-pdp" %}}).
+
+- **Symptom:** `403 Forbidden` with `Principal '<principal>' with activated PrincipalRoles '<roles>' and activated grants via '<entities>' is not authorized for op <OPERATION>`, accompanied by a server `INFO` log line `Authorization denied for principal '<principal>' on operation '<OPERATION>': missing <privileges>` showing the exact missing privilege(s).
+- **Cause:** The principal is missing a link in the RBAC grant chain (`principal → principal role → catalog role → privilege` on the target catalog, namespace, table, or view), or the token's `scope` did not activate the expected principal role. Seeing `activated PrincipalRoles '[]'` in the error means no principal roles were activated for the token—usually a token `scope` issue.
 - **Fix:**
-  1. Verify the OAuth token request includes the required `scope` (for example `PRINCIPAL_ROLE:ALL` to activate all granted principal roles, or `PRINCIPAL_ROLE:<name>` for a specific role). Note that omitting `scope` entirely returns `401 Unauthorized`.
-  2. Walk the grant chain via the Management API (replace `<polaris-host>`, `<principal>`, `<principal-role>`, `<catalog>`, and `<catalog-role>`):
+  1. Verify the OAuth token request includes the required `scope` (for example `PRINCIPAL_ROLE:ALL` to activate all granted principal roles, or `PRINCIPAL_ROLE:<name>` for a specific role). Omitting `scope` or passing an empty `scope` returns `400 Bad Request` (`invalid_scope`); `401 Unauthorized` (`unauthorized_client`) indicates invalid client credentials.
+  2. Walk the grant chain via the Management API using an admin-level `$TOKEN` (such as a `service_admin` token—not the failing principal's token, which typically cannot read role and grant metadata). Replace `<polaris-host>`, `<principal>`, `<principal-role>`, `<catalog>`, and `<catalog-role>`:
 
      ```shell
      # 1. List principal roles assigned to the principal
