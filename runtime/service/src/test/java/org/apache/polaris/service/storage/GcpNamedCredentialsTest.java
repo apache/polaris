@@ -50,6 +50,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 class GcpNamedCredentialsTest {
 
@@ -68,7 +70,7 @@ class GcpNamedCredentialsTest {
     }
   }
 
-  /** A service account key file, as one line of JSON, like the ones GCP issues. */
+  /** The content of a service account key file, as one line of JSON. */
   static String serviceAccountJson(String clientEmail) {
     return json(
         Map.of(
@@ -257,6 +259,22 @@ class GcpNamedCredentialsTest {
   }
 
   @Test
+  void aNameWithNoCredentialsFailsWithoutFallback() {
+    StorageConfiguration config =
+        configFrom(
+            Map.of(
+                "polaris.storage.gcp.team-a.credentials",
+                "",
+                "polaris.storage.gcp.credentials",
+                serviceAccountJson("unnamed@p.iam")));
+
+    assertThat(config.gcp().storages()).containsOnlyKeys("team-a");
+    assertThatThrownBy(() -> factory(config, true).credentials(storage("team-a")))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("polaris.storage.gcp.team-a.credentials-file");
+  }
+
+  @Test
   void namesOfTheGcpAccessTokenPropertiesAreOrdinaryNames() {
     Map<String, String> properties = new HashMap<>();
     properties.put("polaris.storage.gcp.token", "gcp-token");
@@ -307,6 +325,16 @@ class GcpNamedCredentialsTest {
   }
 
   @Test
+  void anUppercaseEnvironmentVariableDoesNotDefineANameWithADash() {
+    StorageConfiguration config =
+        configFrom(
+            Map.of(),
+            Map.of("POLARIS_STORAGE_GCP_TEAM_A_CREDENTIALS", serviceAccountJson("a@p.iam")));
+
+    assertThat(config.gcp().storages()).doesNotContainKey("team-a");
+  }
+
+  @Test
   void contentPastedIntoAPropertiesFileIsAccepted() throws Exception {
     // Properties.load, which reads application.properties, turns the \n escapes of the private
     // key into line breaks.
@@ -337,13 +365,25 @@ class GcpNamedCredentialsTest {
   }
 
   @Test
-  void unnamedCredentialsCannotBeCombinedWithTheGcpAccessToken() {
+  void anUnnamedCredentialsFileIsLoaded(@TempDir Path dir) throws Exception {
+    Path file = Files.writeString(dir.resolve("u.json"), serviceAccountJson("u@p.iam"));
+    GcpCredentialsFactory factory =
+        factory(configFrom(Map.of("polaris.storage.gcp.credentials-file", file.toString())), false);
+
+    assertThat(clientEmail(factory.credentials(storage(null)))).isEqualTo("u@p.iam");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"credentials-file", "credentials"})
+  void unnamedCredentialsCannotBeCombinedWithTheGcpAccessToken(String property) {
     GcpCredentialsFactory factory =
         factory(
             configFrom(
                 Map.of(
-                    "polaris.storage.gcp.token", "gcp-token",
-                    "polaris.storage.gcp.credentials-file", "/secrets/unnamed.json")),
+                    "polaris.storage.gcp.token",
+                    "gcp-token",
+                    "polaris.storage.gcp." + property,
+                    "/secrets/unnamed.json")),
             true);
 
     assertThatThrownBy(() -> factory.credentials(storage(null)))
@@ -363,5 +403,16 @@ class GcpNamedCredentialsTest {
 
     assertThat(credentials).isInstanceOf(FixedGcpAccessTokenCredentials.class);
     assertThat(factory.credentials(storage(null))).isSameAs(credentials);
+  }
+
+  @Test
+  void withoutAnyGcpPropertyTheApplicationDefaultCredentialsAreUsed() {
+    GoogleCredentials applicationDefault = Mockito.mock(GoogleCredentials.class);
+    try (MockedStatic<GoogleCredentials> mocked = Mockito.mockStatic(GoogleCredentials.class)) {
+      mocked.when(GoogleCredentials::getApplicationDefault).thenReturn(applicationDefault);
+
+      assertThat(factory(configFrom(Map.of()), true).credentials(storage(null)))
+          .isSameAs(applicationDefault);
+    }
   }
 }

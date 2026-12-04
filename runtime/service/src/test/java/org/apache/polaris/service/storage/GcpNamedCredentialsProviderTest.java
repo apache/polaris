@@ -200,6 +200,21 @@ class GcpNamedCredentialsProviderTest {
   }
 
   @Test
+  void principalAttributionWithoutANamedStorageUsesTheDefault() {
+    provider(Map.of(GCS_PRINCIPAL_ATTRIBUTION_ENABLED.key(), true))
+        .getStorageIntegration(entityPath(PolarisEntityType.CATALOG, "team-a"));
+    provider(
+            Map.of(
+                RESOLVE_CREDENTIALS_BY_STORAGE_NAME.key(),
+                true,
+                GCS_PRINCIPAL_ATTRIBUTION_ENABLED.key(),
+                true))
+        .getStorageIntegration(entityPath(PolarisEntityType.CATALOG, null));
+
+    assertThat(sourceCredentials()).containsExactly("token", "token");
+  }
+
+  @Test
   void theFlagIsReadPerRealm() {
     Map<String, Object> flags = new HashMap<>();
     PolarisStorageIntegrationProviderImpl provider = provider(flags);

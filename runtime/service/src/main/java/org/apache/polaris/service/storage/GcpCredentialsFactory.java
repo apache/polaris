@@ -59,8 +59,8 @@ class GcpCredentialsFactory {
 
   private static final String PREFIX = "polaris.storage.gcp.";
 
-  // A credentials file is one line of JSON. Pasted into application.properties, its \n escapes
-  // become real line breaks, which strict JSON rejects inside a string.
+  // When the content is set in application.properties, the \n escapes of the private key become
+  // real line breaks, which strict JSON rejects inside a string.
   private static final ObjectMapper MAPPER =
       JsonMapper.builder().enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS).build();
 
