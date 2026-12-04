@@ -1,4 +1,4 @@
-### Breaking Changes
+### Breaking changes
 
 - A table using BLOB endpoints in its storage locations in a `hierarchical` catalog is allowed
   at most one base location. This is required for issuing directory-scoped SAS tokens. 
