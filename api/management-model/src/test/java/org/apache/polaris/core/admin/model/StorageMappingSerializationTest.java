@@ -43,14 +43,14 @@ public class StorageMappingSerializationTest {
     StorageMapping mapping =
         new StorageMapping(
             new StorageMappingTarget(
-                StorageMappingTarget.TypeEnum.TABLE, List.of("finance", "ledger")),
+                StorageMappingTarget.TypeEnum.TABLE_LIKE, List.of("finance", "ledger")),
             "finance");
 
     String json = mapper.writeValueAsString(mapping);
 
     assertThat(json)
         .isEqualTo(
-            "{\"target\":{\"type\":\"table\",\"path\":[\"finance\",\"ledger\"]},"
+            "{\"target\":{\"type\":\"table-like\",\"path\":[\"finance\",\"ledger\"]},"
                 + "\"storageConfigurationName\":\"finance\"}");
     assertThat(mapper.readValue(json, StorageMapping.class))
         .usingRecursiveComparison()
@@ -86,7 +86,7 @@ public class StorageMappingSerializationTest {
     StorageMapping mapping =
         new StorageMapping(
             new StorageMappingTarget(
-                StorageMappingTarget.TypeEnum.TABLE, List.of("finance", "ledger")),
+                StorageMappingTarget.TypeEnum.TABLE_LIKE, List.of("finance", "ledger")),
             "finance");
 
     assertThat(mapper.writeValueAsString(new StorageMappings(List.of())))
@@ -98,7 +98,7 @@ public class StorageMappingSerializationTest {
     assertThat(json)
         .isEqualTo(
             "{\"storageMappings\":[{"
-                + "\"target\":{\"type\":\"table\",\"path\":[\"finance\",\"ledger\"]},"
+                + "\"target\":{\"type\":\"table-like\",\"path\":[\"finance\",\"ledger\"]},"
                 + "\"storageConfigurationName\":\"finance\"}],"
                 + "\"nextPageToken\":\"token-1\"}");
     assertThat(mapper.readValue(json, StorageMappings.class))
@@ -127,7 +127,7 @@ public class StorageMappingSerializationTest {
   public void testMissingRequiredFieldIsRejected() {
     assertThatThrownBy(() ->
             mapper.readValue(
-                "{\"target\":{\"type\":\"table\",\"path\":[\"a\",\"b\"]}}",
+                "{\"target\":{\"type\":\"table-like\",\"path\":[\"a\",\"b\"]}}",
                 CreateStorageMappingRequest.class))
         .isInstanceOf(MismatchedInputException.class)
         .hasMessageContaining("storageConfigurationName");

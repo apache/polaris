@@ -852,8 +852,8 @@ paths:
         backward-incompatible way.
 
         Delete a storage configuration. The deletion is refused while the storage configuration is in
-        use, that is, while a storage mapping references it or an existing Iceberg table, view or
-        generic table was created on it.
+        use, that is, while a storage mapping references it or an existing table-like object was
+        created on it.
       responses:
         204:
           description: "Success, no content"
@@ -905,18 +905,17 @@ paths:
         **Beta:** The storage mapping API is under active development and may change in a
         backward-incompatible way.
 
-        Map the fully qualified name of a namespace or Iceberg table to a storage configuration. A
-        namespace or table created under that name afterwards is created on that storage
-        configuration: Polaris checks its location against the storage configuration and uses it for
-        all access to the object's storage, including the credentials it vends.
+        Map the fully qualified name of a namespace or table-like object (see StorageMappingTarget) to
+        a storage configuration. An object created under that name afterwards is created on that
+        storage configuration: Polaris checks its location against the storage configuration and uses
+        it for all access to the object's storage, including the credentials it vends.
 
-        A table can only be mapped before it exists. A namespace can be mapped at any time, and
-        mapping it again replaces its mapping. A namespace mapping is the default for what is created
-        inside the namespace afterwards; the nearest enclosing namespace with a mapping applies.
-        Without any mapping, the catalog's own `storageConfigInfo` is used.
+        A table-like object can only be mapped before it exists. A namespace can be mapped at any
+        time, and mapping it again replaces its mapping. A namespace mapping is the default for what
+        is created inside the namespace afterwards; the nearest enclosing namespace with a mapping
+        applies. Without any mapping, the catalog's own `storageConfigInfo` is used.
 
-        An Iceberg table, view or generic table created on a storage configuration keeps it for as
-        long as it exists.
+        A table-like object created on a storage configuration keeps it for as long as it exists.
       requestBody:
         required: true
         content:
@@ -933,7 +932,7 @@ paths:
         404:
           description: "The catalog, the parent namespace or the storage configuration does not exist"
         409:
-          description: "The request conflicts with the current state of the catalog, for example the target table already exists, or a storage mapping already exists for the target table"
+          description: "The request conflicts with the current state of the catalog, for example a table-like target already exists or already has a storage mapping"
 
   /catalogs/{catalogName}/storage-mappings/remove:
     parameters:
@@ -944,7 +943,7 @@ paths:
         **Beta:** The storage mapping API is under active development and may change in a
         backward-incompatible way.
 
-        Remove the storage mapping of a namespace or table.
+        Remove the storage mapping of a namespace or table-like object.
       requestBody:
         required: true
         content:
@@ -1878,14 +1877,15 @@ components:
 
     StorageMappingTarget:
       type: object
-      description: The namespace or table a storage mapping applies to.
+      description: The namespace or table-like object a storage mapping applies to.
       properties:
         type:
           type: string
           enum:
             - namespace
-            - table
-          example: table
+            - table-like
+          description: "`table-like` is an Iceberg table, a view or a generic table."
+          example: table-like
         path:
           type: array
           minItems: 1
@@ -1893,7 +1893,7 @@ components:
             type: string
           description: |
             The fully qualified name of the target, from the top-level namespace down to the target
-            itself. For a table, the last element is the table name, so the path has at least two
+            itself. For a table-like target, the last element is its name, so the path has at least two
             elements.
           example: ["finance", "ledger"]
       required:
@@ -1902,7 +1902,7 @@ components:
 
     StorageMapping:
       type: object
-      description: A storage mapping from the fully qualified name of a namespace or table to a storage configuration.
+      description: A storage mapping from the fully qualified name of a namespace or table-like object to a storage configuration.
       properties:
         target:
           $ref: "#/components/schemas/StorageMappingTarget"
