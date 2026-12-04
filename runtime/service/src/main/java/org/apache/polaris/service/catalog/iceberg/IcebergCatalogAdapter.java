@@ -35,6 +35,8 @@ import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.BadRequestException;
+import org.apache.iceberg.exceptions.NoSuchPlanIdException;
+import org.apache.iceberg.exceptions.NoSuchPlanTaskException;
 import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
@@ -81,9 +83,6 @@ public class IcebergCatalogAdapter
     implements IcebergRestCatalogApiService, IcebergRestConfigurationApiService, CatalogAdapter {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(IcebergCatalogAdapter.class);
-
-  private static final String SCAN_PLANNING_NOT_SUPPORTED =
-      "Server-side scan planning is not supported";
 
   private final RealmConfig realmConfig;
   private final CatalogPrefixParser prefixParser;
@@ -598,7 +597,7 @@ public class IcebergCatalogAdapter
       PlanTableScanRequest planTableScanRequest,
       RealmContext realmContext,
       SecurityContext securityContext) {
-    throw new UnsupportedOperationException(SCAN_PLANNING_NOT_SUPPORTED);
+    throw new UnsupportedOperationException("Server-side scan planning is not supported");
   }
 
   @Override
@@ -610,7 +609,7 @@ public class IcebergCatalogAdapter
       List<String> accessDelegationModes,
       RealmContext realmContext,
       SecurityContext securityContext) {
-    throw new UnsupportedOperationException(SCAN_PLANNING_NOT_SUPPORTED);
+    throw new NoSuchPlanIdException("Plan does not exist: %s", planId);
   }
 
   @Override
@@ -623,7 +622,7 @@ public class IcebergCatalogAdapter
       List<String> accessDelegationModes,
       RealmContext realmContext,
       SecurityContext securityContext) {
-    throw new UnsupportedOperationException(SCAN_PLANNING_NOT_SUPPORTED);
+    throw new NoSuchPlanIdException("Plan does not exist: %s", planId);
   }
 
   @Override
@@ -635,7 +634,7 @@ public class IcebergCatalogAdapter
       FetchScanTasksRequest fetchScanTasksRequest,
       RealmContext realmContext,
       SecurityContext securityContext) {
-    throw new UnsupportedOperationException(SCAN_PLANNING_NOT_SUPPORTED);
+    throw new NoSuchPlanTaskException("Plan task does not exist");
   }
 
   @Override

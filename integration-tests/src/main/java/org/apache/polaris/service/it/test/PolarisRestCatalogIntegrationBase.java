@@ -1344,21 +1344,24 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
   @CsvSource(
       delimiter = '|',
       value = {
-        "POST|plan|{}",
-        "GET|plan/plan-1|",
-        "DELETE|plan/plan-1|",
-        "POST|tasks|{\"plan-task\": \"task-1\"}"
+        "POST|plan|{}|406|UnsupportedOperationException|not supported",
+        "GET|plan/plan-1||404|NoSuchPlanIdException|plan-1",
+        "DELETE|plan/plan-1||404|NoSuchPlanIdException|plan-1",
+        "POST|tasks|{\"plan-task\": \"task-1\"}|404|NoSuchPlanTaskException|Plan task"
       })
-  public void testScanPlanningEndpointsNotSupported(String method, String path, String body) {
+  public void testScanPlanningEndpointsNotSupported(
+      String method, String path, String body, int status, String type, String messagePart) {
     Invocation.Builder endpoint =
         catalogApi.request(
             "v1/{cat}/namespaces/ns1/tables/tbl1/" + path, Map.of("cat", currentCatalogName));
     try (Response response =
         body == null ? endpoint.method(method) : endpoint.method(method, Entity.json(body))) {
       assertThat(response)
-          .returns(Response.Status.NOT_ACCEPTABLE.getStatusCode(), Response::getStatus)
+          .returns(status, Response::getStatus)
           .extracting(r -> r.readEntity(ErrorResponse.class))
-          .returns("Server-side scan planning is not supported", ErrorResponse::message);
+          .returns(type, ErrorResponse::type)
+          .extracting(ErrorResponse::message, InstanceOfAssertFactories.STRING)
+          .contains(messagePart);
     }
   }
 
