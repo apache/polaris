@@ -40,6 +40,9 @@ jobs:
       python_client: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python_client == 'true' }}
       docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.docs == 'true' }}
       guides: ${{ github.event_name != 'pull_request' || steps.filter.outputs.guides == 'true' }}
+      # Not run for pushes: external links break independently of the change under test, which would
+      # fail the CI runs on main for unrelated reasons.
+      md_links: ${{ github.event_name == 'pull_request' && steps.filter.outputs.md_links == 'true' }}
       changelog: ${{ github.event_name != 'pull_request' || steps.filter.outputs.changelog == 'true' }}
       build_logic: ${{ github.event_name != 'pull_request' || steps.filter.outputs.build_logic == 'true' }}
     steps:
@@ -122,6 +125,24 @@ jobs:
               - 'site/content/guides/**'
               - 'site/it/**'
               - '.github/workflows/ci.yml'
+            # The Markdown files checked by the markdown-link-check job (keep in sync with its
+            # 'folder-path' and 'file-path' inputs) and its configuration.
+            md_links:
+              - 'regtests/**/*.md'
+              - '.github/**/*.md'
+              - 'build-logic/**/*.md'
+              - 'polaris-core/**/*.md'
+              - 'runtime/**/*.md'
+              - 'persistence/**/*.md'
+              - 'spec/**/*.md'
+              - 'getting-started/**/*.md'
+              - 'helm/**/*.md'
+              - 'CHAT_BYLAWS.md'
+              - 'CODE_OF_CONDUCT.md'
+              - 'CONTRIBUTING.md'
+              - 'README.md'
+              - 'SECURITY.md'
+              - '.github/workflows/check-md-link-config.json'
             changelog:
               - 'changelog.d/**'
             build_logic:
@@ -762,9 +783,7 @@ jobs:
   markdown-link-check:
     name: "Markdown Link Check"
     needs: changes
-    if: |
-      github.repository == 'apache/polaris' &&
-      (needs.changes.outputs.backend == 'true' || needs.changes.outputs.docs == 'true')
+    if: github.repository == 'apache/polaris' && needs.changes.outputs.md_links == 'true'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
