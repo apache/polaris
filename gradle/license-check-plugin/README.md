@@ -113,12 +113,20 @@ producer SBOMs with the built archive:
 4. Each application becomes a component (`polaris-admin`, `polaris-server`). Component references
    get the prefix `urn:polaris:archive:APP:` and locations the archive path, so a JAR in both
    applications is listed once per application. Relationships stay within each application.
-5. Components that Quarkus reports as bundled inside another JAR are kept nested without a hash.
+5. Components that Quarkus reports as bundled inside another JAR are kept without a hash, with the
+   reference of that JAR in the property `distribution:contained-in`.
    Quarkus's `quarkus-app-dependencies.txt` component is dropped.
 6. All other archive files are added as file components with their SHA-256. The root component is
    the archive with its SHA-256. The composition is set to `unknown`.
 7. If `vexUrl` is set, a BOM-level `exploitability-statement` external reference to that URL is
    added. The referenced document is neither fetched nor hash-pinned.
+
+## Component layout
+
+All finalized SBOMs list their components in the document's top-level `components`; the root
+component in `metadata.component` has none. Scanners such as Trivy do not read nested components.
+A component that belongs to another component than the root, such as a JAR of `polaris-server`,
+has the reference of that component in the property `distribution:contained-in`.
 
 ## License checks
 

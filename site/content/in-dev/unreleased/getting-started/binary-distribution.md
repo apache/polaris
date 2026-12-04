@@ -94,6 +94,10 @@ and admin tool. Each document describes:
   each application;
 - every other file in the archive, such as scripts and license files, with its SHA-256.
 
+All components are listed at the top level of each document. A component that belongs to another
+component, such as a JAR of the server, has the reference of that component in the property
+`distribution:contained-in`.
+
 The Spark client bundle SBOMs are based on the SBOM that the CycloneDX Gradle plugin generates for
 the Spark client. They describe the bundle JAR with its SHA-256 and only the JARs that were
 actually included in the bundle, with their Maven coordinates. Because those JARs are not shipped
