@@ -45,6 +45,8 @@ polaris.storage.gcp.credentials-file=/var/run/secrets/polaris/credentials.json
 
 A credentials file or content is loaded the first time it is used, and then kept until Polaris restarts. To rotate a key, replace the file or the property and restart Polaris.
 
+With the Helm chart, set `storage.secret.name` and the `storage.secret.gcpCredentials` key to load `polaris.storage.gcp.credentials` from a `Secret`.
+
 ### Named credentials
 
 To use different credentials for different storages, enable the `RESOLVE_CREDENTIALS_BY_STORAGE_NAME` feature flag and set one credentials file per name, or its content with `polaris.storage.gcp.<storage>.credentials`:
