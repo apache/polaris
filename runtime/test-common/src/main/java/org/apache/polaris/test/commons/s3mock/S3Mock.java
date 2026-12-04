@@ -52,16 +52,23 @@ public class S3Mock {
     s3Mock.stop();
   }
 
+  /** FileIO keys for Spark / Iceberg clients talking to this S3Mock. */
+  public Map<String, String> getS3ClientConfigProperties() {
+    String endpoint = this.s3Mock.getHttpEndpoint();
+    return Map.of(
+        "s3.endpoint", endpoint,
+        "s3.path-style-access", "true",
+        "s3.access-key-id", DEFAULT_ACCESS_KEY,
+        "s3.secret-access-key", DEFAULT_SECRET_KEY);
+  }
+
+  /** Catalog `table-default.*` keys for server FileIO against this S3Mock. */
   public Map<String, String> getS3ConfigProperties() {
     String endpoint = this.s3Mock.getHttpEndpoint();
     return Map.of(
         "table-default.s3.endpoint", endpoint,
         "table-default.s3.path-style-access", "true",
         "table-default.s3.access-key-id", DEFAULT_ACCESS_KEY,
-        "table-default.s3.secret-access-key", DEFAULT_SECRET_KEY,
-        "s3.endpoint", endpoint,
-        "s3.path-style-access", "true",
-        "s3.access-key-id", DEFAULT_ACCESS_KEY,
-        "s3.secret-access-key", DEFAULT_SECRET_KEY);
+        "table-default.s3.secret-access-key", DEFAULT_SECRET_KEY);
   }
 }
