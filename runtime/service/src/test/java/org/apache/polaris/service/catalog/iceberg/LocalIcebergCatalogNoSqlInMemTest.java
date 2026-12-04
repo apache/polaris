@@ -21,6 +21,7 @@ package org.apache.polaris.service.catalog.iceberg;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import java.util.List;
+import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
 import org.apache.polaris.service.Profiles;
 
@@ -34,5 +35,10 @@ public class LocalIcebergCatalogNoSqlInMemTest extends AbstractLocalIcebergCatal
             List.of(realmName),
             RootCredentialsSet.fromList(List.of(realmName + ",aClientId,aSecret")))
         .get(realmName);
+  }
+
+  @Override
+  protected Class<? extends RuntimeException> concurrentDropOnCommitException() {
+    return NoSuchTableException.class;
   }
 }

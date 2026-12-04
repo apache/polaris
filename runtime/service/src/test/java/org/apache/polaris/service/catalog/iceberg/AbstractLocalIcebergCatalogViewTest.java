@@ -35,7 +35,6 @@ import java.util.Set;
 import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.catalog.Catalog;
 import org.apache.iceberg.exceptions.CommitFailedException;
-import org.apache.iceberg.exceptions.NoSuchViewException;
 import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.view.BaseView;
@@ -336,9 +335,17 @@ public abstract class AbstractLocalIcebergCatalogViewTest
             .build());
     View view = spiedCatalog.loadView(TestData.TABLE);
 
-    // Backends report this race differently, but it must be a 404 rather than a 500.
     Assertions.assertThatThrownBy(() -> view.updateProperties().set("key", "value").commit())
-        .isInstanceOfAny(NoSuchViewException.class, NotFoundException.class);
+        .isInstanceOf(concurrentDropOnCommitException());
+  }
+
+  /**
+   * The exception a view commit throws when the view is dropped concurrently. Backends report this
+   * race differently, but it must map to a 404 rather than a 500.
+   */
+  protected Class<? extends RuntimeException> concurrentDropOnCommitException() {
+    // The relational backend can no longer resolve the dropped view's path.
+    return NotFoundException.class;
   }
 
   @Test

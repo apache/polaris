@@ -98,7 +98,6 @@ import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchNamespaceException;
-import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.iceberg.exceptions.ServiceFailureException;
 import org.apache.iceberg.exceptions.ValidationException;
@@ -2496,9 +2495,17 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
             CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
     Table table = spiedCatalog.loadTable(TABLE);
 
-    // Backends report this race differently, but it must be a 404 rather than a 500.
     Assertions.assertThatThrownBy(() -> table.updateProperties().set("key", "value").commit())
-        .isInstanceOfAny(NoSuchTableException.class, NotFoundException.class);
+        .isInstanceOf(concurrentDropOnCommitException());
+  }
+
+  /**
+   * The exception a table commit throws when the table is dropped concurrently. Backends report
+   * this race differently, but it must map to a 404 rather than a 500.
+   */
+  protected Class<? extends RuntimeException> concurrentDropOnCommitException() {
+    // The relational backend can no longer resolve the dropped table's path.
+    return NotFoundException.class;
   }
 
   @Test
