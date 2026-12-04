@@ -1788,12 +1788,13 @@ components:
       type: object
       description: |
         A named storage configuration in a catalog. A catalog can hold several, in addition to its own
-        `storageConfigInfo`, which has no name and stays the catalog's default. Namespaces and tables
-        use a storage configuration through storage mappings (see createStorageMapping).
+        `storageConfigInfo`, which has no name and stays the catalog's default. Namespaces and
+        table-like objects use a storage configuration through storage mappings (see
+        createStorageMapping).
 
         A storage configuration is immutable: there is no update operation. To change settings,
-        create a new storage configuration and map namespaces and tables to it. Existing tables, views
-        and generic tables keep the storage configuration they were created on. This does not apply to
+        create a new storage configuration and map namespaces and table-like objects to it. Existing
+        table-like objects keep the storage configuration they were created on. This does not apply to
         the catalog's own `storageConfigInfo`, which can still be changed with updateCatalog; the
         objects that use it follow those changes, as before.
 
