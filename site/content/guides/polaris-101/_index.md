@@ -20,7 +20,7 @@
 linkTitle: "Polaris 101"
 title: "Polaris 101: A Learning Path"
 description: "A step-by-step learning path for newcomers, from catalog fundamentals to querying the same Iceberg table from Spark and Trino, all on one local environment."
-weight: 5
+weight: 15
 tags:
   - learning-path
   - beginner
@@ -29,16 +29,15 @@ cascade:
 menus:
     main:
         parent: Guides
-        weight: 1
+        weight: 3
 params:
   # Rendered by the `learning-path/*` shortcodes. A chapter links to its page once
   # `page` resolves to an existing file in this directory; until then it is shown
-  # as "Coming soon".
+  # as "Coming soon". Chapters are flat files (`<page>.md`), not page bundles, because
+  # the guides CI (`it/site_checks/markdown_testing.py`) only tests `guides/*/*.md`.
   facts:
-    - icon: fa-solid fa-book-open
-      label: "6 chapters"
     - icon: fa-regular fa-clock
-      label: "About 90 minutes"
+      label: "About 95 minutes"
     - icon: fa-solid fa-signal
       label: "Beginner"
     - icon: fa-brands fa-docker
