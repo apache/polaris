@@ -666,8 +666,16 @@ jobs:
       - name: Run Polaris Client help manual
         run: .venv/bin/polaris --help
       - name: Generated Client Tests and Integration Tests
+        env:
+          TEST_ALL_PYTHON_VERSIONS: ${{ needs.changes.outputs.python_client }}
         run: |
-          for version in ${PYTHON_VERSIONS}; do
+          # Pushes and PRs that touch the Python client test all versions, other PRs only the latest
+          # version.
+          VERSIONS=(${PYTHON_VERSIONS})
+          if [[ "${TEST_ALL_PYTHON_VERSIONS}" != "true" ]]; then
+            VERSIONS=("${VERSIONS[-1]}")
+          fi
+          for version in "${VERSIONS[@]}"; do
             echo "::group::Python ${version}"
             rm -rf .venv
             make PYTHON="python${version}" client-unit-test run-client-integration-test
