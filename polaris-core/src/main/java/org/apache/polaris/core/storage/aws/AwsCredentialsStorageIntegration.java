@@ -351,7 +351,9 @@ public class AwsCredentialsStorageIntegration
           .addCondition(
               IamConditionOperator.STRING_LIKE,
               "s3:prefix",
-              StorageUtil.concatFilePrefixes(escapedListPrefix, "*", "/"));
+              escapedListPrefix.isEmpty()
+                  ? "*"
+                  : StorageUtil.concatFilePrefixes(escapedListPrefix, "*", "/"));
     });
 
     Stream.of(readLocations, listLocations, writeLocations)
