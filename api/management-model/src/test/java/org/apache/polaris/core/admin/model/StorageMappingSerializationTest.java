@@ -44,16 +44,14 @@ public class StorageMappingSerializationTest {
         new StorageMapping(
             new StorageMappingTarget(
                 StorageMappingTarget.TypeEnum.TABLE, List.of("finance", "ledger")),
-            "finance",
-            false);
+            "finance");
 
     String json = mapper.writeValueAsString(mapping);
 
     assertThat(json)
         .isEqualTo(
             "{\"target\":{\"type\":\"table\",\"path\":[\"finance\",\"ledger\"]},"
-                + "\"storageConfigurationName\":\"finance\","
-                + "\"targetExists\":false}");
+                + "\"storageConfigurationName\":\"finance\"}");
     assertThat(mapper.readValue(json, StorageMapping.class))
         .usingRecursiveComparison()
         .isEqualTo(mapping);
@@ -85,25 +83,23 @@ public class StorageMappingSerializationTest {
 
   @Test
   public void testListJsonFormat() {
-    StorageMapping dropped =
+    StorageMapping mapping =
         new StorageMapping(
             new StorageMappingTarget(
-                StorageMappingTarget.TypeEnum.TABLE, List.of("finance", "old")),
-            "finance",
-            false);
+                StorageMappingTarget.TypeEnum.TABLE, List.of("finance", "ledger")),
+            "finance");
 
     assertThat(mapper.writeValueAsString(new StorageMappings(List.of())))
         .isEqualTo("{\"storageMappings\":[]}");
 
-    StorageMappings page = new StorageMappings(List.of(dropped), "token-1");
+    StorageMappings page = new StorageMappings(List.of(mapping), "token-1");
     String json = mapper.writeValueAsString(page);
 
     assertThat(json)
         .isEqualTo(
             "{\"storageMappings\":[{"
-                + "\"target\":{\"type\":\"table\",\"path\":[\"finance\",\"old\"]},"
-                + "\"storageConfigurationName\":\"finance\","
-                + "\"targetExists\":false}],"
+                + "\"target\":{\"type\":\"table\",\"path\":[\"finance\",\"ledger\"]},"
+                + "\"storageConfigurationName\":\"finance\"}],"
                 + "\"nextPageToken\":\"token-1\"}");
     assertThat(mapper.readValue(json, StorageMappings.class))
         .usingRecursiveComparison()

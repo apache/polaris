@@ -120,12 +120,7 @@ paths:
 
     delete:
       operationId: deleteCatalog
-      description: >-
-        Delete an existing catalog. A catalog can only be deleted when it contains no namespaces and
-        has no catalog roles other than `catalog_admin`. Deleting the catalog also deletes its
-        `catalog_admin` role, its storage configurations and its storage mappings. Storage mappings
-        don't prevent the deletion, because a storage mapping remains after its namespace or table is
-        dropped.
+      description: Delete an existing catalog. The catalog must be empty.
       responses:
         204:
           description: "Success, no content"
@@ -770,13 +765,9 @@ paths:
         listed.
 
         With `referenced` set to false, only the storage configurations that are not in use are
-        listed: those that deleteStorageConfiguration would not refuse at the time of the listing. With
-        `referenced` set to true, only those in use. To clean up, a client lists the storage
-        configurations that are not in use and deletes the ones it no longer wants, one at a time. A
-        deletion is still refused if the storage configuration has come into use since the listing.
+        listed. With `referenced` set to true, only those in use.
 
-        Results are paginated. A client follows `nextPageToken` until it is absent. A server
-        may return fewer results than `pageSize`, and may paginate even when `pageSize` is not set.
+        Results are paginated.
       parameters:
         - $ref: "./polaris-pagination.yaml#/components/parameters/PolarisPageToken"
         - $ref: "./polaris-pagination.yaml#/components/parameters/PolarisPageSize"
@@ -784,8 +775,8 @@ paths:
           in: query
           required: false
           description: >-
-            If set, only list the storage configurations that are in use (true) or not in use (false),
-            as defined by deleteStorageConfiguration. If not set, list both.
+            If set, only list the storage configurations that are in use (true) or not in use (false).
+            If not set, list both.
           schema:
             type: boolean
       responses:
@@ -861,13 +852,8 @@ paths:
         backward-incompatible way.
 
         Delete a storage configuration. The deletion is refused while the storage configuration is in
-        use, that is, while any storage mapping references it or any existing Iceberg table, view or
-        generic table was created on it. An object keeps its storage configuration for as long as it
-        exists, so a storage configuration used by existing objects can only be deleted after they are
-        dropped. Dropping a namespace or table does not remove its storage mapping; use
-        removeStorageMapping. To find the storage configurations that are not in use, list them with
-        `referenced` set to false. Deleting the catalog deletes its storage configurations and
-        storage mappings.
+        use, that is, while a storage mapping references it or an existing Iceberg table, view or
+        generic table was created on it.
       responses:
         204:
           description: "Success, no content"
@@ -887,59 +873,19 @@ paths:
         **Beta:** The storage mapping API is under active development and may change in a
         backward-incompatible way.
 
-        List storage mappings. A storage mapping says that the namespace or table with a given fully
-        qualified name uses a given storage configuration (see StorageMappingTarget).
+        List the storage mappings of a catalog. With `storageConfigurationName`, only the mappings to
+        that storage configuration are listed.
 
-        Mappings are listed one level at a time, like namespaces: with `namespace`, the mappings of the
-        namespaces and tables directly inside it; without it, the mappings of the top-level
-        namespaces. Results only include the mappings the caller is authorized to see, so this listing
-        never shows a name to a caller who can't list it.
-
-        With `storageConfigurationName` instead, all the mappings to that storage configuration are
-        listed, at any level of the catalog. This answers which names use a storage configuration,
-        for example before deleting it. It is restricted to callers who are authorized to see all the
-        mappings of the catalog.
-        Setting both `namespace` and `storageConfigurationName` is a bad request (400).
-
-        A mapping whose namespace or table does not exist is listed too, with `targetExists` set to
-        false: a mapping created ahead of its target, or one whose target has been dropped. With the
-        `targetExists` filter, only the mappings whose target exists (true) or does not exist (false)
-        are listed. Listing with `namespace` requires that namespace to exist, so the mappings left
-        behind by a dropped namespace are found with `storageConfigurationName`. A client removes the
-        mappings it no longer wants one at a time, with removeStorageMapping.
-
-        Results are paginated. A client follows `nextPageToken` until it is absent. A server
-        may return fewer results than `pageSize`, and may paginate even when `pageSize` is not set.
+        Results are paginated.
       parameters:
         - $ref: "./polaris-pagination.yaml#/components/parameters/PolarisPageToken"
         - $ref: "./polaris-pagination.yaml#/components/parameters/PolarisPageSize"
-        - name: namespace
-          in: query
-          required: false
-          description: >-
-            A namespace identifier as a single string. The parts of a multipart namespace are separated
-            by the unit separator (`0x1F`) byte, as in the Polaris catalog API.
-          schema:
-            type: string
-          examples:
-            singlepart_namespace:
-              value: "accounting"
-            multipart_namespace:
-              value: "accounting%1Ftax"
         - name: storageConfigurationName
           in: query
           required: false
-          description: List all the mappings to this storage configuration, at any level of the catalog.
+          description: If set, only list the mappings to this storage configuration.
           schema:
             $ref: "#/components/schemas/StorageConfigurationName"
-        - name: targetExists
-          in: query
-          required: false
-          description: >-
-            If set, only list the mappings whose target namespace or table exists (true) or does not
-            exist (false). If not set, list both.
-          schema:
-            type: boolean
       responses:
         200:
           description: A page of storage mappings
@@ -948,74 +894,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/StorageMappings"
         400:
-          description: "A parameter or the page token is invalid, or both `namespace` and `storageConfigurationName` are set"
+          description: "The storage configuration name, the page token or the page size is invalid"
         403:
-          description: "The caller is not authorized to list these storage mappings"
+          description: "The caller is not authorized to list storage mappings"
         404:
-          description: "The catalog, the namespace or the storage configuration does not exist"
+          description: "The catalog or the storage configuration does not exist"
     post:
       operationId: createStorageMapping
       description: |
         **Beta:** The storage mapping API is under active development and may change in a
         backward-incompatible way.
 
-        Map the fully qualified name of a namespace or table to a storage configuration. The parent
-        namespace of the target must exist.
-        - A table mapping can only be created while the table does not exist, and only if the name has
-          no mapping yet.
-        - A namespace mapping can be created whether or not the namespace exists. If the namespace
-          already has a mapping, it is replaced.
+        Map the fully qualified name of a namespace or Iceberg table to a storage configuration. A
+        namespace or table created under that name afterwards is created on that storage
+        configuration: Polaris checks its location against the storage configuration and uses it for
+        all access to the object's storage, including the credentials it vends.
 
-        A namespace or table created under a mapped name is created on the mapped storage
-        configuration. This applies to creates through the Iceberg REST API (including a staged create
-        and `registerTable`) and through the Polaris catalog API. Anything created inside a namespace
-        without a mapping of its own (a namespace, an Iceberg table, a view or a generic table) is
-        created on the storage configuration of the namespace: the mapping of the nearest enclosing
-        namespace that has one, as it is at the time of the create (for a staged create, at staging),
-        or else the catalog's own `storageConfigInfo`. Only namespaces and Iceberg tables can have a
-        mapping of their own.
+        A table can only be mapped before it exists. A namespace can be mapped at any time, and
+        mapping it again replaces its mapping. A namespace mapping is the default for what is created
+        inside the namespace afterwards; the nearest enclosing namespace with a mapping applies.
+        Without any mapping, the catalog's own `storageConfigInfo` is used.
 
-        Being created on a storage configuration means that:
-        - the location is checked against that storage configuration's `allowedLocations`;
-        - without an explicit location, the object is placed as StorageConfiguration.baseLocation
-          describes;
-        - Polaris uses that storage configuration for all access to the object's storage, including
-          the credentials it vends.
-
-        For a staged create, the storage configuration is chosen when the create is staged, as for a
-        direct create: the location is checked against it, and any credentials returned come from it.
-        The commit creates the table on that storage configuration and checks the location against it
-        again. If at the commit the name resolves to a different storage configuration (compared by
-        identity, see below), for example because a table or namespace mapping was created, replaced
-        or removed in between, the commit is refused with 409. Editing the catalog's own
-        `storageConfigInfo` is not such a change. The commit is also refused with 409 if the server
-        can no longer tell which storage configuration was chosen at staging, for example because the
-        staged create is older than a limit the server sets. This does not apply while the catalog has
-        no storage configurations.
-
-        An Iceberg table, view or generic table keeps the storage configuration it was created on for
-        as long as it exists. A namespace mapping is a default for what is created afterwards:
-        creating, replacing or removing it does not change the storage configuration of any existing
-        table, view or generic table, inside the namespace or below it, and does not move any
-        existing namespace. A table mapping is never changed while its table exists: it can't be
-        created for an existing table, and it can't be removed from one.
-
-        A rename does not change the storage configuration of a table or view, and does not move it.
-        A table with a mapping of its own takes it along: after the rename, the new name is mapped and
-        the old name is not. If the new name of a table has a mapping, the rename is refused unless
-        that mapping names the storage configuration the table uses. Otherwise, a table or view can
-        be renamed into any namespace.
-
-        Storage configurations are compared by identity, not by content: two storage configurations,
-        or a storage configuration and the catalog's own `storageConfigInfo`, are always different.
-
-        A storage mapping stays when its namespace or table is dropped, so a namespace or table created
-        again under the same name uses the same storage configuration. Dropping a namespace does NOT
-        remove the mappings inside it. They remain, with `targetExists` set to false, until they are
-        removed with removeStorageMapping.
-
-        A rename moves a mapping only along with the table it belongs to, so it can't be used to
-        create a table mapping for a name that has none or to remove one.
+        An Iceberg table, view or generic table created on a storage configuration keeps it for as
+        long as it exists.
       requestBody:
         required: true
         content:
@@ -1044,15 +945,6 @@ paths:
         backward-incompatible way.
 
         Remove the storage mapping of a namespace or table.
-        - A table mapping can only be removed while the table does not exist; drop the table first.
-        - A namespace mapping can be removed whether or not the namespace exists. Whatever was
-          already created in the namespace keeps its storage configuration.
-
-        The parent namespace of the target need not exist, so this also removes the mappings left
-        behind inside a dropped namespace. Afterwards, a namespace or table created under the name,
-        and anything created inside the namespace, uses the storage configuration of the nearest
-        enclosing namespace that has a mapping, or else the catalog's own `storageConfigInfo` (see
-        createStorageMapping).
       requestBody:
         required: true
         content:
@@ -1069,7 +961,7 @@ paths:
         404:
           description: "The catalog does not exist, or no storage mapping exists for the target"
         409:
-          description: "The request conflicts with the current state of the catalog, for example the target table exists"
+          description: "The request conflicts with the current state of the catalog"
 
 components:
   securitySchemes:
@@ -2017,13 +1909,9 @@ components:
         storageConfigurationName:
           $ref: "#/components/schemas/StorageConfigurationName"
           description: The name of the storage configuration the target is mapped to.
-        targetExists:
-          type: boolean
-          description: Whether the target namespace or table currently exists.
       required:
         - target
         - storageConfigurationName
-        - targetExists
 
     StorageMappings:
       type: object
