@@ -519,14 +519,13 @@ jobs:
     permissions:
       contents: read
     env:
-      # Helm and Kubernetes version pairs, as `<helm-version>:<kubernetes-version>`, that the chart is
-      # installed with, one after the other, in this job. A matrix would need a runner per pair, which
-      # mostly spends its time on setup.
-      # Pushes and PRs that touch the Helm chart test all pairs, other PRs only the latest pair.
-      HELM_K8S_VERSIONS: >-
+      # Helm versions that the chart is linted and installed with, one after the other, in this job. A
+      # matrix would need a runner per version, which mostly spends its time on setup.
+      # Pushes and PRs that touch the Helm chart test all versions, other PRs only the latest version.
+      HELM_VERSIONS: >-
         ${{ needs.changes.outputs.helm == 'true'
-        && 'v3.20.0:v1.33.8 v4.0.5:v1.34.4 v4.1.1:v1.35.1'
-        || 'v4.1.1:v1.35.1' }}
+        && 'v3.20.0 v4.0.5 v4.1.1'
+        || 'v4.1.1' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -535,7 +534,7 @@ jobs:
           persist-credentials: false
       # The schema, documentation and unit test checks do not depend on the Helm CLI version (the
       # unittest and schema plugins embed their own Helm libraries), so they run once, with the
-      # latest Helm version from HELM_K8S_VERSIONS.
+      # latest Helm version from HELM_VERSIONS.
       - name: Set up Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
@@ -587,22 +586,34 @@ jobs:
       - name: Set up Minikube
         uses: medyagh/setup-minikube@e9e035a86bbc3caea26a450bd4dbf9d0c453682e # v0.0.21
         with:
-          # A cluster is started for each Kubernetes version below
-          start: false
+          # The chart only uses Kubernetes resources that have been stable for years, so it is tested
+          # with the latest Kubernetes version only.
+          kubernetes-version: 'v1.35.1'
       - name: Download image artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: polaris-image
+      - name: Load image into Minikube
+        run: |
+          zstd -d -c polaris-image.tar.zst | minikube image load -
+          APP_VERSION=$(grep '^appVersion:' helm/polaris/Chart.yaml | awk '{print $2}')
+          minikube image tag apache/polaris:latest apache/polaris:${APP_VERSION}
+          echo "Available images:"
+          minikube image ls
+      - name: Install fixtures
+        run: |
+          kubectl create namespace polaris-ns
+          kubectl apply --namespace polaris-ns -f helm/polaris/ci/fixtures
+          kubectl wait --namespace polaris-ns --for=condition=ready pod \
+            --selector=app.kubernetes.io/name=postgres --timeout=120s
+          kubectl wait --namespace polaris-ns --for=condition=ready pod \
+            --selector=app.kubernetes.io/name=mongodb --timeout=120s
       - name: Run 'helm template' validation and chart-testing (lint, install)
         env:
           DEFAULT_BRANCH: ${{ github.base_ref || github.event.repository.default_branch }}
         run: |
-          APP_VERSION=$(grep '^appVersion:' helm/polaris/Chart.yaml | awk '{print $2}')
           BASE_PATH="${PATH}"
-          for versions in ${HELM_K8S_VERSIONS}; do
-            HELM_VERSION="${versions%%:*}"
-            KUBERNETES_VERSION="${versions##*:}"
-
+          for HELM_VERSION in ${HELM_VERSIONS}; do
             echo "::group::Set up Helm ${HELM_VERSION}"
             HELM_TARBALL="helm-${HELM_VERSION}-linux-amd64.tar.gz"
             HELM_DIR="${RUNNER_TEMP}/helm-${HELM_VERSION}"
@@ -627,28 +638,10 @@ jobs:
             ct lint --target-branch "${DEFAULT_BRANCH}" --debug --charts ./helm/polaris --validate-maintainers=false
             echo "::endgroup::"
 
-            echo "::group::Helm ${HELM_VERSION}, Kubernetes ${KUBERNETES_VERSION}: start Minikube, load image, install fixtures"
-            minikube start --kubernetes-version="${KUBERNETES_VERSION}" --wait=all
-            zstd -d -c polaris-image.tar.zst | minikube image load -
-            minikube image tag apache/polaris:latest "apache/polaris:${APP_VERSION}"
-            echo "Available images:"
-            minikube image ls
-            kubectl create namespace polaris-ns
-            kubectl apply --namespace polaris-ns -f helm/polaris/ci/fixtures
-            kubectl wait --namespace polaris-ns --for=condition=ready pod \
-              --selector=app.kubernetes.io/name=postgres --timeout=120s
-            kubectl wait --namespace polaris-ns --for=condition=ready pod \
-              --selector=app.kubernetes.io/name=mongodb --timeout=120s
-            echo "::endgroup::"
-
-            echo "::group::Helm ${HELM_VERSION}, Kubernetes ${KUBERNETES_VERSION}: chart-testing (install)"
+            echo "::group::Helm ${HELM_VERSION}: chart-testing (install)"
             ct install --target-branch "${DEFAULT_BRANCH}" \
               --namespace polaris-ns \
               --debug --charts ./helm/polaris
-            echo "::endgroup::"
-
-            echo "::group::Helm ${HELM_VERSION}, Kubernetes ${KUBERNETES_VERSION}: delete Minikube cluster"
-            minikube delete
             echo "::endgroup::"
           done
 
