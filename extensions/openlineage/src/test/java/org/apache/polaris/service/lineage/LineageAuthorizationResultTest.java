@@ -40,16 +40,16 @@ class LineageAuthorizationResultTest {
   private static final String NS = "s3://warehouse";
 
   @Test
-  void dropsUnauthorizedInputsAndKeepsAuthorizedOnes() {
+  void dropsOmittedInputsAndKeepsAuthorizedOnes() {
     OpenLineage.RunEvent event =
         runEvent(
-            List.of(input(NS, "cat.ns.ok"), input(NS, "cat.ns.secret")),
+            List.of(input(NS, "cat.ns.ok"), input(NS, "cat.ns.missing")),
             List.of(output(NS, "cat.ns.dst")));
     LineageAuthorizationResult result =
         result(
             Map.of(
                 new LineageDatasetKey(Role.INPUT, NS, "cat.ns.ok"), Disposition.AUTHORIZED,
-                new LineageDatasetKey(Role.INPUT, NS, "cat.ns.secret"), Disposition.OMITTED,
+                new LineageDatasetKey(Role.INPUT, NS, "cat.ns.missing"), Disposition.OMITTED,
                 new LineageDatasetKey(Role.OUTPUT, NS, "cat.ns.dst"), Disposition.AUTHORIZED));
 
     OpenLineage.RunEvent filtered = (OpenLineage.RunEvent) result.removeOmitted(event);
@@ -121,13 +121,13 @@ class LineageAuthorizationResultTest {
   void retainsExternalDatasetsAlongsideAuthorizedOnes() {
     OpenLineage.RunEvent event =
         runEvent(
-            List.of(input("kafka://broker", "topic"), input(NS, "cat.ns.secret")),
+            List.of(input("kafka://broker", "topic"), input(NS, "cat.ns.missing")),
             List.of(output(NS, "cat.ns.dst")));
     LineageAuthorizationResult result =
         result(
             Map.of(
                 new LineageDatasetKey(Role.INPUT, "kafka://broker", "topic"), Disposition.EXTERNAL,
-                new LineageDatasetKey(Role.INPUT, NS, "cat.ns.secret"), Disposition.OMITTED,
+                new LineageDatasetKey(Role.INPUT, NS, "cat.ns.missing"), Disposition.OMITTED,
                 new LineageDatasetKey(Role.OUTPUT, NS, "cat.ns.dst"), Disposition.AUTHORIZED));
 
     OpenLineage.RunEvent filtered = (OpenLineage.RunEvent) result.removeOmitted(event);
@@ -166,6 +166,31 @@ class LineageAuthorizationResultTest {
                 new LineageDatasetKey(Role.STANDALONE, NS, "cat.ns.tbl"), Disposition.AUTHORIZED));
 
     assertThat(result.removeOmitted(event)).isSameAs(event);
+  }
+
+  @Test
+  void anUnauthorizedDatasetRejectsTheWholeEvent() {
+    LineageAuthorizationResult result =
+        result(
+            Map.of(
+                new LineageDatasetKey(Role.INPUT, NS, "cat.ns.secret"), Disposition.UNAUTHORIZED,
+                new LineageDatasetKey(Role.OUTPUT, NS, "cat.ns.dst"), Disposition.AUTHORIZED));
+
+    assertThat(result.isRejected()).isTrue();
+  }
+
+  @Test
+  void omittedAndExternalDatasetsDoNotRejectTheEvent() {
+    LineageAuthorizationResult result =
+        result(
+            Map.of(
+                new LineageDatasetKey(Role.INPUT, NS, "cat.ns.missing"), Disposition.OMITTED,
+                new LineageDatasetKey(Role.INPUT, "kafka://broker", "topic"), Disposition.EXTERNAL,
+                new LineageDatasetKey(Role.OUTPUT, NS, "cat.ns.dst"), Disposition.AUTHORIZED));
+
+    assertThat(result.isRejected()).isFalse();
+    assertThat(result.isNoOp()).isFalse();
+    assertThat(result.countDatasetsWith(Disposition.OMITTED)).isEqualTo(1);
   }
 
   private static LineageAuthorizationResult result(

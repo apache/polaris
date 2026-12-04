@@ -26,13 +26,9 @@ import java.util.Map;
 import org.apache.polaris.service.lineage.LineageDatasetKey.Role;
 
 /**
- * Per-dataset outcome of the ingest authorization pass for one event, plus the aggregates the
- * adapter reports to the caller.
- *
- * <p>Only one aggregate count leaves the server, and it does not say why a dataset was omitted. A
- * dataset that does not exist and one the caller may not touch produce the same answer: a
- * per-dataset or per-reason answer would make the endpoint a membership oracle over the catalog
- * namespace, with a caller walking candidate table names and reading existence off the response.
+ * Per-dataset outcome of the ingest authorization pass for one event, and the event-level decision
+ * derived from it: reject the event, ingest it as a no-op, or forward it with omitted datasets
+ * removed.
  */
 public final class LineageAuthorizationResult {
 
@@ -49,10 +45,17 @@ public final class LineageAuthorizationResult {
     EXTERNAL,
 
     /**
-     * Claims a Polaris entity that does not exist, is not addressable, or that the caller lacks the
-     * required privilege on. Dropped. These are deliberately one outcome: see the class javadoc.
+     * Claims a Polaris entity that does not exist, or names a catalog of this server but no usable
+     * table. Dropped from the event; only the count is reported.
      */
-    OMITTED;
+    OMITTED,
+
+    /**
+     * Names a Polaris entity that exists, but the caller lacks the required privilege on it. The
+     * whole event is rejected. This discloses no more than the catalog API, which also answers a
+     * missing table with not-found and an existing one the caller may not touch with forbidden.
+     */
+    UNAUTHORIZED;
 
     /** Whether a dataset with this disposition may be forwarded to the ingest provider. */
     boolean isRetained() {
@@ -93,12 +96,18 @@ public final class LineageAuthorizationResult {
   }
 
   /**
-   * Whether the event must be ingested as a no-op: accepted, but with nothing handed to the
-   * provider.
+   * Whether the whole event must be rejected: some dataset named an entity the caller may not use.
+   */
+  public boolean isRejected() {
+    return dispositions.containsValue(Disposition.UNAUTHORIZED);
+  }
+
+  /**
+   * Whether an event that is not {@link #isRejected() rejected} must be ingested as a no-op:
+   * accepted, but with nothing handed to the provider.
    *
-   * <p>True when no dataset was authorized but at least one was present, which folds the all-denied
-   * and all-external cases into one branch, and true for an event whose shape could not be
-   * enumerated.
+   * <p>True when no dataset was authorized but at least one was present (all external, all omitted,
+   * or a mix), and true for an event whose shape could not be enumerated.
    *
    * <p>False for an event that referenced no datasets at all. Such an event makes no claim about
    * any Polaris entity — there is no edge to forge — and it is ordinary job-lifecycle traffic that
