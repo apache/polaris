@@ -26,11 +26,21 @@ import com.google.common.collect.Maps;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.iceberg.CatalogUtil;
+import org.apache.iceberg.DataFiles;
+import org.apache.iceberg.DistributionMode;
+import org.apache.iceberg.FileFormat;
+import org.apache.iceberg.PartitionSpec;
+import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.actions.DeleteReachableFiles;
 import org.apache.iceberg.catalog.Catalog;
+import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.spark.SparkUtil;
+import org.apache.iceberg.spark.SparkWriteRequirements;
+import org.apache.iceberg.spark.SparkWriteUtil;
 import org.apache.iceberg.spark.actions.DeleteReachableFilesSparkAction;
 import org.apache.iceberg.spark.actions.SparkActions;
 import org.apache.iceberg.spark.source.SparkTable;
@@ -44,6 +54,8 @@ import org.apache.spark.sql.catalyst.analysis.NoSuchNamespaceException;
 import org.apache.spark.sql.catalyst.analysis.NoSuchTableException;
 import org.apache.spark.sql.catalyst.analysis.NoSuchViewException;
 import org.apache.spark.sql.catalyst.analysis.TableAlreadyExistsException;
+import org.apache.spark.sql.catalyst.expressions.TransformExpression;
+import org.apache.spark.sql.catalyst.expressions.V2ExpressionUtils;
 import org.apache.spark.sql.connector.catalog.Identifier;
 import org.apache.spark.sql.connector.catalog.NamespaceChange;
 import org.apache.spark.sql.connector.catalog.Table;
@@ -54,8 +66,12 @@ import org.apache.spark.sql.connector.catalog.V1Table;
 import org.apache.spark.sql.connector.catalog.View;
 import org.apache.spark.sql.connector.catalog.ViewChange;
 import org.apache.spark.sql.connector.catalog.ViewInfo;
+import org.apache.spark.sql.connector.distributions.ClusteredDistribution;
+import org.apache.spark.sql.connector.expressions.Expression;
+import org.apache.spark.sql.connector.expressions.Expressions;
 import org.apache.spark.sql.connector.expressions.Transform;
 import org.apache.spark.sql.execution.datasources.DataSource;
+import org.apache.spark.sql.execution.datasources.v2.DataSourceV2Relation;
 import org.apache.spark.sql.execution.datasources.v2.DataSourceV2Utils;
 import org.apache.spark.sql.internal.SQLConf;
 import org.apache.spark.sql.internal.SessionState;
@@ -213,6 +229,26 @@ public class SparkCatalogTest {
             new CaseInsensitiveStringMap(Maps.newHashMap()));
     assertThat(resolvedMap.get(CatalogUtil.ICEBERG_CATALOG_TYPE))
         .isEqualTo(CatalogUtil.ICEBERG_CATALOG_TYPE_REST);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void testUseNullableQuerySchemaFollowsCatalogOption(boolean useNullableQuerySchema) {
+    String testCatalogName = "test_" + UUID.randomUUID();
+    Map<String, String> catalogConfig = Maps.newHashMap();
+    catalogConfig.put(CATALOG_IMPL, "org.apache.iceberg.inmemory.InMemoryCatalog");
+    catalogConfig.put("cache-enabled", "false");
+    catalogConfig.put("use-nullable-query-schema", String.valueOf(useNullableQuerySchema));
+    InMemorySparkCatalog testCatalog = new InMemorySparkCatalog();
+    try (MockedStatic<SparkUtil> mockedSparkUtil = Mockito.mockStatic(SparkUtil.class)) {
+      mockedSparkUtil
+          .when(() -> SparkUtil.hadoopConfCatalogOverrides(mockedSession, testCatalogName))
+          .thenReturn(new Configuration());
+      testCatalog.initialize(testCatalogName, new CaseInsensitiveStringMap(catalogConfig));
+    }
+
+    // Spark consults the outer catalog for the CTAS/RTAS schema nullability
+    assertThat(testCatalog.useNullableQuerySchema()).isEqualTo(useNullableQuerySchema);
   }
 
   @Test
@@ -479,6 +515,64 @@ public class SparkCatalogTest {
     assertThatThrownBy(() -> catalog.loadTable(identifier))
         .isInstanceOf(NoSuchTableException.class);
     assertThat(catalog.listTables(defaultNS)).isEmpty();
+  }
+
+  @Test
+  void testIcebergWriteDistributionResolvesPartitionTransforms() throws Exception {
+    Identifier identifier = Identifier.of(defaultNS, "iceberg-bucketed-table");
+    Map<String, String> properties = Maps.newHashMap();
+    properties.put(PolarisCatalogUtils.TABLE_PROVIDER_KEY, "iceberg");
+    properties.put(TableCatalog.PROP_LOCATION, "file:///tmp/iceberg/path/to/bucketed-table/");
+    Table table =
+        catalog.createTable(
+            identifier, defaultSchema, new Transform[] {Expressions.bucket(16, "id")}, properties);
+
+    // Spark plans a write by resolving the clustering requested by Iceberg (hash distribution is
+    // the default for partitioned tables) through the FunctionCatalog of the table's catalog.
+    SparkWriteRequirements requirements =
+        SparkWriteUtil.writeRequirements(
+            ((SparkTable) table).table(), DistributionMode.HASH, false, 0L);
+    Expression[] clustering = ((ClusteredDistribution) requirements.distribution()).clustering();
+    assertThat(clustering).isNotEmpty();
+    DataSourceV2Relation relation =
+        DataSourceV2Relation.create(table, Option.apply(catalog), Option.apply(identifier));
+    for (Expression expression : clustering) {
+      assertThat(V2ExpressionUtils.toCatalyst(expression, relation, relation.funCatalog()))
+          .isInstanceOf(TransformExpression.class);
+    }
+  }
+
+  @Test
+  void testLoadIcebergTableWithVersionAndTimestamp() throws Exception {
+    Identifier identifier = Identifier.of(defaultNS, "iceberg-time-travel-table");
+    createAndValidateGenericTableWithLoad(catalog, identifier, defaultSchema, "iceberg");
+
+    TableIdentifier tableIdentifier =
+        TableIdentifier.of(Namespace.of(defaultNS), identifier.name());
+    Catalog icebergCatalog = catalog.icebergsSparkCatalog.icebergCatalog();
+    icebergCatalog
+        .loadTable(tableIdentifier)
+        .newFastAppend()
+        .appendFile(
+            DataFiles.builder(PartitionSpec.unpartitioned())
+                .withPath("file:///tmp/iceberg/path/to/table/data/file-1.parquet")
+                .withFormat(FileFormat.PARQUET)
+                .withFileSizeInBytes(10)
+                .withRecordCount(1)
+                .build())
+        .commit();
+    Snapshot snapshot = icebergCatalog.loadTable(tableIdentifier).currentSnapshot();
+
+    // VERSION AS OF <snapshot-id>
+    Table tableAtVersion = catalog.loadTable(identifier, String.valueOf(snapshot.snapshotId()));
+    assertThat(tableAtVersion).isInstanceOf(SparkTable.class);
+    assertThat(((SparkTable) tableAtVersion).snapshotId()).isEqualTo(snapshot.snapshotId());
+
+    // TIMESTAMP AS OF <timestamp>, Spark passes the timestamp in microseconds
+    Table tableAtTimestamp =
+        catalog.loadTable(identifier, TimeUnit.MILLISECONDS.toMicros(snapshot.timestampMillis()));
+    assertThat(tableAtTimestamp).isInstanceOf(SparkTable.class);
+    assertThat(((SparkTable) tableAtTimestamp).snapshotId()).isEqualTo(snapshot.snapshotId());
   }
 
   @ParameterizedTest
@@ -860,6 +954,34 @@ public class SparkCatalogTest {
       catalog.polarisSparkCatalog = originalPolarisCatalog;
       originalPolarisCatalog.dropTable(identifier);
     }
+  }
+
+  @Test
+  void testInvalidatePaimonTableInvalidatesPaimonCatalog() throws Exception {
+    Identifier identifier = Identifier.of(defaultNS, "paimon-invalidate-table");
+    createAndValidateGenericTableWithLoad(catalog, identifier, defaultSchema, "paimon");
+    NoopPaimonCatalog paimonCatalog = (NoopPaimonCatalog) catalog.paimonHelper.loadPaimonCatalog();
+
+    catalog.invalidateTable(identifier);
+    // Paimon only supports single-level namespaces, so nested identifiers are not passed on
+    catalog.invalidateTable(Identifier.of(new String[] {"ns", "nested"}, "iceberg-table"));
+
+    assertThat(paimonCatalog.invalidatedTables()).containsExactly(identifier);
+  }
+
+  @Test
+  void testDropPaimonRegistrationWhosePhysicalTableIsMissing() throws Exception {
+    Identifier identifier = Identifier.of(defaultNS, "paimon-stale-registration");
+    createAndValidateGenericTableWithLoad(catalog, identifier, defaultSchema, "paimon");
+    // Leave only the Polaris registration behind, as a DROP TABLE does when the Paimon table was
+    // dropped but removing the Polaris entry failed.
+    assertThat(catalog.paimonHelper.loadPaimonCatalog().dropTable(identifier)).isTrue();
+
+    // Spark's DROP TABLE only calls dropTable() when tableExists() returns true.
+    assertThat(catalog.tableExists(identifier)).isTrue();
+    assertThat(catalog.dropTable(identifier)).isTrue();
+    assertThat(catalog.tableExists(identifier)).isFalse();
+    assertThat(catalog.listTables(defaultNS)).isEmpty();
   }
 
   private void createAndValidateGenericTableWithLoad(

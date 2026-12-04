@@ -24,6 +24,7 @@ import java.util.Map;
 import org.apache.iceberg.common.DynConstructors;
 import org.apache.spark.sql.catalyst.analysis.NamespaceAlreadyExistsException;
 import org.apache.spark.sql.connector.catalog.CatalogPlugin;
+import org.apache.spark.sql.connector.catalog.Identifier;
 import org.apache.spark.sql.connector.catalog.SupportsNamespaces;
 import org.apache.spark.sql.connector.catalog.TableCatalog;
 import org.apache.spark.sql.util.CaseInsensitiveStringMap;
@@ -104,6 +105,16 @@ public class PaimonHelper {
     this.paimonCatalog = catalog;
 
     return this.paimonCatalog;
+  }
+
+  /**
+   * Invalidate cached metadata for the table in the standalone Paimon catalog, if it is loaded.
+   * Paimon only supports single-level namespaces, so other identifiers are skipped.
+   */
+  public synchronized void invalidateTable(Identifier ident) {
+    if (this.paimonCatalog != null && ident.namespace().length == 1) {
+      this.paimonCatalog.invalidateTable(ident);
+    }
   }
 
   /** Ensure the namespace exists in the standalone Paimon catalog before creating a table. */

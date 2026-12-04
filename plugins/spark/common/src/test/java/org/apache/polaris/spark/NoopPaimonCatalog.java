@@ -18,8 +18,10 @@
  */
 package org.apache.polaris.spark;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.apache.spark.sql.catalyst.analysis.NamespaceAlreadyExistsException;
@@ -46,6 +48,7 @@ public class NoopPaimonCatalog implements TableCatalog, SupportsNamespaces, Cata
   private String catalogName;
   private final Map<String, Map<String, String>> namespaces = new HashMap<>();
   private final Map<String, NoopPaimonTable> tables = new HashMap<>();
+  private final List<Identifier> invalidatedTables = new ArrayList<>();
 
   @Override
   public void initialize(String name, CaseInsensitiveStringMap options) {
@@ -98,6 +101,15 @@ public class NoopPaimonCatalog implements TableCatalog, SupportsNamespaces, Cata
   @Override
   public boolean dropTable(Identifier ident) {
     return tables.remove(tableKey(ident)) != null;
+  }
+
+  @Override
+  public void invalidateTable(Identifier ident) {
+    invalidatedTables.add(ident);
+  }
+
+  public List<Identifier> invalidatedTables() {
+    return invalidatedTables;
   }
 
   @Override
