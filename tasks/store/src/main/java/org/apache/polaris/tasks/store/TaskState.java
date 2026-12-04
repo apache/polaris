@@ -56,7 +56,7 @@ public interface TaskState {
   /** The current task status. */
   TaskStatus status();
 
-  /** Represents an error message, intended for humans, not machines. */
+  /** The error of a failed task execution, present for {@link TaskStatus#FAILURE FAILURE}. */
   @JsonInclude(JsonInclude.Include.NON_ABSENT)
   Optional<TaskExecutionError> error();
 

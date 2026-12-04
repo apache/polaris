@@ -39,7 +39,8 @@ public interface TaskIdGenerator {
    * when a task with the same ID already exists.
    *
    * <p>Implementations include the given {@code realmId} and the task behavior ID in the task ID
-   * calculation.
+   * calculation. The behavior ID is not a parameter, because the generator passed to {@link
+   * TaskBehavior#generateTaskId} is specific to that behavior.
    */
   TaskId generateDeterministicId(String realmId, Consumer<TaskIdFunnel> funnel);
 }

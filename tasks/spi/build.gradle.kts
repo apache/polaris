@@ -25,7 +25,6 @@ plugins {
 description = "Polaris tasks - behavior SPI"
 
 dependencies {
-  api(project(":polaris-version"))
   implementation(project(":polaris-tasks-api"))
 
   implementation(platform(libs.jackson3.bom))
