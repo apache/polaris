@@ -104,7 +104,7 @@ class LineageIngestAuthorizerTest {
         .containsExactly(Disposition.OMITTED, Disposition.AUTHORIZED);
     assertThat(result.isNoOp()).isFalse();
     assertThat(result.requiresFiltering()).isTrue();
-    assertThat(result.omittedCount()).isEqualTo(1);
+    assertThat(result.countDatasetsWith(Disposition.OMITTED)).isEqualTo(1);
   }
 
   @Test
@@ -119,7 +119,7 @@ class LineageIngestAuthorizerTest {
                 List.of()));
 
     assertThat(result.dispositions().values()).containsOnly(Disposition.OMITTED);
-    assertThat(result.omittedCount()).isEqualTo(2);
+    assertThat(result.countDatasetsWith(Disposition.OMITTED)).isEqualTo(2);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -343,7 +343,7 @@ class LineageIngestAuthorizerTest {
         ingestAuthorizer.authorize(runEvent(List.of(), List.of(sparkOutput("cat", "ns.fresh"))));
 
     assertThat(result.dispositions().values()).containsExactly(Disposition.OMITTED);
-    assertThat(result.externalCount()).isZero();
+    assertThat(result.countDatasetsWith(Disposition.EXTERNAL)).isZero();
   }
 
   @Test
