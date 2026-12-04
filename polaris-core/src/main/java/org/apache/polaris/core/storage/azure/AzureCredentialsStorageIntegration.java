@@ -231,10 +231,6 @@ public class AzureCredentialsStorageIntegration
     boolean useSharedKey =
         sharedKey != null
             && sharedKey.getAccountName().equalsIgnoreCase(location.getStorageAccount());
-    Mono<AccessToken> accessTokenMono =
-        useSharedKey
-            ? null
-            : Mono.just(getAccessToken(credential, realmConfig, azureStorageConfig.getTenantId()));
     // Backdate the user delegation key start time by five minutes, following Microsoft's Java
     // user-delegation SAS example, to prevent authorization failures caused by clock skew.
     // Microsoft's general SAS guidance recommends a 15-minute backdate for an explicit SAS start
@@ -279,7 +275,8 @@ public class AzureCredentialsStorageIntegration
                   storageDnsName,
                   location.getContainer(),
                   blobSasPermission,
-                  accessTokenMono);
+                  Mono.just(
+                      getAccessToken(credential, realmConfig, azureStorageConfig.getTenantId())));
     } else if (location.getEndpoint().equalsIgnoreCase(AzureLocation.ADLS_ENDPOINT)) {
       String path = null;
       if (Boolean.TRUE.equals(azureStorageConfig.isHierarchical())) {
@@ -308,7 +305,8 @@ public class AzureCredentialsStorageIntegration
                   location.getContainer(),
                   pathSasPermission,
                   path,
-                  accessTokenMono);
+                  Mono.just(
+                      getAccessToken(credential, realmConfig, azureStorageConfig.getTenantId())));
     } else {
       throw new RuntimeException(
           String.format("Endpoint %s not supported", location.getEndpoint()));
