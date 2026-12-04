@@ -35,7 +35,16 @@ import com.azure.storage.blob.BlobContainerClientBuilder;
 import com.azure.storage.blob.BlobServiceClient;
 import com.azure.storage.blob.BlobServiceClientBuilder;
 import com.azure.storage.blob.models.UserDelegationKey;
+import com.azure.storage.blob.sas.BlobSasPermission;
 import com.azure.storage.blob.sas.BlobServiceSasSignatureValues;
+import com.azure.storage.file.datalake.DataLakeDirectoryClient;
+import com.azure.storage.file.datalake.DataLakeFileSystemClient;
+import com.azure.storage.file.datalake.DataLakeFileSystemClientBuilder;
+import com.azure.storage.file.datalake.DataLakePathClientBuilder;
+import com.azure.storage.file.datalake.DataLakeServiceClient;
+import com.azure.storage.file.datalake.DataLakeServiceClientBuilder;
+import com.azure.storage.file.datalake.sas.DataLakeServiceSasSignatureValues;
+import com.azure.storage.file.datalake.sas.PathSasPermission;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -43,6 +52,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.config.RealmConfigImpl;
 import org.apache.polaris.core.storage.CredentialVendingContext;
@@ -51,6 +61,7 @@ import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageAccessProperty;
 import org.apache.polaris.core.storage.cache.StorageCredentialCache;
+import org.apache.polaris.core.storage.cache.StorageCredentialCacheKey;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -62,6 +73,11 @@ import org.mockito.Mockito;
 import reactor.core.publisher.Mono;
 
 public class AzureCredentialsStorageIntegrationTest {
+
+  private static final String BLOB_LOCATION =
+      "wasbs://container@account.blob.core.windows.net/path";
+  private static final String ADLS_LOCATION =
+      "abfss://container@account.dfs.core.windows.net/path/table";
 
   @Test
   public void testAzureCredentialFormatting() {
@@ -249,7 +265,214 @@ public class AzureCredentialsStorageIntegrationTest {
         .isNotEqualTo(cacheKey(null, credential));
   }
 
+  @ParameterizedTest(name = "list={0}, write={1}")
+  @CsvSource({
+    // allowList, hasWriteGrant, read, add, write, delete, list
+    "false,false,true,false,false,false,false",
+    "false,true,true,true,true,true,false",
+    "true,false,true,false,false,false,true"
+  })
+  void grantDecidesBlobSasPermissions(
+      boolean allowList,
+      boolean hasWriteGrant,
+      boolean read,
+      boolean add,
+      boolean write,
+      boolean delete,
+      boolean list) {
+    BlobSasPermission permissions = vendCredentials(3600, allowList, hasWriteGrant).permissions();
+
+    Assertions.assertThat(permissions.hasReadPermission()).as("read").isEqualTo(read);
+    Assertions.assertThat(permissions.hasAddPermission()).as("add").isEqualTo(add);
+    Assertions.assertThat(permissions.hasWritePermission()).as("write").isEqualTo(write);
+    Assertions.assertThat(permissions.hasDeletePermission()).as("delete").isEqualTo(delete);
+    Assertions.assertThat(permissions.hasListPermission()).as("list").isEqualTo(list);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "READ,false,false",
+    "LIST,true,false",
+    "WRITE,false,true",
+    "DELETE,false,true",
+    "ALL,true,true"
+  })
+  void grantActionDecidesListAndWriteFlagsOfTheCacheKey(
+      PolarisStorageActions action, boolean expectList, boolean expectWrite) {
+    AzureStorageCredentialCacheKey key =
+        cacheKeyFor(List.of(new LocationGrant(Set.of(BLOB_LOCATION), Set.of(action))));
+
+    Assertions.assertThat(key.allowedListAction()).isEqualTo(expectList);
+    Assertions.assertThat(key.allowedReadLocations()).containsExactly(BLOB_LOCATION);
+    Assertions.assertThat(key.allowedWriteLocations())
+        .isEqualTo(expectWrite ? Set.of(BLOB_LOCATION) : Set.of());
+  }
+
+  @Test
+  void onlyLocationsWithAWriteGrantAreWriteLocationsInTheCacheKey() {
+    String readOnly = "wasbs://container@account.blob.core.windows.net/read-only";
+    String writable = "wasbs://container@account.blob.core.windows.net/writable";
+
+    AzureStorageCredentialCacheKey key =
+        cacheKeyFor(
+            List.of(
+                new LocationGrant(Set.of(readOnly), Set.of(PolarisStorageActions.READ)),
+                new LocationGrant(
+                    Set.of(writable),
+                    Set.of(PolarisStorageActions.READ, PolarisStorageActions.WRITE))));
+
+    Assertions.assertThat(key.allowedListAction()).isFalse();
+    Assertions.assertThat(key.allowedReadLocations()).containsExactlyInAnyOrder(readOnly, writable);
+    Assertions.assertThat(key.allowedWriteLocations()).containsExactly(writable);
+  }
+
+  @Test
+  void hierarchicalAdlsWriteGrantScopesSasToThePathWithReadAddWriteDelete() {
+    AdlsSas sas = vendAdlsSas(true, false, true);
+
+    Assertions.assertThat(sas.token()).isEqualTo("sas-of-path");
+    Assertions.assertThat(sas.pathName()).isEqualTo("path/table");
+    PathSasPermission permissions = sas.permissions();
+    Assertions.assertThat(permissions.hasReadPermission()).as("read").isTrue();
+    Assertions.assertThat(permissions.hasAddPermission()).as("add").isTrue();
+    Assertions.assertThat(permissions.hasWritePermission()).as("write").isTrue();
+    Assertions.assertThat(permissions.hasDeletePermission()).as("delete").isTrue();
+    Assertions.assertThat(permissions.hasListPermission()).as("list").isFalse();
+  }
+
+  @Test
+  void hierarchicalAdlsReadGrantScopesSasToThePathWithReadOnly() {
+    AdlsSas sas = vendAdlsSas(true, false, false);
+
+    Assertions.assertThat(sas.token()).isEqualTo("sas-of-path");
+    Assertions.assertThat(sas.pathName()).isEqualTo("path/table");
+    PathSasPermission permissions = sas.permissions();
+    Assertions.assertThat(permissions.hasReadPermission()).as("read").isTrue();
+    Assertions.assertThat(permissions.hasAddPermission()).as("add").isFalse();
+    Assertions.assertThat(permissions.hasWritePermission()).as("write").isFalse();
+    Assertions.assertThat(permissions.hasDeletePermission()).as("delete").isFalse();
+    Assertions.assertThat(permissions.hasListPermission()).as("list").isFalse();
+  }
+
+  @Test
+  void nonHierarchicalAdlsSasCoversTheWholeFileSystemWithTheSameFlags() {
+    AdlsSas sas = vendAdlsSas(false, true, true);
+
+    Assertions.assertThat(sas.token()).isEqualTo("sas-of-file-system");
+    Assertions.assertThat(sas.pathName()).isNull();
+    PathSasPermission permissions = sas.permissions();
+    Assertions.assertThat(permissions.hasReadPermission()).as("read").isTrue();
+    Assertions.assertThat(permissions.hasAddPermission()).as("add").isTrue();
+    Assertions.assertThat(permissions.hasWritePermission()).as("write").isTrue();
+    Assertions.assertThat(permissions.hasDeletePermission()).as("delete").isTrue();
+    Assertions.assertThat(permissions.hasListPermission()).as("list").isTrue();
+  }
+
+  private static AzureStorageCredentialCacheKey cacheKeyFor(List<LocationGrant> grants) {
+    StorageCredentialCache cache = Mockito.mock(StorageCredentialCache.class);
+    Mockito.when(cache.getOrLoad(Mockito.any())).thenReturn(StorageAccessConfig.builder().build());
+
+    new AzureCredentialsStorageIntegration(
+            Mockito.mock(TokenCredential.class),
+            cache,
+            namedConfig(null),
+            Mockito.mock(RealmConfig.class))
+        .getStorageAccessConfig(grants, Optional.empty(), CredentialVendingContext.empty());
+
+    ArgumentCaptor<StorageCredentialCacheKey> keyCaptor =
+        ArgumentCaptor.forClass(StorageCredentialCacheKey.class);
+    Mockito.verify(cache).getOrLoad(keyCaptor.capture());
+    return (AzureStorageCredentialCacheKey) keyCaptor.getValue();
+  }
+
+  private static AdlsSas vendAdlsSas(boolean hierarchical, boolean allowList, boolean hasWrite) {
+    DefaultAzureCredential credential = Mockito.mock(DefaultAzureCredential.class);
+    Mockito.when(credential.getToken(Mockito.any(TokenRequestContext.class)))
+        .thenReturn(
+            Mono.just(
+                new AccessToken("access-token", OffsetDateTime.now().plus(Duration.ofHours(1)))));
+
+    AtomicReference<DataLakeServiceSasSignatureValues> sasValues = new AtomicReference<>();
+    AtomicReference<String> pathName = new AtomicReference<>();
+    com.azure.storage.file.datalake.models.UserDelegationKey delegationKey =
+        Mockito.mock(com.azure.storage.file.datalake.models.UserDelegationKey.class);
+    DataLakeServiceClient serviceClient = Mockito.mock(DataLakeServiceClient.class);
+    Mockito.when(serviceClient.getUserDelegationKey(Mockito.any(), Mockito.any()))
+        .thenReturn(delegationKey);
+    DataLakeDirectoryClient directoryClient = Mockito.mock(DataLakeDirectoryClient.class);
+    Mockito.when(
+            directoryClient.generateUserDelegationSas(
+                Mockito.any(DataLakeServiceSasSignatureValues.class), Mockito.same(delegationKey)))
+        .thenAnswer(i -> {
+          sasValues.set(i.getArgument(0));
+          return "sas-of-path";
+        });
+    DataLakeFileSystemClient fileSystemClient = Mockito.mock(DataLakeFileSystemClient.class);
+    Mockito.when(
+            fileSystemClient.generateUserDelegationSas(
+                Mockito.any(DataLakeServiceSasSignatureValues.class), Mockito.same(delegationKey)))
+        .thenAnswer(i -> {
+          sasValues.set(i.getArgument(0));
+          return "sas-of-file-system";
+        });
+
+    AzureStorageConfigurationInfo storageConfig =
+        AzureStorageConfigurationInfo.builder()
+            .addAllowedLocation(ADLS_LOCATION)
+            .tenantId("tenant-id")
+            .hierarchical(hierarchical)
+            .build();
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            storageConfig,
+            allowList,
+            Set.of(ADLS_LOCATION),
+            hasWrite ? Set.of(ADLS_LOCATION) : Set.of(),
+            credential,
+            realmConfigWithDuration(3600));
+
+    try (MockedConstruction<DataLakeServiceClientBuilder> ignored =
+            Mockito.mockConstruction(
+                DataLakeServiceClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(serviceClient));
+        MockedConstruction<DataLakePathClientBuilder> ignoredPathBuilder =
+            Mockito.mockConstruction(
+                DataLakePathClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) -> {
+                  Mockito.when(builder.pathName(Mockito.anyString()))
+                      .thenAnswer(i -> {
+                        pathName.set(i.getArgument(0));
+                        return builder;
+                      });
+                  Mockito.when(builder.buildDirectoryClient()).thenReturn(directoryClient);
+                });
+        MockedConstruction<DataLakeFileSystemClientBuilder> ignoredFileSystemBuilder =
+            Mockito.mockConstruction(
+                DataLakeFileSystemClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(fileSystemClient))) {
+      StorageAccessConfig accessConfig = AzureCredentialsStorageIntegration.compute(key);
+
+      String token =
+          accessConfig
+              .credentials()
+              .get(StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName());
+      return new AdlsSas(
+          token, pathName.get(), PathSasPermission.parse(sasValues.get().getPermissions()));
+    }
+  }
+
   private static VendedCredentials vendCredentials(int configuredDurationSeconds) {
+    return vendCredentials(configuredDurationSeconds, false, false);
+  }
+
+  private static VendedCredentials vendCredentials(
+      int configuredDurationSeconds, boolean allowList, boolean hasWrite) {
     DefaultAzureCredential credential = Mockito.mock(DefaultAzureCredential.class);
     Mockito.when(credential.getToken(Mockito.any(TokenRequestContext.class)))
         .thenReturn(
@@ -270,16 +493,16 @@ public class AzureCredentialsStorageIntegrationTest {
     RealmConfig realmConfig = realmConfigWithDuration(configuredDurationSeconds);
     AzureStorageConfigurationInfo storageConfig =
         AzureStorageConfigurationInfo.builder()
-            .addAllowedLocation("wasbs://container@account.blob.core.windows.net/path")
+            .addAllowedLocation(BLOB_LOCATION)
             .tenantId("tenant-id")
             .build();
     AzureStorageCredentialCacheKey key =
         AzureStorageCredentialCacheKey.of(
             "realm",
             storageConfig,
-            false,
-            Set.of("wasbs://container@account.blob.core.windows.net/path"),
-            Set.of(),
+            allowList,
+            Set.of(BLOB_LOCATION),
+            hasWrite ? Set.of(BLOB_LOCATION) : Set.of(),
             credential,
             realmConfig);
 
@@ -309,6 +532,7 @@ public class AzureCredentialsStorageIntegrationTest {
           keyStartCaptor.getValue(),
           keyEndCaptor.getValue(),
           sasValuesCaptor.getValue().getExpiryTime(),
+          BlobSasPermission.parse(sasValuesCaptor.getValue().getPermissions()),
           accessConfig);
     }
   }
@@ -324,9 +548,12 @@ public class AzureCredentialsStorageIntegrationTest {
     return realmConfig;
   }
 
+  private record AdlsSas(String token, String pathName, PathSasPermission permissions) {}
+
   private record VendedCredentials(
       OffsetDateTime keyStart,
       OffsetDateTime keyEnd,
       OffsetDateTime sasExpiry,
+      BlobSasPermission permissions,
       StorageAccessConfig accessConfig) {}
 }

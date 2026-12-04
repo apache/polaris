@@ -36,6 +36,7 @@ jobs:
       backend: ${{ github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true' || steps.filter.outputs.config_docs == 'true' }}
       helm: ${{ github.event_name != 'pull_request' || steps.filter.outputs.helm == 'true' || steps.filter.outputs.helm_docs == 'true' }}
       regtests: ${{ github.event_name != 'pull_request' || steps.filter.outputs.regtests == 'true' }}
+      spark: ${{ github.event_name != 'pull_request' || steps.filter.outputs.spark == 'true' }}
       python_client: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python_client == 'true' }}
       docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.docs == 'true' }}
       changelog: ${{ github.event_name != 'pull_request' || steps.filter.outputs.changelog == 'true' }}
@@ -92,6 +93,9 @@ jobs:
               - '!plugins/*/regtests/**'
               - '!client/python/**'
               - '!site/**'
+              # The Spark plugin has its own filter below: nothing else depends on it, so a
+              # Spark-only change does not need the runtime-service, admin or image jobs.
+              - '!plugins/spark/**'
               # Changelog fragments are validated by the changelog-fragments-check job
               - '!changelog.d/**'
               # Only root-level doc files (README.md, CONTRIBUTING.md, ...) are excluded
@@ -103,6 +107,8 @@ jobs:
             regtests:
               - 'regtests/**'
               - 'plugins/*/regtests/**'
+            spark:
+              - 'plugins/spark/**'
             python_client:
               - 'client/python/**'
             docs:
@@ -114,6 +120,11 @@ jobs:
               - 'build-logic/**'
               # build-logic imports this catalog, which has the dependencies of its tests
               - 'gradle/baselibs.versions.toml'
+              - 'gradle/license-check-plugin/**'
+              # license-check-plugin imports this catalog; its tests also use the Quarkus version
+              - 'gradle/libs.versions.toml'
+              # license-check-plugin tests use the license policy as a test resource
+              - 'gradle/license-policy.json'
             # 'some-with-excludes' makes exclusions final, so these generated-doc paths
             # can't be re-included within the 'backend'/'helm' filters above; they're
             # OR-ed into the job outputs instead (see `outputs:` above).
@@ -196,12 +207,22 @@ jobs:
         uses: $/.github/actions/ci-incr-build-cache-prepare
       - name: Run build logic tests
         env: *gradle_env_vars
-        run: ./gradlew :polaris-build-logic:test :polaris-build-logic:integrationTest
+        run: ./gradlew :polaris-build-logic:check :polaris-build-logic:integrationTest :polaris-license-check-plugin:check --continue
+      - name: Save partial Gradle build cache
+        uses: $/.github/actions/ci-incr-build-cache-save
+      - name: Archive test results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: upload-${{ github.job }}-artifacts
+          path: &test-archive-path |
+            **/build/test-results/**
+            **/build/reports/tests/**
 
   build-checks:
     name: Gradle Build Checks
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.spark == 'true'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -221,6 +242,7 @@ jobs:
         env: *gradle_env_vars
         run: |
           ./gradlew check sourceTarball distTar distZip publishToMavenLocal \
+            stageSparkSboms \
             -x :polaris-runtime-service:test \
             -x :polaris-admin:test \
             -x rat \
@@ -235,9 +257,7 @@ jobs:
         if: failure()
         with:
           name: upload-${{ github.job }}-artifacts
-          path: &test-archive-path |
-            **/build/test-results/**
-            **/build/reports/tests/**
+          path: *test-archive-path
       #
       # The following are not strictly "Gradle build checks", but run quite fast.
       #
@@ -246,7 +266,7 @@ jobs:
       - name: Verify Copilot instructions
         run: .github/scripts/check-copilot-instructions.sh
       - name: Set up Node 26
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
       - name: Renovate Configuration Validation
@@ -348,7 +368,7 @@ jobs:
   integration-tests:
     name: Other Integration Tests
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.spark == 'true'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -385,6 +405,7 @@ jobs:
     needs: changes
     if: |
       needs.changes.outputs.backend == 'true' ||
+      needs.changes.outputs.spark == 'true' ||
       needs.changes.outputs.helm == 'true' ||
       needs.changes.outputs.regtests == 'true' ||
       needs.changes.outputs.python_client == 'true'
@@ -498,6 +519,7 @@ jobs:
     permissions:
       contents: read
     strategy:
+      fail-fast: false
       matrix:
         include:
           - helm-version: 'v3.20.0'
@@ -524,7 +546,7 @@ jobs:
             x86_64|amd64) ARCH=amd64 ;;
             aarch64|arm64) ARCH=arm64 ;;
           esac
-          curl -sSLo ct.tar.gz "https://github.com/helm/chart-testing/releases/download/v${CT_VERSION}/chart-testing_${CT_VERSION}_linux_${ARCH}.tar.gz"
+          curl -fsSL --retry 3 --retry-all-errors -o ct.tar.gz "https://github.com/helm/chart-testing/releases/download/v${CT_VERSION}/chart-testing_${CT_VERSION}_linux_${ARCH}.tar.gz"
           sudo tar -xzf ct.tar.gz -C /usr/local/bin ct
           mkdir -p .ct
           tar -xzf ct.tar.gz --strip-components=1 -C .ct etc
@@ -548,7 +570,7 @@ jobs:
               exit 1
               ;;
           esac
-          curl -fsSL --retry 3 -o helm-docs.tar.gz "https://github.com/norwoodj/helm-docs/releases/download/v${HELM_DOCS_VERSION}/helm-docs_${HELM_DOCS_VERSION}_Linux_${ARCH}.tar.gz"
+          curl -fsSL --retry 3 --retry-all-errors -o helm-docs.tar.gz "https://github.com/norwoodj/helm-docs/releases/download/v${HELM_DOCS_VERSION}/helm-docs_${HELM_DOCS_VERSION}_Linux_${ARCH}.tar.gz"
           echo "${SHA256}  helm-docs.tar.gz" | sha256sum -c -
           sudo tar -xzf helm-docs.tar.gz -C /usr/local/bin helm-docs
           rm helm-docs.tar.gz
@@ -683,6 +705,32 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{secrets.AWS_SECRET_ACCESS_KEY}} # zizmor: ignore[secrets-outside-env]
           S3_TEST_BACKEND: ${{ matrix.s3-backend }}
         run: docker compose --profile ${{ matrix.s3-backend }} -f regtests/docker-compose.yml up --build --exit-code-from regtest
+
+  spark-regtest:
+    name: Spark Plugin Regression Tests
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    needs:
+      - changes
+      - docker-image-build
+    # The regtest runs against the Polaris server image built by docker-image-build.
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.spark == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        uses: $/.github/actions/free-disk-space
+      - name: Setup test environment
+        uses: $/.github/actions/setup-test-env
+      - name: Download image artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: polaris-image
+      - name: Load image
+        run: zstd -d -c polaris-image.tar.zst | docker load
       - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: *setup-java-vars
@@ -819,6 +867,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs:
       - build-checks
+      - build-logic-tests
       - runtime-service-tests
       - runtime-service-int-tests
       - admin-tool-tests
@@ -854,6 +903,7 @@ jobs:
       - helm-tests
       - python-client
       - regtest
+      - spark-regtest
       - markdown-link-check
       - site
       - test-site-guides

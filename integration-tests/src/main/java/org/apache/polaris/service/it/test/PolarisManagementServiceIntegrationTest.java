@@ -23,6 +23,7 @@ import static jakarta.ws.rs.core.Response.Status.FORBIDDEN;
 import static org.apache.polaris.service.it.env.PolarisClient.polarisClient;
 import static org.apache.polaris.service.it.test.PolarisApplicationIntegrationTest.PRINCIPAL_ROLE_ALL;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.JWTCreator;
@@ -40,9 +41,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.iceberg.rest.responses.ErrorResponse;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
@@ -89,6 +93,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * @implSpec @implSpec This test expects the server to be configured with the following features
@@ -351,6 +358,30 @@ public class PolarisManagementServiceIntegrationTest {
     }
   }
 
+  static Stream<Arguments> requestsWithNullWrappedField() {
+    return Stream.of(
+        arguments("POST", "v1/principals", "principal"),
+        arguments("POST", "v1/principal-roles", "principalRole"),
+        arguments("POST", "v1/catalogs/c/catalog-roles", "catalogRole"),
+        arguments("PUT", "v1/principals/p/principal-roles", "principalRole"),
+        arguments("PUT", "v1/principal-roles/pr/catalog-roles/c", "catalogRole"),
+        arguments("PUT", "v1/catalogs/c/catalog-roles/cr/grants", "grant"),
+        arguments("POST", "v1/catalogs/c/catalog-roles/cr/grants", "grant"));
+  }
+
+  @ParameterizedTest(name = "{0} {1}")
+  @MethodSource("requestsWithNullWrappedField")
+  public void testNullWrappedFieldIsRejectedByValidation(
+      String httpMethod, String path, String field) {
+    ObjectNode body = JsonMapper.builder().build().createObjectNode().putNull(field);
+    try (Response response = managementApi.request(path).method(httpMethod, Entity.json(body))) {
+      assertThat(response)
+          .returns(Response.Status.BAD_REQUEST.getStatusCode(), Response::getStatus);
+      assertThat(response.readEntity(ErrorResponse.class).message())
+          .contains(field + ": must not be null");
+    }
+  }
+
   @Test
   public void testCreateCatalogWithoutProperties() {
     AwsStorageConfigInfo awsConfigModel =
@@ -466,6 +497,68 @@ public class PolarisManagementServiceIntegrationTest {
           .isEqualTo(Map.of("default-base-location", "s3://bucket/path/to/data", "foo", "bar"));
       assertThat(updatedCatalog.getEntityVersion()).isGreaterThan(0);
     }
+  }
+
+  @ParameterizedTest
+  @MethodSource("updateCatalogPropertiesCases")
+  public void testUpdateCatalogProperties(
+      String description,
+      Map<String, Object> propertiesField,
+      Map<String, String> expectedProperties) {
+    String baseLocation = "s3://bucket/path/to/data";
+    String otherLocation = "s3://bucket/path/to/other";
+    String roleArn = "arn:aws:iam::123456789012:role/my-role";
+    String catalogName = client.newEntityName("testUpdateCatalogProperties");
+    managementApi.createCatalog(
+        PolarisCatalog.builder()
+            .setType(Catalog.TypeEnum.INTERNAL)
+            .setName(catalogName)
+            .setProperties(
+                CatalogProperties.builder(baseLocation).addProperty("foo", "bar").build())
+            .setStorageConfigInfo(
+                AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
+                    .setRoleArn(roleArn)
+                    .setAllowedLocations(List.of(baseLocation))
+                    .build())
+            .build());
+
+    // Build the request body by hand so the properties field is exactly as the case gives it:
+    // absent, null, or a map.
+    Map<String, Object> body = new HashMap<>(propertiesField);
+    body.put("currentEntityVersion", managementApi.getCatalog(catalogName).getEntityVersion());
+    body.put(
+        "storageConfigInfo",
+        AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
+            .setRoleArn(roleArn)
+            .setAllowedLocations(List.of(baseLocation, otherLocation))
+            .build());
+    try (Response response =
+        managementApi.request("v1/catalogs/" + catalogName).put(Entity.json(body))) {
+      assertThat(response).returns(Response.Status.OK.getStatusCode(), Response::getStatus);
+    }
+
+    Catalog updatedCatalog = managementApi.getCatalog(catalogName);
+    assertThat(updatedCatalog.getStorageConfigInfo().getAllowedLocations())
+        .containsExactlyInAnyOrder(baseLocation, otherLocation);
+    // default-base-location is always kept, so the cases list only the other properties.
+    Map<String, String> expected = new HashMap<>(expectedProperties);
+    expected.put("default-base-location", baseLocation);
+    assertThat(updatedCatalog.getProperties().toMap()).isEqualTo(expected);
+  }
+
+  private static Stream<Arguments> updateCatalogPropertiesCases() {
+    return Stream.of(
+        Arguments.of("omitted properties are kept", Map.of(), Map.of("foo", "bar")),
+        Arguments.of(
+            "null properties are kept",
+            Collections.singletonMap("properties", null),
+            Map.of("foo", "bar")),
+        Arguments.of(
+            "a non-empty map replaces the properties",
+            Map.of("properties", Map.of("baz", "qux")),
+            Map.of("baz", "qux")),
+        Arguments.of(
+            "an empty map clears the properties", Map.of("properties", Map.of()), Map.of()));
   }
 
   @Test
@@ -1084,7 +1177,7 @@ public class PolarisManagementServiceIntegrationTest {
     try (Response response =
         managementApi
             .request("v1/principals/{p}/rotate", Map.of("p", principal.getName()))
-            .post(Entity.json(""))) {
+            .post(Entity.json(Map.of()))) {
       assertThat(response).returns(FORBIDDEN.getStatusCode(), Response::getStatus);
     }
 
@@ -1126,6 +1219,42 @@ public class PolarisManagementServiceIntegrationTest {
 
     // TODO: Test the validity of the old secret for getting tokens, here and then after a second
     // rotation that makes the old secret fall off retention.
+  }
+
+  @Test
+  public void testTokenIssuedBeforeResetCannotRotateOwnCredentials() {
+    PrincipalWithCredentials creds =
+        managementApi.createPrincipal(client.newEntityName("reset_then_rotate"));
+    String principalName = creds.getPrincipal().getName();
+    String tokenBeforeReset = client.obtainToken(creds);
+
+    PrincipalWithCredentials resetCreds;
+    try (Response response =
+        managementApi
+            .request("v1/principals/{p}/reset", Map.of("p", principalName))
+            .post(Entity.json(Map.of()))) {
+      assertThat(response).returns(Response.Status.OK.getStatusCode(), Response::getStatus);
+      resetCreds = response.readEntity(PrincipalWithCredentials.class);
+    }
+
+    // A token issued before the reset must not be able to obtain new credentials.
+    try (Response response =
+        client
+            .managementApi(tokenBeforeReset)
+            .request("v1/principals/{p}/rotate", Map.of("p", principalName))
+            .post(Entity.json(Map.of()))) {
+      assertThat(response).returns(FORBIDDEN.getStatusCode(), Response::getStatus);
+    }
+
+    // A token issued with the new credentials can rotate them.
+    String tokenAfterReset = client.obtainToken(resetCreds);
+    try (Response response =
+        client
+            .managementApi(tokenAfterReset)
+            .request("v1/principals/{p}/rotate", Map.of("p", principalName))
+            .post(Entity.json(Map.of()))) {
+      assertThat(response).returns(Response.Status.OK.getStatusCode(), Response::getStatus);
+    }
   }
 
   @Test

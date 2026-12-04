@@ -60,6 +60,8 @@ dev = [
     "pre-commit==4.7.0",
     "openapi-generator-cli==7.28.0",
     "pip-licenses-cli==4.1.0",
+    "packaging>=24.2",
+    "cyclonedx-python-lib[json-validation]>=11.0,<12",
 ]
 
 [tool.hatch.build.targets.sdist]
@@ -95,7 +97,7 @@ default-groups = [
 
 [tool.pip-licenses]
 partial-match = true
-allow-only = "Apache;BSD License;BSD-2-Clause;BSD-3-Clause;ISC;MIT;Mozilla Public License;PSF-2.0;Python Software Foundation License;The Unlicense"
+allow-only = "Apache;BSD License;BSD-2-Clause;BSD-3-Clause;ISC;MIT;Mozilla Public License;MPL-2.0;PSF-2.0;Python Software Foundation License;The Unlicense"
 
 [[tool.uv.index]]
 name = "pypi"

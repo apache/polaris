@@ -19,6 +19,7 @@
 
 package org.apache.polaris.test.floci.az;
 
+import com.azure.core.http.policy.HttpPipelinePolicy;
 import com.azure.storage.common.StorageSharedKeyCredential;
 import com.azure.storage.file.datalake.DataLakeServiceClient;
 import java.util.Map;
@@ -41,6 +42,29 @@ public interface FlociAzureAccess {
   StorageSharedKeyCredential credential();
 
   DataLakeServiceClient serviceClient();
+
+  /**
+   * Host-style endpoint ({@code http://<account>.dfs.core.windows.net:<port>}), to be used together
+   * with {@link #emulatorRoutingPolicy()}.
+   */
+  String dfsEndpoint();
+
+  /**
+   * Azure SDK pipeline policy that sends requests for {@code *.core.windows.net} hosts to the
+   * emulator, retaining the original host name in the {@code Host} header.
+   *
+   * <p>The emulator serves ADLS Gen2 (DFS) operations, like listing paths, only for {@code
+   * *.dfs.core.windows.net} host names, Blob operations for {@code *.blob.core.windows.net} or
+   * path-style requests. Clients configured with {@link #dfsEndpoint()} and this policy use the DFS
+   * host for DFS operations and the Blob host for Blob operations.
+   */
+  HttpPipelinePolicy emulatorRoutingPolicy();
+
+  /**
+   * Service client supporting both ADLS Gen2 (DFS) and Blob operations, using {@link
+   * #dfsEndpoint()} and {@link #emulatorRoutingPolicy()}.
+   */
+  DataLakeServiceClient dfsServiceClient();
 
   void createStorageContainer();
 

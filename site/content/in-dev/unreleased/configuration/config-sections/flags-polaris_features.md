@@ -104,6 +104,16 @@ Allow usage of FileIO implementations that are considered insecure. Enabling thi
 
 ---
 
+##### `polaris.features."ALLOW_NAMESPACE_CUSTOM_LOCATION"`
+
+If set to true, allow namespaces with completely arbitrary locations. This should not affect credential vending.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+- **Catalog Config:** `polaris.config.namespace-custom-location.enabled`
+
+---
+
 ##### `polaris.features."ALLOW_NAMESPACE_LOCATION_OVERLAP"`
 
 If set to true, allow one namespace's location to reside within another namespace's location. This is only enforced within a parent catalog or namespace.
@@ -368,7 +378,7 @@ When enabled, allows RBAC operations to create synthetic entities for entities i
 
 ##### `polaris.features."ENFORCE_CATALOG_CONFIG_AUTHORIZATION"`
 
-When true, Iceberg REST GET /v1/config requires CATALOG_READ_CONFIG (or a catalog-level privilege that subsumes it); unauthorized callers get 403. Namespace- or table-scoped grants are not enough; grant CATALOG_READ_CONFIG on the catalog. When false (default), the endpoint is not authorization-gated so upgrades do not 403 bootstrap. On a 200 the response still includes catalog properties (defaults) as it does today. Enable after granting CATALOG_READ_CONFIG (or catalog-level content privileges) and after updating Ranger/OPA policies for GET_CATALOG_CONFIG. Ranger maps GET_CATALOG_CONFIG to catalog-config-read; catalog-properties-read implies catalog-config-read. Ranger operators must re-import polaris-ranger-servicedef.json (PUT the service definition) so the new access type exists in Ranger Admin; a Polaris upgrade does not update Ranger Admin. This flag is temporary. The default will not flip until client-facing catalog configuration is defined. A production-readiness warning is emitted while the flag remains false only when using the internal Polaris authorizer (`polaris.authorization.type=internal`).
+When true, Iceberg REST GET /v1/config requires CATALOG_READ_CONFIG (or a catalog-level privilege that subsumes it); unauthorized callers get 403. Namespace- or table-scoped grants are not enough; grant CATALOG_READ_CONFIG on the catalog. When false (default), the endpoint is not authorization-gated so upgrades do not 403 bootstrap. Enable after granting CATALOG_READ_CONFIG (or catalog-level content privileges) and after updating Ranger/OPA policies for GET_CATALOG_CONFIG. Ranger maps GET_CATALOG_CONFIG to catalog-config-read; catalog-properties-read implies catalog-config-read. Ranger operators must re-import polaris-ranger-servicedef.json (PUT the service definition) so the new access type exists in Ranger Admin; a Polaris upgrade does not update Ranger Admin. This flag is temporary. The default will not flip until client-facing catalog configuration is defined. A production-readiness warning is emitted while the flag remains false only when a realm uses the internal Polaris authorizer (`polaris.authorization.authorizer.type=internal`).
 
 - **Type:** `Boolean`
 - **Default:** `false`
@@ -378,6 +388,15 @@ When true, Iceberg REST GET /v1/config requires CATALOG_READ_CONFIG (or a catalo
 ##### `polaris.features."ENFORCE_PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_CHECKING"`
 
 If set to true, require that principals must rotate their credentials before being used for anything else.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+
+---
+
+##### `polaris.features."ENTITY_CACHE_SOFT_VALUES"`
+
+Whether or not to use soft values in the entity cache
 
 - **Type:** `Boolean`
 - **Default:** `false`
@@ -596,6 +615,15 @@ Test/dev-only. If true, bypass credential subscoping entirely: FileIO falls back
 
 ---
 
+##### `polaris.features."STORAGE_CONFIGURATION_MAX_LOCATIONS"`
+
+How many locations can be associated with a storage configuration, or -1 for unlimited locations
+
+- **Type:** `Integer`
+- **Default:** `-1`
+
+---
+
 ##### `polaris.features."STORAGE_CREDENTIAL_CACHE_DURATION_SECONDS"`
 
 How long to store storage credentials in the local cache. This should be less than STORAGE_CREDENTIAL_DURATION_SECONDS
@@ -607,7 +635,7 @@ How long to store storage credentials in the local cache. This should be less th
 
 ##### `polaris.features."STORAGE_CREDENTIAL_DURATION_SECONDS"`
 
-The duration of time that vended storage credentials are valid for. Support for longer (or shorter) durations is dependent on the storage provider. GCS currently does not respect this value.
+Requested lifetime of vended storage credentials in seconds. Supported durations depend on the storage provider. For GCS, this sets the source token lifetime requested when impersonating a service account, up to one hour. Google determines the expiration of the downscoped token returned to clients.
 
 - **Type:** `Integer`
 - **Default:** `3600`
@@ -657,5 +685,32 @@ Metadata batch size for tasks that clean up dropped tables' files.
 
 - **Type:** `Integer`
 - **Default:** `10`
+
+---
+
+##### `polaris.features."TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT"`
+
+If true, BasePolarisTableOperations should mark the metadata that is passed into `commit` as current, and reuse it to skip a trip to object storage to re-construct the committed metadata again.
+
+- **Type:** `Boolean`
+- **Default:** `true`
+
+---
+
+##### `polaris.features."VALIDATE_VIEW_LOCATION_OVERLAP"`
+
+If true, validate that view locations don't overlap when views are created
+
+- **Type:** `Boolean`
+- **Default:** `true`
+
+---
+
+##### `polaris.features."VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT"`
+
+If true, BasePolarisViewOperations should mark the metadata that is passed into `commit` as current, and reuse it to skip a trip to object storage to re-construct the committed metadata again.
+
+- **Type:** `Boolean`
+- **Default:** `true`
 
 ---

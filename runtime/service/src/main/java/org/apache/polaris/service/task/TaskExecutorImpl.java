@@ -166,15 +166,24 @@ public class TaskExecutorImpl implements TaskExecutor {
     // Note: PolarisCallContext has request-scoped beans as well, and must be cloned.
     // FIXME replace with context propagation?
     CallContext clone = callContext.copy();
+    PolarisPrincipal principalClone =
+        ImmutablePolarisPrincipal.builder().from(polarisPrincipal).build();
 
     // Capture the metadata now in order to capture the principal and request ID, if any.
     PolarisEventMetadata eventMetadata = eventMetadataFactory.create();
-    tryHandleTask(taskEntityId, clone, eventMetadata, null, 1);
+    tryHandleTask(taskEntityId, clone, principalClone, eventMetadata, null, 1)
+        .exceptionally(t -> {
+          LOGGER.error("Task entity id {} was not handled", taskEntityId, t);
+          return null;
+        });
   }
 
+  // A retry re-enters this method on a thread whose CDI context is cleared, so it must use only
+  // what it is passed, never polarisPrincipal or another request-scoped field.
   private @NonNull CompletableFuture<Void> tryHandleTask(
       long taskEntityId,
       CallContext callContext,
+      PolarisPrincipal principal,
       PolarisEventMetadata eventMetadata,
       Throwable previousError,
       int attempt) {
@@ -183,13 +192,10 @@ public class TaskExecutorImpl implements TaskExecutor {
     }
     String realmId = callContext.getRealmContext().getRealmIdentifier();
 
-    PolarisPrincipal principalClone =
-        ImmutablePolarisPrincipal.builder().from(polarisPrincipal).build();
-
     return CompletableFuture.runAsync(
             () -> {
               handleTaskWithTracing(
-                  realmId, taskEntityId, callContext, principalClone, eventMetadata, attempt);
+                  realmId, taskEntityId, callContext, principal, eventMetadata, attempt);
               errorHandler.ifPresent(h -> h.accept(taskEntityId, false, null));
             },
             executor)
@@ -208,7 +214,8 @@ public class TaskExecutorImpl implements TaskExecutor {
                 return CompletableFuture.<Void>failedFuture(t);
               }
               LOGGER.warn("Failed to handle task entity id {}", taskEntityId, t);
-              return tryHandleTask(taskEntityId, callContext, eventMetadata, t, attempt + 1);
+              return tryHandleTask(
+                  taskEntityId, callContext, principal, eventMetadata, t, attempt + 1);
             },
             CompletableFuture.delayedExecutor(
                 TASK_RETRY_DELAY * (long) attempt, TimeUnit.MILLISECONDS, executor));

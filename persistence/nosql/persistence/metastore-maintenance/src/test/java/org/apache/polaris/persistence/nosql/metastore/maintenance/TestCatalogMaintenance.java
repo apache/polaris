@@ -642,6 +642,71 @@ public class TestCatalogMaintenance {
     assertThat(cleanedGrants.getEntities()).hasSize(1);
   }
 
+  @Test
+  public void entityLookupCacheSeesEntitiesCreatedBeforeLaterBatches() {
+    var testSetup = bootstrapRealm();
+    var manager = testSetup.manager();
+    var callCtx = testSetup.callCtx();
+    var persistence = testSetup.persistence();
+
+    var catalog = createCatalog(manager, callCtx, persistence);
+    mandatoryCatalogObjsForTestImpl(persistence, catalog.getId());
+    var namespace = createNamespace(manager, callCtx, catalog, persistence, "lookup-ns");
+    var role1 = createCatalogRole(manager, callCtx, catalog, persistence, "lookup-role-1");
+    var table1 = createTable(manager, callCtx, catalog, namespace, persistence, "lookup-table-1");
+
+    var entityLookup = new CatalogRetainedIdentifier.EntityLookupCache(persistence);
+
+    // Batch 1: the stable-ID indexes are fetched and cached.
+    entityLookup.nextBatch();
+    assertThat(entityExists(entityLookup, role1)).isTrue();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table1.getId())).isTrue();
+
+    // Created after the containers' indexes were cached in this batch. Grants or policy mappings
+    // for these entities cannot be part of this batch, so the misses are final.
+    var role2 = createCatalogRole(manager, callCtx, catalog, persistence, "lookup-role-2");
+    var table2 = createTable(manager, callCtx, catalog, namespace, persistence, "lookup-table-2");
+    assertThat(entityExists(entityLookup, role2)).isFalse();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table2.getId())).isFalse();
+
+    // Batch 2: a later grants or policy-mappings head can reference these entities, so a miss
+    // against an index cached in an earlier batch must re-fetch the index.
+    entityLookup.nextBatch();
+    assertThat(entityExists(entityLookup, role2)).isTrue();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table2.getId())).isTrue();
+
+    // The indexes were already re-fetched in this batch: no further re-fetch.
+    var role3 = createCatalogRole(manager, callCtx, catalog, persistence, "lookup-role-3");
+    var table3 = createTable(manager, callCtx, catalog, namespace, persistence, "lookup-table-3");
+    assertThat(entityExists(entityLookup, role3)).isFalse();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table3.getId())).isFalse();
+
+    entityLookup.nextBatch();
+    assertThat(entityExists(entityLookup, role3)).isTrue();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table3.getId())).isTrue();
+
+    // Misses against unchanged containers reuse the cached indexes for the current batch.
+    entityLookup.nextBatch();
+    var missingId = persistence.generateId();
+    assertThat(entityLookup.entityExists(catalog.getId(), missingId, CATALOG_ROLE.getCode()))
+        .isFalse();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), missingId)).isFalse();
+    var role4 = createCatalogRole(manager, callCtx, catalog, persistence, "lookup-role-4");
+    var table4 = createTable(manager, callCtx, catalog, namespace, persistence, "lookup-table-4");
+    assertThat(entityExists(entityLookup, role4)).isFalse();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table4.getId())).isFalse();
+
+    // Changed containers are re-fetched again in a later batch.
+    entityLookup.nextBatch();
+    assertThat(entityExists(entityLookup, role4)).isTrue();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table4.getId())).isTrue();
+  }
+
+  private static boolean entityExists(
+      CatalogRetainedIdentifier.EntityLookupCache entityLookup, PolarisBaseEntity entity) {
+    return entityLookup.entityExists(entity.getCatalogId(), entity.getId(), entity.getTypeCode());
+  }
+
   private TestSetup bootstrapRealm() {
     metaStoreManagerFactory.bootstrapRealms(List.of(realmId), RootCredentialsSet.fromEnvironment());
 

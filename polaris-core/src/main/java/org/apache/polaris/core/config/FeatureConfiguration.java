@@ -67,10 +67,9 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
   /**
    * When false (default), Iceberg REST {@code GET /v1/config} is not authorization-gated. When
    * true, {@code CATALOG_READ_CONFIG} (or a catalog-level privilege that subsumes it) is required
-   * for the whole endpoint (403 if missing). Namespace- or table-scoped grants are not enough. A
-   * 200 still includes catalog properties ({@code defaults}) as it does today. Grant privileges
-   * (and update Ranger/OPA policies) before enabling. The default will not flip until client-facing
-   * catalog configuration is defined.
+   * for the whole endpoint (403 if missing). Namespace- or table-scoped grants are not enough.
+   * Grant privileges (and update Ranger/OPA policies) before enabling. The default will not flip
+   * until client-facing catalog configuration is defined.
    */
   public static final FeatureConfiguration<Boolean> ENFORCE_CATALOG_CONFIG_AUTHORIZATION =
       PolarisConfiguration.<Boolean>builder()
@@ -80,8 +79,7 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "catalog-level privilege that subsumes it); unauthorized callers get 403. "
                   + "Namespace- or table-scoped grants are not enough; grant CATALOG_READ_CONFIG "
                   + "on the catalog. When false (default), the endpoint is not authorization-gated "
-                  + "so upgrades do not 403 bootstrap. On a 200 the response still includes catalog "
-                  + "properties (defaults) as it does today. Enable after granting CATALOG_READ_CONFIG "
+                  + "so upgrades do not 403 bootstrap. Enable after granting CATALOG_READ_CONFIG "
                   + "(or catalog-level content privileges) and after updating Ranger/OPA policies "
                   + "for GET_CATALOG_CONFIG. Ranger maps GET_CATALOG_CONFIG to catalog-config-read; "
                   + "catalog-properties-read implies catalog-config-read. Ranger operators must "
@@ -89,8 +87,8 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "new access type exists in Ranger Admin; a Polaris upgrade does not update "
                   + "Ranger Admin. This flag is temporary. The default will not flip until "
                   + "client-facing catalog configuration is defined. A production-readiness warning "
-                  + "is emitted while the flag remains false only when using the internal Polaris "
-                  + "authorizer (`polaris.authorization.type=internal`).")
+                  + "is emitted while the flag remains false only when a realm uses the internal "
+                  + "Polaris authorizer (`polaris.authorization.authorizer.type=internal`).")
           .defaultValue(false)
           .buildFeatureConfiguration();
 
@@ -502,9 +500,10 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
       PolarisConfiguration.<Integer>builder()
           .key("STORAGE_CREDENTIAL_DURATION_SECONDS")
           .description(
-              "The duration of time that vended storage credentials are valid for. Support for"
-                  + " longer (or shorter) durations is dependent on the storage provider. GCS"
-                  + " currently does not respect this value.")
+              "Requested lifetime of vended storage credentials in seconds. Supported durations"
+                  + " depend on the storage provider. For GCS, this sets the source token lifetime"
+                  + " requested when impersonating a service account, up to one hour. Google determines"
+                  + " the expiration of the downscoped token returned to clients.")
           .defaultValue(60 * 60) // 1 hour
           .buildFeatureConfiguration();
 
@@ -932,6 +931,61 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "the child or one of its parents. Callers holding *_LIST on the parent are "
                   + "unaffected and still see every child. When false (default), callers without "
                   + "*_LIST on the parent receive a 403.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> VALIDATE_VIEW_LOCATION_OVERLAP =
+      PolarisConfiguration.<Boolean>builder()
+          .key("VALIDATE_VIEW_LOCATION_OVERLAP")
+          .description("If true, validate that view locations don't overlap when views are created")
+          .defaultValue(true)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Integer> STORAGE_CONFIGURATION_MAX_LOCATIONS =
+      PolarisConfiguration.<Integer>builder()
+          .key("STORAGE_CONFIGURATION_MAX_LOCATIONS")
+          .description(
+              "How many locations can be associated with a storage configuration, or -1 for"
+                  + " unlimited locations")
+          .defaultValue(-1)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> ENTITY_CACHE_SOFT_VALUES =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ENTITY_CACHE_SOFT_VALUES")
+          .description("Whether or not to use soft values in the entity cache")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean>
+      TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT =
+          PolarisConfiguration.<Boolean>builder()
+              .key("TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT")
+              .description(
+                  "If true, BasePolarisTableOperations should mark the metadata that is passed into"
+                      + " `commit` as current, and reuse it to skip a trip to object storage to re-construct"
+                      + " the committed metadata again.")
+              .defaultValue(true)
+              .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean>
+      VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT =
+          PolarisConfiguration.<Boolean>builder()
+              .key("VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT")
+              .description(
+                  "If true, BasePolarisViewOperations should mark the metadata that is passed into"
+                      + " `commit` as current, and reuse it to skip a trip to object storage to re-construct"
+                      + " the committed metadata again.")
+              .defaultValue(true)
+              .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> ALLOW_NAMESPACE_CUSTOM_LOCATION =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ALLOW_NAMESPACE_CUSTOM_LOCATION")
+          .catalogConfig("polaris.config.namespace-custom-location.enabled")
+          .description(
+              "If set to true, allow namespaces with completely arbitrary locations. This should not affect"
+                  + " credential vending.")
           .defaultValue(false)
           .buildFeatureConfiguration();
 }

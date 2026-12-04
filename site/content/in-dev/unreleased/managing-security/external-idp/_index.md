@@ -81,6 +81,26 @@ The property `polaris.authentication.token-broker.max-token-generation` specifie
 - Format: ISO-8601 duration (e.g., `PT1H` for 1 hour, `PT30M` for 30 minutes). 
 - Default: `PT1H`. 
 
+{{< alert note >}}
+Tokens issued by the internal `TokenBroker` are stateless bearer tokens: Polaris does not keep a
+record of the tokens it issues. It does, however, load the principal and its role grants on every
+request, so changes to the principal and its grants apply to tokens that were already issued. A
+token's lifetime is set at issuance from `max-token-generation`, so changing this property only
+affects new tokens.
+
+Resetting a principal's credentials replaces its previous client secrets: they can no longer be used
+to request tokens, and tokens issued with them can no longer be exchanged for new tokens. A routine
+rotation keeps the previous primary secret valid until the next rotation or reset, except for a
+principal created with `credentialRotationRequired`, whose first rotation invalidates the initial
+secret immediately. If a client secret may have been exposed, reset the credentials rather than
+rotating them.
+
+After either operation, tokens that were already issued can still authenticate to Polaris until they
+expire. To remove access granted by a role, revoke that role from the principal. To block
+authentication with existing tokens, delete the principal. Storage credentials that were already
+vended follow the storage provider's own expiration and revocation rules.
+{{< /alert >}}
+
 ### Token Service 
 
 The Token Service and `TokenServiceConfiguration` (Quarkus) is responsible for issuing and validating tokens (e.g., bearer tokens) for authenticated principals when internal authentication is used. It works in coordination with the `Authenticator` and `TokenBroker`. The default implementation is `default`, and this must be configured when using internal authentication.  
@@ -139,6 +159,22 @@ quarkus.oidc.oidc-tenant1.application-type=service
 ```
 
 When using multiple OIDC tenants, it's your responsibility to configure tenant resolution appropriately. See the [Quarkus OpenID Connect Multitenancy Guide](https://quarkus.io/guides/security-openid-connect-multitenancy#tenant-resolution).  
+
+### OAuth 2.0 Protected Resource Metadata (RFC 9728)
+
+Independently of tenant configuration, once a tenant is enabled you can optionally advertise its authorization server via the OAuth 2.0 Protected Resource Metadata endpoint (`/.well-known/oauth-protected-resource`, [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)):
+
+```properties
+quarkus.oidc.resource-metadata.enabled=true
+quarkus.oidc.resource-metadata.resource=https://catalog.example.com/api
+quarkus.oidc.resource-metadata.authorization-server=https://auth.example.com/realms/polaris
+```
+
+This is server-side metadata only: Polaris publishes the document, but a client has to already support RFC 9728 discovery to use it. The Iceberg REST client does not do this today, and most clients currently don't either -- enabling this setting does not by itself change how existing Iceberg/Spark clients authenticate against Polaris. It benefits clients and tooling that are (or become) RFC 9728-aware.
+
+`quarkus.oidc.resource-metadata.resource` accepts a single value per OIDC tenant, so it's advertised as `/api`, the shared parent of Polaris's two distinct resources, `/api/catalog` (covering the Iceberg REST, Policy, and Generic Tables APIs) and `/api/management`. This covers both under one identifier rather than picking one and leaving the other unadvertised.
+
+This applies to the default single-tenant configuration. When using named OIDC tenants, resource metadata is configured per-tenant under `quarkus.oidc.<tenant-name>.resource-metadata.*`.
 
 ### Principal Mapping 
 
@@ -242,7 +278,7 @@ requirements, both enforced at startup (the service refuses to boot otherwise):
    Configure a different authorizer (for example, OPA):
 
    ```properties
-   polaris.authorization.type=opa
+   polaris.authorization.authorizer.type=opa
    ```
 
 ### Example JWT Mappings 
