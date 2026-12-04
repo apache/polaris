@@ -687,12 +687,15 @@ class TableCleanupTaskHandlerTest {
         new TableCleanupTaskHandler(
             taskExecutor, clock, metaStoreManagerFactory, taskFileIOSupplier);
     TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
-    long snapshotId = 100L;
-    ManifestFile manifestFile =
-        TaskTestUtils.manifestFile(fileIO, "manifest1.avro", snapshotId, "dataFile1.parquet");
-    TestSnapshot snapshot =
-        TaskTestUtils.newSnapshot(fileIO, "manifestList.avro", 1, snapshotId, 99L, manifestFile);
-    TaskTestUtils.writeTableMetadata(fileIO, metadataFile, snapshot);
+    ManifestFile manifestFile1 =
+        TaskTestUtils.manifestFile(fileIO, "manifest1.avro", 100L, "dataFile1.parquet");
+    TestSnapshot snapshot1 =
+        TaskTestUtils.newSnapshot(fileIO, "manifestList1.avro", 1, 100L, 99L, manifestFile1);
+    ManifestFile manifestFile2 =
+        TaskTestUtils.manifestFile(fileIO, "manifest2.avro", 101L, "dataFile2.parquet");
+    TestSnapshot snapshot2 =
+        TaskTestUtils.newSnapshot(fileIO, "manifestList2.avro", 2, 101L, 100L, manifestFile2);
+    TaskTestUtils.writeTableMetadata(fileIO, metadataFile, snapshot1, snapshot2);
 
     TaskEntity task =
         addTaskLocation(
@@ -708,30 +711,44 @@ class TableCleanupTaskHandlerTest {
                         .build())
                 .build());
 
-    // The first attempt queues the cleanup of the manifest, then fails to delete the metadata file.
+    // The first attempt queues the cleanup of both manifests, then fails to delete the metadata
+    // file.
     assertThatThrownBy(() -> handler.handleTask(task, callContext))
         .hasMessage("Failed to delete " + metadataFile);
+    assertThat(takeQueuedManifestCleanups(taskExecutor))
+        .containsExactlyInAnyOrder(
+            ManifestFileCleanupTaskHandler.ManifestCleanupTask.buildFrom(
+                tableIdentifier, manifestFile1),
+            ManifestFileCleanupTaskHandler.ManifestCleanupTask.buildFrom(
+                tableIdentifier, manifestFile2));
+
+    // A batch cleanup task queued by the first attempt deletes the first snapshot's manifest list.
+    fileIO.deleteFile(snapshot1.manifestListLocation());
+
+    // The retry skips only that snapshot, then deletes the metadata file.
+    assertThatCode(() -> handler.handleTask(task, callContext)).doesNotThrowAnyException();
+    assertThat(takeQueuedManifestCleanups(taskExecutor))
+        .containsExactly(
+            ManifestFileCleanupTaskHandler.ManifestCleanupTask.buildFrom(
+                tableIdentifier, manifestFile2));
+    assertThat(fileIO.fileExists(metadataFile)).isFalse();
+  }
+
+  /** Returns the manifest cleanup tasks queued on {@code taskExecutor} since the last call. */
+  private List<ManifestFileCleanupTaskHandler.ManifestCleanupTask> takeQueuedManifestCleanups(
+      TaskExecutor taskExecutor) {
     ArgumentCaptor<Long> queuedTaskIds = ArgumentCaptor.forClass(Long.class);
     Mockito.verify(taskExecutor, Mockito.atLeastOnce())
         .addTaskHandlerContext(queuedTaskIds.capture(), Mockito.any());
-    assertThat(queuedTaskIds.getAllValues())
+    Mockito.clearInvocations(taskExecutor);
+    return queuedTaskIds.getAllValues().stream()
         .map(id ->
             TaskEntity.of(
                 metaStoreManager
                     .loadEntity(callContext.getPolarisCallContext(), 0L, id, PolarisEntityType.TASK)
                     .getEntity()))
-        .filteredOn(queued -> queued.getTaskType() == AsyncTaskType.MANIFEST_FILE_CLEANUP)
-        .extracting(
-            queued -> queued.readData(ManifestFileCleanupTaskHandler.ManifestCleanupTask.class))
-        .containsExactly(
-            ManifestFileCleanupTaskHandler.ManifestCleanupTask.buildFrom(
-                tableIdentifier, manifestFile));
-
-    // The batch cleanup task queued by the first attempt deletes the manifest list.
-    fileIO.deleteFile(snapshot.manifestListLocation());
-
-    // The retry can still finish and delete the metadata file.
-    assertThatCode(() -> handler.handleTask(task, callContext)).doesNotThrowAnyException();
-    assertThat(fileIO.fileExists(metadataFile)).isFalse();
+        .filter(queued -> queued.getTaskType() == AsyncTaskType.MANIFEST_FILE_CLEANUP)
+        .map(queued -> queued.readData(ManifestFileCleanupTaskHandler.ManifestCleanupTask.class))
+        .toList();
   }
 }

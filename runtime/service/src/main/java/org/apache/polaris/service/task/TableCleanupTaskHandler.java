@@ -235,9 +235,12 @@ public class TableCleanupTaskHandler implements TaskHandler {
   }
 
   /**
-   * Returns the manifests of {@code snapshot}, or none if its manifest list no longer exists. A
-   * retry of this task can find the manifest list already deleted by a batch cleanup task that an
-   * earlier attempt queued; that attempt also queued the cleanup of the manifests it lists.
+   * Returns the manifests of {@code snapshot}, or none if its manifest list does not exist, for any
+   * reason. Usually a retry of this task finds the manifest list already deleted by a batch cleanup
+   * task that an earlier attempt queued, and that attempt also queued the cleanup of the manifests
+   * it lists. If the manifest list was already missing on the first attempt (for example, deleted
+   * outside Polaris), the manifests and data files it lists are left behind, and the warning logged
+   * here is the only trace of that.
    */
   private static List<ManifestFile> readManifests(
       Snapshot snapshot, FileIO fileIO, IcebergTableLikeEntity tableEntity) {
@@ -248,6 +251,7 @@ public class TableCleanupTaskHandler implements TaskHandler {
           .atWarn()
           .addKeyValue(StructuredLogKeys.TABLE_IDENTIFIER, tableEntity.getTableIdentifier())
           .addKeyValue(StructuredLogKeys.METADATA_LOCATION, tableEntity.getMetadataLocation())
+          .setCause(e)
           .log(
               "Manifest list {} of snapshot {} does not exist; skipping its manifests",
               snapshot.manifestListLocation(),
