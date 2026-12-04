@@ -73,7 +73,7 @@ The following rules apply:
 - When the feature flag is disabled, `storageName` is ignored for credential selection.
 - If `gcsServiceAccount` is also set, the named credentials are used to impersonate that service account.
 - A `storageName` is refused while `GCS_PRINCIPAL_ATTRIBUTION_ENABLED` is true. Attribution may use a federated identity instead of these credentials, so the name would apply to some requests only.
-- A name's credentials are loaded the first time the name is used, and then kept until Polaris restarts. A name with both a file and content fails. A bad file or content fails only the storages that use its name, and is loaded again on the next use.
+- A name's credentials are loaded the first time the name is used, and then kept until Polaris restarts. A name with both a file and content fails. A bad file or content fails only the storages that use its name. A file that cannot be loaded is tried again on the next use.
 
 In Kubernetes, mount a credentials file from a secret with the Helm chart's `extraVolumes` and `extraVolumeMounts`, or project the content of a secret into the container with `extraEnv`:
 
@@ -86,6 +86,6 @@ extraEnv:
         key: credentials.json
 ```
 
-Kubernetes accepts the property name as the variable name. In a shell, use the uppercase form described in [Configuring Polaris]({{% ref "../configuring-polaris.md" %}}).
+Kubernetes accepts the property name as the variable name. The uppercase form described in [Configuring Polaris]({{% ref "../configuring-polaris.md" %}}) cannot define a name that contains a dash, such as `team-a`: use the property name, or set the property in a configuration file. In a properties file, the content must be on a single line.
 
 Named credentials apply to the whole deployment, not to one realm. An administrator who can set `storageName` on a catalog in any realm where `RESOLVE_CREDENTIALS_BY_STORAGE_NAME` is enabled can select any configured name, and can set the catalog's allowed locations and `gcsServiceAccount`. Only configure names whose access is appropriate for everyone who can administer catalogs on this server.
