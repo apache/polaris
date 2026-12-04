@@ -177,8 +177,8 @@ class AzureNamedCredentialsProviderTest {
   void azureIntegrationReceivesConfiguredSharedKey(boolean configured) {
     Map<String, String> properties = new HashMap<>(teamA());
     if (configured) {
-      properties.put("polaris.storage.azure.account-name", "account");
-      properties.put("polaris.storage.azure.account-key", "test-key");
+      properties.put("polaris.storage.azure.team-a.account-name", "account");
+      properties.put("polaris.storage.azure.team-a.account-key", "test-key");
     }
     PolarisStorageIntegrationProviderImpl provider = provider(resolveByName(), properties);
 

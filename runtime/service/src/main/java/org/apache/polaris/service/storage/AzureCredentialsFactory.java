@@ -121,21 +121,40 @@ class AzureCredentialsFactory {
   }
 
   /**
-   * Returns the storage account key credential, if {@code polaris.storage.azure.account-name} and
-   * {@code account-key} are set.
+   * Returns the storage account key credential of the storage configuration, if an account name and
+   * key are set. The same properties are used as for {@link #credential}: with {@code
+   * RESOLVE_CREDENTIALS_BY_STORAGE_NAME}, a storage name selects its named properties and never
+   * falls back to the unnamed ones.
    */
-  Optional<StorageSharedKeyCredential> sharedKeyCredential() {
-    if (azure.accountName().isPresent() != azure.accountKey().isPresent()) {
+  Optional<StorageSharedKeyCredential> sharedKeyCredential(
+      AzureStorageConfigurationInfo storageConfig) {
+    String storageName = storageConfig.getStorageName();
+    if (storageName != null
+        && realmConfig.getConfig(FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME)) {
+      AzureNamedStorageConfig named = azure.storages().get(storageName);
+      if (named == null) {
+        throw new IllegalArgumentException(
+            "Storage name '" + storageName + "' is not configured on the server");
+      }
+      return sharedKey(
+          named.accountName(), named.accountKey(), PREFIX + "<storage>.", "storage name");
+    }
+    return sharedKey(azure.accountName(), azure.accountKey(), PREFIX, "the server");
+  }
+
+  private static Optional<StorageSharedKeyCredential> sharedKey(
+      Optional<String> accountName, Optional<String> accountKey, String prefix, String where) {
+    if (accountName.isPresent() != accountKey.isPresent()) {
       throw new IllegalStateException(
-          "Incomplete Azure shared key credentials on the server, "
-              + PREFIX
+          "Incomplete Azure shared key credentials for "
+              + where
+              + ", "
+              + prefix
               + "account-name and "
-              + PREFIX
+              + prefix
               + "account-key must be set together");
     }
-    return azure
-        .accountName()
-        .map(name -> new StorageSharedKeyCredential(name, azure.accountKey().orElseThrow()));
+    return accountName.map(name -> new StorageSharedKeyCredential(name, accountKey.orElseThrow()));
   }
 
   /** A client secret credential only obtains tokens for its own tenant. */

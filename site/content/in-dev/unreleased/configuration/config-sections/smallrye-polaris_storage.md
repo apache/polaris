@@ -44,6 +44,8 @@ Applies to the STS client pool and to Iceberg S3 clients created for table opera
 | `polaris.storage.azure.`_`<storage>`_`.tenant-id` |  | `string` | The Microsoft Entra tenant of the service principal when using named storages. It must match the `tenantId` of every storage configuration that uses this name. |
 | `polaris.storage.azure.`_`<storage>`_`.client-id` |  | `string` | The application (client) ID of the service principal when using named storages.  |
 | `polaris.storage.azure.`_`<storage>`_`.client-secret` |  | `string` | The client secret of the service principal when using named storages.  |
+| `polaris.storage.azure.`_`<storage>`_`.account-name` |  | `string` | The storage account name for shared key authentication when using named storages. It must be set together with (`#accountKey()`). For locations in this storage account, SAS tokens are signed with the account key instead of a user delegation key. |
+| `polaris.storage.azure.`_`<storage>`_`.account-key` |  | `string` | The storage account key for shared key authentication when using named storages. It must be set together with (`#accountName()`). |
 | `polaris.storage.clients-cache-max-size` |  | `int` | Maximum number of entries to keep in the STS clients cache.  |
 | `polaris.storage.max-http-connections` |  | `int` | Override the default maximum number of pooled connections.  |
 | `polaris.storage.read-timeout` |  | `duration` | Override the default connection read timeout.  |
