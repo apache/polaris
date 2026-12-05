@@ -39,6 +39,7 @@ jobs:
       spark: ${{ github.event_name != 'pull_request' || steps.filter.outputs.spark == 'true' }}
       python_client: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python_client == 'true' }}
       docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.docs == 'true' }}
+      guides: ${{ github.event_name != 'pull_request' || steps.filter.outputs.guides == 'true' }}
       changelog: ${{ github.event_name != 'pull_request' || steps.filter.outputs.changelog == 'true' }}
       build_logic: ${{ github.event_name != 'pull_request' || steps.filter.outputs.build_logic == 'true' }}
     steps:
@@ -114,6 +115,13 @@ jobs:
             docs:
               - '**/*.md'
               - 'site/**'
+            # The guide tests take ~15 minutes and only verify the guides themselves, so PRs run them
+            # only for changes to the guides or the guide test tooling. Pushes (main, release/*)
+            # always run them, which catches backend changes that break a guide.
+            guides:
+              - 'site/content/guides/**'
+              - 'site/it/**'
+              - '.github/workflows/ci.yml'
             changelog:
               - 'changelog.d/**'
             build_logic:
@@ -811,7 +819,7 @@ jobs:
 
   test-site-guides:
     needs: changes
-    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.docs == 'true'
+    if: needs.changes.outputs.guides == 'true'
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
