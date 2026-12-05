@@ -2919,16 +2919,11 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     }
   }
 
-  @SuppressWarnings({"deprecation", "removal"})
   private boolean allowExternalMetadataFileLocation() {
-    // ALLOW_EXTERNAL_TABLE_LOCATION is deprecated, but remains honored as a compatibility alias for
-    // existing catalogs during the migration to ALLOW_EXTERNAL_METADATA_FILE_LOCATION.
     CatalogEntity resolvedCatalogEntity =
         Optional.ofNullable(resolvedEntityView.getResolvedCatalogEntity()).orElse(catalogEntity);
     return realmConfig.getConfig(
-            FeatureConfiguration.ALLOW_EXTERNAL_METADATA_FILE_LOCATION, resolvedCatalogEntity)
-        || realmConfig.getConfig(
-            FeatureConfiguration.ALLOW_EXTERNAL_TABLE_LOCATION, resolvedCatalogEntity);
+        FeatureConfiguration.ALLOW_EXTERNAL_METADATA_FILE_LOCATION, resolvedCatalogEntity);
   }
 
   /**
