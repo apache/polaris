@@ -25,7 +25,9 @@ import jakarta.inject.Inject;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.iceberg.CatalogUtil;
+import org.apache.iceberg.aws.AwsClientProperties;
 import org.apache.iceberg.aws.HttpClientProperties;
+import org.apache.iceberg.aws.s3.S3FileIOProperties;
 import org.apache.iceberg.io.FileIO;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.service.storage.aws.S3AccessConfig;
@@ -36,9 +38,11 @@ import org.jspecify.annotations.NonNull;
  * Polaris server.
  *
  * <p>Merge order: contextual properties, then {@link StorageAccessConfig} credentials /
- * extraProperties / internalProperties (AccessConfig wins), then {@code polaris.storage.*} HTTP
- * client settings from {@link S3AccessConfig}. Call sites must pass catalog-trusted context (for
- * example {@code table-default.*}), not table {@code metadata.properties()}.
+ * extraProperties / internalProperties (AccessConfig wins, except that an internal {@code
+ * client.credentials-provider} does not replace a provider or static keys from the contextual
+ * properties), then {@code polaris.storage.*} HTTP client settings from {@link S3AccessConfig}.
+ * Call sites must pass catalog-trusted context (for example {@code table-default.*}), not table
+ * {@code metadata.properties()}.
  *
  * <p>Production CDI paths inject the live {@link S3AccessConfig}; tests/fixtures can pass {@link
  * S3AccessConfig#empty()}.
@@ -66,7 +70,18 @@ public class DefaultFileIOFactory implements FileIOFactory {
     Map<String, String> properties = new HashMap<>(tableProperties);
     properties.putAll(storageAccessConfig.credentials());
     properties.putAll(storageAccessConfig.extraProperties());
-    properties.putAll(storageAccessConfig.internalProperties());
+    // An internal credentials provider (the shared default chain) is only a default: keep a
+    // provider or static keys already configured in the contextual properties.
+    boolean hasAwsCredentials =
+        properties.containsKey(AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER)
+            || properties.containsKey(S3FileIOProperties.ACCESS_KEY_ID);
+    storageAccessConfig
+        .internalProperties()
+        .forEach((key, value) -> {
+          if (!hasAwsCredentials || !key.equals(AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER)) {
+            properties.put(key, value);
+          }
+        });
 
     // Apply polaris.storage.* HTTP client settings to Iceberg S3FileIO (and other AWS FileIOs).
     // Previously only applied to the STS client pool. Empty config is a no-op (tests/fixtures).
