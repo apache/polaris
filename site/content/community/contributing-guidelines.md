@@ -19,7 +19,7 @@
 #
 linkTitle: Contributing Guidelines
 type: docs
-weight: 500
+weight: 50
 ---
 
 {{< readfile "/contributing-to-polaris.md" >}}
