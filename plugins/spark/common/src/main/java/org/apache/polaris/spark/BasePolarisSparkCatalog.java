@@ -145,7 +145,6 @@ public abstract class BasePolarisSparkCatalog
   @Override
   public void close() throws IOException {
     CloseableGroup closeables = new CloseableGroup();
-    closeables.setSuppressCloseFailure(true);
     closeables.addCloseable(this.polarisSparkCatalog);
     if (this.icebergsSparkCatalog instanceof Closeable closeable) {
       closeables.addCloseable(closeable);

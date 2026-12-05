@@ -198,8 +198,8 @@ public class PolarisSparkCatalog implements TableCatalog, Closeable {
 
   @Override
   public void close() throws IOException {
-    if (polarisCatalog instanceof Closeable closeable) {
-      closeable.close();
+    if (this.polarisCatalog != null) {
+      this.polarisCatalog.close();
     }
   }
 }
