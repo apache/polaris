@@ -56,20 +56,23 @@ public class PolarisSparkCatalog implements TableCatalog {
   @VisibleForTesting PolarisCatalogUtils catalogUtils;
 
   /**
-   * Properties of a table creation that is routed through a delegating catalog, such as the Delta
-   * catalog, which drops the user table properties before calling back into this catalog.
-   *
-   * <p>The slot is per thread and shared by all instances of this class, not per catalog. This is
-   * safe because the delegating catalog calls back synchronously on the same thread, and {@link
-   * #setDelegatedCreateProperties} and {@link #clearDelegatedCreateProperties} are always paired
-   * in a {@code try}/{@code finally} around that call.
+   * The original properties of a table creation that a delegating catalog, such as the Delta
+   * catalog, routes back to this catalog after dropping the user table properties. Empty except on
+   * the instances returned by {@link #forDelegatedCreate}.
    */
-  private static final ThreadLocal<Map<String, String>> DELEGATED_CREATE_PROPERTIES =
-      new ThreadLocal<>();
+  private final Map<String, String> delegatedCreateProperties;
 
   public PolarisSparkCatalog(PolarisCatalog polarisCatalog, PolarisCatalogUtils catalogUtils) {
+    this(polarisCatalog, catalogUtils, Map.of());
+  }
+
+  private PolarisSparkCatalog(
+      PolarisCatalog polarisCatalog,
+      PolarisCatalogUtils catalogUtils,
+      Map<String, String> delegatedCreateProperties) {
     this.polarisCatalog = polarisCatalog;
     this.catalogUtils = catalogUtils;
+    this.delegatedCreateProperties = delegatedCreateProperties;
   }
 
   @Override
@@ -128,16 +131,23 @@ public class PolarisSparkCatalog implements TableCatalog {
   }
 
   /**
-   * Records the original properties of a table creation that is delegated to another catalog on
-   * the current thread. They are merged into the properties of the resulting {@link
-   * #createTable} call. Must be paired with {@link #clearDelegatedCreateProperties()}.
+   * Returns a copy of this catalog to hand as the delegate to a catalog that creates the table on
+   * behalf of this one, such as the Delta catalog, which drops the user table properties before
+   * calling back {@link #createTable}. The copy restores the given original properties on that
+   * call. Write options from {@code OPTIONS (...)} are not table properties and are left out.
    */
-  void setDelegatedCreateProperties(Map<String, String> properties) {
-    DELEGATED_CREATE_PROPERTIES.set(properties);
-  }
-
-  void clearDelegatedCreateProperties() {
-    DELEGATED_CREATE_PROPERTIES.remove();
+  PolarisSparkCatalog forDelegatedCreate(Map<String, String> originalProperties) {
+    Map<String, String> tableProperties = new HashMap<>();
+    originalProperties.forEach(
+        (key, value) -> {
+          if (!key.startsWith(TableCatalog.OPTION_PREFIX)) {
+            tableProperties.put(key, value);
+          }
+        });
+    PolarisSparkCatalog copy =
+        new PolarisSparkCatalog(polarisCatalog, catalogUtils, Map.copyOf(tableProperties));
+    copy.catalogName = this.catalogName;
+    return copy;
   }
 
   @Override
@@ -148,18 +158,10 @@ public class PolarisSparkCatalog implements TableCatalog {
       Transform[] transforms,
       Map<String, String> properties)
       throws TableAlreadyExistsException, NoSuchNamespaceException {
-    Map<String, String> originalProperties = DELEGATED_CREATE_PROPERTIES.get();
-    if (originalProperties != null) {
-      // The delegating catalog may have dropped the user table properties; restore them, keeping
-      // the values it passed (e.g. location and provider) for keys present in both. Write options
-      // from OPTIONS (...) are not table properties, and Delta does not persist them either.
-      Map<String, String> mergedProperties = new HashMap<>();
-      originalProperties.forEach(
-          (key, value) -> {
-            if (!key.startsWith(TableCatalog.OPTION_PREFIX)) {
-              mergedProperties.put(key, value);
-            }
-          });
+    if (!delegatedCreateProperties.isEmpty()) {
+      // Restore the user table properties dropped by the delegating catalog, keeping the values it
+      // passed (e.g. location and provider) for keys present in both.
+      Map<String, String> mergedProperties = new HashMap<>(delegatedCreateProperties);
       mergedProperties.putAll(properties);
       properties = mergedProperties;
     }
