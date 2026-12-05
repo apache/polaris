@@ -50,6 +50,7 @@ import org.apache.polaris.spark.utils.PaimonHelper;
 import org.apache.polaris.spark.utils.PolarisCatalogUtils;
 import org.apache.spark.SparkContext;
 import org.apache.spark.sql.SparkSession;
+import org.apache.spark.sql.catalyst.analysis.NoSuchFunctionException;
 import org.apache.spark.sql.catalyst.analysis.NoSuchNamespaceException;
 import org.apache.spark.sql.catalyst.analysis.NoSuchTableException;
 import org.apache.spark.sql.catalyst.analysis.NoSuchViewException;
@@ -518,6 +519,15 @@ public class SparkCatalogTest {
   }
 
   @Test
+  void testTableExistsForIcebergTable() throws Exception {
+    Identifier identifier = Identifier.of(defaultNS, "iceberg-exists-table");
+    createAndValidateGenericTableWithLoad(catalog, identifier, defaultSchema, "iceberg");
+
+    assertThat(catalog.tableExists(identifier)).isTrue();
+    assertThat(catalog.tableExists(Identifier.of(defaultNS, "missing-table"))).isFalse();
+  }
+
+  @Test
   void testIcebergWriteDistributionResolvesPartitionTransforms() throws Exception {
     Identifier identifier = Identifier.of(defaultNS, "iceberg-bucketed-table");
     Map<String, String> properties = Maps.newHashMap();
@@ -540,6 +550,21 @@ public class SparkCatalogTest {
       assertThat(V2ExpressionUtils.toCatalyst(expression, relation, relation.funCatalog()))
           .isInstanceOf(TransformExpression.class);
     }
+  }
+
+  @Test
+  void testFunctionCatalogForwardsIcebergTransforms() throws Exception {
+    Identifier[] functions = catalog.listFunctions(new String[0]);
+    assertThat(functions).extracting(Identifier::name).contains("bucket", "days", "truncate");
+
+    Identifier bucket = Identifier.of(new String[0], "bucket");
+    assertThat(catalog.loadFunction(bucket)).isNotNull();
+    assertThat(catalog.functionExists(bucket)).isTrue();
+
+    Identifier unknown = Identifier.of(new String[] {"system"}, "undefined_function");
+    assertThatThrownBy(() -> catalog.loadFunction(unknown))
+        .isInstanceOf(NoSuchFunctionException.class);
+    assertThat(catalog.functionExists(unknown)).isFalse();
   }
 
   @Test
@@ -573,6 +598,15 @@ public class SparkCatalogTest {
         catalog.loadTable(identifier, TimeUnit.MILLISECONDS.toMicros(snapshot.timestampMillis()));
     assertThat(tableAtTimestamp).isInstanceOf(SparkTable.class);
     assertThat(((SparkTable) tableAtTimestamp).snapshotId()).isEqualTo(snapshot.snapshotId());
+  }
+
+  @Test
+  void testLoadTableWithVersionThrowsWhenTableIsMissing() {
+    Identifier missing = Identifier.of(defaultNS, "missing-time-travel-table");
+    assertThatThrownBy(() -> catalog.loadTable(missing, "1"))
+        .isInstanceOf(NoSuchTableException.class);
+    assertThatThrownBy(() -> catalog.loadTable(missing, 1L))
+        .isInstanceOf(NoSuchTableException.class);
   }
 
   @ParameterizedTest
