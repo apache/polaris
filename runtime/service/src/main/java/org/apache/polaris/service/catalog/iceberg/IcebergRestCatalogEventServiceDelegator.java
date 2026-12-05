@@ -35,6 +35,8 @@ import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.CreateViewRequest;
+import org.apache.iceberg.rest.requests.FetchScanTasksRequest;
+import org.apache.iceberg.rest.requests.PlanTableScanRequest;
 import org.apache.iceberg.rest.requests.RegisterTableRequest;
 import org.apache.iceberg.rest.requests.RegisterViewRequest;
 import org.apache.iceberg.rest.requests.RenameTableRequest;
@@ -825,6 +827,80 @@ public class IcebergRestCatalogEventServiceDelegator
                   .build()));
     }
     return resp;
+  }
+
+  @Override
+  public Response planTableScan(
+      String prefix,
+      String namespace,
+      String table,
+      UUID idempotencyKey,
+      List<String> accessDelegationModes,
+      PlanTableScanRequest planTableScanRequest,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    return delegate.planTableScan(
+        prefix,
+        namespace,
+        table,
+        idempotencyKey,
+        accessDelegationModes,
+        planTableScanRequest,
+        realmContext,
+        securityContext);
+  }
+
+  @Override
+  public Response fetchPlanningResult(
+      String prefix,
+      String namespace,
+      String table,
+      String planId,
+      List<String> accessDelegationModes,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    return delegate.fetchPlanningResult(
+        prefix, namespace, table, planId, accessDelegationModes, realmContext, securityContext);
+  }
+
+  @Override
+  public Response cancelPlanning(
+      String prefix,
+      String namespace,
+      String table,
+      String planId,
+      UUID idempotencyKey,
+      List<String> accessDelegationModes,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    return delegate.cancelPlanning(
+        prefix,
+        namespace,
+        table,
+        planId,
+        idempotencyKey,
+        accessDelegationModes,
+        realmContext,
+        securityContext);
+  }
+
+  @Override
+  public Response fetchScanTasks(
+      String prefix,
+      String namespace,
+      String table,
+      UUID idempotencyKey,
+      FetchScanTasksRequest fetchScanTasksRequest,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    return delegate.fetchScanTasks(
+        prefix,
+        namespace,
+        table,
+        idempotencyKey,
+        fetchScanTasksRequest,
+        realmContext,
+        securityContext);
   }
 
   @Override

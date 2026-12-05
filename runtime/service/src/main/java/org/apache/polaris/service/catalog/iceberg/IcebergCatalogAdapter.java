@@ -35,11 +35,15 @@ import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.BadRequestException;
+import org.apache.iceberg.exceptions.NoSuchPlanIdException;
+import org.apache.iceberg.exceptions.NoSuchPlanTaskException;
 import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.CreateViewRequest;
+import org.apache.iceberg.rest.requests.FetchScanTasksRequest;
 import org.apache.iceberg.rest.requests.ImmutableCreateViewRequest;
+import org.apache.iceberg.rest.requests.PlanTableScanRequest;
 import org.apache.iceberg.rest.requests.RegisterTableRequest;
 import org.apache.iceberg.rest.requests.RegisterViewRequest;
 import org.apache.iceberg.rest.requests.RenameTableRequest;
@@ -581,6 +585,56 @@ public class IcebergCatalogAdapter
         securityContext,
         prefix,
         catalog -> Response.ok(catalog.loadCredentials(tableIdentifier, refreshEndpoint)).build());
+  }
+
+  @Override
+  public Response planTableScan(
+      String prefix,
+      String namespace,
+      String table,
+      UUID idempotencyKey,
+      List<String> accessDelegationModes,
+      PlanTableScanRequest planTableScanRequest,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    throw new UnsupportedOperationException("Server-side scan planning is not supported");
+  }
+
+  @Override
+  public Response fetchPlanningResult(
+      String prefix,
+      String namespace,
+      String table,
+      String planId,
+      List<String> accessDelegationModes,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    throw new NoSuchPlanIdException("Plan does not exist: %s", planId);
+  }
+
+  @Override
+  public Response cancelPlanning(
+      String prefix,
+      String namespace,
+      String table,
+      String planId,
+      UUID idempotencyKey,
+      List<String> accessDelegationModes,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    throw new NoSuchPlanIdException("Plan does not exist: %s", planId);
+  }
+
+  @Override
+  public Response fetchScanTasks(
+      String prefix,
+      String namespace,
+      String table,
+      UUID idempotencyKey,
+      FetchScanTasksRequest fetchScanTasksRequest,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    throw new NoSuchPlanTaskException("Plan task does not exist");
   }
 
   @Override
