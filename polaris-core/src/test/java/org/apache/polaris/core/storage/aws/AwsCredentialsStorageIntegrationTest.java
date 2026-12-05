@@ -361,6 +361,64 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"s3://bucket", "s3://bucket/"})
+  public void testGetSubscopedCredsAllowsListingAtBucketRoot(String bucketRoot) {
+    StsClient stsClient = Mockito.mock(StsClient.class);
+    String roleARN = "arn:aws:iam::012345678901:role/jdoe";
+    String externalId = "externalId";
+    String bucket = "bucket";
+
+    Mockito.when(stsClient.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
+        .thenAnswer(invocation -> {
+          AssumeRoleRequest request = invocation.getArgument(0);
+          IamPolicy policy = IamPolicy.fromJson(request.policy());
+
+          assertThat(policy.statements())
+              .anySatisfy(statement ->
+                  assertThat(statement)
+                      .returns(List.of(IamAction.create("s3:ListBucket")), IamStatement::actions)
+                      .satisfies(st ->
+                          assertThat(st.conditions())
+                              .containsExactly(
+                                  IamCondition.builder()
+                                      .operator(IamConditionOperator.STRING_LIKE)
+                                      .key("s3:prefix")
+                                      .value("*")
+                                      .build())));
+
+          assertThat(policy.statements())
+              .anySatisfy(statement ->
+                  assertThat(statement)
+                      .returns(
+                          List.of(
+                              IamAction.create("s3:GetObject"),
+                              IamAction.create("s3:GetObjectVersion")),
+                          IamStatement::actions)
+                      .returns(
+                          List.of(
+                              IamResource.create(
+                                  "arn:" + AWS_PARTITION + ":s3:::" + bucket + "/*")),
+                          IamStatement::resources));
+
+          return ASSUME_ROLE_RESPONSE;
+        });
+
+    new AwsCredentialsStorageIntegration(
+            stsClient,
+            AwsStorageConfigurationInfo.builder()
+                .addAllowedLocation(bucketRoot)
+                .roleARN(roleARN)
+                .externalId(externalId)
+                .region("us-east-1")
+                .build(),
+            EMPTY_REALM_CONFIG)
+        .getStorageAccessConfig(
+            toGrants(Set.of(bucketRoot), Set.of(bucketRoot), Set.of(bucketRoot)),
+            Optional.empty(),
+            CredentialVendingContext.empty());
+  }
+
   @Test
   public void testGetSubscopedCredsInlinePolicyEscapesIamSpecialCharacters() {
     StsClient stsClient = Mockito.mock(StsClient.class);
