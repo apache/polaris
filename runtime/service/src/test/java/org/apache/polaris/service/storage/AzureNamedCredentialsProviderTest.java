@@ -28,9 +28,11 @@ import static org.mockito.Mockito.when;
 import com.azure.identity.ClientSecretCredential;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.storage.common.StorageSharedKeyCredential;
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -167,6 +169,37 @@ class AzureNamedCredentialsProviderTest {
             Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF))) {
       action.run();
       return builders.constructed().size();
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void azureIntegrationReceivesConfiguredSharedKey(boolean configured) {
+    Map<String, String> properties = new HashMap<>(teamA());
+    if (configured) {
+      properties.put("polaris.storage.azure.team-a.account-name", "account");
+      properties.put("polaris.storage.azure.team-a.account-key", "test-key");
+    }
+    PolarisStorageIntegrationProviderImpl provider = provider(resolveByName(), properties);
+
+    List<Object> sharedKeys = new ArrayList<>();
+    try (MockedConstruction<AzureCredentialsStorageIntegration> integrations =
+        Mockito.mockConstruction(
+            AzureCredentialsStorageIntegration.class,
+            (integration, context) -> sharedKeys.add(context.arguments().get(1)))) {
+      provider.getStorageIntegration(entityPath(PolarisEntityType.CATALOG, "team-a", TENANT));
+
+      assertThat(integrations.constructed()).hasSize(1);
+    }
+
+    if (configured) {
+      assertThat(sharedKeys)
+          .singleElement()
+          .isInstanceOfSatisfying(
+              StorageSharedKeyCredential.class,
+              sharedKey -> assertThat(sharedKey.getAccountName()).isEqualTo("account"));
+    } else {
+      assertThat(sharedKeys).containsExactly((Object) null);
     }
   }
 
