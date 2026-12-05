@@ -296,11 +296,11 @@ If any operation fails:
 - Errors from Azure AD (`AADSTS*`) usually mean the service principal credentials in
   `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET` / `AZURE_TENANT_ID` are wrong, the secret has expired,
   or the principal has no role assignment on the storage account.
-- `Failed to get subscoped credentials` with `Status code 403` and an
-  `AuthorizationPermissionMismatch` Azure error body means the service principal does not have a
-  data-plane role (`Storage Blob Data Contributor` or equivalent) at a scope that covers the path
-  being accessed. Granting the role on the storage account — or the specific container — and
-  waiting for RBAC propagation resolves it.
+- `AuthorizationPermissionMismatch` in a `403` response (prefixed with
+  `Failed to get subscoped credentials:` in earlier Polaris releases) means the service principal
+  does not have a data-plane role (`Storage Blob Data Contributor` or equivalent) at a scope that
+  covers the path being accessed. Granting the role on the storage account — or the specific
+  container — and waiting for RBAC propagation resolves it.
 - 403 from `dfs.core.windows.net` paths with no Azure error code typically points at an HNS ACL
   mismatch on the base location when HNS is enabled and a narrow ACL is in place on the
   directory.
