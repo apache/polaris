@@ -36,6 +36,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.apache.commons.lang3.function.TriConsumer;
 import org.apache.polaris.core.StructuredLogKeys;
@@ -214,11 +215,23 @@ public class TaskExecutorImpl implements TaskExecutor {
                 return CompletableFuture.<Void>failedFuture(t);
               }
               LOGGER.warn("Failed to handle task entity id {}", taskEntityId, t);
-              return tryHandleTask(
-                  taskEntityId, callContext, principal, eventMetadata, t, attempt + 1);
+              try {
+                return tryHandleTask(
+                    taskEntityId, callContext, principal, eventMetadata, t, attempt + 1);
+              } catch (RejectedExecutionException e) {
+                e.addSuppressed(t);
+                errorHandler.ifPresent(h -> h.accept(taskEntityId, false, e));
+                LOGGER.warn(
+                    "The executor rejected the retry of task entity id {}", taskEntityId, e);
+                return CompletableFuture.<Void>failedFuture(e);
+              }
             },
+            // After the delay, the function above runs on the JDK's shared delay-scheduler thread
+            // (one thread for the whole JVM), not on 'executor', because a rejected hand-off to
+            // 'executor' from that thread would be lost. The function must stay quick and
+            // non-blocking.
             CompletableFuture.delayedExecutor(
-                TASK_RETRY_DELAY * (long) attempt, TimeUnit.MILLISECONDS, executor));
+                TASK_RETRY_DELAY * (long) attempt, TimeUnit.MILLISECONDS, Runnable::run));
   }
 
   /**
