@@ -1004,6 +1004,9 @@ storage:
     # -- The key in the secret to pull the GCP token expiration time from. Only required when using GCP. Must be a valid ISO 8601 duration. The default is PT1H (1 hour).
     # @section -- Storage
     gcpTokenLifespan: ""
+    # -- The key in the secret to pull the content of the GCP credentials file from. Only required when using GCP with a service account key or a Workload Identity Federation configuration. Cannot be combined with gcpToken.
+    # @section -- Storage
+    gcpCredentials: ""
     # -- The key in the secret to pull the Azure tenant ID from. Only required when using Azure with a service principal.
     # @section -- Storage
     azureTenantId: ""

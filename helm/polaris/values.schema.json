@@ -1535,6 +1535,10 @@
                             "description": "The key in the secret to pull the Azure tenant ID from. Only required when using Azure with a service principal.",
                             "type": "string"
                         },
+                        "gcpCredentials": {
+                            "description": "The key in the secret to pull the content of the GCP credentials file from. Only required when using GCP with a service account key or a Workload Identity Federation configuration. Cannot be combined with gcpToken.",
+                            "type": "string"
+                        },
                         "gcpToken": {
                             "description": "The key in the secret to pull the GCP token from. Only required when using GCP.",
                             "type": "string"
