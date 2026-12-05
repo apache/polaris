@@ -19,17 +19,21 @@
 
 package org.apache.polaris.service.events.listeners;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.apache.polaris.service.events.PolarisEvent;
 import org.apache.polaris.service.events.PolarisEventDispatcher;
 import org.apache.polaris.service.events.PolarisEventType;
 
 public class InMemoryEventCollector implements PolarisEventDispatcher {
   private final Map<PolarisEventType, PolarisEvent> latestEvents = new ConcurrentHashMap<>();
+  private final List<PolarisEvent> allEvents = new CopyOnWriteArrayList<>();
 
   public void clear() {
     latestEvents.clear();
+    allEvents.clear();
   }
 
   public PolarisEvent getLatest(PolarisEventType type) {
@@ -40,9 +44,15 @@ public class InMemoryEventCollector implements PolarisEventDispatcher {
     return latest;
   }
 
+  /** Returns all events of the given type in the order they were dispatched. */
+  public List<PolarisEvent> getAll(PolarisEventType type) {
+    return allEvents.stream().filter(event -> event.type() == type).toList();
+  }
+
   @Override
   public void dispatch(PolarisEvent event) {
     latestEvents.put(event.type(), event);
+    allEvents.add(event);
   }
 
   @Override
