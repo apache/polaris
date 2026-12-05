@@ -29,8 +29,8 @@ import java.util.Map;
 import org.apache.commons.io.FileUtils;
 import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.catalog.TableIdentifier;
-import org.apache.iceberg.rest.auth.AuthConfig;
-import org.apache.iceberg.rest.auth.OAuth2Util;
+import org.apache.iceberg.rest.auth.AuthProperties;
+import org.apache.iceberg.rest.auth.OAuth2Properties;
 import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.spark.PolarisRESTCatalog;
@@ -195,21 +195,20 @@ public class SparkDeltaIT extends SparkIntegrationBase {
 
     // Read the generic table directly from the Polaris server. DESCRIBE TABLE EXTENDED reads the
     // properties from the Delta log and would not reveal whether Polaris stored them.
-    OAuth2Util.AuthSession authSession =
-        new OAuth2Util.AuthSession(
-            Map.of("Authorization", "Bearer " + sparkToken),
-            AuthConfig.builder()
-                .token(sparkToken)
-                .oauth2ServerUri(endpoints.catalogApiEndpoint() + "/v1/oauth/tokens")
-                .build());
     try (PolarisRESTCatalog polarisCatalog = new PolarisRESTCatalog()) {
       polarisCatalog.initialize(
+          catalogName,
           Map.of(
               CatalogProperties.URI,
               endpoints.catalogApiEndpoint().toString(),
               CatalogProperties.WAREHOUSE_LOCATION,
-              catalogName),
-          authSession);
+              catalogName,
+              AuthProperties.AUTH_TYPE,
+              AuthProperties.AUTH_TYPE_OAUTH2,
+              OAuth2Properties.TOKEN,
+              sparkToken,
+              OAuth2Properties.OAUTH2_SERVER_URI,
+              endpoints.catalogApiEndpoint() + "/v1/oauth/tokens"));
       GenericTable table =
           polarisCatalog.loadGenericTable(TableIdentifier.of(defaultNs, deltatb));
 
