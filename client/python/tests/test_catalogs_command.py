@@ -321,6 +321,27 @@ class TestCatalogsCommand(CLITestBase):
             "arn:aws:iam::123456789012:user/my-user",
         )
 
+    def test_catalog_create_user_arn_rejected_for_gcs(self) -> None:
+        mock_client = self.build_mock_client()
+        self.check_exception(
+            lambda: self.mock_execute(
+                mock_client,
+                [
+                    "catalogs",
+                    "create",
+                    "gcs-catalog",
+                    "--storage-type",
+                    "gcs",
+                    "--default-base-location",
+                    "gs://bucket/path",
+                    "--user-arn",
+                    "arn:aws:iam::123456789012:user/my-user",
+                ],
+            ),
+            "Storage type 'gcs' supports the storage credential",
+        )
+        mock_client.create_catalog.assert_not_called()
+
     def test_catalog_create_s3_endpoints(self) -> None:
         mock_client = self.build_mock_client()
         self.mock_execute(

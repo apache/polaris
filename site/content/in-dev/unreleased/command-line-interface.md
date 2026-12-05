@@ -194,7 +194,7 @@ AWS S3 Storage Options:
   --role-arn ROLE_ARN                                                  A role ARN to use when connecting to S3
   --region REGION                                                      The region to use when connecting to S3
   --external-id EXTERNAL_ID                                            The external ID to use when connecting to S3
-  --user-arn USER_ARN                                                  A user ARN to use when connecting to S3
+  --user-arn USER_ARN                                                  A user ARN associated with the catalog
 
 Azure Storage Options:
   --tenant-id TENANT_ID                                                (Required) A tenant ID to use when connecting to Azure Storage
