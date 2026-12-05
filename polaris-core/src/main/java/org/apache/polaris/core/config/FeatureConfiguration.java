@@ -304,8 +304,10 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .description(
               "If set to true (default), Polaris will permit S3 storage configurations to have custom endpoints, "
                   + "and SigV4 connection configurations to set a custom STS endpoint used for credential vending.\n"
-                  + "If set to false, Polaris will not accept catalog create and update requests that contain \n"
-                  + "S3 endpoint properties, or catalog create requests that set a SigV4 connection STS endpoint.")
+                  + "If set to false, Polaris will reject catalog create and update requests for catalogs that "
+                  + "have S3 endpoint properties (endpoint, endpointInternal or stsEndpoint), a SigV4 connection "
+                  + "STS endpoint, or STS disabled (stsUnavailable). This also applies to updates that do not "
+                  + "change those settings.")
           .defaultValue(true)
           .buildFeatureConfiguration();
 
