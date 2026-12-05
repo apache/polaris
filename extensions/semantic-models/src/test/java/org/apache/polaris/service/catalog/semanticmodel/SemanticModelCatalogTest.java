@@ -24,8 +24,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Arrays;
 import java.util.List;
 import org.apache.iceberg.catalog.Namespace;
@@ -83,6 +87,10 @@ class SemanticModelCatalogTest {
   private static final String VALID_MODEL_JSON =
       "{\"name\":\"m\",\"datasets\":[{\"name\":\"d\",\"source\":\"sales.store_sales\"}]}";
 
+  // Mirrors the shared runtime mapper, which rejects content after the first JSON value.
+  private static final ObjectMapper MAPPER =
+      new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+
   private PolarisResolutionManifestCatalogView view;
   private PolarisMetaStoreManager metaStoreManager;
   private ResolutionManifestFactory resolutionManifestFactory;
@@ -114,7 +122,7 @@ class SemanticModelCatalogTest {
 
     catalog =
         new SemanticModelCatalog(
-            metaStoreManager, callContext, view, resolutionManifestFactory, principal);
+            metaStoreManager, callContext, view, resolutionManifestFactory, principal, MAPPER);
   }
 
   private SemanticModelDocument doc(String semanticModelJson) {
@@ -194,6 +202,29 @@ class SemanticModelCatalogTest {
     assertThatThrownBy(() -> catalog.createSemanticModel(IDENTIFIER, doc(objectDatasets)))
         .isInstanceOf(BadRequestException.class)
         .hasMessageContaining("'semantic_model.datasets' must be a JSON array");
+  }
+
+  @Test
+  void createRejectsContentAfterTheModelObject() {
+    when(metaStoreManager.generateNewEntityId(any())).thenReturn(new GenerateEntityIdResult(10L));
+    when(metaStoreManager.createEntityIfNotExists(any(), any(), any()))
+        .thenAnswer(SemanticModelCatalogTest::echoPersistedEntity);
+
+    // Only the first JSON value would be validated, so the dataset in the second one, whose source
+    // does not resolve, would be persisted as part of the document without any check.
+    String twoValues =
+        "{\"name\":\"m\"}"
+            + "{\"name\":\"m\",\"datasets\":[{\"name\":\"d\",\"source\":\"does.not.exist\"}]}";
+    assertThatThrownBy(() -> catalog.createSemanticModel(IDENTIFIER, doc(twoValues)))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("is not valid JSON");
+
+    String trailingGarbage = "{\"name\":\"m\"} not-json";
+    assertThatThrownBy(() -> catalog.createSemanticModel(IDENTIFIER, doc(trailingGarbage)))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("is not valid JSON");
+
+    verify(metaStoreManager, never()).createEntityIfNotExists(any(), any(), any());
   }
 
   @Test
@@ -278,6 +309,27 @@ class SemanticModelCatalogTest {
     assertThatThrownBy(() -> catalog.updateSemanticModel(IDENTIFIER, doc(objectDatasets), "3"))
         .isInstanceOf(BadRequestException.class)
         .hasMessageContaining("'semantic_model.datasets' must be a JSON array");
+  }
+
+  @Test
+  void updateRejectsContentAfterTheModelObject() {
+    // update validates the document through the same validateDocument as create, so trailing
+    // content must be rejected before anything is persisted.
+    stubExistingModel(3);
+
+    String twoValues =
+        "{\"name\":\"m\"}"
+            + "{\"name\":\"m\",\"datasets\":[{\"name\":\"d\",\"source\":\"does.not.exist\"}]}";
+    assertThatThrownBy(() -> catalog.updateSemanticModel(IDENTIFIER, doc(twoValues), "3"))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("is not valid JSON");
+
+    String trailingGarbage = "{\"name\":\"m\"} not-json";
+    assertThatThrownBy(() -> catalog.updateSemanticModel(IDENTIFIER, doc(trailingGarbage), "3"))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("is not valid JSON");
+
+    verify(metaStoreManager, never()).updateEntityPropertiesIfNotChanged(any(), any(), any());
   }
 
   @Test

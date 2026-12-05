@@ -51,6 +51,9 @@ public class PolarisIcebergObjectMapperCustomizer implements ObjectMapperCustomi
   public void customize(ObjectMapper objectMapper) {
     objectMapper.setVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY);
     objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    // Reject request bodies that carry content after the first JSON value, instead of silently
+    // ignoring the trailing content.
+    objectMapper.configure(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, true);
     objectMapper.setPropertyNamingStrategy(new PropertyNamingStrategies.KebabCaseStrategy());
     RESTSerializers.registerAll(objectMapper);
     Serializers.registerSerializers(objectMapper);

@@ -26,6 +26,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.Map;
@@ -417,6 +418,7 @@ class SemanticModelCatalogHandlerAuthzTest extends AbstractSemanticModelCatalogH
         .resolutionManifestFactory(services.resolutionManifestFactory())
         .metaStoreManager(services.metaStoreManager())
         .authorizer(new PolarisAuthorizerImpl())
+        .objectMapper(new ObjectMapper())
         .build();
   }
 }
