@@ -847,6 +847,13 @@ jobs:
         uses: $/.github/actions/free-disk-space
       - name: Prepare Gradle build cache
         uses: $/.github/actions/ci-incr-build-cache-prepare
+      # The Spark distribution (~380 MB) is otherwise downloaded from an ASF mirror on every run,
+      # which can take up to 25 minutes. The key changes with the Spark tarball URL in spark.py.
+      - name: Cache Spark distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: site/it/build/spark
+          key: site-guides-spark-${{ hashFiles('site/it/site_checks/spark.py') }}
       - name: Guide testing
         working-directory: site
         run: it/markdown-testing.py
