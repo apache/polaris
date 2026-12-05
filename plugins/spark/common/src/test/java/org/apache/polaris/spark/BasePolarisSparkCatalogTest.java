@@ -20,6 +20,7 @@ package org.apache.polaris.spark;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -73,10 +74,12 @@ public class BasePolarisSparkCatalogTest {
         Map<String, String> props) {
       return null;
     }
+
+    @Override
+    public void close() throws IOException {}
   }
 
-  private static final class CloseablePolarisCatalog extends StubPolarisCatalog
-      implements Closeable {
+  private static final class CloseablePolarisCatalog extends StubPolarisCatalog {
     private final AtomicInteger closeCount = new AtomicInteger(0);
     private final IOException failure;
 
@@ -160,23 +163,37 @@ public class BasePolarisSparkCatalogTest {
   }
 
   @Test
-  public void testCloseClosesAllAndSuppressesFailure() {
+  public void testClosePropagatesFailure() {
     TestPolarisSparkCatalog catalog = new TestPolarisSparkCatalog();
     IOException polarisFailure = new IOException("polaris close failed");
-    IOException icebergFailure = new IOException("iceberg close failed");
     CloseablePolarisCatalog polarisCatalog = new CloseablePolarisCatalog(polarisFailure);
+    CloseableIcebergSparkCatalog icebergCatalog = new CloseableIcebergSparkCatalog();
+
+    catalog.setCatalogs(icebergCatalog, new PolarisSparkCatalog(polarisCatalog, null));
+
+    assertThatThrownBy(catalog::close).isSameAs(polarisFailure);
+    assertThat(polarisCatalog.closeCount()).isEqualTo(1);
+  }
+
+  @Test
+  public void testClosePropagatesIcebergFailureAfterClosingPolaris() {
+    TestPolarisSparkCatalog catalog = new TestPolarisSparkCatalog();
+    IOException icebergFailure = new IOException("iceberg close failed");
+    CloseablePolarisCatalog polarisCatalog = new CloseablePolarisCatalog();
     CloseableIcebergSparkCatalog icebergCatalog = new CloseableIcebergSparkCatalog(icebergFailure);
 
     catalog.setCatalogs(icebergCatalog, new PolarisSparkCatalog(polarisCatalog, null));
 
-    assertThatCode(catalog::close).doesNotThrowAnyException();
+    assertThatThrownBy(catalog::close).isSameAs(icebergFailure);
     assertThat(polarisCatalog.closeCount()).isEqualTo(1);
     assertThat(icebergCatalog.closeCount()).isEqualTo(1);
   }
 
   @Test
-  public void testPolarisSparkCatalogCloseWithNonCloseablePolarisCatalogIsNoop() {
-    PolarisSparkCatalog sparkCatalog = new PolarisSparkCatalog(new StubPolarisCatalog(), null);
-    assertThatCode(sparkCatalog::close).doesNotThrowAnyException();
+  public void testPolarisSparkCatalogCloseClosesUnderlyingCatalog() throws IOException {
+    CloseablePolarisCatalog polarisCatalog = new CloseablePolarisCatalog();
+    PolarisSparkCatalog sparkCatalog = new PolarisSparkCatalog(polarisCatalog, null);
+    sparkCatalog.close();
+    assertThat(polarisCatalog.closeCount()).isEqualTo(1);
   }
 }
