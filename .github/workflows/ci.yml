@@ -720,8 +720,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Free disk space
-        uses: $/.github/actions/free-disk-space
       - name: Setup test environment
         uses: $/.github/actions/setup-test-env
       - name: Fix permissions
@@ -754,8 +752,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Free disk space
-        uses: $/.github/actions/free-disk-space
       - name: Setup test environment
         uses: $/.github/actions/setup-test-env
       - name: Download image artifact
@@ -876,8 +872,6 @@ jobs:
           pytest
           echo "::endgroup::"
 
-      - name: Free disk space
-        uses: $/.github/actions/free-disk-space
       - name: Prepare Gradle build cache
         uses: $/.github/actions/ci-incr-build-cache-prepare
       # The Spark distribution (~380 MB) is otherwise downloaded from an ASF mirror on every run,
