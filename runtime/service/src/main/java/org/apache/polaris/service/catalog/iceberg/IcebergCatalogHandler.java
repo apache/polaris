@@ -1671,24 +1671,22 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     boolean filter = authorizeListOrRequireFiltering(op, namespace);
 
     if (isFederated) {
-      if (baseCatalog instanceof ViewCatalog viewCatalog) {
-        ListTablesResponse response =
-            catalogHandlerUtils()
-                .listViews(
-                    viewCatalog, namespace, boundedPageToken(pageToken), boundedPageSize(pageSize));
-        rejectIncompleteListing(pageToken, pageSize, response.nextPageToken());
-        if (!filter) {
-          return response;
-        }
-        List<TableIdentifier> visible = filterTableIdentifiers(response.identifiers(), op);
-        return ListTablesResponse.builder()
-            .addAll(visible)
-            .nextPageToken(response.nextPageToken())
-            .build();
+      ListTablesResponse response =
+          catalogHandlerUtils()
+              .listViews(
+                  viewCatalogOrThrow("listViews"),
+                  namespace,
+                  boundedPageToken(pageToken),
+                  boundedPageSize(pageSize));
+      rejectIncompleteListing(pageToken, pageSize, response.nextPageToken());
+      if (!filter) {
+        return response;
       }
-      throw new BadRequestException(
-          "Unsupported operation: listViews with baseCatalog type: %s",
-          baseCatalog.getClass().getName());
+      List<TableIdentifier> visible = filterTableIdentifiers(response.identifiers(), op);
+      return ListTablesResponse.builder()
+          .addAll(visible)
+          .nextPageToken(response.nextPageToken())
+          .build();
     } else {
       PageToken pageRequest =
           PageToken.build(pageToken, pageSize, maxPageSize(), this::shouldDecodeToken);
@@ -1703,6 +1701,15 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     }
   }
 
+  private ViewCatalog viewCatalogOrThrow(String operation) {
+    if (viewCatalog == null) {
+      throw new BadRequestException(
+          "Unsupported operation: %s with baseCatalog type: %s",
+          operation, baseCatalog.getClass().getName());
+    }
+    return viewCatalog;
+  }
+
   public LoadViewResponse createView(Namespace namespace, CreateViewRequest request) {
     PolarisAuthorizableOperation op = PolarisAuthorizableOperation.CREATE_VIEW;
     authorizeCreateTableLikeUnderNamespaceOperationOrThrow(
@@ -1714,7 +1721,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     if (catalog.isStaticFacade()) {
       throw new BadRequestException("Cannot create view on static-facade external catalogs.");
     }
-    return catalogHandlerUtils().createView(viewCatalog, namespace, request);
+    return catalogHandlerUtils().createView(viewCatalogOrThrow("createView"), namespace, request);
   }
 
   public LoadViewResponse registerView(Namespace namespace, RegisterViewRequest request) {
@@ -1722,7 +1729,8 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     authorizeCreateTableLikeUnderNamespaceOperationOrThrow(
         op, TableIdentifier.of(namespace, request.name()));
 
-    return catalogHandlerUtils().registerView(viewCatalog, namespace, request);
+    return catalogHandlerUtils()
+        .registerView(viewCatalogOrThrow("registerView"), namespace, request);
   }
 
   public LoadViewResponse loadView(TableIdentifier viewIdentifier) {
@@ -1730,7 +1738,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     resolveAndAuthorizeBasicTableLikeOperationOrThrow(
         op, PolarisEntitySubType.ICEBERG_VIEW, viewIdentifier);
 
-    return catalogHandlerUtils().loadView(viewCatalog, viewIdentifier);
+    return catalogHandlerUtils().loadView(viewCatalogOrThrow("loadView"), viewIdentifier);
   }
 
   public LoadViewResponse replaceView(TableIdentifier viewIdentifier, UpdateTableRequest request) {
@@ -1744,7 +1752,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     }
     rejectClientSpecifiedLocationIfDisallowed(request);
     return catalogHandlerUtils()
-        .updateView(viewCatalog, viewIdentifier, applyUpdateFilters(request));
+        .updateView(viewCatalogOrThrow("replaceView"), viewIdentifier, applyUpdateFilters(request));
   }
 
   public void dropView(TableIdentifier viewIdentifier) {
@@ -1752,7 +1760,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     resolveAndAuthorizeBasicTableLikeOperationOrThrow(
         op, PolarisEntitySubType.ICEBERG_VIEW, viewIdentifier);
 
-    catalogHandlerUtils().dropView(viewCatalog, viewIdentifier);
+    catalogHandlerUtils().dropView(viewCatalogOrThrow("dropView"), viewIdentifier);
   }
 
   public void viewExists(TableIdentifier viewIdentifier) {
@@ -1764,7 +1772,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     // further check. A federated catalog serves it from the remote system, which therefore has
     // to answer.
     if (!(baseCatalog instanceof LocalIcebergCatalog)) {
-      if (!viewCatalog.viewExists(viewIdentifier)) {
+      if (!viewCatalogOrThrow("viewExists").viewExists(viewIdentifier)) {
         throw notFoundExceptionForTableLikeEntity(
             viewIdentifier, PolarisEntitySubType.ICEBERG_VIEW);
       }
@@ -1780,7 +1788,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     if (catalog.isStaticFacade()) {
       throw new BadRequestException("Cannot rename view on static-facade external catalogs.");
     }
-    catalogHandlerUtils().renameView(viewCatalog, request);
+    catalogHandlerUtils().renameView(viewCatalogOrThrow("renameView"), request);
   }
 
   @VisibleForTesting
