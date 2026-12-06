@@ -19,6 +19,8 @@
 package org.apache.polaris.persistence.atomic.dynamodb;
 
 import java.util.Locale;
+import java.util.Map;
+import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
 /**
  * Attribute names, item-type markers, and key encodings for the single-table DynamoDB layout.
@@ -48,6 +50,23 @@ public final class DynamoDbLayout {
   // begins_with query could not tell "grants on this securable" from "grants held by this grantee".
   public static final String SK_GRANT_ON_PREFIX = "GRANT#ON#";
   public static final String SK_GRANT_TO_PREFIX = "GRANT#TO#";
+
+  // ---- Common attributes (on every item) -------------------------------------------------------
+  // Every item repeats its realm id as an attribute. The realm is already a key prefix, but the
+  // prefix is not uniform across item types (the name sentinel length-prefixes the realm), and a
+  // realm id may itself contain the separator, so a begins_with scan could not reliably select one
+  // realm. deleteAll filters on this attribute instead.
+  public static final String A_REALM_ID = "realmId";
+
+  /**
+   * Stamps the realm id on an item as its own attribute. Every stored item must carry it so {@code
+   * deleteAll} can find a realm's items with one scan filter, regardless of how the realm is
+   * encoded in the partition key. Every item builder calls this, so a new item type cannot silently
+   * escape realm teardown.
+   */
+  public static void putRealmId(Map<String, AttributeValue> item, String realmId) {
+    item.put(A_REALM_ID, AttributeValue.fromS(realmId));
+  }
 
   // ---- Entity item attributes ------------------------------------------------------------------
   public static final String A_CATALOG_ID = "catalogId";

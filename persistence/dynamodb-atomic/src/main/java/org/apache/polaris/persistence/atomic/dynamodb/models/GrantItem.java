@@ -28,6 +28,7 @@ import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.entityPk;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.grantOnSk;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.grantToSk;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.putRealmId;
 import static org.apache.polaris.persistence.atomic.dynamodb.models.EntityItem.num;
 import static org.apache.polaris.persistence.atomic.dynamodb.models.EntityItem.numberAttr;
 import static org.apache.polaris.persistence.atomic.dynamodb.models.EntityItem.stringAttr;
@@ -62,6 +63,7 @@ public final class GrantItem {
   public static Map<String, AttributeValue> securableItem(
       String realmId, PolarisGrantRecord grant) {
     return item(
+        realmId,
         entityPk(realmId, grant.getSecurableId()),
         grantOnSk(grant.getGranteeId(), grant.getPrivilegeCode()),
         grant);
@@ -70,12 +72,14 @@ public final class GrantItem {
   /** The grant's grantee-side mirror, in the grantee's partition. */
   public static Map<String, AttributeValue> granteeItem(String realmId, PolarisGrantRecord grant) {
     return item(
+        realmId,
         entityPk(realmId, grant.getGranteeId()),
         grantToSk(grant.getSecurableId(), grant.getPrivilegeCode()),
         grant);
   }
 
-  private static Map<String, AttributeValue> item(String pk, String sk, PolarisGrantRecord grant) {
+  private static Map<String, AttributeValue> item(
+      String realmId, String pk, String sk, PolarisGrantRecord grant) {
     Map<String, AttributeValue> item = new HashMap<>();
     item.put(PK, stringAttr(pk));
     item.put(SK, stringAttr(sk));
@@ -84,6 +88,7 @@ public final class GrantItem {
     item.put(A_GRANTEE_CATALOG_ID, numberAttr(grant.getGranteeCatalogId()));
     item.put(A_GRANTEE_ID, numberAttr(grant.getGranteeId()));
     item.put(A_PRIVILEGE_CODE, numberAttr(grant.getPrivilegeCode()));
+    putRealmId(item, realmId);
     return Map.copyOf(item);
   }
 
