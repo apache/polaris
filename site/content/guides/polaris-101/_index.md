@@ -81,13 +81,18 @@ params:
           kind: "Hands-on"
           duration: "20 min"
           icon: fa-solid fa-user-shield
-          summary: "Principals, principal roles, catalog roles and privileges: grant just enough access, then verify it."
+          summary: "Use Polaris roles and privileges to grant and verify access. Reset and rotate credentials for internal principals, and learn where external authenticators and authorizers fit."
         - title: "Engine interoperability"
           page: "06-engine-interoperability"
           kind: "Hands-on"
           duration: "20 min"
           icon: fa-solid fa-arrows-left-right
           summary: "Write data with Apache Spark and query the same table with Trino, with Polaris as the single source of truth."
+        - title: "Polaris Admin Tool"
+          page: "07-polaris-admin-tool"
+          kind: "Hands-on"
+          icon: fa-solid fa-screwdriver-wrench
+          summary: "Use the Admin Tool to bootstrap a Polaris realm and initialize its metastore."
 ---
 
 {{< learning-path/hero >}}
