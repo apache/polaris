@@ -26,6 +26,7 @@ import static org.mockito.Mockito.verify;
 import com.azure.core.credential.TokenCredential;
 import com.azure.identity.ClientSecretCredential;
 import com.azure.identity.ClientSecretCredentialBuilder;
+import com.azure.storage.common.StorageSharedKeyCredential;
 import io.smallrye.config.ConfigValidationException;
 import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.PropertiesConfigSource;
@@ -38,6 +39,7 @@ import org.apache.polaris.core.config.RealmConfigImpl;
 import org.apache.polaris.core.storage.azure.AzureStorageConfigurationInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Answers;
 import org.mockito.MockedConstruction;
@@ -111,6 +113,97 @@ class AzureNamedCredentialsTest {
       assertThat(builders.constructed()).hasSize(1);
       return builders.constructed().get(0);
     }
+  }
+
+  private static final String UNNAMED_ACCOUNT = "polaris.storage.azure.account-";
+  private static final String NAMED_ACCOUNT = "polaris.storage.azure.team-a.account-";
+
+  @Test
+  void sharedKeyCredentialIsAbsentUnlessConfigured() {
+    assertThat(factoryOf(Map.of()).sharedKeyCredential(storage(null, TENANT))).isEmpty();
+    assertThat(
+            factoryOf(properties("team-a", SECRET_A), true)
+                .sharedKeyCredential(storage("team-a", TENANT)))
+        .isEmpty();
+  }
+
+  @Test
+  void configuredSharedKeyCredentialUsesAccountName() {
+    StorageSharedKeyCredential sharedKey =
+        factoryOf(Map.of(UNNAMED_ACCOUNT + "name", "myaccount", UNNAMED_ACCOUNT + "key", "a2V5"))
+            .sharedKeyCredential(storage(null, TENANT))
+            .orElseThrow();
+
+    assertThat(sharedKey.getAccountName()).isEqualTo("myaccount");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"true,teamaccount", "false,defaultaccount"})
+  void namedSharedKeyCredentialIsUsedOnlyWhenResolvingByStorageName(
+      boolean resolveByName, String expectedAccount) {
+    Map<String, String> properties = new HashMap<>(properties("team-a", SECRET_A));
+    properties.put(UNNAMED_ACCOUNT + "name", "defaultaccount");
+    properties.put(UNNAMED_ACCOUNT + "key", "a2V5");
+    properties.put(NAMED_ACCOUNT + "name", "teamaccount");
+    properties.put(NAMED_ACCOUNT + "key", "a2V5");
+
+    assertThat(
+            factoryOf(properties, resolveByName)
+                .sharedKeyCredential(storage("team-a", TENANT))
+                .orElseThrow()
+                .getAccountName())
+        .isEqualTo(expectedAccount);
+  }
+
+  @Test
+  void namedStorageNeverFallsBackToTheUnnamedSharedKey() {
+    Map<String, String> properties = new HashMap<>(properties("team-a", SECRET_A));
+    properties.put(UNNAMED_ACCOUNT + "name", "defaultaccount");
+    properties.put(UNNAMED_ACCOUNT + "key", "a2V5");
+
+    assertThat(factoryOf(properties, true).sharedKeyCredential(storage("team-a", TENANT)))
+        .isEmpty();
+  }
+
+  @Test
+  void unknownNameFailsToResolveSharedKey() {
+    AzureCredentialsFactory factory = factoryOf(properties("team-a", SECRET_A), true);
+
+    assertThatThrownBy(() -> factory.sharedKeyCredential(storage("unknown", TENANT)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("unknown")
+        .hasMessageContaining("not configured");
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "false,name,polaris.storage.azure.account-name and polaris.storage.azure.account-key",
+    "false,key,polaris.storage.azure.account-name and polaris.storage.azure.account-key",
+    "true,name,account-name and polaris.storage.azure.<storage>.account-key",
+    "true,key,account-name and polaris.storage.azure.<storage>.account-key"
+  })
+  void incompleteSharedKeyCredentialIsRejectedWithoutLeakingValues(
+      boolean named, String property, String expectedMessage) {
+    Map<String, String> properties = new HashMap<>(properties("team-a", SECRET_A));
+    properties.put((named ? NAMED_ACCOUNT : UNNAMED_ACCOUNT) + property, "secret-value");
+    AzureCredentialsFactory factory = factoryOf(properties, named);
+
+    assertThatThrownBy(() -> factory.sharedKeyCredential(storage("team-a", TENANT)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining(expectedMessage)
+        .hasMessageNotContaining("secret-value");
+  }
+
+  private static AzureCredentialsFactory factoryOf(Map<String, String> properties) {
+    return factoryOf(properties, false);
+  }
+
+  private static AzureCredentialsFactory factoryOf(
+      Map<String, String> properties, boolean resolveByName) {
+    Map<String, Object> flags = Map.of(RESOLVE_CREDENTIALS_BY_STORAGE_NAME.key(), resolveByName);
+    return new AzureCredentialsFactory(
+        configFrom(properties),
+        new RealmConfigImpl((rc, flag) -> flags.get(flag), () -> "test-realm"));
   }
 
   @Test
