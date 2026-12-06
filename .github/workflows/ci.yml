@@ -680,9 +680,16 @@ jobs:
       - changes
       - docker-image-build
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.python_client == 'true'
-    strategy:
-      matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    env:
+      # Python versions that the client tests run with, one after the other, in this job. A matrix
+      # would need a runner per version, which mostly spends its time on setup.
+      # The last version is the default 'python3', used for the version-independent checks.
+      PYTHON_VERSIONS: |
+        3.11
+        3.12
+        3.13
+        3.14
+        3.15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -694,20 +701,32 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: polaris-server-app
-      - name: Set up Python ${{ matrix.python-version }}
+      - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ env.PYTHON_VERSIONS }}
       - name: Lint
         run: make client-lint
       - name: License Compliance Check
         run: make client-license-check
-      - name: Generated Client Tests
-        run: make client-unit-test
-      - name: Integration Tests
-        run: make run-client-integration-test
       - name: Run Polaris Client help manual
         run: .venv/bin/polaris --help
+      - name: Generated Client Tests and Integration Tests
+        env:
+          TEST_ALL_PYTHON_VERSIONS: ${{ needs.changes.outputs.python_client }}
+        run: |
+          # Pushes and PRs that touch the Python client test all versions, other PRs only the latest
+          # version.
+          VERSIONS=(${PYTHON_VERSIONS})
+          if [[ "${TEST_ALL_PYTHON_VERSIONS}" != "true" ]]; then
+            VERSIONS=("${VERSIONS[-1]}")
+          fi
+          for version in "${VERSIONS[@]}"; do
+            echo "::group::Python ${version}"
+            rm -rf .venv
+            make PYTHON="python${version}" client-unit-test run-client-integration-test
+            echo "::endgroup::"
+          done
 
   regtest:
     name: Regression Tests (${{ matrix.s3-backend }})
