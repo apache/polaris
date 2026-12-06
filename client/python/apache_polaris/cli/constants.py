@@ -313,7 +313,7 @@ class Hints:
     S3_ROLE_ARN = "A role ARN to use when connecting to S3"
     S3_EXTERNAL_ID = "The external ID to use when connecting to S3"
     S3_REGION = "The region to use when connecting to S3"
-    S3_USER_ARN = "A user ARN to use when connecting to S3"
+    S3_USER_ARN = "A user ARN associated with the catalog"
     S3_ENDPOINT = "The S3 endpoint to use when connecting to S3"
     S3_ENDPOINT_INTERNAL = "The S3 endpoint used by Polaris to use when connecting to S3, if different from the one that clients use"
     S3_STS_ENDPOINT = "The STS endpoint to use when connecting to STS"
