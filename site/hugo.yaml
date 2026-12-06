@@ -23,9 +23,6 @@ title: 'Apache Polaris'
 enableRobotsTXT: true
 copyright: '<a href="https://www.apache.org/">Copyright © 2026 The Apache Software Foundation</a>.<br>Licensed under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License, Version 2.0</a>.'
 
-permalinks:
-  blog: "/:section/:year/:month/:day/:slug/"
-
 params:
   author.name: 'Apache Polaris contributors'
 
@@ -83,6 +80,7 @@ params:
   ui:
     ul_show: 1
     sidebar_menu_compact: true
+    sidebar_root_enabled: true
     sidebar_menu_foldable: true
     sidebar_cache_limit: 1000
     # Dark doesn't look great for example with the `redoc` shortcode :(
