@@ -59,6 +59,30 @@ public abstract class AsyncExecTestBase {
   @Inject AppScopedChecker appScopedChecker;
 
   @Test
+  public void contextualizeIsolatesSharedStage() {
+    var shared = new CompletableFuture<String>();
+    var first = executor.contextualize(shared);
+    var second = executor.contextualize(shared);
+
+    soft.assertThat(first).isNotSameAs(shared);
+    if (first instanceof CompletableFuture<String> completable) {
+      soft.assertThatThrownBy(() -> completable.complete("other"))
+          .isInstanceOf(UnsupportedOperationException.class);
+      soft.assertThatThrownBy(() -> completable.cancel(true))
+          .isInstanceOf(UnsupportedOperationException.class);
+    }
+    soft.assertThat(first.toCompletableFuture().cancel(true)).isTrue();
+    soft.assertThat(shared).isNotDone();
+
+    var failure = new RuntimeException("failure");
+    shared.completeExceptionally(failure);
+    soft.assertThat(second)
+        .failsWithin(asyncTimeout)
+        .withThrowableOfType(ExecutionException.class)
+        .withCause(failure);
+  }
+
+  @Test
   public void simpleTests() throws Exception {
     soft.assertThat(executor.submit(() -> "foo").completionStage())
         .succeedsWithin(asyncTimeout)
