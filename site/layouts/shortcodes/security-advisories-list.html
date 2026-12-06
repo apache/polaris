@@ -18,18 +18,30 @@ under the License.
 */}}
 {{/*
 Lists the security advisories of the current section, grouped by the release that fixed them
-(the `fixed_in` front matter parameter). Both the groups and the advisories are ordered by weight:
-advisories use a negative weight derived from the version, e.g. 1.2.3 -> -10203, so that the most
-recent release comes first.
+(the `fixed_in` front matter parameter). The advisories are walked in weight order, and a new group
+starts whenever `fixed_in` changes. Advisories use a negative weight derived from the version,
+e.g. 1.2.3 -> -10203, so the most recent release comes first. Groups are deliberately not built
+with `GroupByParam`: it sorts the groups as strings (1.10.0 before 1.4.1) and silently skips pages
+whose `fixed_in` is missing or not a string.
 */ -}}
+{{ $current := "" -}}
 <ul>
-{{ range .Page.CurrentSection.RegularPages.ByWeight.GroupByParam "fixed_in" -}}
-<li><strong>Fixed in Apache Polaris {{ .Key }}:</strong>
+{{ range .Page.CurrentSection.RegularPages.ByWeight -}}
+{{ with .Params.fixed_in -}}
+{{ if ne . $current -}}
+{{ if $current }}</ul>
+</li>
+{{ end -}}
+{{ $current = . -}}
+<li><strong>Fixed in Apache Polaris {{ $current }}:</strong>
 <ul>
-{{ range .Pages -}}
+{{ end -}}
+{{ else -}}
+{{ errorf "Security advisory %s has no string 'fixed_in' parameter" .Page.File.Path -}}
+{{ end -}}
 <li><a href="{{ .RelPermalink }}">{{ .LinkTitle }}</a> - {{ strings.TrimPrefix (printf "%s - " .LinkTitle) .Title }}</li>
 {{ end -}}
-</ul>
+{{ if $current }}</ul>
 </li>
 {{ end -}}
 </ul>

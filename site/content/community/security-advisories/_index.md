@@ -18,13 +18,12 @@
 # under the License.
 #
 linkTitle: Security
+title: Security
 type: docs
 weight: 70
 aliases:
   - /community/security-report
 ---
-
-# Security
 
 Adhering to the specifications of The ASF, the Apache Polaris community maintains a highly proactive and open attitude towards addressing security issues.
 
