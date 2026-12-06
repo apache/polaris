@@ -29,6 +29,7 @@ import static org.apache.polaris.core.storage.azure.AzureCredentialsStorageInteg
 import com.azure.core.credential.AccessToken;
 import com.azure.core.credential.TokenCredential;
 import com.azure.core.credential.TokenRequestContext;
+import com.azure.core.exception.ClientAuthenticationException;
 import com.azure.identity.DefaultAzureCredential;
 import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.BlobContainerClientBuilder;
@@ -66,6 +67,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
@@ -535,6 +537,34 @@ public class AzureCredentialsStorageIntegrationTest {
           BlobSasPermission.parse(sasValuesCaptor.getValue().getPermissions()),
           accessConfig);
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "AADSTS7000215: Invalid client secret provided for app 'app-team-a'",
+        // Retriable, so it fails once the retries are exhausted.
+        "AADSTS50078: 503 Service Unavailable for app 'app-team-a'"
+      })
+  void tokenFetchFailureKeepsTheEntraMessageOutOfTheError(String entraMessage) {
+    // azure-identity reports a failed sign-in like this, without an HTTP response.
+    ClientAuthenticationException failure = new ClientAuthenticationException(entraMessage, null);
+    TokenCredential credential = Mockito.mock(TokenCredential.class);
+    Mockito.when(credential.getToken(Mockito.any(TokenRequestContext.class)))
+        .thenReturn(Mono.error(failure));
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            namedConfig("team-a"),
+            false,
+            Set.of(NAMED_LOCATION),
+            Set.of(),
+            credential,
+            realmConfigWithDuration(3600));
+
+    Assertions.assertThatThrownBy(key::load)
+        .hasMessage("Failed to fetch Azure access token for tenant tenant-id")
+        .hasRootCause(failure);
   }
 
   private static RealmConfig realmConfigWithDuration(int durationSeconds) {

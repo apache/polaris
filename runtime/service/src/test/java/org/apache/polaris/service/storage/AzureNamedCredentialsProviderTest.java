@@ -49,7 +49,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
@@ -188,13 +190,15 @@ class AzureNamedCredentialsProviderTest {
     assertThat(defaultBuilds).isZero();
   }
 
-  @Test
-  void flagOnWithoutNameUsesTheDefault() {
+  @ParameterizedTest
+  @NullAndEmptySource
+  void flagOnWithoutNameUsesTheDefault(String storageName) {
     PolarisStorageIntegrationProviderImpl provider = provider(resolveByName());
 
     int defaultBuilds =
         defaultCredentialBuilds(() ->
-            provider.getStorageIntegration(entityPath(PolarisEntityType.CATALOG, null, TENANT)));
+            provider.getStorageIntegration(
+                entityPath(PolarisEntityType.CATALOG, storageName, TENANT)));
 
     assertThat(defaultBuilds).isEqualTo(1);
     assertThat(builds).hasValue(0);
@@ -302,14 +306,16 @@ class AzureNamedCredentialsProviderTest {
     assertThat(builtClientIds()).containsExactly("app-team-a", "app-team-a");
   }
 
-  @Test
-  void unnamedPropertiesReplaceTheDefaultWithoutAName() {
+  @ParameterizedTest
+  @NullAndEmptySource
+  void unnamedPropertiesReplaceTheDefaultWithoutAName(String storageName) {
     PolarisStorageIntegrationProviderImpl provider = provider(resolveByName(), teamAAndUnnamed());
 
     int defaultBuilds =
         defaultCredentialBuilds(() -> {
-          provider.getStorageIntegration(entityPath(PolarisEntityType.CATALOG, null, TENANT));
-          provider.getStorageIntegration(entityPath(PolarisEntityType.TASK, null, TENANT));
+          provider.getStorageIntegration(
+              entityPath(PolarisEntityType.CATALOG, storageName, TENANT));
+          provider.getStorageIntegration(entityPath(PolarisEntityType.TASK, storageName, TENANT));
         });
 
     assertThat(defaultBuilds).isZero();
@@ -356,26 +362,27 @@ class AzureNamedCredentialsProviderTest {
     assertThat(builds).hasValue(0);
   }
 
-  @Test
-  void incompleteUnnamedPropertiesFailNamingOnlyTheMissingOnes() {
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "tenant-id               | polaris.storage.azure.client-id, polaris.storage.azure.client-secret",
+        "client-id               | polaris.storage.azure.tenant-id, polaris.storage.azure.client-secret",
+        "client-secret           | polaris.storage.azure.tenant-id, polaris.storage.azure.client-id",
+        "tenant-id,client-id     | polaris.storage.azure.client-secret",
+        "tenant-id,client-secret | polaris.storage.azure.client-id",
+        "client-id,client-secret | polaris.storage.azure.tenant-id"
+      })
+  void incompleteUnnamedPropertiesFailAtStartupNamingOnlyTheMissingOnes(
+      String setProperties, String missing) {
     Map<String, String> properties = new HashMap<>(teamA());
-    properties.put("polaris.storage.azure.tenant-id", TENANT);
-    properties.put("polaris.storage.azure.client-secret", "secret-unnamed");
-    PolarisStorageIntegrationProviderImpl provider = provider(resolveByName(), properties);
+    for (String property : setProperties.split(",")) {
+      properties.put("polaris.storage.azure." + property, "value-of-" + property);
+    }
 
-    int defaultBuilds =
-        defaultCredentialBuilds(() ->
-            assertThatThrownBy(() ->
-                    provider.getStorageIntegration(
-                        entityPath(PolarisEntityType.CATALOG, null, TENANT)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("polaris.storage.azure.client-id")
-                .hasMessageNotContaining("tenant-id")
-                .hasMessageNotContaining("secret-unnamed"));
-
-    assertThat(defaultBuilds).isZero();
-    // A named credential is unaffected.
-    provider.getStorageIntegration(entityPath(PolarisEntityType.CATALOG, "team-a", TENANT));
-    assertThat(builtClientIds()).containsExactly("app-team-a");
+    assertThatThrownBy(() -> provider(resolveByName(), properties))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageEndingWith("missing: " + missing)
+        .hasMessageNotContaining("value-of-");
   }
 }
