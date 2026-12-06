@@ -25,7 +25,6 @@ import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexStripeObj.indexStripeObj;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.emptyImmutableIndex;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.indexElement;
-import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.newStoreIndex;
 
 import com.google.common.collect.AbstractIterator;
 import java.nio.ByteBuffer;
@@ -116,22 +115,20 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
   }
 
   private void noSpillOutUpdateEmbeddedIndex(ImmutableIndexContainer.Builder<V> indexedBuilder) {
-    var newEmbedded = newStoreIndex(serializer);
+    // Removal markers are only needed in the embedded index to shadow a value from the reference
+    // index. Remove all other removal markers from the embedded index itself, which keeps its
+    // unchanged entries in their serialized form.
+    var obsolete = new ArrayList<IndexKey>();
     for (var elemIter = embedded.elementIterator(); elemIter.hasNext(); ) {
       var elem = elemIter.next();
-      var value = elem.valueNullable();
-      if (value == null) {
-        var key = elem.key();
-        if (reference.contains(key)) {
-          // 'key' is being removed, only keep it in the embedded index, if it is required to shadow
-          // a value from the reference index.
-          newEmbedded.add(indexElement(key, null));
-        }
-      } else {
-        newEmbedded.add(elem);
+      if (!elem.hasValue() && !reference.contains(elem.key())) {
+        obsolete.add(elem.key());
       }
     }
-    indexedBuilder.embedded(newEmbedded.serialize());
+    for (var key : obsolete) {
+      embedded.remove(key);
+    }
+    indexedBuilder.embedded(embedded.serialize());
   }
 
   private void spillOutEmbedded(
