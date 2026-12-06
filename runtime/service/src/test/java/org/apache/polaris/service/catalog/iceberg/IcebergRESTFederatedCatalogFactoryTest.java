@@ -58,6 +58,16 @@ class IcebergRESTFederatedCatalogFactoryTest {
             Map.of("header.x-override", "cat-val"),
             "x-override",
             "conn-override"),
+        Arguments.of(
+            Map.of("header.X-Override", "conn-override"),
+            Map.of("header.x-override", "cat-val"),
+            "x-override",
+            "conn-override"),
+        Arguments.of(
+            Map.of("header.x-override", "conn-override"),
+            Map.of("header.X-Override", "cat-val"),
+            "x-override",
+            "conn-override"),
         Arguments.of(Map.of(), Map.of("header.x-custom", "test-value"), "x-custom", "test-value"));
   }
 
@@ -108,10 +118,10 @@ class IcebergRESTFederatedCatalogFactoryTest {
         // them explicitly); the requests after initialization depend on the HTTP client being built
         // with them.
         assertThat(requestHeadersByPath).containsKeys("/v1/config", "/v1/namespaces");
-        assertThat(requestHeadersByPath.get("/v1/config").getFirst(headerName))
-            .isEqualTo(headerValue);
-        assertThat(requestHeadersByPath.get("/v1/namespaces").getFirst(headerName))
-            .isEqualTo(headerValue);
+        assertThat(requestHeadersByPath.get("/v1/config").get(headerName))
+            .containsExactly(headerValue);
+        assertThat(requestHeadersByPath.get("/v1/namespaces").get(headerName))
+            .containsExactly(headerValue);
       }
     }
   }

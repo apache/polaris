@@ -121,9 +121,9 @@ polaris catalogs update analytics_rest \
 ```
 
 Headers set as catalog properties are exposed to catalog clients through `/config`.
-Use connection properties or the connection's authentication parameters for any internal or sensitive headers.
+Use connection properties for non-secret headers (such as billing project, tenant ID, or tracing ID) that should not be advertised to catalog clients via `/config`.
 
-Custom headers can also be configured directly on the connection config via `connectionConfigInfo.properties` in the Management API. Because connection properties are internal and never returned through `/config` to catalog clients, setting headers on the connection is preferred:
+Custom headers can be configured directly on the connection config via `connectionConfigInfo.properties` in the Management API. Connection properties are omitted from `/config` responses to catalog clients, though they are visible through the Management API to anyone who can read the catalog:
 
 ```json
 {
@@ -143,7 +143,7 @@ Custom headers can also be configured directly on the connection config via `con
 ```
 *(Only relevant fields shown)*
 
-Connection `properties` are stored as plain text. Do not set `header.Authorization` directly in properties; credentials must always be configured through `authenticationParameters` so they are securely stored and managed by the credentials manager.
+Connection `properties` are stored as plain text and returned by the Management API. Do not put API keys, gateway tokens, `header.Authorization`, or other secrets in connection `properties`; anything secret must go through `authenticationParameters` so the credential manager handles it securely.
 
 ## Operational notes
 

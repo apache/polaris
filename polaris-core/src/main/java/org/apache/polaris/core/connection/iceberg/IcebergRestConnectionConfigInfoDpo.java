@@ -85,15 +85,15 @@ public class IcebergRestConnectionConfigInfoDpo extends ConnectionConfigInfoDpo
     // Add authentication-specific metadata (non-credential properties)
     properties.putAll(getAuthenticationParameters().asIcebergCatalogProperties(credentialManager));
 
-    // Forward all custom HTTP header properties to the remote Iceberg REST client (e.g.
-    // billing projects, tenant headers, tracing headers).
+    // Forward all header.* connection properties to the remote Iceberg REST client (unlike
+    // Hadoop/Hive, REST connections support arbitrary non-secret HTTP headers such as billing
+    // projects, tenant IDs, and tracing headers).
     getProperties()
-        .forEach(
-            (key, value) -> {
-              if (key.startsWith(HEADER_PREFIX)) {
-                properties.put(key, value);
-              }
-            });
+        .forEach((key, value) -> {
+          if (key.startsWith(HEADER_PREFIX)) {
+            properties.put(key, value);
+          }
+        });
 
     // Add connection credentials from Polaris credential manager
     ConnectionCredentials connectionCredentials = credentialManager.getConnectionCredentials(this);
