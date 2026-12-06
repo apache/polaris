@@ -59,8 +59,8 @@ polaris.storage.azure.client-secret=<password>
 ```
 
 When all three properties are set, Polaris uses them instead of the `DefaultAzureCredential` chain.
-Set all three or none: if only some are set, Azure storage access fails with an error that names the
-missing properties. The `tenantId` of each Azure storage configuration must match
+Set all three or none: if only some are set, Polaris does not start, and the error names the missing
+properties. The `tenantId` of each Azure storage configuration must match
 `polaris.storage.azure.tenant-id`.
 
 In a Kubernetes deployment, do not embed `AZURE_CLIENT_SECRET` in the pod spec as plain text.
@@ -105,7 +105,7 @@ delegation key, which requires a Microsoft Entra identity.
 
 The following rules apply:
 
-- A storage without a `storageName` uses the credentials described in
+- A storage without a `storageName`, or with an empty one, uses the credentials described in
   [Service principal and Polaris credentials](#service-principal-and-polaris-credentials).
 - A `storageName` with no matching properties fails. Polaris does not fall back to the default
   credentials. Names are case-sensitive.
