@@ -33,11 +33,13 @@ import org.apache.polaris.spark.utils.HudiHelper;
 import org.apache.polaris.spark.utils.PaimonHelper;
 import org.apache.polaris.spark.utils.PolarisCatalogUtils;
 import org.apache.spark.sql.catalyst.analysis.NamespaceAlreadyExistsException;
+import org.apache.spark.sql.catalyst.analysis.NoSuchFunctionException;
 import org.apache.spark.sql.catalyst.analysis.NoSuchNamespaceException;
 import org.apache.spark.sql.catalyst.analysis.NoSuchTableException;
 import org.apache.spark.sql.catalyst.analysis.NoSuchViewException;
 import org.apache.spark.sql.catalyst.analysis.TableAlreadyExistsException;
 import org.apache.spark.sql.catalyst.analysis.ViewAlreadyExistsException;
+import org.apache.spark.sql.connector.catalog.FunctionCatalog;
 import org.apache.spark.sql.connector.catalog.Identifier;
 import org.apache.spark.sql.connector.catalog.NamespaceChange;
 import org.apache.spark.sql.connector.catalog.StagedTable;
@@ -48,6 +50,7 @@ import org.apache.spark.sql.connector.catalog.TableCatalog;
 import org.apache.spark.sql.connector.catalog.TableChange;
 import org.apache.spark.sql.connector.catalog.View;
 import org.apache.spark.sql.connector.catalog.ViewChange;
+import org.apache.spark.sql.connector.catalog.functions.UnboundFunction;
 import org.apache.spark.sql.connector.expressions.Transform;
 import org.apache.spark.sql.types.StructType;
 import org.apache.spark.sql.util.CaseInsensitiveStringMap;
@@ -58,7 +61,7 @@ import org.slf4j.LoggerFactory;
  * SparkCatalog implementation that is able to interact with both Iceberg SparkCatalog and Polaris.
  */
 public abstract class BasePolarisSparkCatalog
-    implements StagingTableCatalog, TableCatalog, SupportsNamespaces {
+    implements StagingTableCatalog, TableCatalog, SupportsNamespaces, FunctionCatalog {
 
   private static final Logger LOG = LoggerFactory.getLogger(BasePolarisSparkCatalog.class);
   private static final int MAX_POLARIS_REGISTRATION_RETRIES = 3;
@@ -157,6 +160,16 @@ public abstract class BasePolarisSparkCatalog
       }
     }
     return this.polarisSparkCatalog.loadTable(ident);
+  }
+
+  @Override
+  public Table loadTable(Identifier ident, String version) throws NoSuchTableException {
+    return this.icebergsSparkCatalog.loadTable(ident, version);
+  }
+
+  @Override
+  public Table loadTable(Identifier ident, long timestamp) throws NoSuchTableException {
+    return this.icebergsSparkCatalog.loadTable(ident, timestamp);
   }
 
   @Override
@@ -342,8 +355,23 @@ public abstract class BasePolarisSparkCatalog
   }
 
   @Override
+  public boolean tableExists(Identifier ident) {
+    if (this.icebergsSparkCatalog.tableExists(ident)) {
+      return true;
+    }
+
+    try {
+      this.polarisSparkCatalog.getTableFormat(ident);
+      return true;
+    } catch (NoSuchTableException e) {
+      return false;
+    }
+  }
+
+  @Override
   public void invalidateTable(Identifier ident) {
     this.icebergsSparkCatalog.invalidateTable(ident);
+    this.paimonHelper.invalidateTable(ident);
   }
 
   @Override
@@ -439,6 +467,11 @@ public abstract class BasePolarisSparkCatalog
   }
 
   @Override
+  public boolean useNullableQuerySchema() {
+    return this.icebergsSparkCatalog.useNullableQuerySchema();
+  }
+
+  @Override
   public String[] defaultNamespace() {
     return this.icebergsSparkCatalog.defaultNamespace();
   }
@@ -475,6 +508,16 @@ public abstract class BasePolarisSparkCatalog
   public boolean dropNamespace(String[] namespace, boolean cascade)
       throws NoSuchNamespaceException {
     return this.icebergsSparkCatalog.dropNamespace(namespace, cascade);
+  }
+
+  @Override
+  public Identifier[] listFunctions(String[] namespace) throws NoSuchNamespaceException {
+    return this.icebergsSparkCatalog.listFunctions(namespace);
+  }
+
+  @Override
+  public UnboundFunction loadFunction(Identifier ident) throws NoSuchFunctionException {
+    return this.icebergsSparkCatalog.loadFunction(ident);
   }
 
   public Identifier[] listViews(String... namespace) {
