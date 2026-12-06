@@ -59,14 +59,13 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
   Set<String> allowedWriteLocations();
 
   /**
-   * The write locations whose missing parent folders are created when this key is loaded: those
-   * granted WRITE or ALL, but not DELETE alone. Empty unless {@code
-   * GCS_HNS_PARENT_FOLDER_CREATION_ENABLED} is true; resolved when the key is built, so the
-   * folder-creation decision is part of key identity. It is a data field because it changes what
-   * loading the key does, so a cleanup vend cannot fill an entry that a writer would then reuse.
+   * Whether loading this key creates the missing parent folders of all {@link
+   * #allowedWriteLocations()}: the value of {@code GCS_HNS_PARENT_FOLDER_CREATION_ENABLED},
+   * resolved when the key is built so that {@code compute()} does not read the realm config. It is
+   * a data field because it changes what loading the key does.
    */
   @Value.Parameter(order = 6)
-  Set<String> parentFolderLocations();
+  boolean createParentFolders();
 
   /**
    * The requesting principal name, included in the cache key only when GCS principal attribution is
@@ -110,17 +109,13 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
     return GcpCredentialsStorageIntegration.compute(this);
   }
 
-  /**
-   * Pass an empty {@code parentFolderLocations} unless folder creation is enabled; loading the key
-   * creates folders for every location in it.
-   */
   static GcpStorageCredentialCacheKey of(
       String realmId,
       GcpStorageConfigurationInfo storageConfig,
       Set<String> allowedReadLocations,
       Set<String> allowedListLocations,
       Set<String> allowedWriteLocations,
-      Set<String> parentFolderLocations,
+      boolean createParentFolders,
       Optional<String> principalName,
       GoogleCredentials sourceCredentials,
       HttpTransportFactory transportFactory,
@@ -133,7 +128,7 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
         allowedReadLocations,
         allowedListLocations,
         allowedWriteLocations,
-        parentFolderLocations,
+        createParentFolders,
         principalName,
         sourceCredentials,
         transportFactory,

@@ -22,9 +22,13 @@ import static org.apache.polaris.core.config.FeatureConfiguration.STORAGE_CREDEN
 import static org.apache.polaris.core.storage.StorageLocation.ensureTrailingSlash;
 import static org.apache.polaris.core.storage.StorageLocation.trimLeadingSlash;
 
+import com.google.api.client.http.HttpBackOffIOExceptionHandler;
+import com.google.api.client.http.HttpBackOffUnsuccessfulResponseHandler;
 import com.google.api.client.http.HttpResponse;
 import com.google.api.client.http.HttpResponseException;
 import com.google.api.client.json.gson.GsonFactory;
+import com.google.api.client.util.ExponentialBackOff;
+import com.google.api.client.util.Sleeper;
 import com.google.api.services.storage.Storage;
 import com.google.api.services.storage.model.Folder;
 import com.google.auth.http.HttpCredentialsAdapter;
@@ -93,6 +97,11 @@ public class GcpCredentialsStorageIntegration
   private static final int MAX_IMPERSONATION_LIFETIME_SECONDS = 3600;
 
   private static final int FOLDER_CREATE_TIMEOUT_MS = 5_000;
+  // Retries after the first attempt, so 3 attempts in total.
+  private static final int FOLDER_CREATE_RETRIES = 2;
+
+  // Sleeps between folder creation retries; tests replace it so that they do not sleep.
+  @VisibleForTesting static Sleeper folderRetrySleeper = Sleeper.DEFAULT;
 
   private final GoogleCredentials sourceCredentials;
   private final HttpTransportFactory transportFactory;
@@ -230,15 +239,13 @@ public class GcpCredentialsStorageIntegration
   protected StorageCredentialCacheKey buildCacheKey(
       @NonNull List<LocationGrant> grants, @NonNull CredentialVendingContext context) {
     // Resolved here so the flag takes part in cache identity and compute() need not read it.
-    Set<String> parentFolderLocations =
-        realmConfig().getConfig(FeatureConfiguration.GCS_HNS_PARENT_FOLDER_CREATION_ENABLED)
-            ? parentFolderLocations(grants)
-            : Set.of();
+    boolean createParentFolders =
+        realmConfig().getConfig(FeatureConfiguration.GCS_HNS_PARENT_FOLDER_CREATION_ENABLED);
     return buildCacheKey(
         readLocations(grants),
         listLocations(grants),
         writeLocations(grants),
-        parentFolderLocations,
+        createParentFolders,
         context);
   }
 
@@ -268,14 +275,6 @@ public class GcpCredentialsStorageIntegration
         PolarisStorageActions.ALL);
   }
 
-  /**
-   * Write locations whose missing parent folders Polaris creates: those granted WRITE or ALL. A
-   * DELETE grant without WRITE, as requested by file cleanup tasks, needs no new folders.
-   */
-  private static Set<String> parentFolderLocations(List<LocationGrant> grants) {
-    return locationsFor(grants, PolarisStorageActions.WRITE, PolarisStorageActions.ALL);
-  }
-
   private static Set<String> locationsFor(
       List<LocationGrant> grants, PolarisStorageActions... wantedActions) {
     Set<PolarisStorageActions> wanted = Set.of(wantedActions);
@@ -289,7 +288,7 @@ public class GcpCredentialsStorageIntegration
       @NonNull Set<String> readLocations,
       @NonNull Set<String> listLocations,
       @NonNull Set<String> writeLocations,
-      @NonNull Set<String> parentFolderLocations,
+      boolean createParentFolders,
       @NonNull CredentialVendingContext context) {
     // Principal attribution makes the vended token per-principal, so the principal must
     // participate in cache identity; otherwise it is left empty to preserve cross-principal cache
@@ -319,7 +318,7 @@ public class GcpCredentialsStorageIntegration
         readLocations,
         listLocations,
         writeLocations,
-        parentFolderLocations,
+        createParentFolders,
         principalName,
         sourceCredentials,
         transportFactory,
@@ -367,8 +366,10 @@ public class GcpCredentialsStorageIntegration
       throw new RuntimeException("Unable to fetch access credentials " + e.getMessage());
     }
 
-    // Empty unless GCS_HNS_PARENT_FOLDER_CREATION_ENABLED is true (resolved in buildCacheKey).
-    createParentFolders(key.parentFolderLocations(), credentialsToDownscope, transportFactory);
+    // GCS_HNS_PARENT_FOLDER_CREATION_ENABLED, resolved in buildCacheKey.
+    if (key.createParentFolders()) {
+      createParentFolders(writeLocations, credentialsToDownscope, transportFactory);
+    }
 
     // If expires_in missing, use source credential's expire time, which require another api call to
     // get.
@@ -461,11 +462,12 @@ public class GcpCredentialsStorageIntegration
    * rename is authorized by the same permission on its destination. Creating the parents here keeps
    * the token's folder access inside its write locations, as on buckets without HNS.
    *
-   * <p>Failures never fail the vend: they leave the token unchanged, and writes under a
-   * still-missing parent fail until it exists. Creation is tried again whenever new credentials are
-   * generated. A bucket without HNS rejects the call with 409, or with 403 when the identity lacks
-   * {@code storage.folders.create}. The caller passes an empty set unless {@code
-   * GCS_HNS_PARENT_FOLDER_CREATION_ENABLED} is true (see {@code buildCacheKey}).
+   * <p>Transient failures (HTTP 5xx, 429 and I/O errors) are retried with backoff. Failures never
+   * fail the vend: they leave the token unchanged, and writes under a still-missing parent fail
+   * until it exists. Creation is tried again whenever new credentials are generated. A bucket
+   * without HNS rejects the call with 409, or with 403 when the identity lacks {@code
+   * storage.folders.create}. Called only when the key's {@code createParentFolders()} is true (see
+   * {@code buildCacheKey}).
    */
   private static void createParentFolders(
       Set<String> writeLocations,
@@ -491,9 +493,35 @@ public class GcpCredentialsStorageIntegration
                   GsonFactory.getDefaultInstance(),
                   request -> {
                     credentialsAdapter.initialize(request);
+                    // Worst case per parent folder: 3 attempts x (5 s connect + 5 s read) plus
+                    // 0.5 s and 1 s of backoff, about 31.5 s. Folders are created one after
+                    // another while the cache entry loads, so it multiplies by their number.
+                    ExponentialBackOff backOff =
+                        new ExponentialBackOff.Builder()
+                            .setInitialIntervalMillis(500)
+                            .setMultiplier(2.0)
+                            .setRandomizationFactor(0)
+                            .build();
+                    HttpBackOffUnsuccessfulResponseHandler backOffHandler =
+                        new HttpBackOffUnsuccessfulResponseHandler(backOff)
+                            .setBackOffRequired(response ->
+                                response.getStatusCode() / 100 == 5
+                                    || response.getStatusCode() == 429)
+                            .setSleeper(folderRetrySleeper);
+                    // The credentials adapter handles 401 itself. Without gcpServiceAccount it
+                    // refreshes the source credentials and retries, after which it is the only
+                    // handler left for that request. With gcpServiceAccount the impersonated token
+                    // cannot be refreshed, so a 401 ends in a warning.
                     request
                         .setConnectTimeout(FOLDER_CREATE_TIMEOUT_MS)
-                        .setReadTimeout(FOLDER_CREATE_TIMEOUT_MS);
+                        .setReadTimeout(FOLDER_CREATE_TIMEOUT_MS)
+                        .setNumberOfRetries(FOLDER_CREATE_RETRIES)
+                        .setUnsuccessfulResponseHandler((req, response, supportsRetry) ->
+                            credentialsAdapter.handleResponse(req, response, supportsRetry)
+                                || backOffHandler.handleResponse(req, response, supportsRetry))
+                        .setIOExceptionHandler(
+                            new HttpBackOffIOExceptionHandler(backOff)
+                                .setSleeper(folderRetrySleeper));
                   })
               .setApplicationName("Apache Polaris")
               .build();

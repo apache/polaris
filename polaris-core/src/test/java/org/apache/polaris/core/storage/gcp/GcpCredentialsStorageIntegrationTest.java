@@ -36,6 +36,7 @@ import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.testing.http.MockHttpTransport;
 import com.google.api.client.testing.http.MockLowLevelHttpRequest;
 import com.google.api.client.testing.http.MockLowLevelHttpResponse;
+import com.google.api.client.util.Sleeper;
 import com.google.auth.http.HttpTransportFactory;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.CredentialAccessBoundary;
@@ -54,6 +55,7 @@ import com.google.cloud.storage.StorageOptions;
 import com.google.protobuf.Timestamp;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
@@ -81,6 +83,8 @@ import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageAccessProperty;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.api.Assumptions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -109,6 +113,22 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
               incl.withValueInclusion(JsonInclude.Include.NON_NULL)
                   .withContentInclusion(JsonInclude.Include.NON_NULL))
           .build();
+
+  /** The backoff delays requested by folder creation retries; nothing actually sleeps. */
+  private final List<Long> folderRetrySleeps = new ArrayList<>();
+
+  private Sleeper originalFolderRetrySleeper;
+
+  @BeforeEach
+  void recordFolderRetrySleeps() {
+    originalFolderRetrySleeper = GcpCredentialsStorageIntegration.folderRetrySleeper;
+    GcpCredentialsStorageIntegration.folderRetrySleeper = folderRetrySleeps::add;
+  }
+
+  @AfterEach
+  void restoreFolderRetrySleeper() {
+    GcpCredentialsStorageIntegration.folderRetrySleeper = originalFolderRetrySleeper;
+  }
 
   private static List<LocationGrant> toGrants(
       Set<String> readLocations, Set<String> listLocations, Set<String> writeLocations) {
@@ -584,7 +604,9 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                 + " || api.getAttribute('storage.googleapis.com/objectListPrefix', '')"
                 + ".startsWith('')");
     assertThat(expressionAt(parsedRules, 1))
-        .isEqualTo("resource.name.startsWith('projects/_/buckets/bucket1/objects/')");
+        .isEqualTo(
+            "resource.name.startsWith('projects/_/buckets/bucket1/objects/')"
+                + " || resource.name.startsWith('projects/_/buckets/bucket1/folders/')");
   }
 
   @Test
@@ -741,23 +763,23 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         .isEqualTo(expected);
   }
 
-  /** Vends with a fake transport that answers every folder request with {@code status}. */
+  /** Vends with a fake transport that answers the folder requests with {@code statuses}. */
   private static List<String> vendAndRecordFolderRequests(
-      Set<String> readLocations, Set<String> writeLocations, int status) {
+      Set<String> readLocations, Set<String> writeLocations, int... statuses) {
     List<String> requests = new ArrayList<>();
     vend(
         toGrants(readLocations, Set.of(), writeLocations),
         FOLDER_CREATION_ENABLED,
-        folderTransport(requests, status));
+        folderTransport(requests, statuses));
     return requests;
   }
 
   /**
    * A transport factory whose requests are recorded in {@code requests} as "method url body
-   * authorization" and answered with {@code status}; a negative status throws an {@link
-   * IOException} instead.
+   * authorization" and answered with {@code statuses} in turn, repeating the last one; a negative
+   * status throws an {@link IOException} instead.
    */
-  private static HttpTransportFactory folderTransport(List<String> requests, int status) {
+  private static HttpTransportFactory folderTransport(List<String> requests, int... statuses) {
     MockHttpTransport transport =
         new MockHttpTransport() {
           @Override
@@ -773,6 +795,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                         + getContentAsString()
                         + " "
                         + getHeaderValues("Authorization"));
+                int status = statuses[Math.min(requests.size(), statuses.length) - 1];
                 if (status < 0) {
                   throw new IOException("connection refused");
                 }
@@ -790,12 +813,20 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
    */
   private static CredentialAccessBoundary vend(
       List<LocationGrant> grants, RealmConfig realmConfig, HttpTransportFactory transportFactory) {
+    return vend(GCS_CONFIG, grants, realmConfig, transportFactory);
+  }
+
+  private static CredentialAccessBoundary vend(
+      GcpStorageConfigurationInfo storageConfig,
+      List<LocationGrant> grants,
+      RealmConfig realmConfig,
+      HttpTransportFactory transportFactory) {
     AtomicReference<CredentialAccessBoundary> boundary = new AtomicReference<>();
     StorageAccessConfig accessConfig =
         new GcpCredentialsStorageIntegration(
                 sourceCredentials(),
                 transportFactory,
-                GCS_CONFIG,
+                storageConfig,
                 realmConfig,
                 credentialOps(boundary, new Date()))
             .getStorageAccessConfig(grants, Optional.empty(), CredentialVendingContext.empty());
@@ -814,6 +845,12 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     GoogleCredentials sourceCredentials = Mockito.mock(GoogleCredentials.class);
     Mockito.when(sourceCredentials.createScoped(Mockito.any(String.class)))
         .thenReturn(sourceCredentials);
+    try {
+      // Downscoping checks it when there is no gcpServiceAccount to impersonate.
+      Mockito.when(sourceCredentials.getUniverseDomain()).thenReturn(GOOGLE_DEFAULT_UNIVERSE);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
     return sourceCredentials;
   }
 
@@ -868,38 +905,34 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   }
 
   @Test
-  public void testParentFolderLocationsInCacheKeyFollowFlag() {
+  public void testCreateParentFoldersInCacheKeyFollowsFlag() {
     Set<PolarisStorageActions> all = Set.of(PolarisStorageActions.ALL);
     Set<PolarisStorageActions> writer =
         Set.of(PolarisStorageActions.READ, PolarisStorageActions.LIST, PolarisStorageActions.WRITE);
-    Set<PolarisStorageActions> cleanup =
+    Set<PolarisStorageActions> deleteOnly =
         Set.of(
             PolarisStorageActions.READ, PolarisStorageActions.LIST, PolarisStorageActions.DELETE);
 
-    // Flag off: no folders to create, so staged create, writer and cleanup share one key.
-    GcpStorageCredentialCacheKey offWriter = keyFor(false, writer);
-    for (GcpStorageCredentialCacheKey key : List.of(keyFor(false, all), keyFor(false, cleanup))) {
-      assertThat(key).isEqualTo(offWriter).hasSameHashCodeAs(offWriter);
-      assertThat(key.parentFolderLocations()).isEmpty();
-      assertThat(key.allowedWriteLocations()).containsExactly(L);
+    // Whatever the flag, ALL, writer and delete-only grants share one key: folder creation does not
+    // depend on the grant.
+    for (boolean enabled : List.of(false, true)) {
+      GcpStorageCredentialCacheKey writerKey = keyFor(enabled, writer);
+      assertThat(writerKey.createParentFolders()).isEqualTo(enabled);
+      for (GcpStorageCredentialCacheKey key :
+          List.of(keyFor(enabled, all), keyFor(enabled, deleteOnly))) {
+        assertThat(key).isEqualTo(writerKey).hasSameHashCodeAs(writerKey);
+        assertThat(key.allowedWriteLocations()).containsExactly(L);
+      }
     }
-    assertThat(offWriter.parentFolderLocations()).isEmpty();
 
-    // Flag on: writers create folders, so a cleanup vend must not fill their entry.
-    GcpStorageCredentialCacheKey onWriter = keyFor(true, writer);
-    assertThat(keyFor(true, all)).isEqualTo(onWriter);
-    assertThat(onWriter.parentFolderLocations()).containsExactly(L);
-    GcpStorageCredentialCacheKey onCleanup = keyFor(true, cleanup);
-    assertThat(onCleanup).isNotEqualTo(onWriter);
-    assertThat(onCleanup.parentFolderLocations()).isEmpty();
-
-    // The flag is part of key identity: the writer keys differ across flag values.
-    assertThat(offWriter).isNotEqualTo(onWriter);
+    // The flag is part of key identity.
+    assertThat(keyFor(false, writer)).isNotEqualTo(keyFor(true, writer));
   }
 
   @Test
   public void testComputeCreatesFoldersFromKeyWhenFlagIsUnset() {
-    // The flag is unset in EMPTY_REALM_CONFIG; compute() acts on the key's set alone.
+    // The flag is unset in EMPTY_REALM_CONFIG; compute() follows the key's createParentFolders()
+    // alone.
     List<String> requests = new ArrayList<>();
     GcpCredentialsStorageIntegration.compute(
         GcpStorageCredentialCacheKey.of(
@@ -908,7 +941,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             Set.of(L),
             Set.of(L),
             Set.of(L),
-            Set.of(L),
+            true,
             Optional.empty(),
             sourceCredentials(),
             folderTransport(requests, 200),
@@ -969,12 +1002,12 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   }
 
   @Test
-  public void testDeleteWithoutWriteCreatesNoFolders() {
-    // File cleanup tasks read and delete files but never write, so their credentials must not
-    // create folders. They get the same access boundary as an ALL grant.
+  public void testDeleteWithoutWriteCreatesFoldersLikeAll() {
+    // Parent folders are created for every write location, whoever the caller is: a DELETE grant
+    // without WRITE creates them like an ALL grant and gets the same access boundary.
     String location = "gs://bucket/ns/tbl";
-    List<String> cleanupRequests = new ArrayList<>();
-    CredentialAccessBoundary cleanupBoundary =
+    List<String> deleteOnlyRequests = new ArrayList<>();
+    CredentialAccessBoundary deleteOnlyBoundary =
         vend(
             List.of(
                 new LocationGrant(
@@ -984,7 +1017,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                         PolarisStorageActions.LIST,
                         PolarisStorageActions.DELETE))),
             FOLDER_CREATION_ENABLED,
-            folderTransport(cleanupRequests, 200));
+            folderTransport(deleteOnlyRequests, 200));
     List<String> allRequests = new ArrayList<>();
     CredentialAccessBoundary allBoundary =
         vend(
@@ -992,10 +1025,8 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             FOLDER_CREATION_ENABLED,
             folderTransport(allRequests, 200));
 
-    assertThat(cleanupRequests).isEmpty();
-    // Stage-create requests ALL and writes data, so ALL still creates the parent folders.
-    assertThat(allRequests).hasSize(1);
-    assertThat(MAPPER.convertValue(cleanupBoundary, JsonNode.class))
+    assertThat(deleteOnlyRequests).hasSize(1).isEqualTo(allRequests);
+    assertThat(MAPPER.convertValue(deleteOnlyBoundary, JsonNode.class))
         .isEqualTo(MAPPER.convertValue(allBoundary, JsonNode.class));
   }
 
@@ -1005,12 +1036,74 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(ints = {403, 409, 500, -1})
-  public void testFolderCreationFailureDoesNotFailTheVend(int status) {
+  @CsvSource({"400, 1, 0", "403, 1, 0", "409, 1, 0", "500, 3, 2", "-1, 3, 2"})
+  public void testFolderCreationFailureDoesNotFailTheVend(
+      int status, int expectedRequests, int expectedSleeps) {
     // 409: already exists, or no hierarchical namespace. 403: missing permission, or no
-    // hierarchical namespace. -1: transport failure. The token is returned in every case.
+    // hierarchical namespace. -1: transport failure. Only 5xx, 429 and transport failures are
+    // retried. The token is returned in every case.
     assertThat(vendAndRecordFolderRequests(Set.of(), Set.of("gs://bucket/ns/tbl"), status))
-        .hasSize(1);
+        .hasSize(expectedRequests);
+    assertThat(folderRetrySleeps).hasSize(expectedSleeps);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {503, 429, -1})
+  public void testTransientFolderCreationFailureIsRetried(int firstStatus) {
+    try (LogCapture logs = new LogCapture()) {
+      assertThat(
+              vendAndRecordFolderRequests(Set.of(), Set.of("gs://bucket/ns/tbl"), firstStatus, 200))
+          .hasSize(2);
+      assertThat(folderRetrySleeps).hasSize(1);
+      assertThat(logs.events()).noneMatch(event -> event.getLevel() == Level.WARN);
+    }
+  }
+
+  @Test
+  public void testPersistentFolderCreationFailureStopsAfterThreeAttempts() {
+    try (LogCapture logs = new LogCapture()) {
+      assertThat(vendAndRecordFolderRequests(Set.of(), Set.of("gs://bucket/ns/tbl"), 503))
+          .hasSize(3);
+      assertThat(folderRetrySleeps).containsExactly(500L, 1000L);
+      assertThat(logs.events()).filteredOn(event -> event.getLevel() == Level.WARN).hasSize(1);
+    }
+  }
+
+  @Test
+  public void testFolderCreationRefreshesSourceCredentialsOn401() {
+    // Without gcpServiceAccount the folder is created with the source credentials, which the
+    // credentials adapter refreshes on a 401 before sending the request again.
+    GcpStorageConfigurationInfo withoutServiceAccount =
+        GcpStorageConfigurationInfo.builder()
+            .addAllAllowedLocations(List.of("gs://bucket/"))
+            .build();
+    List<String> requests = new ArrayList<>();
+    try (LogCapture logs = new LogCapture()) {
+      vend(
+          withoutServiceAccount,
+          toGrants(Set.of(), Set.of(), Set.of("gs://bucket/ns/tbl")),
+          FOLDER_CREATION_ENABLED,
+          folderTransport(requests, 401, 200));
+      assertThat(requests).hasSize(2);
+      assertThat(logs.events()).noneMatch(event -> event.getLevel() == Level.WARN);
+    }
+  }
+
+  @Test
+  public void testConsecutiveSlashesAreKeptInFolderRequest() {
+    assertThat(vendAndRecordFolderRequests(Set.of(), Set.of("gs://bucket/a//b/tbl"), 200))
+        .containsExactly(
+            "POST https://storage.googleapis.com/storage/v1/b/bucket/folders?recursive=true"
+                + " {\"name\":\"a//b/\"} [Bearer impersonated-token]");
+  }
+
+  @Test
+  public void testPercentEncodedSegmentIsNotDecodedInFolderRequest() {
+    // Folder names follow the raw location path, like the access boundary conditions.
+    assertThat(vendAndRecordFolderRequests(Set.of(), Set.of("gs://bucket/a%20b/tbl"), 200))
+        .containsExactly(
+            "POST https://storage.googleapis.com/storage/v1/b/bucket/folders?recursive=true"
+                + " {\"name\":\"a%20b/\"} [Bearer impersonated-token]");
   }
 
   @ParameterizedTest

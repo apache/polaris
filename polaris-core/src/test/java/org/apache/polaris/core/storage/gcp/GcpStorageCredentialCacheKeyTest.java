@@ -40,18 +40,18 @@ class GcpStorageCredentialCacheKeyTest {
   private static final RealmConfig REALM_CONFIG = Mockito.mock(RealmConfig.class);
 
   private static GcpStorageCredentialCacheKey key(Optional<String> principalName) {
-    return key(principalName, Set.of());
+    return key(principalName, false);
   }
 
   private static GcpStorageCredentialCacheKey key(
-      Optional<String> principalName, Set<String> parentFolderLocations) {
+      Optional<String> principalName, boolean createParentFolders) {
     return GcpStorageCredentialCacheKey.of(
         "tenant1",
         CONFIG,
         Set.of("gs://bucket/path"),
         Set.of(),
-        Set.of("gs://bucket/path"),
-        parentFolderLocations,
+        Set.of(),
+        createParentFolders,
         principalName,
         CREDS,
         TRANSPORT,
@@ -70,14 +70,11 @@ class GcpStorageCredentialCacheKeyTest {
   }
 
   @Test
-  void parentFolderLocationsArePartOfCacheIdentity() {
-    // Loading a key creates the parent folders of these locations. The set is filled only when
-    // folder creation is enabled, so then a cleanup vend, which creates none, must not fill the
-    // entry that a later writer of the same locations would use.
-    assertThat(key(Optional.empty(), Set.of()))
-        .isNotEqualTo(key(Optional.empty(), Set.of("gs://bucket/path")));
-    assertThat(key(Optional.empty(), Set.of("gs://bucket/path")))
-        .isEqualTo(key(Optional.empty(), Set.of("gs://bucket/path")));
+  void createParentFoldersIsPartOfCacheIdentity() {
+    // The flag decides whether loading the key creates parent folders, so an entry loaded without
+    // creating them must not be served to a key that asks for them.
+    assertThat(key(Optional.empty(), false)).isNotEqualTo(key(Optional.empty(), true));
+    assertThat(key(Optional.empty(), true)).isEqualTo(key(Optional.empty(), true));
   }
 
   @Test
