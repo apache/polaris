@@ -24,16 +24,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import jakarta.enterprise.inject.Instance;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.apache.commons.lang3.function.TriConsumer;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.inmemory.InMemoryFileIO;
 import org.apache.polaris.core.PolarisCallContext;
@@ -601,6 +609,98 @@ public class TaskExecutorImplTest {
 
     // We verify at least the first call happened (throw leads to exception path).
     assertThat(handlerCalls.get()).isGreaterThanOrEqualTo(1);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void rejectedRetryHandOffIsReportedToErrorHandler() throws InterruptedException {
+    String realm = "myrealm";
+    RealmContext realmContext = () -> realm;
+
+    TestServices testServices = TestServices.builder().realmContext(realmContext).build();
+
+    PolarisMetaStoreManager metaStoreManager = testServices.metaStoreManager();
+    PolarisCallContext polarisCallCtx = testServices.newCallContext();
+
+    TaskEntity taskEntity =
+        new TaskEntity.Builder()
+            .setName("rejected-retry-task")
+            .setId(metaStoreManager.generateNewEntityId(polarisCallCtx).getId())
+            .setCreateTimestamp(testServices.clock().millis())
+            .build();
+    metaStoreManager.createEntityIfNotExists(polarisCallCtx, null, taskEntity);
+
+    // Accepts the first submit (the first attempt) and rejects every later one, like a bounded
+    // executor whose queue is full by the time the retry is submitted.
+    AtomicInteger submits = new AtomicInteger(0);
+    Executor rejectingAfterFirstSubmit =
+        command -> {
+          if (submits.incrementAndGet() > 1) {
+            throw new RejectedExecutionException("queue is full");
+          }
+          command.run();
+        };
+
+    CountDownLatch rejectionReported = new CountDownLatch(1);
+    AtomicReference<RejectedExecutionException> reportedRejection = new AtomicReference<>();
+    TriConsumer<Long, Boolean, Throwable> errorHandler =
+        (taskId, started, error) -> {
+          RejectedExecutionException rejection =
+              error == null
+                  ? null
+                  : ExceptionUtils.throwableOfType(error, RejectedExecutionException.class);
+          if (rejection != null) {
+            reportedRejection.set(rejection);
+            rejectionReported.countDown();
+          }
+        };
+    Instance<TriConsumer<Long, Boolean, Throwable>> errorHandlerInstance =
+        Mockito.mock(Instance.class);
+    Mockito.when(errorHandlerInstance.isResolvable()).thenReturn(true);
+    Mockito.when(errorHandlerInstance.get()).thenReturn(errorHandler);
+
+    TaskExecutorImpl executor =
+        new TaskExecutorImpl(
+            rejectingAfterFirstSubmit,
+            errorHandlerInstance,
+            testServices.clock(),
+            testServices.metaStoreManagerFactory(),
+            new TaskFileIOSupplier(
+                testServices.fileIOFactory(), testServices.storageAccessConfigProvider()),
+            new RealmContextHolder(),
+            testServices.polarisEventDispatcher(),
+            testServices.eventMetadataFactory(),
+            null,
+            new PolarisPrincipalHolder(),
+            testServices.principal(),
+            taskHandlerConfiguration());
+
+    executor.addTaskHandler(
+        new TaskHandler() {
+          @Override
+          public boolean canHandleTask(TaskEntity task) {
+            return true;
+          }
+
+          @Override
+          public void handleTask(TaskEntity task, CallContext callContext) {
+            throw new RuntimeException("transient failure");
+          }
+        });
+
+    // The first attempt runs inline and fails. The retry is scheduled after TASK_RETRY_DELAY
+    // (1s) and is then rejected by the executor.
+    executor.addTaskHandlerContext(taskEntity.getId(), polarisCallCtx);
+
+    assertThat(rejectionReported.await(5, TimeUnit.SECONDS))
+        .as("the rejected retry must be reported to the error handler, not silently lost")
+        .isTrue();
+
+    // The failure that made the retry necessary is kept on the rejection, so the cause is not lost.
+    assertThat(reportedRejection.get().getSuppressed())
+        .anySatisfy(suppressed ->
+            assertThat(ExceptionUtils.getThrowableList(suppressed))
+                .anyMatch(cause -> "transient failure".equals(cause.getMessage())));
   }
 
   @Test
