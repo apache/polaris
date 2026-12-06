@@ -70,7 +70,6 @@ import org.slf4j.LoggerFactory;
  */
 public class SemanticModelCatalog {
   private static final Logger LOGGER = LoggerFactory.getLogger(SemanticModelCatalog.class);
-  private static final ObjectMapper MAPPER = new ObjectMapper();
 
   /**
    * Separator between the namespace path and the name in an Ossie {@code dataset.source}, per the
@@ -85,13 +84,15 @@ public class SemanticModelCatalog {
   private final PolarisMetaStoreManager metaStoreManager;
   private final ResolutionManifestFactory resolutionManifestFactory;
   private final PolarisPrincipal principal;
+  private final ObjectMapper objectMapper;
 
   public SemanticModelCatalog(
       PolarisMetaStoreManager metaStoreManager,
       CallContext callContext,
       PolarisResolutionManifestCatalogView resolvedEntityView,
       ResolutionManifestFactory resolutionManifestFactory,
-      PolarisPrincipal principal) {
+      PolarisPrincipal principal,
+      ObjectMapper objectMapper) {
     this.callContext = callContext;
     this.resolvedEntityView = resolvedEntityView;
     this.catalogEntity = resolvedEntityView.getResolvedCatalogEntity();
@@ -99,6 +100,7 @@ public class SemanticModelCatalog {
     this.metaStoreManager = metaStoreManager;
     this.resolutionManifestFactory = resolutionManifestFactory;
     this.principal = principal;
+    this.objectMapper = objectMapper;
   }
 
   public LoadSemanticModelResponse createSemanticModel(
@@ -293,7 +295,7 @@ public class SemanticModelCatalog {
     }
     try {
       // TODO: delegate full Ossie JSON-schema validation to SemanticDocumentValidator.
-      return MAPPER.readTree(body);
+      return objectMapper.readTree(body);
     } catch (JsonProcessingException e) {
       throw new BadRequestException(
           "Field 'semantic_model' is not valid JSON: %s", e.getOriginalMessage());
