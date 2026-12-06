@@ -19,7 +19,7 @@
 #
 linkTitle: 'Meetings'
 title: 'Apache Polaris Community Meetings'
-weight: 100
+weight: 20
 cascade:
   type: docs
   no_list: false
