@@ -35,10 +35,12 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 import jakarta.enterprise.inject.Instance;
+import java.lang.annotation.Annotation;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -68,8 +70,11 @@ import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.exceptions.NoSuchViewException;
 import org.apache.iceberg.rest.credentials.Credential;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
+import org.apache.iceberg.rest.requests.CreateViewRequest;
 import org.apache.iceberg.rest.requests.ImmutableRegisterTableRequest;
 import org.apache.iceberg.rest.requests.RegisterTableRequest;
+import org.apache.iceberg.rest.requests.RegisterViewRequest;
+import org.apache.iceberg.rest.requests.RenameTableRequest;
 import org.apache.iceberg.rest.requests.UpdateTableRequest;
 import org.apache.iceberg.rest.responses.ImmutableLoadCredentialsResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
@@ -81,11 +86,14 @@ import org.apache.polaris.core.auth.AuthorizationState;
 import org.apache.polaris.core.auth.PolarisAuthorizableOperation;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
 import org.apache.polaris.core.auth.PolarisPrincipal;
+import org.apache.polaris.core.catalog.FederatedCatalogFactory;
 import org.apache.polaris.core.catalog.LocalCatalogFactory;
 import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.collection.MutableAttributeMap;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
+import org.apache.polaris.core.connection.ConnectionConfigInfoDpo;
+import org.apache.polaris.core.connection.ConnectionType;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.credentials.PolarisCredentialManager;
@@ -104,6 +112,7 @@ import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactory;
 import org.apache.polaris.core.persistence.resolver.ResolvedPathKey;
 import org.apache.polaris.core.persistence.resolver.ResolverFactory;
+import org.apache.polaris.core.persistence.resolver.ResolverStatus;
 import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.service.catalog.AccessDelegationMode;
@@ -118,6 +127,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 
 class IcebergCatalogHandlerTest {
@@ -143,6 +153,9 @@ class IcebergCatalogHandlerTest {
   private final PolarisAuthorizer authorizer = mock(PolarisAuthorizer.class);
   private final CatalogHandlerUtils catalogHandlerUtils = mock(CatalogHandlerUtils.class);
 
+  @SuppressWarnings("unchecked")
+  private final Instance<FederatedCatalogFactory> federatedCatalogFactories = mock(Instance.class);
+
   @BeforeEach
   void setUp() {
     StorageAccessConfig storageAccessConfig =
@@ -156,6 +169,10 @@ class IcebergCatalogHandlerTest {
 
   @SuppressWarnings({"unchecked"})
   private IcebergCatalogHandler newHandler() {
+    return newHandler(null);
+  }
+
+  private IcebergCatalogHandler newHandler(ConnectionConfigInfoDpo connectionConfig) {
     when(callContext.getRealmConfig()).thenReturn(realmConfig);
     when(callContext.getRealmContext()).thenReturn(mock(RealmContext.class));
     // The list methods read this flag unconditionally; an unstubbed Boolean would unbox to an NPE.
@@ -178,10 +195,10 @@ class IcebergCatalogHandlerTest {
     when(authorizer.authorize(any(), any(AuthorizationRequest.class)))
         .thenReturn(AuthorizationDecision.allow());
 
-    // initializeCatalog() reads the resolved catalog entity to decide federated vs. local.
-    // Return a CatalogEntity without a connection config so we take the local-catalog path.
+    // initializeCatalog() reads the resolved catalog entity to decide federated vs. local: a null
+    // connection config takes the local-catalog path, a non-null one the federated path.
     when(resolutionManifest.getResolvedCatalogEntity()).thenReturn(catalogEntity);
-    when(catalogEntity.getConnectionConfigInfoDpo()).thenReturn(null);
+    when(catalogEntity.getConnectionConfigInfoDpo()).thenReturn(connectionConfig);
 
     IdempotencyConfiguration idempotencyConfiguration = mock(IdempotencyConfiguration.class);
     when(idempotencyConfiguration.enabled()).thenReturn(false);
@@ -197,7 +214,7 @@ class IcebergCatalogHandlerTest {
         .authorizer(authorizer)
         .diagnostics(mock(PolarisDiagnostics.class))
         .credentialManager(mock(PolarisCredentialManager.class))
-        .federatedCatalogFactories(mock(Instance.class))
+        .federatedCatalogFactories(federatedCatalogFactories)
         .prefixParser(mock(CatalogPrefixParser.class))
         .resolverFactory(mock(ResolverFactory.class))
         .localCatalogFactory(localCatalogFactory)
@@ -886,6 +903,118 @@ class IcebergCatalogHandlerTest {
     assertThat(handler.filterResponseToSnapshots(response, null))
         .as("no snapshots param must be a pure passthrough, same as snapshots=all")
         .isSameAs(response);
+  }
+
+  /**
+   * A federated catalog whose remote catalog does not implement {@link ViewCatalog}, which is the
+   * shape of the Hadoop and BigQuery federations: both extend {@code BaseMetastoreCatalog} and
+   * implement {@code SupportsNamespaces} only.
+   */
+  private Catalog federatedCatalogWithoutViewSupport() {
+    Catalog remote = mock(Catalog.class, withSettings().extraInterfaces(SupportsNamespaces.class));
+    FederatedCatalogFactory factory = mock(FederatedCatalogFactory.class);
+    when(factory.createCatalog(any(), any(), any())).thenReturn(remote);
+    @SuppressWarnings("unchecked")
+    Instance<FederatedCatalogFactory> selected = mock(Instance.class);
+    when(selected.isResolvable()).thenReturn(true);
+    when(selected.get()).thenReturn(factory);
+    when(federatedCatalogFactories.select(any(Annotation.class))).thenReturn(selected);
+    when(realmConfig.getConfig(FeatureConfiguration.ENABLE_CATALOG_FEDERATION)).thenReturn(true);
+    when(catalogEntity.getPropertiesAsMap()).thenReturn(Map.of());
+    return remote;
+  }
+
+  /** The handler's view operations, each invoked the way the REST layer invokes it. */
+  private enum ViewOperation {
+    LIST_VIEWS("listViews") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.listViews(view.namespace(), null, null);
+      }
+    },
+    CREATE_VIEW("createView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        CreateViewRequest request = mock(CreateViewRequest.class);
+        when(request.name()).thenReturn(view.name());
+        when(request.properties()).thenReturn(Map.of());
+        handler.createView(view.namespace(), request);
+      }
+    },
+    REGISTER_VIEW("registerView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        RegisterViewRequest request = mock(RegisterViewRequest.class);
+        when(request.name()).thenReturn(view.name());
+        handler.registerView(view.namespace(), request);
+      }
+    },
+    LOAD_VIEW("loadView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.loadView(view);
+      }
+    },
+    REPLACE_VIEW("replaceView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.replaceView(view, UpdateTableRequest.create(view, List.of(), List.of()));
+      }
+    },
+    DROP_VIEW("dropView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.dropView(view);
+      }
+    },
+    VIEW_EXISTS("viewExists") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.viewExists(view);
+      }
+    },
+    RENAME_VIEW("renameView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.renameView(
+            RenameTableRequest.builder()
+                .withSource(view)
+                .withDestination(TableIdentifier.of(view.namespace(), "view2"))
+                .build());
+      }
+    };
+
+    private final String operation;
+
+    ViewOperation(String operation) {
+      this.operation = operation;
+    }
+
+    abstract void invoke(IcebergCatalogHandler handler, TableIdentifier view);
+  }
+
+  @ParameterizedTest
+  @EnumSource(ViewOperation.class)
+  void viewOperationRejectsAFederatedCatalogWithoutViewSupport(ViewOperation viewOperation) {
+    Catalog remote = federatedCatalogWithoutViewSupport();
+    ConnectionConfigInfoDpo connectionConfig = mock(ConnectionConfigInfoDpo.class);
+    when(connectionConfig.getConnectionTypeCode()).thenReturn(ConnectionType.HADOOP.getCode());
+
+    // renameView resolves both ends before reaching the view catalog, so the manifest has to
+    // answer for the source path and the destination's leaf.
+    when(resolutionManifest.getPrimaryResolverStatusOrThrow())
+        .thenReturn(new ResolverStatus(ResolverStatus.StatusEnum.SUCCESS));
+    when(resolutionManifest.getLeafSubType(any())).thenReturn(PolarisEntitySubType.NULL_SUBTYPE);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler = newHandler(connectionConfig);
+
+    assertThatThrownBy(() -> viewOperation.invoke(handler, TableIdentifier.of(NS1, "view1")))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("Unsupported operation: " + viewOperation.operation)
+        .hasMessageContaining(remote.getClass().getName());
+
+    verifyNoInteractions(catalogHandlerUtils);
   }
 
   private Catalog federatedCatalog() {
