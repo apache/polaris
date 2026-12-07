@@ -333,12 +333,6 @@ class OptionTree:
                             group="AWS S3 Storage Options",
                         ),
                         Argument(
-                            Arguments.USER_ARN,
-                            str,
-                            Hints.S3_USER_ARN,
-                            group="AWS S3 Storage Options",
-                        ),
-                        Argument(
                             Arguments.TENANT_ID,
                             str,
                             Hints.AZURE_TENANT_ID,

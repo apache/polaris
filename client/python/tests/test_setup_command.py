@@ -18,6 +18,7 @@
 #
 
 import io
+from contextlib import redirect_stdout
 from types import SimpleNamespace
 from typing import Optional
 from unittest.mock import call, patch, MagicMock, mock_open
@@ -357,6 +358,64 @@ class TestSetupCommand(CLITestBase):
         self.assertEqual(cm.exception.exit_code, CLI_ERROR_EXIT_CODE)
         self.assertIn("setup errors: 2", str(cm.exception))
         self.assertEqual(mock_client.create_principal_role.call_count, 2)
+
+    @patch("apache_polaris.cli.command.setup.os.path.isfile")
+    def test_setup_apply_ignores_user_arn(self, mock_isfile: MagicMock) -> None:
+        mock_client = self.build_mock_client()
+        mock_isfile.return_value = True
+        setup_yaml = (
+            "catalogs:\n"
+            "  - name: s3-catalog\n"
+            "    storage_type: s3\n"
+            "    default_base_location: s3://bucket/path\n"
+            "    role_arn: arn:aws:iam::123456789012:role/my-role\n"
+            "    user_arn: arn:aws:iam::123456789012:user/my-user"
+        )
+        with patch(
+            "apache_polaris.cli.command.setup.open", mock_open(read_data=setup_yaml)
+        ):
+            self.mock_execute(mock_client, ["setup", "apply", "config.yaml"])
+        call_args = mock_client.create_catalog.call_args[0][0]
+        storage = call_args.catalog.storage_config_info
+        self.assertEqual(storage.role_arn, "arn:aws:iam::123456789012:role/my-role")
+        self.assertIsNone(storage.user_arn)
+
+    @patch("apache_polaris.cli.command.setup.os.path.isfile")
+    def test_setup_export_omits_user_arn(self, mock_isfile: MagicMock) -> None:
+        mock_client = self.build_mock_client()
+        mock_isfile.return_value = True
+        mock_catalog = MagicMock()
+        mock_catalog.name = "s3_catalog"
+        mock_client.list_catalogs.return_value.catalogs = [mock_catalog]
+        mock_client.get_catalog.return_value = PolarisCatalog(
+            type="INTERNAL",
+            name="s3_catalog",
+            entity_version=1,
+            properties=CatalogProperties(
+                default_base_location="s3://bucket/path",
+                additional_properties={},
+            ),
+            storage_config_info=AwsStorageConfigInfo(
+                storage_type="S3",
+                allowed_locations=["s3://bucket/path"],
+                role_arn="arn:aws:iam::123456789012:role/my-role",
+                user_arn="arn:aws:iam::123456789012:user/my-user",
+            ),
+        )
+        mock_client.list_catalog_roles.return_value = MagicMock(roles=[])
+        output = io.StringIO()
+        with redirect_stdout(output):
+            with patch(
+                "apache_polaris.cli.command.setup.IcebergCatalogAPI"
+            ) as mock_catalog_api:
+                mock_catalog_api.return_value.list_namespaces.return_value.namespaces = (
+                    []
+                )
+                self.mock_execute(mock_client, ["setup", "export"])
+        exported = yaml.safe_load(output.getvalue())
+        catalog = exported["catalogs"][0]
+        self.assertEqual(catalog["role_arn"], "arn:aws:iam::123456789012:role/my-role")
+        self.assertNotIn("user_arn", catalog)
 
     @patch(
         "apache_polaris.cli.command.setup.open", new_callable=mock_open, read_data="{}"

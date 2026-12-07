@@ -346,7 +346,6 @@ class SetupCommand(Command):
                     s3_info = {
                         "role_arn": c.storage_config_info.role_arn,
                         "external_id": c.storage_config_info.external_id,
-                        "user_arn": c.storage_config_info.user_arn,
                         "region": c.storage_config_info.region,
                         "endpoint": c.storage_config_info.endpoint,
                         "endpoint_internal": c.storage_config_info.endpoint_internal,
@@ -984,7 +983,6 @@ class SetupCommand(Command):
             "properties",
             "role_arn",
             "external_id",
-            "user_arn",
             "region",
             "tenant_id",
             "multi_tenant_app_name",
@@ -1159,7 +1157,6 @@ class SetupCommand(Command):
                         remove_properties=command_args.get("remove_properties"),
                         role_arn=command_args.get("role_arn"),
                         external_id=command_args.get("external_id"),
-                        user_arn=command_args.get("user_arn"),
                         region=command_args.get("region"),
                         tenant_id=command_args.get("tenant_id"),
                         multi_tenant_app_name=command_args.get("multi_tenant_app_name"),

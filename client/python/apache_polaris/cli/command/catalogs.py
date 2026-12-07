@@ -89,7 +89,6 @@ class CatalogsCommand(Command):
     allowed_locations: Optional[List[str]] = None
     role_arn: Optional[str] = None
     external_id: Optional[str] = None
-    user_arn: Optional[str] = None
     region: Optional[str] = None
     tenant_id: Optional[str] = None
     multi_tenant_app_name: Optional[str] = None
@@ -240,7 +239,6 @@ class CatalogsCommand(Command):
                     f" {Argument.to_flag_name(Arguments.ROLE_ARN)},"
                     f" {Argument.to_flag_name(Arguments.REGION)},"
                     f" {Argument.to_flag_name(Arguments.EXTERNAL_ID)},"
-                    f" {Argument.to_flag_name(Arguments.USER_ARN)},"
                     f" {Argument.to_flag_name(Arguments.ENDPOINT)},"
                     f" {Argument.to_flag_name(Arguments.ENDPOINT_INTERNAL)},"
                     f" {Argument.to_flag_name(Arguments.KMS_KEY_CURRENT)},"
@@ -288,7 +286,6 @@ class CatalogsCommand(Command):
         return bool(
             self.role_arn
             or self.external_id
-            or self.user_arn
             or self.region
             or self.endpoint
             or self.endpoint_internal
@@ -330,7 +327,6 @@ class CatalogsCommand(Command):
                 allowed_locations=self.allowed_locations,
                 role_arn=self.role_arn,
                 external_id=self.external_id,
-                user_arn=self.user_arn,
                 region=self.region,
                 endpoint=self.endpoint,
                 endpoint_internal=self.endpoint_internal,
