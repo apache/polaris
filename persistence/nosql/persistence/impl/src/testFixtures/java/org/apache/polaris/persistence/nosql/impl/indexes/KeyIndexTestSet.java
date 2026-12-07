@@ -231,7 +231,7 @@ public interface KeyIndexTestSet<ELEMENT> {
     }
 
     public final KeyIndexTestSet<ELEMENT> generateIndexTestSet() {
-      var index = newStoreIndex(elementSerializer());
+      var index = newStoreIndex(elementSerializer(), IndexImpl.VERSION);
 
       var keys = keySet().keys();
 
@@ -243,7 +243,8 @@ public interface KeyIndexTestSet<ELEMENT> {
 
       // Re-serialize to have "clean" internal values in KeyIndexImpl
       var keyIndex =
-          deserializeStoreIndex(serialized.duplicate(), elementSerializer(), IndexAccess.MUTABLE);
+          deserializeStoreIndex(
+              serialized.duplicate(), elementSerializer(), IndexAccess.forWrite(IndexImpl.VERSION));
 
       return KeyIndexTestSet.of(keys, keyIndex.serialize(), keyIndex, index);
     }
@@ -264,7 +265,8 @@ public interface KeyIndexTestSet<ELEMENT> {
   }
 
   default IndexSpi<ObjRef> deserialize() {
-    return deserializeStoreIndex(serializedSafe(), OBJ_REF_SERIALIZER, IndexAccess.MUTABLE);
+    return deserializeStoreIndex(
+        serializedSafe(), OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
   }
 
   default InternalIndexElement<ELEMENT> randomGetKey() {
