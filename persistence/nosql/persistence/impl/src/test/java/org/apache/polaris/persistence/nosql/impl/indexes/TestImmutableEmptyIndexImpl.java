@@ -76,7 +76,7 @@ public class TestImmutableEmptyIndexImpl {
   @Test
   public void serialization() {
     var index = IndexesInternal.<ObjRef>emptyImmutableIndex();
-    var mutable = newStoreIndex(OBJ_REF_SERIALIZER);
+    var mutable = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     soft.assertThat(index.serialize()).isEqualTo(mutable.serialize());
   }
 }

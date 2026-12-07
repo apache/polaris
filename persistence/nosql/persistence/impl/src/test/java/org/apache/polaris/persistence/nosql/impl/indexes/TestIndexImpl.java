@@ -101,7 +101,7 @@ public class TestIndexImpl {
   @ParameterizedTest
   @MethodSource("lazyKeyPredecessor")
   void lazyKeyPredecessor(List<String> keys, IndexAccess access) {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     keys.stream().map(IndexKey::key).map(k -> indexElement(k, randomObjId())).forEach(index::add);
 
     var serialized = index.serialize();
@@ -112,7 +112,7 @@ public class TestIndexImpl {
   }
 
   private static IndexSpi<ObjRef> refs20() {
-    var segment = newStoreIndex(OBJ_REF_SERIALIZER);
+    var segment = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     for (var i = 0; i < 20; i++) {
       segment.add(indexElement(key(format("refs-%10d", i)), randomObjId()));
     }
@@ -259,7 +259,7 @@ public class TestIndexImpl {
     var keyExD = key("exD");
     var keyEyC = key("eyC");
     var keyExC = key("exC");
-    var segment = newStoreIndex(OBJ_REF_SERIALIZER);
+    var segment = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     Stream.of(keyA, keyB, keyC, keyD, keyE, keyExB, keyExD, keyEyC, keyExC)
         .map(k -> indexElement(k, randomObjId()))
         .forEach(segment::add);
@@ -276,7 +276,7 @@ public class TestIndexImpl {
 
   @Test
   public void isModified() {
-    var segment = newStoreIndex(OBJ_REF_SERIALIZER);
+    var segment = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     soft.assertThat(segment.isModified()).isFalse();
 
     segment = deserializeStoreIndex(segment.serialize(), OBJ_REF_SERIALIZER, IndexAccess.MUTABLE);
@@ -296,7 +296,7 @@ public class TestIndexImpl {
     var keys = IntStream.range(0, numKeys).mapToObj(IndexKey::key).toList();
     var values = IntStream.range(0, numKeys).mapToObj(i -> key("value-" + i)).toList();
 
-    var index = newStoreIndex(INDEX_KEY_SERIALIZER);
+    var index = newStoreIndex(INDEX_KEY_SERIALIZER, IndexImpl.VERSION);
 
     for (int i = 0; i < keys.size(); i++) {
       soft.assertThat(index.put(keys.get(i), values.get(i))).isTrue();
@@ -337,7 +337,7 @@ public class TestIndexImpl {
 
   @Test
   public void keyIndexSegment() {
-    var segment = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var segment = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     var id1 = objTestValueFromString("12345678");
     var id2 =
         objTestValueFromString("1234567812345678123456781234567812345678123456781234567812345678");
@@ -644,7 +644,7 @@ public class TestIndexImpl {
 
   @Test
   public void getFirstLast() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
 
     var id = randomObjId();
     for (var e1 = 'j'; e1 >= 'a'; e1--) {
@@ -661,7 +661,7 @@ public class TestIndexImpl {
 
   @Test
   public void iterator() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
 
     var id = randomObjId();
     for (var e1 = 'j'; e1 >= 'a'; e1--) {
@@ -763,7 +763,8 @@ public class TestIndexImpl {
     for (var i = -5; i <= 0; i++) {
       var targetSize = i;
       soft.assertThatIllegalArgumentException()
-          .isThrownBy(() -> newStoreIndex(OBJ_REF_SERIALIZER).splitByTargetSize(targetSize))
+          .isThrownBy(() ->
+              newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION).splitByTargetSize(targetSize))
           .withMessageStartingWith("Target serialized size ")
           .withMessageContaining(" must be greater than 0");
     }
@@ -791,7 +792,7 @@ public class TestIndexImpl {
 
   @Test
   public void splitByTargetSizeIsolatesLargeEntries() {
-    var index = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var index = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     var firstKey = key("a");
     var largeKey = key("b");
     var lastKey = key("c");
@@ -821,7 +822,7 @@ public class TestIndexImpl {
     var value =
         objTestValueOfSize(smallestValueSizeAboveActualSingleEntrySerializedSize(key, targetSize));
 
-    var modified = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var modified = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     modified.put(key, value);
     soft.assertThat(modified.splitByTargetSize(targetSize)).containsExactly(modified);
     soft.assertThat(modified.isModified()).isTrue();
@@ -836,7 +837,7 @@ public class TestIndexImpl {
   @ParameterizedTest
   @ValueSource(ints = {127, 128, 16_383, 16_384})
   public void splitByTargetSizeElementCountVarIntBoundary(int entryCount) {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     for (var i = 0; i < entryCount; i++) {
       index.put(key(format("entry-%03d", i)), randomObjId());
     }
@@ -860,7 +861,7 @@ public class TestIndexImpl {
 
   @Test
   public void splitByTargetSizeUsesActualSerializedKeySizeForLongCommonPrefixes() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var keyPrefix = "catalog/" + "shared-prefix/".repeat(32);
     for (var i = 0; i < 64; i++) {
       index.put(key(keyPrefix + format("table-%03d", i)), randomObjId());
@@ -910,7 +911,7 @@ public class TestIndexImpl {
    */
   @Test
   void serializeDeserializeWithNullValues() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var key1 = key("table1");
     var key2 = key("table2");
     var key3 = key("table3");
@@ -967,7 +968,7 @@ public class TestIndexImpl {
 
   @Test
   void serializeDeserializeWithNullValuesObjTest() {
-    var index = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var index = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     var key1 = key("a");
     var key2 = key("b");
     var key3 = key("c");
@@ -989,7 +990,7 @@ public class TestIndexImpl {
   /** Tests that replacing a non-null value with null (tombstone) round-trips correctly. */
   @Test
   void replaceValueWithNull() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var key1 = key("table1");
     var key2 = key("table2");
 
@@ -1018,7 +1019,7 @@ public class TestIndexImpl {
    */
   @Test
   void allNullValues() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
 
     for (var i = 0; i < 10; i++) {
       index.add(indexElement(key("key" + i), (ObjRef) null));
@@ -1085,7 +1086,7 @@ public class TestIndexImpl {
           }
         };
 
-    var index = newStoreIndex(serializer);
+    var index = newStoreIndex(serializer, IndexImpl.VERSION);
     var key1 = key("a");
     var key2 = key("b");
     var key3 = key("c");
@@ -1159,7 +1160,7 @@ public class TestIndexImpl {
           }
         };
 
-    var index = newStoreIndex(serializer);
+    var index = newStoreIndex(serializer, IndexImpl.VERSION);
     var key1 = key("a");
     index.add(indexElement(key1, (String) null));
 
@@ -1177,7 +1178,7 @@ public class TestIndexImpl {
 
   @Test
   void lazyValueStateRemainsConsistentAcrossThreads() throws Exception {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var key1 = key("a");
     var value1 = Util.randomObjId();
     index.add(indexElement(key1, value1));

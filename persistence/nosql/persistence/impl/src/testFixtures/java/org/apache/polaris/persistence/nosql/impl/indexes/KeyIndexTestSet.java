@@ -231,7 +231,7 @@ public interface KeyIndexTestSet<ELEMENT> {
     }
 
     public final KeyIndexTestSet<ELEMENT> generateIndexTestSet() {
-      var index = newStoreIndex(elementSerializer());
+      var index = newStoreIndex(elementSerializer(), IndexImpl.VERSION);
 
       var keys = keySet().keys();
 

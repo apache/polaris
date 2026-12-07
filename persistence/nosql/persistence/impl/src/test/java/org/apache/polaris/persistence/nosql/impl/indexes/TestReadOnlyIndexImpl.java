@@ -72,7 +72,7 @@ class TestReadOnlyIndexImpl {
   }
 
   private static IndexSpi<IndexKey> writer() {
-    var writer = newStoreIndex(INDEX_KEY_SERIALIZER);
+    var writer = newStoreIndex(INDEX_KEY_SERIALIZER, IndexImpl.VERSION);
     for (var i = 0; i < 130; i++) {
       writer.add(indexElement(entryKey(i), i % 3 == 0 ? null : key("value-" + i)));
     }
@@ -409,7 +409,7 @@ class TestReadOnlyIndexImpl {
           @Override
           public void skip(ByteBuffer buffer) {}
         };
-    var writer = newStoreIndex(codec);
+    var writer = newStoreIndex(codec, IndexImpl.VERSION);
     for (var i = 0; i < 70; i++) {
       writer.put(entryKey(i), "empty");
     }

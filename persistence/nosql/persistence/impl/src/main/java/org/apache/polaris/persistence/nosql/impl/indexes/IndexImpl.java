@@ -114,7 +114,7 @@ final class IndexImpl<V> implements IndexSpi<V> {
    */
   private static final int ASSUMED_PER_ENTRY_OVERHEAD = 2 + 2;
 
-  private static final byte CURRENT_STORE_INDEX_VERSION = 1;
+  static final int VERSION = 1;
 
   public static final Comparator<InternalIndexElement<?>> KEY_COMPARATOR =
       Comparator.comparing(InternalIndexElement::key);
@@ -529,7 +529,7 @@ final class IndexImpl<V> implements IndexSpi<V> {
       target = ByteBuffer.allocate(estimatedSerializedSize());
 
       // Serialized segment index version
-      target.put(CURRENT_STORE_INDEX_VERSION);
+      target.put((byte) VERSION);
       putVarInt(target, elements.size());
       var serializeTarget = target;
 
@@ -676,7 +676,7 @@ final class IndexImpl<V> implements IndexSpi<V> {
    */
   private IndexImpl(ByteBuffer serialized, IndexValueSerializer<V> ser) {
     var version = serialized.get();
-    checkArgument(version == 1, "Unsupported serialized representation of KeyIndexSegment");
+    checkArgument(version == VERSION, "Unsupported serialized representation of KeyIndexSegment");
 
     var elements = new ArrayList<InternalIndexElement<V>>(readVarInt(serialized));
 
