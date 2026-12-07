@@ -585,7 +585,10 @@ public class PolarisAdminService {
     if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
       throw new NotFoundException("Catalog not found: %s", catalogName);
     } else if (status.getStatus() == ResolverStatus.StatusEnum.PATH_COULD_NOT_BE_FULLY_RESOLVED) {
-      if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.TABLE_LIKE) {
+      if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.NAMESPACE) {
+        throw noSuchNamespaceException(
+            Namespace.of(status.getFailedToResolvePath().entityNames().toArray(new String[0])));
+      } else if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.TABLE_LIKE) {
         throw notFoundExceptionForTableLikeEntity(identifier, subTypes);
       } else {
         throw new NotFoundException("CatalogRole not found: %s.%s", catalogName, catalogRoleName);
