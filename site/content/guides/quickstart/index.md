@@ -19,14 +19,19 @@
 #
 linkTitle: "Quickstart"
 title: "Quickstart"
-description: "A minimal quickstart example that uses an in-memory metastore with RustFS for object storage, automatically bootstrapped."
+description: "Run Apache Polaris locally with an in-memory metastore and RustFS object storage. The setup creates a catalog and principal for you."
 weight: 10
+body_class: polaris-quickstart
 cascade:
     type: guides
 menus:
     main:
         parent: Guides
         weight: 2
+params:
+  facts:
+    - icon: fa-brands fa-docker
+      label: "Runs locally with Docker"
 ---
 
 <!--
@@ -36,12 +41,17 @@ docker compose up
 ```
 -->
 
-Welcome to Apache Polaris! This guide helps you quickly get Polaris running locally for evaluation and development purposes.  
-**This setup is not intended for production use.**
+{{< learning-path/hero actionTarget="#running-the-quickstart" actionLabel="Run the Quickstart" >}}
+
+{{< alert note "Local evaluation only" >}}
+This setup is for local evaluation and development. It is not intended for production use.
+{{< /alert >}}
 
 ## Prerequisites
 
 - Docker and Docker Compose v2 installed and running.
+- `curl` to download the Compose configuration and run the REST API examples.
+- [jq](https://jqlang.org/download/) to run the REST API token example.
 
 ## Running the Quickstart
 
@@ -54,7 +64,7 @@ curl -s https://raw.githubusercontent.com/apache/polaris/refs/heads/main/site/co
 This command will start Polaris + RustFS and automatically create:
 
 - Catalog: `quickstart_catalog`
-- Principal: `quickstart_user` (with full access)
+- Principal: `quickstart_user` (can manage content in `quickstart_catalog`)
 
 Check the logs for credentials and example commands:
 
@@ -67,7 +77,8 @@ docker compose -p polaris-quickstart logs
 - Polaris REST API: [http://localhost:8181](http://localhost:8181)
 - RustFS Console: [http://localhost:9001](http://localhost:9001)
 
-To stop the services:
+If you came from [Polaris 101](/guides/polaris-101/#try-it-now), return there for the namespace
+checkpoint. When you're done with the Quickstart environment, stop the services:
 
 ```bash
 docker compose -p polaris-quickstart down

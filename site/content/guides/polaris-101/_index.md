@@ -95,13 +95,13 @@ params:
           summary: "Use the Admin Tool to bootstrap a Polaris realm and initialize its metastore."
 ---
 
-{{< learning-path/hero >}}
+{{< learning-path/hero fallbackTarget="#try-it-now" >}}
 
 ## What you'll build
 
-Every chapter uses the same local environment, started once with Docker Compose. You can stop
-at any point and pick up again later: each hands-on chapter starts by making sure the
-environment is running.
+The planned hands-on chapters will share a local Docker Compose environment. Each chapter
+will begin by checking that the environment is running so you can pick up where you left off.
+For the exercise available today, use the Quickstart setup described in [Try it now](#try-it-now).
 
 {{< learning-path/environment >}}
 
@@ -119,7 +119,7 @@ The commands in every chapter are run by the project's CI, so they stay in sync 
 ## Before you start
 
 - [Docker](https://docs.docker.com/get-docker/) and [Docker Compose](https://docs.docker.com/compose/install/) v2
-- [jq](https://jqlang.org/download/), used to read JSON responses
+- `curl` and [jq](https://jqlang.org/download/) for the Quickstart REST API exercise
 - A terminal and a web browser
 - No prior Iceberg or Polaris knowledge is needed
 
@@ -127,6 +127,21 @@ The commands in every chapter are run by the project's CI, so they stay in sync 
 The environment in this learning path is for learning and evaluation.
 It is not intended for production use.
 {{< /alert >}}
+
+## Try it now
+
+**Concept.** A Polaris catalog organizes Iceberg tables into namespaces.
+
+**Exercise.** Follow the [Quickstart](/guides/quickstart/) to start Polaris and RustFS locally.
+In the Docker Compose logs, find the REST API examples and run the commands to get a token,
+create a namespace, and list namespaces.
+
+**Under the hood.** Quickstart creates `quickstart_catalog` and grants `quickstart_user`
+permission to manage content in that catalog. The REST API commands use that principal's token.
+
+**Checkpoint.** The list namespaces response should include `my_namespace`.
+
+When you're done, use the stop command in the Quickstart to shut down the exercise environment.
 
 ## The chapters
 
