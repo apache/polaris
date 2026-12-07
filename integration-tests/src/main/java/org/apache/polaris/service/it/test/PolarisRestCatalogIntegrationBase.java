@@ -1351,6 +1351,8 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
       })
   public void testScanPlanningEndpointsNotSupported(
       String method, String path, String body, int status, String type, String messagePart) {
+    restCatalog.createNamespace(Namespace.of("ns1"));
+    restCatalog.buildTable(TableIdentifier.of(Namespace.of("ns1"), "tbl1"), SCHEMA).create();
     Invocation.Builder endpoint =
         catalogApi.request(
             "v1/{cat}/namespaces/ns1/tables/tbl1/" + path, Map.of("cat", currentCatalogName));
