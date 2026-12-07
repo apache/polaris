@@ -253,7 +253,7 @@ field in the S3 storage configuration to one of these values.
 | `STS` | Polaris calls STS `AssumeRole` with the configured role. |
 | `R2_LOCAL_SIGNING` | Temporary Cloudflare R2 credentials that the server signs locally. See [Configuring Cloudflare R2 Storage]({{% relref "configuring-cloudflare-r2-storage-specific" %}}). |
 
-You can always leave the field empty. Polaris then uses the default, `STS`, and omits the field
+You can always omit the field. Polaris then uses the default, `STS`, and omits the field
 from management API responses.
 
 Set `SUPPORTED_S3_CREDENTIAL_VENDING_MECHANISMS` for the realm to control which mechanisms a

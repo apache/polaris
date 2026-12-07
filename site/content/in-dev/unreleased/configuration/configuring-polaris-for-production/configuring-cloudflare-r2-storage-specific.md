@@ -221,6 +221,7 @@ When a client requests vended credentials on a table load, Polaris returns these
 | `s3.endpoint` | The catalog's `endpoint` |
 | `s3.path-style-access` | `true` |
 | `client.region` | `auto` |
+| `client.refresh-credentials-endpoint` | The catalog endpoint for refreshing the credential, when Polaris provides one |
 
 The credential is read-only if Polaris grants only read access for the request. Otherwise it is
 read-write. `STORAGE_CREDENTIAL_DURATION_SECONDS` sets its lifetime and defaults to one hour. See
