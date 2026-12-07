@@ -127,7 +127,8 @@ class TestReadOnlyV2IndexImpl {
     assertThatThrownBy(() -> read.put(key("b"), key("z")))
         .isInstanceOf(UnsupportedOperationException.class);
 
-    var mutable = deserializeStoreIndex(bytes, INDEX_KEY_SERIALIZER, IndexAccess.MUTABLE);
+    var mutable =
+        deserializeStoreIndex(bytes, INDEX_KEY_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     assertThat(mutable).isExactlyInstanceOf(MutableV2IndexImpl.class);
     assertThat(mutable.serialize()).isEqualTo(bytes);
     mutable.put(key("ab"), key("updated"));
@@ -193,7 +194,9 @@ class TestReadOnlyV2IndexImpl {
     buffer.position(4).put(golden).flip().position(4);
     var read =
         deserializeStoreIndex(
-            buffer, INDEX_KEY_SERIALIZER, mutable ? IndexAccess.MUTABLE : IndexAccess.READ_ONLY);
+            buffer,
+            INDEX_KEY_SERIALIZER,
+            mutable ? IndexAccess.forWrite(IndexImpl.VERSION) : IndexAccess.READ_ONLY);
     assertThat(buffer.position()).isEqualTo(4);
     assertThat(read.asKeyList()).containsExactly(key("a"), key("ab"));
     assertThat(read.serialize()).isEqualTo(ByteBuffer.wrap(golden));
