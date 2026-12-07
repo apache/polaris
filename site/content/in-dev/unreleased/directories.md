@@ -80,10 +80,13 @@ unless the catalog sets `polaris.config.allow.unstructured.table.location` to `t
 location of another table, view, namespace or directory in the namespace unless the catalog sets
 `polaris.config.allow.overlapping.table.location` to `true`.
 
-The [directory table](#directory-table) is created at the default table location of the namespace, which can be
-under the `base-location` (for example when the `base-location` is the namespace location). In this case, the
-[scanning services](#external-services-scanning-services) skip the data and metadata files of the directory table,
-so they are not added to the directory table.
+The `base-location` is handled as a folder: `s3://my-bucket/images` covers the objects under
+`s3://my-bucket/images/`, not the objects under `s3://my-bucket/images-old/`.
+
+The [directory table](#directory-table) is created at the default table location of the namespace. When the catalog
+allows overlapping or unstructured table locations, this location can be under the `base-location`. In this case,
+the [scanning services](#external-services-scanning-services) skip the data and metadata files of the directory
+table, so they are not added to the directory table.
 
 ### Scanner configuration
 
@@ -99,9 +102,10 @@ The `filter` object controls which objects are included in the directory table d
 
 If no filter is set, all objects found under the directory `base-location` are included.
 
-`include` and `exclude` are lists of regular expressions matched against the object's full URI. An
-object is included if it matches at least one `include` pattern (or `include` is omitted) and does
-not match any `exclude` pattern.
+`include` and `exclude` are lists of regular expressions (`java.util.regex` syntax), and a pattern must match the
+object's full URI. An object is included if it matches at least one `include` pattern (or `include` is omitted or
+empty) and does not match any `exclude` pattern. Invalid patterns are rejected when the directory is created or
+updated.
 
 **Example** — include only JPEG and PNG images, but exclude thumbnails:
 
@@ -181,7 +185,8 @@ without purging its data and metadata files. The objects under the directory `ba
 
 ### Privileges
 
-The directory endpoints require the same privileges as the corresponding table operations:
+The directory endpoints require the same privileges as the corresponding table operations, granted on the catalog
+or on a namespace:
 
 | Endpoint | Privilege |
 |----------|-----------|
@@ -191,8 +196,9 @@ The directory endpoints require the same privileges as the corresponding table o
 | Update a directory | `TABLE_WRITE_PROPERTIES` |
 | Drop a directory | `TABLE_DROP` |
 
-A [scanning service](#external-services-scanning-services) needs `TABLE_LIST` and `TABLE_READ_PROPERTIES` to read
-the directory configurations, and `TABLE_WRITE_DATA` on the directory tables to write the scan results.
+A [scanning service](#external-services-scanning-services) needs `NAMESPACE_LIST` to find the namespaces,
+`TABLE_LIST` and `TABLE_READ_PROPERTIES` to read the directory configurations, and `TABLE_WRITE_DATA` on the
+directory tables to write the scan results.
 
 ## Directory table
 
@@ -235,8 +241,8 @@ More precisely:
 - When an engine loads the directory table with [credential vending]({{% ref "vended-credentials" %}}), Polaris
   vends credentials scoped to the directory table location (its data and metadata files), as for any Iceberg
   table. These credentials are not scoped to the directory `base-location`.
-- The [privileges](#privileges) on the directory or on the directory table (for example `TABLE_READ_DATA`) don't
-  grant access to the objects under the `base-location`.
+- The [privileges](#privileges) for the directory endpoints or on the directory table (for example
+  `TABLE_READ_DATA`) don't grant access to the objects under the `base-location`.
 
 Vending credentials for the objects under the directory `base-location` is not supported yet. It is planned for a
 future release.
@@ -285,8 +291,9 @@ sequenceDiagram
    (size, content type, checksum, last modified timestamp, and any object-store-specific metadata).
 
 3. **Table update** — The service writes the scan results into the directory's Iceberg
-   table, appending new objects, updating changed objects, and removing objects that no longer exist on
-   the object store. This produces a new Iceberg table snapshot.
+   table, appending new objects, updating changed objects, and removing the objects that the scan didn't match,
+   because they no longer exist on the object store or the filter now excludes them. This produces a new Iceberg
+   table snapshot.
 
 4. **Scheduling** — Polaris does not define when a directory is re-scanned. The service decides
    when to repeat the scan, for example on a fixed interval or when the object store reports changes.
