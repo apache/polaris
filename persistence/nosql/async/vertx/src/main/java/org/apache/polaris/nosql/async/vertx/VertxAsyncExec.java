@@ -150,6 +150,9 @@ class VertxAsyncExec implements AsyncExec, AutoCloseable {
    * new, empty request context, which has none of the caller's request-scoped state. Callers must
    * capture the state they need before their request ends.
    *
+   * <p>The MicroProfile Context Propagation API must be on the classpath, only its implementation
+   * is optional.
+   *
    * @return the thread context, or {@code null} if no MicroProfile Context Propagation
    *     implementation is available
    */

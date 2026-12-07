@@ -65,12 +65,21 @@ public abstract class AsyncExecTestBase {
     var second = executor.contextualize(shared);
 
     soft.assertThat(first).isNotSameAs(shared);
-    if (first instanceof CompletableFuture<String> completable) {
-      soft.assertThatThrownBy(() -> completable.complete("other"))
-          .isInstanceOf(UnsupportedOperationException.class);
-      soft.assertThatThrownBy(() -> completable.cancel(true))
-          .isInstanceOf(UnsupportedOperationException.class);
-    }
+    // Assert on the stage itself, assertThat(CompletionStage) would assert on the independent copy
+    // returned by toCompletableFuture().
+    soft.assertThat((Object) first)
+        .as("contextualize() must return a CompletableFuture that cannot be completed or canceled")
+        .isInstanceOfSatisfying(
+            CompletableFuture.class,
+            completable -> {
+              CompletableFuture<?> future = completable;
+              soft.assertThatExceptionOfType(UnsupportedOperationException.class)
+                  .as("complete() of the contextualized stage must throw")
+                  .isThrownBy(() -> future.complete(null));
+              soft.assertThatExceptionOfType(UnsupportedOperationException.class)
+                  .as("cancel() of the contextualized stage must throw")
+                  .isThrownBy(() -> future.cancel(true));
+            });
     soft.assertThat(first.toCompletableFuture().cancel(true)).isTrue();
     soft.assertThat(shared).isNotDone();
 
