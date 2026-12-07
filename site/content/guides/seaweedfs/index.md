@@ -104,10 +104,13 @@ The Spark configuration contains the `X-Iceberg-Access-Delegation` header and no
 Polaris obtains temporary credentials restricted to the table location from the STS API of
 SeaweedFS, which is served on the S3 port, and vends them to Spark.
 
-SeaweedFS needs a key to sign the session tokens it issues. The `docker-compose.yml` sets an
-example key in the `sts.signingKey` property of the SeaweedFS IAM configuration
-(`-s3.iam.config`). Without a signing key, SeaweedFS answers STS requests with HTTP 503 and
-Polaris cannot vend credentials.
+SeaweedFS 4.56 needs a key to sign the session tokens it issues. The `docker-compose.yml`
+mounts `iam.json` as the SeaweedFS IAM configuration (`-s3.iam.config`), which sets an example
+key in `sts.signingKey`. Without it, SeaweedFS 4.56 answers STS requests with HTTP 503 and
+Polaris cannot vend credentials. This is
+[seaweedfs/seaweedfs#13367](https://github.com/seaweedfs/seaweedfs/issues/13367), fixed by
+[seaweedfs/seaweedfs#13368](https://github.com/seaweedfs/seaweedfs/pull/13368). On a SeaweedFS
+release with that fix, the signing key is not needed.
 
 The catalog storage configuration has no `roleArn`. In this case SeaweedFS issues the
 temporary credentials for the user that Polaris connects with, further restricted by

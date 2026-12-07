@@ -27,9 +27,11 @@ services:
       AWS_ACCESS_KEY_ID: seaweedfsadmin
       AWS_SECRET_ACCESS_KEY: seaweedfsadmin
     command: ["server", "-s3", "-s3.iam.config=/etc/seaweedfs/iam.json"]
-    configs:
-      - source: seaweedfs_iam
-        target: /etc/seaweedfs/iam.json
+    volumes:
+      # iam.json holds an example STS signing key (32 bytes, base64-encoded).
+      # It is only for local testing. Generate a real key for anything else,
+      # e.g. with `openssl rand -base64 32`.
+      - ./iam.json:/etc/seaweedfs/iam.json:ro
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://127.0.0.1:8333/healthz"]
       interval: 2s
@@ -123,9 +125,3 @@ services:
       timeout: 10s
       retries: 240
       test: ["CMD", "test", "-f", "/tmp/polaris-setup-done"]
-
-configs:
-  # Example key for signing STS session tokens: 32 bytes, base64-encoded
-  seaweedfs_iam:
-    content: |
-      {"sts": {"signingKey": "cG9sYXJpcy1zZWF3ZWVkZnMtZ3VpZGUtc3RzLWtleSE="}}
