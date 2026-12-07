@@ -948,6 +948,47 @@ class OptionTree:
                         ),
                     ],
                 ),
+                Option(
+                    Subcommands.POLICY,
+                    hint="Manage policy-level privileges",
+                    children=[
+                        Option(
+                            Actions.GRANT,
+                            hint="Grant a policy-level privilege",
+                            args=[
+                                Argument(
+                                    Arguments.NAMESPACE,
+                                    str,
+                                    Hints.NAMESPACE,
+                                ),
+                                Argument(Arguments.POLICY, str, Hints.POLICY),
+                            ]
+                            + OptionTree._CATALOG_ROLE_AND_CATALOG,
+                            input_name=Arguments.PRIVILEGE,
+                            input_metavar="PRIVILEGE_NAME",
+                        ),
+                        Option(
+                            Actions.REVOKE,
+                            hint="Revoke a policy-level privilege",
+                            args=[
+                                Argument(
+                                    Arguments.NAMESPACE,
+                                    str,
+                                    Hints.NAMESPACE,
+                                ),
+                                Argument(Arguments.POLICY, str, Hints.POLICY),
+                                Argument(
+                                    Arguments.CASCADE,
+                                    bool,
+                                    "Cascade the revocation to dependent privileges",
+                                ),
+                            ]
+                            + OptionTree._CATALOG_ROLE_AND_CATALOG,
+                            input_name=Arguments.PRIVILEGE,
+                            input_metavar="PRIVILEGE_NAME",
+                        ),
+                    ],
+                ),
             ],
         )
 
