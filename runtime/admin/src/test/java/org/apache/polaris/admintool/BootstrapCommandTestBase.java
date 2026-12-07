@@ -95,14 +95,16 @@ public abstract class BootstrapCommandTestBase {
       value = {"bootstrap", "-r", "realm1", "-c", "realm1,client1d,s3cr3t", "--print-credentials"})
   public void testPrintCredentials(LaunchResult result) {
     assertThat(result.getOutput()).contains("Bootstrap completed successfully.");
-    assertThat(result.getOutput()).contains("realm: realm1 root principal credentials: client1d:");
+    assertThat(result.getOutput())
+        .contains("realm: realm1 root principal credentials: client1d:s3cr3t");
   }
 
   @Test
   @Launch(value = {"bootstrap", "-r", "realm1", "--print-credentials"})
   public void testPrintCredentialsSystemGenerated(LaunchResult result) {
     assertThat(result.getOutput()).contains("Bootstrap completed successfully.");
-    assertThat(result.getOutput()).contains("realm: realm1 root principal credentials: ");
+    assertThat(result.getOutput())
+        .containsPattern("realm: realm1 root principal credentials: [0-9a-f]+:[0-9a-f]+\\R");
   }
 
   @Test
