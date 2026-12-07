@@ -23,8 +23,24 @@
  */
 $td-enable-google-fonts: false;
 
-// Use the dark Polaris palette for shared site navigation.
-$td-navbar-bg-color: #03242d !default;
+// Shared palette from the Polaris homepage and Polaris 101.
+$polaris-ink: #0b333d;
+$polaris-deep: #03242d;
+$polaris-teal: #073b47;
+$polaris-accent: #72e8dd;
+$polaris-accent-strong: #0f766e;
+$polaris-muted: #5b6f74;
+$polaris-line: #d8e3e3;
+$polaris-surface: #f6f8f7;
+
+$primary: $polaris-accent-strong;
+$dark: $polaris-deep;
+$body-color: $polaris-ink;
+$body-secondary-color: $polaris-muted;
+$body-tertiary-bg: $polaris-surface;
+$border-color: $polaris-line;
+$link-hover-color: $polaris-teal;
+$td-navbar-bg-color: $polaris-deep;
 
 // Dark mode disabled - see hugo.yaml.
 // https://www.docsy.dev/docs/content/lookandfeel/#how-to-disable-dark-mode
