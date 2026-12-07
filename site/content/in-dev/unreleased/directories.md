@@ -26,6 +26,9 @@ weight: 450
 
 {{< alert important >}}
 Directories are in beta. Please use it with caution and report any issue if encountered.
+
+This page describes the Directories API specification: the Polaris server doesn't implement the Directories REST
+endpoints yet.
 {{< /alert >}}
 
 Directories make objects (including unstructured data like images, videos, documents, and other objects) discoverable alongside
@@ -67,12 +70,20 @@ A directory is described by the following fields:
 | `name` | `string` | Yes | The name of the directory. It is used in REST endpoint paths and is used, followed by the `__inventory` suffix, as the name of the corresponding Iceberg table. |
 | `base-location` | `string` | Yes | The external object store location to use as a root for scanning objects; this is not the location of the Iceberg inventory table, which is assigned by Polaris (for example `s3://my-bucket/images/`, `gs://my-bucket/docs/`, or `file:///data/local/`). |
 | `scanner-config` | `object` | No | Configuration for the scanning services, such as the filter that controls which objects are added to the directory table during a scan. See [Scanner configuration](#scanner-configuration). |
+| `properties` | `object` | No | Properties of the directory, as string keys and values. |
 
 ### Base location
 
 The `base-location` is validated like a table location when the directory is created:
 it must be within the catalog's allowed locations. As for tables, it must also be within the namespace location
-unless the catalog sets `polaris.config.allow.unstructured.table.location` to `true`.
+unless the catalog sets `polaris.config.allow.unstructured.table.location` to `true`, and it must not overlap the
+location of another table, view, namespace or directory in the namespace unless the catalog sets
+`polaris.config.allow.overlapping.table.location` to `true`.
+
+The [directory table](#directory-table) is created at the default table location of the namespace, which can be
+under the `base-location` (for example when the `base-location` is the namespace location). In this case, the
+[scanning services](#external-services-scanning-services) skip the data and metadata files of the directory table,
+so they are not added to the directory table.
 
 ### Scanner configuration
 
@@ -156,7 +167,9 @@ is absent if the directory table does not exist.
 **POST** `/polaris/v1/{prefix}/namespaces/{namespace}/directories/{directory}`
 
 Updates the `scanner-config` and `properties` of the directory. Only the fields present in the request
-are changed, and a provided field replaces the existing value. The `name` and `base-location` cannot be changed.
+are changed, and a provided field replaces the existing value. To clear a field, send it as an empty object
+(`{}`): an empty `scanner-config` removes the scanner configuration (so all the objects are included), and an empty
+`properties` removes all the properties. The `name` and `base-location` cannot be changed.
 The directory table and its history are preserved, and the new scanner configuration applies from the next scan.
 
 ### Drop a directory
@@ -165,6 +178,21 @@ The directory table and its history are preserved, and the new scanner configura
 
 Removes the directory and its associated Iceberg table from the namespace. The directory table is dropped
 without purging its data and metadata files. The objects under the directory `base-location` are never deleted.
+
+### Privileges
+
+The directory endpoints require the same privileges as the corresponding table operations:
+
+| Endpoint | Privilege |
+|----------|-----------|
+| List directories | `TABLE_LIST` |
+| Create a directory | `TABLE_CREATE` |
+| Get directory details | `TABLE_READ_PROPERTIES` |
+| Update a directory | `TABLE_WRITE_PROPERTIES` |
+| Drop a directory | `TABLE_DROP` |
+
+A [scanning service](#external-services-scanning-services) needs `TABLE_LIST` and `TABLE_READ_PROPERTIES` to read
+the directory configurations, and `TABLE_WRITE_DATA` on the directory tables to write the scan results.
 
 ## Directory table
 
@@ -207,8 +235,8 @@ More precisely:
 - When an engine loads the directory table with [credential vending]({{% ref "vended-credentials" %}}), Polaris
   vends credentials scoped to the directory table location (its data and metadata files), as for any Iceberg
   table. These credentials are not scoped to the directory `base-location`.
-- Privileges on the directory or on the directory table (for example `TABLE_READ_DATA`) don't grant access to the
-  objects under the `base-location`.
+- The [privileges](#privileges) on the directory or on the directory table (for example `TABLE_READ_DATA`) don't
+  grant access to the objects under the `base-location`.
 
 Vending credentials for the objects under the directory `base-location` is not supported yet. It is planned for a
 future release.
@@ -252,7 +280,8 @@ sequenceDiagram
    of its directory table.
 
 2. **Scan** — The service walks the object store location specified by the directory `base-location`,
-   applying the configured [filter](#filter) rules. It collects metadata for each matching object
+   applying the configured [filter](#filter) rules and skipping the directory table files (see
+   [Base location](#base-location)). It collects metadata for each matching object
    (size, content type, checksum, last modified timestamp, and any object-store-specific metadata).
 
 3. **Table update** — The service writes the scan results into the directory's Iceberg

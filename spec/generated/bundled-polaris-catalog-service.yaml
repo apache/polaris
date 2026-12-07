@@ -1667,14 +1667,13 @@ paths:
         Return the directory identifiers under this namespace. The identifiers are those of the directories
         (for example `product-images`), not of their `__inventory` tables.
 
-        The response may be paginated: clients should always check `next-page-token` and, when present,
-        pass it as `pageToken` to fetch the next page. Neither `pageToken` nor `pageSize` is required on the
-        first request. The server decides the actual page size, which may be smaller or larger than the
-        `pageSize` hint, and may return all results in a single response.
+        The response may be paginated, even if the request has neither `pageToken` nor `pageSize`: clients
+        must check for `next-page-token` in the response and, when present, send it as `pageToken` to get
+        the next page.
       operationId: listDirectories
       parameters:
-        - $ref: '#/components/parameters/directory-page-token'
-        - $ref: '#/components/parameters/directory-page-size'
+        - $ref: '#/components/parameters/PolarisPageToken'
+        - $ref: '#/components/parameters/PolarisPageSize'
       responses:
         '200':
           $ref: '#/components/responses/ListDirectoriesResponse'
@@ -1800,6 +1799,9 @@ paths:
 
         Update the mutable configuration of a directory (`scanner-config` and `properties`).
         Only the fields present in the request are changed, and a provided field replaces the existing value.
+        To clear a field, send it as an empty object (`{}`): an empty `scanner-config` removes the scanner
+        configuration (so all the objects are included), and an empty `properties` removes all the properties.
+        A `null` field is handled as an omitted field.
         The `name` and `base-location` cannot be changed. The directory inventory table and its
         history are preserved. The new scanner configuration applies from the next scan.
       requestBody:
@@ -5316,17 +5318,24 @@ components:
             settings for storage access, such as the client region for S3.
           items:
             $ref: '#/components/schemas/StorageAccessConfig'
-    DirectoryPageToken:
+    PolarisPageToken:
       description: |
-        An opaque token used to paginate the list of directories. The server returns it as `next-page-token` when more results may be available, and the client passes it unchanged as the `pageToken` query parameter to fetch the next page. The client does not need to send a `pageToken` to start paginating: any response may be paginated, whether or not the request carried a `pageToken` or a `pageSize`. A `null` or missing `next-page-token` means there are no more results.
-      type:
-        - string
-        - 'null'
+        An opaque token that continues a list operation. Clients must not interpret it.
+
+        - Any response of an operation that uses these definitions may be paginated. A client must
+          always check for a page token in the response and, when one is present, send it unchanged
+          as the `pageToken` query parameter to get the next page. The server omits the page token
+          from the last page. A client must treat a missing, `null`, or empty page token as the end
+          of the results.
+        - A client does not need to send `pageToken` or `pageSize` to start paginating. The server
+          may paginate a response to a request that has neither.
+        - A server that does not paginate returns all results in one response, with no page token.
+      type: string
     ListDirectoriesResponse:
       type: object
       properties:
         next-page-token:
-          $ref: '#/components/schemas/DirectoryPageToken'
+          $ref: '#/components/schemas/PolarisPageToken'
         identifiers:
           type: array
           uniqueItems: true
@@ -5365,7 +5374,7 @@ components:
           description: The name of the directory. It is used in REST endpoint paths and is used, followed by the `__inventory` suffix, as the name of the corresponding Iceberg table.
         base-location:
           type: string
-          description: The external object store location to use as a root for scanning objects (e.g. s3://bucket/path/). This is where the scanned objects live, not the location of the Iceberg inventory table, which is assigned by Polaris. It is validated like a table location, so it must be within the catalog's allowed locations and, unless the catalog allows unstructured table locations, within the namespace location.
+          description: The external object store location to use as a root for scanning objects (e.g. s3://bucket/path/). This is where the scanned objects live, not the location of the Iceberg inventory table, which is assigned by Polaris. It is validated like a table location, so it must be within the catalog's allowed locations and, unless the catalog allows unstructured table locations, within the namespace location. Unless the catalog allows overlapping table locations, it must not overlap the location of another table, view, namespace or directory in the namespace. When the inventory table location is under the base location, the scanning services skip the inventory table files, so they are not added to the inventory table.
         scanner-config:
           $ref: '#/components/schemas/DirectoryScannerConfig'
         properties:
@@ -5431,7 +5440,7 @@ components:
     UpdateDirectoryRequest:
       type: object
       description: |
-        Fields to update on a directory. Omitted fields are left unchanged.
+        Fields to update on a directory. Omitted or `null` fields are left unchanged, and a provided field replaces the existing value. Send a field as an empty object (`{}`) to clear it.
       properties:
         scanner-config:
           $ref: '#/components/schemas/DirectoryScannerConfig'
@@ -6477,19 +6486,20 @@ components:
       schema:
         type: string
       example: sales
-    directory-page-token:
+    PolarisPageToken:
       name: pageToken
       in: query
-      description: Opaque token returned as `next-page-token` by a previous response. Omit it to start listing.
       required: false
+      description: |
+        The page token from the previous response of the same list operation, sent unchanged. Omit it, or send it empty, to get the first page. With a page token, the client sends the same path and query parameters as in the previous request, except `pageSize`, which it may change. The server returns `400 Bad Request` for a page token it cannot use, and may do so when the other parameters differ from the previous request.
       schema:
         type: string
-    directory-page-size:
+    PolarisPageSize:
       name: pageSize
       in: query
-      description: |
-        A hint for the maximum number of results per page. The server decides the actual page size and may return fewer or more results, or all of them at once.
       required: false
+      description: |
+        The largest number of results the client wants in one page. A server that paginates returns at most this many results in a page. It may return fewer, even none, in a page that is not the last; a client that gets a page with no results and a page token requests the next page with that token. Without `pageSize`, the server chooses the page size.
       schema:
         type: integer
         minimum: 1
