@@ -77,11 +77,13 @@ import org.apache.iceberg.rest.RESTCatalog;
 import org.apache.iceberg.rest.RESTUtil;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.ReportMetricsRequest;
+import org.apache.iceberg.rest.requests.UpdateNamespacePropertiesRequest;
 import org.apache.iceberg.rest.responses.ErrorResponse;
 import org.apache.iceberg.rest.responses.ListNamespacesResponse;
 import org.apache.iceberg.rest.responses.ListTablesResponse;
 import org.apache.iceberg.rest.responses.LoadCredentialsResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
+import org.apache.iceberg.rest.responses.UpdateNamespacePropertiesResponse;
 import org.apache.iceberg.types.Types;
 import org.apache.iceberg.view.BaseView;
 import org.apache.polaris.core.admin.model.Catalog;
@@ -2424,6 +2426,34 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
             })
         .isInstanceOf(BadRequestException.class)
         .hasMessageContaining("reserved prefix");
+    genericTableApi.purge(currentCatalogName, namespace);
+  }
+
+  @Test
+  public void testUpdateAndRemoveNamespacePropertiesInOneRequest() {
+    Namespace namespace = Namespace.of("ns1");
+    restCatalog.createNamespace(namespace, ImmutableMap.of("a", "b", "c", "d", "keep", "me"));
+    UpdateNamespacePropertiesRequest request =
+        UpdateNamespacePropertiesRequest.builder()
+            .removeAll(Sets.newHashSet("a", "missing"))
+            .updateAll(ImmutableMap.of("c", "e", "f", "g"))
+            .build();
+    try (Response response =
+        catalogApi
+            .request("v1/{cat}/namespaces/ns1/properties", Map.of("cat", currentCatalogName))
+            .post(Entity.json(request))) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+      UpdateNamespacePropertiesResponse updateResponse =
+          response.readEntity(UpdateNamespacePropertiesResponse.class);
+      assertThat(updateResponse.updated()).containsExactlyInAnyOrder("c", "f");
+      assertThat(updateResponse.removed()).containsExactly("a");
+      assertThat(updateResponse.missing()).containsExactly("missing");
+    }
+    assertThat(restCatalog.loadNamespaceMetadata(namespace))
+        .containsEntry("c", "e")
+        .containsEntry("f", "g")
+        .containsEntry("keep", "me")
+        .doesNotContainKey("a");
     genericTableApi.purge(currentCatalogName, namespace);
   }
 

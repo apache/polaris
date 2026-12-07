@@ -1025,6 +1025,19 @@ public class IcebergAllowedLocationTest {
     assertThat(loadNestedNamespaceProperties(lenient, namespace))
         .containsEntry("location", customLocation);
 
+    // The updates sent along with a rejected removal are not saved either.
+    assertThatThrownBy(() ->
+            sendNamespaceUpdate(
+                lenient,
+                namespace,
+                UpdateNamespacePropertiesRequest.builder()
+                    .remove("location")
+                    .update("x", "y")
+                    .build()))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("would move the namespace");
+    assertThat(loadNestedNamespaceProperties(lenient, namespace)).doesNotContainKey("x");
+
     // Moving the namespace back has to be stated through a property update, which is where it is
     // validated, and the removal that was rejected is then allowed.
     updateNestedNamespaceProperties(lenient, namespace, Map.of("location", defaultLocation));

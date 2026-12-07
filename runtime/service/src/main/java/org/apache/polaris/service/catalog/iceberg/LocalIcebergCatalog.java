@@ -957,6 +957,24 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
   @Override
   public boolean setProperties(Namespace namespace, Map<String, String> properties)
       throws NoSuchNamespaceException {
+    updateProperties(namespace, properties, Set.of());
+    return true;
+  }
+
+  @Override
+  public boolean removeProperties(Namespace namespace, Set<String> properties)
+      throws NoSuchNamespaceException {
+    updateProperties(namespace, Map.of(), properties);
+    return true;
+  }
+
+  /**
+   * Sets {@code updates} and removes {@code removals} on a namespace in a single entity write, so
+   * that a request with both does not conflict with itself and is applied entirely or not at all.
+   */
+  public void updateProperties(
+      Namespace namespace, Map<String, String> updates, Set<String> removals)
+      throws NoSuchNamespaceException {
     PolarisResolvedPathWrapper resolvedEntities =
         resolvedEntityView.getResolvedPath(ResolvedPathKey.ofNamespace(namespace));
     if (resolvedEntities == null) {
@@ -966,7 +984,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     Map<String, String> newProperties = new HashMap<>(entity.getPropertiesAsMap());
 
     // Merge new properties into existing map.
-    newProperties.putAll(properties);
+    newProperties.putAll(updates);
     // Keep the namespace base location slash-terminated like createNamespaceInternal, so property
     // updates stay within the "locations written by Polaris always end with a slash" invariant.
     String updatedBaseLocation = newProperties.get(PolarisEntityConstants.ENTITY_BASE_LOCATION);
@@ -1000,47 +1018,20 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     }
     if (!realmConfig.getConfig(
         FeatureConfiguration.ALLOW_NAMESPACE_CUSTOM_LOCATION, catalogEntity)) {
-      if (properties.containsKey(PolarisEntityConstants.ENTITY_BASE_LOCATION)) {
+      if (updates.containsKey(PolarisEntityConstants.ENTITY_BASE_LOCATION)) {
         validateNamespaceUsesDefaultLocation(
             NamespaceEntity.of(updatedEntity),
             new PolarisResolvedPathWrapper(resolvedEntities.getResolvedParentPath()));
       }
     }
 
-    List<PolarisEntity> parentPath = resolvedEntities.getRawFullPath();
-    PolarisEntity returnedEntity =
-        Optional.ofNullable(
-                getMetaStoreManager()
-                    .updateEntityPropertiesIfNotChanged(
-                        getCurrentPolarisContext(),
-                        PolarisEntity.toCoreList(parentPath),
-                        updatedEntity)
-                    .getEntity())
-            .map(PolarisEntity::new)
-            .orElse(null);
-    if (returnedEntity == null) {
-      throw new CommitConflictException("Concurrent modification of namespace: %s", namespace);
-    }
-    return true;
-  }
-
-  @Override
-  public boolean removeProperties(Namespace namespace, Set<String> properties)
-      throws NoSuchNamespaceException {
-    PolarisResolvedPathWrapper resolvedEntities =
-        resolvedEntityView.getResolvedPath(ResolvedPathKey.ofNamespace(namespace));
-    if (resolvedEntities == null) {
-      throw noSuchNamespaceException(namespace);
-    }
-    PolarisEntity entity = resolvedEntities.getRawLeafEntity();
-
-    Map<String, String> updatedProperties = new HashMap<>(entity.getPropertiesAsMap());
-    properties.forEach(updatedProperties::remove);
+    // The checks above see the updates but not the removals. This is safe because a request that
+    // both sets and removes the same key is rejected before it reaches the catalog.
+    removals.forEach(newProperties::remove);
 
     String storedLocation =
         entity.getPropertiesAsMap().get(PolarisEntityConstants.ENTITY_BASE_LOCATION);
-    if (properties.contains(PolarisEntityConstants.ENTITY_BASE_LOCATION)
-        && storedLocation != null) {
+    if (removals.contains(PolarisEntityConstants.ENTITY_BASE_LOCATION) && storedLocation != null) {
       String derivedLocation =
           resolveLocationForPath(diagnostics, resolvedEntities.getRawParentPath())
               + "/"
@@ -1055,8 +1046,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       }
     }
 
-    PolarisEntity updatedEntity =
-        new PolarisEntity.Builder(entity).setProperties(updatedProperties).build();
+    updatedEntity = new PolarisEntity.Builder(entity).setProperties(newProperties).build();
 
     List<PolarisEntity> parentPath = resolvedEntities.getRawFullPath();
     PolarisEntity returnedEntity =
@@ -1072,7 +1062,6 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     if (returnedEntity == null) {
       throw new CommitConflictException("Concurrent modification of namespace: %s", namespace);
     }
-    return true;
   }
 
   @Override
