@@ -53,6 +53,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.iceberg.BaseTable;
 import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.LocationProviders;
@@ -1506,19 +1507,39 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       String tableLocation, Map<String, String> tableProperties, TableMetadata metadata) {
     Set<String> locations =
         new HashSet<>(StorageUtil.getLocationsUsedByTable(tableLocation, tableProperties));
-    locations.addAll(getDirectMetadataFileReferences(metadata));
+    locations.addAll(getDirectMetadataFileDirectories(metadata));
     return locations;
   }
 
-  private Set<String> getDirectMetadataFileReferences(TableMetadata metadata) {
+  /**
+   * Returns the directories that contain the manifest lists, statistics files and partition
+   * statistics files referenced directly by {@code metadata}.
+   *
+   * <p>Tables with long snapshot histories reference many such files, but usually in only a few
+   * directories. Validating each directory once, instead of every file, keeps the cost of this
+   * check proportional to the number of distinct directories rather than to the snapshot history. A
+   * directory is a prefix of every file in it, so a directory that passes the location checks means
+   * its files pass them too: this never accepts a file that would have been rejected. A reference
+   * that has no parent directory is kept as is.
+   */
+  private Set<String> getDirectMetadataFileDirectories(TableMetadata metadata) {
     Set<String> locations = new HashSet<>();
-    metadata.snapshots().stream().map(Snapshot::manifestListLocation).forEach(locations::add);
-    metadata.statisticsFiles().stream().map(StatisticsFile::path).forEach(locations::add);
-    metadata.partitionStatisticsFiles().stream()
-        .map(PartitionStatisticsFile::path)
+    Stream.of(
+            metadata.snapshots().stream().map(Snapshot::manifestListLocation),
+            metadata.statisticsFiles().stream().map(StatisticsFile::path),
+            metadata.partitionStatisticsFiles().stream().map(PartitionStatisticsFile::path))
+        .flatMap(paths -> paths)
+        .filter(path -> path != null)
+        .map(LocalIcebergCatalog::containingDirectory)
         .forEach(locations::add);
-    locations.remove(null);
     return locations;
+  }
+
+  private static String containingDirectory(String fileLocation) {
+    return StorageLocation.of(fileLocation)
+        .parent()
+        .map(StorageLocation::toString)
+        .orElse(fileLocation);
   }
 
   private void validateTableMetadataLocations(
@@ -2129,7 +2150,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       Set<String> locationsToValidate =
           tableLocationsChanged
               ? getLocationsUsedByTableAndDirectMetadataReferences(metadata)
-              : getDirectMetadataFileReferences(metadata);
+              : getDirectMetadataFileDirectories(metadata);
       locationsToValidate.add(nextMetadataFileLocation(metadata));
 
       List<PolarisEntity> resolvedNamespace =

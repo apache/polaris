@@ -37,6 +37,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -664,6 +665,69 @@ public class IcebergAllowedLocationTest {
                 .updateTable(tableId, updateRequest))
         .isInstanceOf(ForbiddenException.class)
         .hasMessageContaining("Invalid locations");
+  }
+
+  @Test
+  void testUpdateTableAcceptsManySnapshotsSharingMetadataDirectory(@TempDir Path tmpDir) {
+    var tableName = getTableName();
+    var tableId = TableIdentifier.of(namespace, tableName);
+    var services = getTestServices();
+    var catalogLocation = tmpDir.resolve(catalog).toAbsolutePath().toUri().toString();
+    createCatalog(services, Map.of(), catalogLocation, List.of(catalogLocation));
+    createNamespace(services, catalogLocation + "/" + namespace);
+    var tableLocation = createTableLocation(services, namespace, tableName);
+
+    List<MetadataUpdate> updates = snapshotUpdates(tableLocation + "/metadata/", 50);
+
+    var response =
+        newHandler(services)
+            .updateTable(tableId, UpdateTableRequest.create(tableId, List.of(), updates));
+
+    assertThat(response.tableMetadata().snapshots()).hasSize(50);
+  }
+
+  @Test
+  void testUpdateTableRejectsManifestListOutsideAllowedLocationsAmongValidSnapshots(
+      @TempDir Path tmpDir) {
+    var tableName = getTableName();
+    var tableId = TableIdentifier.of(namespace, tableName);
+    var services = getTestServices();
+    var catalogLocation = tmpDir.resolve(catalog).toAbsolutePath().toUri().toString();
+    createCatalog(services, Map.of(), catalogLocation, List.of(catalogLocation));
+    createNamespace(services, catalogLocation + "/" + namespace);
+    var tableLocation = createTableLocation(services, namespace, tableName);
+
+    List<MetadataUpdate> updates =
+        new ArrayList<>(snapshotUpdates(tableLocation + "/metadata/", 10));
+    var outsideLocation = tmpDir.resolve("outside").toAbsolutePath().toUri().toString();
+    updates.add(
+        new MetadataUpdate.AddSnapshot(
+            new TestSnapshot(
+                11L, 11L, 10L, System.currentTimeMillis(), outsideLocation + "snap.avro")));
+    var updateRequest = UpdateTableRequest.create(tableId, List.of(), updates);
+
+    assertThatThrownBy(() -> newHandler(services).updateTable(tableId, updateRequest))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("Invalid locations");
+  }
+
+  /**
+   * Returns {@code count} snapshot additions, each with its own manifest list in {@code
+   * manifestListDirectory}.
+   */
+  private static List<MetadataUpdate> snapshotUpdates(String manifestListDirectory, int count) {
+    List<MetadataUpdate> updates = new ArrayList<>();
+    for (long id = 1; id <= count; id++) {
+      updates.add(
+          new MetadataUpdate.AddSnapshot(
+              new TestSnapshot(
+                  id,
+                  id,
+                  id == 1 ? null : id - 1,
+                  System.currentTimeMillis(),
+                  manifestListDirectory + "snap-" + id + ".avro")));
+    }
+    return updates;
   }
 
   private TestServices createTableUnderAllowedCatalogLocation(Path tmpDir, String tableName) {
