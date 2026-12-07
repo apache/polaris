@@ -388,6 +388,10 @@ public class AzureCredentialsStorageIntegration
           new DataLakeServiceSasSignatureValues(sasExpiry, pathSasPermission);
 
       if (path != null) {
+        // Polaris stores directory prefixes with a trailing delimiter. Keep empty path segments.
+        if (path.length() > 1 && path.endsWith("/") && !path.endsWith("//")) {
+          path = path.substring(0, path.length() - 1);
+        }
         return new DataLakePathClientBuilder()
             .endpoint(endpoint)
             .fileSystemName(fileSystemNameOrContainer)

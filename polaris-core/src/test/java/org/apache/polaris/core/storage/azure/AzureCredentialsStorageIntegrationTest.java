@@ -49,6 +49,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -368,6 +369,54 @@ public class AzureCredentialsStorageIntegrationTest {
     Assertions.assertThat(permissions.hasListPermission()).as("list").isTrue();
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "ns/table,ns/table",
+    "ns/table/,ns/table",
+    "ns//table/,ns//table",
+    "ns/table//,ns/table//",
+    "ns/part%2Fname/,ns/part%2Fname",
+    "/,/",
+    "'',''"
+  })
+  void directorySasSignsTheTableDirectory(String storedPath, String directoryName) {
+    String endpoint = "https://account.dfs.core.windows.net";
+    String location = "abfss://container@account.dfs.core.windows.net/" + storedPath;
+    var delegationKey =
+        new com.azure.storage.file.datalake.models.UserDelegationKey()
+            .setSignedObjectId("object-id")
+            .setSignedTenantId("tenant-id")
+            .setSignedService("b")
+            .setSignedVersion("2023-11-03")
+            .setValue(Base64.getEncoder().encodeToString(new byte[32]));
+    DataLakeServiceClient service = Mockito.mock(DataLakeServiceClient.class);
+    Mockito.when(service.getUserDelegationKey(Mockito.any(), Mockito.any()))
+        .thenAnswer(
+            i -> delegationKey.setSignedStart(i.getArgument(0)).setSignedExpiry(i.getArgument(1)));
+
+    StorageAccessConfig access;
+    try (MockedConstruction<DataLakeServiceClientBuilder> ignored =
+        Mockito.mockConstruction(
+            DataLakeServiceClientBuilder.class,
+            Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+            (builder, context) -> Mockito.when(builder.buildClient()).thenReturn(service))) {
+      access = AzureCredentialsStorageIntegration.compute(adlsKey(location, true, false, false));
+    }
+    String expected =
+        new DataLakePathClientBuilder()
+            .endpoint(endpoint)
+            .fileSystemName("container")
+            .pathName(directoryName)
+            .buildDirectoryClient()
+            .generateUserDelegationSas(
+                new DataLakeServiceSasSignatureValues(
+                    delegationKey.getSignedExpiry(),
+                    new PathSasPermission().setReadPermission(true)),
+                delegationKey);
+    Assertions.assertThat(access.credentials())
+        .containsEntry(StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName(), expected);
+  }
+
   private static AzureStorageCredentialCacheKey cacheKeyFor(List<LocationGrant> grants) {
     StorageCredentialCache cache = Mockito.mock(StorageCredentialCache.class);
     Mockito.when(cache.getOrLoad(Mockito.any())).thenReturn(StorageAccessConfig.builder().build());
@@ -386,12 +435,6 @@ public class AzureCredentialsStorageIntegrationTest {
   }
 
   private static AdlsSas vendAdlsSas(boolean hierarchical, boolean allowList, boolean hasWrite) {
-    DefaultAzureCredential credential = Mockito.mock(DefaultAzureCredential.class);
-    Mockito.when(credential.getToken(Mockito.any(TokenRequestContext.class)))
-        .thenReturn(
-            Mono.just(
-                new AccessToken("access-token", OffsetDateTime.now().plus(Duration.ofHours(1)))));
-
     AtomicReference<DataLakeServiceSasSignatureValues> sasValues = new AtomicReference<>();
     AtomicReference<String> pathName = new AtomicReference<>();
     com.azure.storage.file.datalake.models.UserDelegationKey delegationKey =
@@ -415,22 +458,6 @@ public class AzureCredentialsStorageIntegrationTest {
           sasValues.set(i.getArgument(0));
           return "sas-of-file-system";
         });
-
-    AzureStorageConfigurationInfo storageConfig =
-        AzureStorageConfigurationInfo.builder()
-            .addAllowedLocation(ADLS_LOCATION)
-            .tenantId("tenant-id")
-            .hierarchical(hierarchical)
-            .build();
-    AzureStorageCredentialCacheKey key =
-        AzureStorageCredentialCacheKey.of(
-            "realm",
-            storageConfig,
-            allowList,
-            Set.of(ADLS_LOCATION),
-            hasWrite ? Set.of(ADLS_LOCATION) : Set.of(),
-            credential,
-            realmConfigWithDuration(3600));
 
     try (MockedConstruction<DataLakeServiceClientBuilder> ignored =
             Mockito.mockConstruction(
@@ -456,7 +483,9 @@ public class AzureCredentialsStorageIntegrationTest {
                 Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
                 (builder, context) ->
                     Mockito.when(builder.buildClient()).thenReturn(fileSystemClient))) {
-      StorageAccessConfig accessConfig = AzureCredentialsStorageIntegration.compute(key);
+      StorageAccessConfig accessConfig =
+          AzureCredentialsStorageIntegration.compute(
+              adlsKey(ADLS_LOCATION, hierarchical, allowList, hasWrite));
 
       String token =
           accessConfig
@@ -465,6 +494,26 @@ public class AzureCredentialsStorageIntegrationTest {
       return new AdlsSas(
           token, pathName.get(), PathSasPermission.parse(sasValues.get().getPermissions()));
     }
+  }
+
+  private static AzureStorageCredentialCacheKey adlsKey(
+      String location, boolean hierarchical, boolean allowList, boolean hasWrite) {
+    TokenCredential credential =
+        request -> Mono.just(new AccessToken("access-token", OffsetDateTime.now().plusHours(1)));
+    AzureStorageConfigurationInfo config =
+        AzureStorageConfigurationInfo.builder()
+            .addAllowedLocation(location)
+            .tenantId("tenant-id")
+            .hierarchical(hierarchical)
+            .build();
+    return AzureStorageCredentialCacheKey.of(
+        "realm",
+        config,
+        allowList,
+        Set.of(location),
+        hasWrite ? Set.of(location) : Set.of(),
+        credential,
+        realmConfigWithDuration(3600));
   }
 
   private static VendedCredentials vendCredentials(int configuredDurationSeconds) {
