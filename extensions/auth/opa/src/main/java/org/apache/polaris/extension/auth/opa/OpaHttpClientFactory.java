@@ -23,6 +23,7 @@ import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
 import javax.net.ssl.SSLContext;
+import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
@@ -51,10 +52,8 @@ class OpaHttpClientFactory {
    * @return configured CloseableHttpClient
    */
   public static CloseableHttpClient createHttpClient(OpaAuthorizationConfig.HttpConfig config) {
-    RequestConfig requestConfig =
-        RequestConfig.custom()
-            .setResponseTimeout(Timeout.ofMilliseconds(config.timeout().toMillis()))
-            .build();
+    RequestConfig requestConfig = buildRequestConfig(config);
+    ConnectionConfig connectionConfig = buildConnectionConfig(config);
 
     try {
       // Create TLS strategy based on configuration
@@ -64,6 +63,7 @@ class OpaHttpClientFactory {
       var connectionManager =
           PoolingHttpClientConnectionManagerBuilder.create()
               .setTlsSocketStrategy(tlsStrategy)
+              .setDefaultConnectionConfig(connectionConfig)
               .build();
 
       return HttpClients.custom()
@@ -73,6 +73,31 @@ class OpaHttpClientFactory {
     } catch (Exception e) {
       throw new RuntimeException("Failed to create HTTP client for OPA communication", e);
     }
+  }
+
+  /**
+   * Builds the per-request configuration. The configured timeout bounds the whole request, not just
+   * reading the response: it is applied to leasing a pooled connection ({@code
+   * connectionRequestTimeout}) as well as to the response ({@code responseTimeout}). Without the
+   * lease timeout an exhausted pool would block for Apache HttpClient's multi-minute default rather
+   * than the configured value.
+   */
+  static RequestConfig buildRequestConfig(OpaAuthorizationConfig.HttpConfig config) {
+    Timeout timeout = Timeout.ofMilliseconds(config.timeout().toMillis());
+    return RequestConfig.custom()
+        .setConnectionRequestTimeout(timeout)
+        .setResponseTimeout(timeout)
+        .build();
+  }
+
+  /**
+   * Builds the connection-level configuration. The configured timeout is applied to establishing
+   * the TCP connection ({@code connectTimeout}) so that an unreachable OPA server fails fast
+   * instead of hanging for Apache HttpClient's multi-minute default.
+   */
+  static ConnectionConfig buildConnectionConfig(OpaAuthorizationConfig.HttpConfig config) {
+    Timeout timeout = Timeout.ofMilliseconds(config.timeout().toMillis());
+    return ConnectionConfig.custom().setConnectTimeout(timeout).build();
   }
 
   /**
