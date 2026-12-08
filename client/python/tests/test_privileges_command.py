@@ -336,6 +336,33 @@ class TestPrivilegesCommand(CLITestBase):
         self.assertEqual(call_args[3].grant.namespace, ["a", "b", "c"])
         self.assertEqual(call_args[3].grant.policy_name, "p")
 
+    def test_privilege_policy_revoke_cascade(self) -> None:
+        mock_client = self.build_mock_client()
+        self.mock_execute(
+            mock_client,
+            [
+                "privileges",
+                "policy",
+                "revoke",
+                "--namespace",
+                "a.b.c",
+                "--catalog",
+                "foo",
+                "--catalog-role",
+                "bar",
+                "--policy",
+                "p",
+                "--cascade",
+                "POLICY_READ",
+            ],
+        )
+        call_args = mock_client.revoke_grant_from_catalog_role.call_args[0]
+        self.assertEqual(call_args[0], "foo")
+        self.assertEqual(call_args[1], "bar")
+        self.assertEqual(call_args[2], True)
+        self.assertEqual(call_args[3].grant.type, "policy")
+        self.assertEqual(call_args[3].grant.privilege.value, "POLICY_READ")
+
     def test_privilege_policy_validation(self) -> None:
         mock_client = self.build_mock_client()
         base = [
