@@ -40,6 +40,7 @@ import static org.apache.polaris.persistence.nosql.impl.indexes.Util.randomObjId
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.groups.Tuple.tuple;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -69,6 +70,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -76,7 +78,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 public class TestIndexImpl {
   @InjectSoftAssertions SoftAssertions soft;
 
-  static Stream<List<String>> lazyKeyPredecessor() {
+  static Stream<List<String>> predecessorKeySequences() {
     return Stream.of(
         asList(
             // "a/" sequence ensures that 'b/ref-  11' (and 12) are not materialized as 'b/ref-   1'
@@ -89,14 +91,21 @@ public class TestIndexImpl {
             "b/be", "b/eire", "b/opt", "b/over", "b/salt"));
   }
 
+  static Stream<Arguments> lazyKeyPredecessor() {
+    return predecessorKeySequences()
+        .flatMap(keys ->
+            Stream.of(IndexAccess.MUTABLE, IndexAccess.READ_ONLY)
+                .map(access -> arguments(keys, access)));
+  }
+
   @ParameterizedTest
   @MethodSource("lazyKeyPredecessor")
-  void lazyKeyPredecessor(List<String> keys) {
+  void lazyKeyPredecessor(List<String> keys, IndexAccess access) {
     var index = newStoreIndex(OBJ_REF_SERIALIZER);
     keys.stream().map(IndexKey::key).map(k -> indexElement(k, randomObjId())).forEach(index::add);
 
     var serialized = index.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER, IndexAccess.MUTABLE);
+    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER, access);
 
     soft.assertThat(deserialized.asKeyList()).containsExactlyElementsOf(index.asKeyList());
     soft.assertThat(deserialized).containsExactlyElementsOf(index);

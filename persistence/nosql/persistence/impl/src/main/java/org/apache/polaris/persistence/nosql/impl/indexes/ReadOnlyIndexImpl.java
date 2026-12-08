@@ -31,7 +31,8 @@ import org.apache.polaris.persistence.nosql.api.index.IndexValueSerializer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Read-only view of a version 1 serialized index, see {@link IndexImpl} for the format.
+ * Read-only view of a version 1 serialized index, see {@code V1-FORMAT.md} in this module for the
+ * format.
  *
  * <p>Unlike {@link IndexImpl}, this class does not create an object per entry. The constructor
  * scans the serialized index once and records three {@code int}s per entry in {@link #entries}:
