@@ -18,9 +18,12 @@
  */
 package org.apache.polaris.core.storage;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 /**
  * SPI for a storage integration bound to a particular storage configuration. An integration vends
@@ -59,4 +62,28 @@ public interface PolarisStorageIntegration {
       @NonNull List<LocationGrant> grants,
       @NonNull Optional<String> refreshEndpoint,
       @NonNull CredentialVendingContext context);
+
+  /** Vend credentials for a single staged path with a hard provider expiration bound. */
+  default StorageAccessConfig getStagedStorageAccessConfig(
+      LocationGrant grant, CredentialVendingContext context, StagedCredentialRequest request) {
+    throw new UnsupportedOperationException(
+        "Storage integration does not support staged credentials");
+  }
+
+  record StagedCredentialRequest(UUID attemptId, List<String> actor, Instant deadline) {
+    public StagedCredentialRequest {
+      actor = List.copyOf(actor);
+    }
+
+    /** Whether the grant can be returned within this staged request's expiration bound. */
+    public boolean hasUsableGrant(@Nullable StorageAccessConfig access) {
+      Instant now = Instant.now();
+      return access != null
+          && !access.credentials().isEmpty()
+          && access
+              .expiresAt()
+              .filter(expiration -> expiration.isAfter(now) && !expiration.isAfter(deadline))
+              .isPresent();
+    }
+  }
 }

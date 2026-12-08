@@ -58,6 +58,7 @@ import org.apache.polaris.service.catalog.AccessDelegationMode;
 import org.apache.polaris.service.catalog.CatalogPrefixParser;
 import org.apache.polaris.service.catalog.api.IcebergRestCatalogApiService;
 import org.apache.polaris.service.catalog.api.IcebergRestConfigurationApiService;
+import org.apache.polaris.service.catalog.api.PolarisCatalogStagedCredentialsApiService;
 import org.apache.polaris.service.catalog.common.CatalogAdapter;
 import org.apache.polaris.service.catalog.config.CatalogConfigHandler;
 import org.apache.polaris.service.catalog.validation.EntityNameValidator;
@@ -67,6 +68,7 @@ import org.apache.polaris.service.http.IfNoneMatch;
 import org.apache.polaris.service.types.CommitTableRequest;
 import org.apache.polaris.service.types.CommitViewRequest;
 import org.apache.polaris.service.types.NotificationRequest;
+import org.jboss.resteasy.reactive.server.core.CurrentRequestManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -76,7 +78,10 @@ import org.slf4j.LoggerFactory;
  */
 @RequestScoped
 public class IcebergCatalogAdapter
-    implements IcebergRestCatalogApiService, IcebergRestConfigurationApiService, CatalogAdapter {
+    implements IcebergRestCatalogApiService,
+        IcebergRestConfigurationApiService,
+        PolarisCatalogStagedCredentialsApiService,
+        CatalogAdapter {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(IcebergCatalogAdapter.class);
 
@@ -85,6 +90,8 @@ public class IcebergCatalogAdapter
   private final ReservedProperties reservedProperties;
   private final IcebergCatalogHandlerFactory handlerFactory;
   private final CatalogConfigHandler configHandler;
+
+  @Inject StagedCredentialTokens stagedCredentialTokens;
 
   @Inject
   public IcebergCatalogAdapter(
@@ -280,7 +287,13 @@ public class IcebergCatalogAdapter
         AccessDelegationMode.fromProtocolValuesList(accessDelegationModes);
     Namespace ns =
         NamespaceUtils.splitNamespace(namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR);
-    EntityNameValidator.validateIdentifier(TableIdentifier.of(ns, createTableRequest.name()));
+    TableIdentifier identifier = TableIdentifier.of(ns, createTableRequest.name());
+    EntityNameValidator.validateIdentifier(identifier);
+    List<String> optIn = requestHeaderValues(StagedCredentialTokens.OPT_IN_HEADER);
+    if (!optIn.isEmpty() && (!List.of("true").equals(optIn) || !createTableRequest.stageCreate())) {
+      throw new BadRequestException(
+          "Staged credential refresh requires a staged create and a single true opt-in header");
+    }
     return withCatalog(
         securityContext,
         prefix,
@@ -290,6 +303,21 @@ public class IcebergCatalogAdapter
                   getRefreshCredentialsEndpoint(
                       prefix, TableIdentifier.of(namespace, createTableRequest.name())));
           if (createTableRequest.stageCreate()) {
+            if (!optIn.isEmpty()) {
+              String endpoint =
+                  new PolarisResourcePaths(
+                          prefix, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR_ENCODED)
+                      .stagedCredentialsPath(identifier);
+              return Response.ok(
+                      catalog.createTableStagedWithRefresh(
+                          ns,
+                          createTableRequest,
+                          delegationModes,
+                          endpoint,
+                          stagedCredentialTokens))
+                  .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                  .build();
+            }
             return Response.ok(
                     catalog.createTableStaged(
                         ns, createTableRequest, delegationModes, refreshCredentialsEndpoint))
@@ -561,6 +589,39 @@ public class IcebergCatalogAdapter
         securityContext,
         prefix,
         catalog -> Response.ok(catalog.listViews(ns, pageToken, pageSize)).build());
+  }
+
+  @Override
+  public Response refreshStagedCredentials(
+      String token,
+      String prefix,
+      String namespace,
+      String table,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    if (token == null || requestHeaderValues(StagedCredentialTokens.TOKEN_HEADER).size() > 1) {
+      throw new BadRequestException("Supply exactly one staged location token");
+    }
+    Namespace ns =
+        NamespaceUtils.splitNamespace(namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR);
+    TableIdentifier identifier = TableIdentifier.of(ns, table);
+    EntityNameValidator.validateIdentifier(identifier);
+    return withCatalog(
+        securityContext,
+        prefix,
+        catalog ->
+            Response.ok(catalog.refreshStagedCredentials(identifier, token, stagedCredentialTokens))
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .build());
+  }
+
+  private static List<String> requestHeaderValues(String name) {
+    var context = CurrentRequestManager.get();
+    if (context == null) {
+      return List.of();
+    }
+    List<String> values = context.getContainerRequestContext().getHeaders().get(name);
+    return values == null ? List.of() : values;
   }
 
   @Override

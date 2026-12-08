@@ -35,6 +35,7 @@ import com.google.protobuf.Duration;
 import com.google.protobuf.Timestamp;
 import java.io.IOException;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
@@ -217,6 +218,15 @@ public class GcpCredentialsStorageIntegration
   }
 
   @Override
+  public StorageAccessConfig getStagedStorageAccessConfig(
+      LocationGrant grant, CredentialVendingContext context, StagedCredentialRequest request) {
+    if (!realmConfig().getConfig(FeatureConfiguration.ENABLE_STAGED_GCS_CREDENTIAL_REFRESH)) {
+      throw new UnsupportedOperationException("Staged GCS credential refresh is disabled");
+    }
+    return super.getStagedStorageAccessConfig(grant, context, request);
+  }
+
+  @Override
   protected StorageCredentialCacheKey buildCacheKey(
       @NonNull List<LocationGrant> grants, @NonNull CredentialVendingContext context) {
     return buildCacheKey(
@@ -301,6 +311,14 @@ public class GcpCredentialsStorageIntegration
 
   /** Mint a fresh {@link StorageAccessConfig} for the given GCP cache key. */
   static StorageAccessConfig compute(GcpStorageCredentialCacheKey key) {
+    return compute(key, Optional.empty());
+  }
+
+  static StorageAccessConfig compute(GcpStorageCredentialCacheKey key, Optional<Instant> deadline) {
+    if (deadline.isPresent() && key.storageConfig().getGcpServiceAccount() == null) {
+      throw new UnsupportedOperationException(
+          "Staged GCS credentials require service account impersonation");
+    }
     GoogleCredentials sourceCredentials = key.sourceCredentials();
     HttpTransportFactory transportFactory = key.transportFactory();
     GcpCredentialOps credentialOps = key.credentialOps();
@@ -314,7 +332,7 @@ public class GcpCredentialsStorageIntegration
       throw new RuntimeException("Unable to refresh GCP credentials", e);
     }
 
-    GoogleCredentials credentialsToDownscope = resolveSourceCredentials(key);
+    GoogleCredentials credentialsToDownscope = resolveSourceCredentials(key, deadline);
 
     CredentialAccessBoundary accessBoundary =
         generateAccessBoundaryRules(readLocations, listLocations, writeLocations);
@@ -338,6 +356,12 @@ public class GcpCredentialsStorageIntegration
       throw new RuntimeException("Unable to fetch access credentials " + e.getMessage());
     }
 
+    if (deadline.isPresent()
+        && (token.getExpirationTime() == null
+            || token.getExpirationTime().toInstant().isAfter(deadline.get()))) {
+      throw new UnsupportedOperationException(
+          "GCS did not issue a token within the staged deadline");
+    }
     // If expires_in missing, use source credential's expire time, which require another api call to
     // get.
     StorageAccessConfig.Builder accessConfig = StorageAccessConfig.builder();
@@ -359,7 +383,8 @@ public class GcpCredentialsStorageIntegration
    * path: impersonate the configured service account from the ambient source credentials, or use
    * those credentials directly.
    */
-  private static GoogleCredentials resolveSourceCredentials(GcpStorageCredentialCacheKey key) {
+  private static GoogleCredentials resolveSourceCredentials(
+      GcpStorageCredentialCacheKey key, Optional<Instant> deadline) {
     String serviceAccount = key.storageConfig().getGcpServiceAccount();
     if (serviceAccount == null) {
       return key.sourceCredentials();
@@ -384,6 +409,14 @@ public class GcpCredentialsStorageIntegration
         Math.min(
             key.realmConfig().getConfig(STORAGE_CREDENTIAL_DURATION_SECONDS),
             MAX_IMPERSONATION_LIFETIME_SECONDS);
+    if (deadline.isPresent()) {
+      long remaining = ChronoUnit.SECONDS.between(Instant.now(), deadline.get()) - 5;
+      if (remaining < 1) {
+        throw new UnsupportedOperationException(
+            "GCS cannot issue a staged token within the remaining lifetime");
+      }
+      lifetimeSeconds = (int) Math.min(lifetimeSeconds, remaining);
+    }
     return createImpersonatedCredentials(
         source, serviceAccount, key.credentialOps(), lifetimeSeconds);
   }

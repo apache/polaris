@@ -782,6 +782,22 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .defaultValue(false)
           .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Boolean> ENABLE_STAGED_CREDENTIAL_REFRESH =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ENABLE_STAGED_CREDENTIAL_REFRESH")
+          .catalogConfig("polaris.config.staged-credential-refresh.enabled")
+          .description(
+              "Enables credential renewal for opted-in staged creates with randomized locations.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> ENABLE_STAGED_GCS_CREDENTIAL_REFRESH =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ENABLE_STAGED_GCS_CREDENTIAL_REFRESH")
+          .description("Enables staged credential renewal with GCS service account impersonation.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Boolean> ENABLE_CREDENTIAL_RESET =
       PolarisConfiguration.<Boolean>builder()
           .key("ENABLE_CREDENTIAL_RESET")

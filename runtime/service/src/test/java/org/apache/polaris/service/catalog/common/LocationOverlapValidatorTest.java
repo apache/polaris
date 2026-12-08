@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Set;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.AttributeMap;
@@ -43,6 +44,7 @@ import org.apache.polaris.core.entity.NamespaceEntity;
 import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.entity.table.IcebergTableLikeEntity;
 import org.apache.polaris.core.exceptions.CommitConflictException;
 import org.apache.polaris.core.persistence.LocationOverlapResult;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
@@ -124,6 +126,60 @@ class LocationOverlapValidatorTest {
             () -> validator.validate(metaStoreManager, target, List.of(catalog), null))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("could not list namespaces");
+  }
+
+  @Test
+  void testStagedLocationRejectsPathContainingAnAncestorNamespace() {
+    CatalogEntity catalog = new CatalogEntity.Builder().setName("catalog").setId(1L).build();
+    NamespaceEntity parent =
+        new NamespaceEntity.Builder(Namespace.of("parent"))
+            .setId(2L)
+            .setCatalogId(catalog.getId())
+            .setParentId(catalog.getId())
+            .setBaseLocation("s3://bucket/nested/namespace")
+            .build();
+    when(metaStoreManager.listFullEntitiesAll(
+            any(),
+            eq(List.of(PolarisEntity.toCore(catalog))),
+            eq(PolarisEntityType.TABLE_LIKE),
+            eq(PolarisEntitySubType.ANY_SUBTYPE)))
+        .thenReturn(List.of());
+    when(metaStoreManager.listFullEntitiesAll(
+            any(),
+            eq(List.of(PolarisEntity.toCore(catalog))),
+            eq(PolarisEntityType.NAMESPACE),
+            eq(PolarisEntitySubType.ANY_SUBTYPE)))
+        .thenReturn(List.of(parent));
+
+    Assertions.assertThatThrownBy(() ->
+            validator.validateStagedLocation(
+                metaStoreManager, "s3://bucket/nested", List.of(catalog, parent)))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
+  @Test
+  void testStagedLocationRejectsOverlapWithLegacyViewMetadata() {
+    CatalogEntity catalog = new CatalogEntity.Builder().setName("catalog").setId(1L).build();
+    var view =
+        new IcebergTableLikeEntity.Builder(
+                PolarisEntitySubType.ICEBERG_VIEW,
+                TableIdentifier.of("legacy"),
+                "s3://bucket/path/metadata/old.json")
+            .setId(2L)
+            .setCatalogId(catalog.getId())
+            .setParentId(catalog.getId())
+            .build();
+    when(metaStoreManager.listFullEntitiesAll(
+            any(),
+            eq(List.of(PolarisEntity.toCore(catalog))),
+            eq(PolarisEntityType.TABLE_LIKE),
+            eq(PolarisEntitySubType.ANY_SUBTYPE)))
+        .thenReturn(List.of(view));
+
+    Assertions.assertThatThrownBy(() ->
+            validator.validateStagedLocation(
+                metaStoreManager, "s3://bucket/path", List.of(catalog)))
+        .isInstanceOf(ForbiddenException.class);
   }
 
   @Test

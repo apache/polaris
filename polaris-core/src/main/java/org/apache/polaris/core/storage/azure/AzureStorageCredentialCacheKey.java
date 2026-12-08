@@ -19,6 +19,8 @@
 package org.apache.polaris.core.storage.azure;
 
 import com.azure.core.credential.TokenCredential;
+import java.time.Instant;
+import java.util.Optional;
 import java.util.Set;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.storage.StorageAccessConfig;
@@ -64,6 +66,11 @@ public interface AzureStorageCredentialCacheKey extends StorageCredentialCacheKe
   @Override
   default StorageAccessConfig load() {
     return AzureCredentialsStorageIntegration.compute(this);
+  }
+
+  @Override
+  default StorageAccessConfig loadStaged(Instant deadline) {
+    return AzureCredentialsStorageIntegration.compute(this, Optional.of(deadline));
   }
 
   static AzureStorageCredentialCacheKey of(

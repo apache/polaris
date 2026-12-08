@@ -385,7 +385,23 @@ public class AzureCredentialsStorageIntegrationTest {
     return (AzureStorageCredentialCacheKey) keyCaptor.getValue();
   }
 
+  @Test
+  void stagedAdlsSasIsDirectoryScopedAndClampedToTheDeadline() {
+    Instant deadline = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(1200);
+    AdlsSas sas = vendAdlsSas(true, true, true, Optional.of(deadline));
+    Assertions.assertThat(sas.pathName()).isEqualTo("path/table");
+    Assertions.assertThat(sas.expiry()).isEqualTo(deadline);
+    Assertions.assertThatThrownBy(() -> vendAdlsSas(false, true, true, Optional.of(deadline)))
+        .isInstanceOf(UnsupportedOperationException.class)
+        .hasMessageContaining("hierarchical ADLS directory");
+  }
+
   private static AdlsSas vendAdlsSas(boolean hierarchical, boolean allowList, boolean hasWrite) {
+    return vendAdlsSas(hierarchical, allowList, hasWrite, Optional.empty());
+  }
+
+  private static AdlsSas vendAdlsSas(
+      boolean hierarchical, boolean allowList, boolean hasWrite, Optional<Instant> deadline) {
     DefaultAzureCredential credential = Mockito.mock(DefaultAzureCredential.class);
     Mockito.when(credential.getToken(Mockito.any(TokenRequestContext.class)))
         .thenReturn(
@@ -396,6 +412,7 @@ public class AzureCredentialsStorageIntegrationTest {
     AtomicReference<String> pathName = new AtomicReference<>();
     com.azure.storage.file.datalake.models.UserDelegationKey delegationKey =
         Mockito.mock(com.azure.storage.file.datalake.models.UserDelegationKey.class);
+    Mockito.when(delegationKey.getSignedExpiry()).thenReturn(OffsetDateTime.now().plusHours(2));
     DataLakeServiceClient serviceClient = Mockito.mock(DataLakeServiceClient.class);
     Mockito.when(serviceClient.getUserDelegationKey(Mockito.any(), Mockito.any()))
         .thenReturn(delegationKey);
@@ -456,14 +473,17 @@ public class AzureCredentialsStorageIntegrationTest {
                 Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
                 (builder, context) ->
                     Mockito.when(builder.buildClient()).thenReturn(fileSystemClient))) {
-      StorageAccessConfig accessConfig = AzureCredentialsStorageIntegration.compute(key);
+      StorageAccessConfig accessConfig = AzureCredentialsStorageIntegration.compute(key, deadline);
 
       String token =
           accessConfig
               .credentials()
               .get(StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName());
       return new AdlsSas(
-          token, pathName.get(), PathSasPermission.parse(sasValues.get().getPermissions()));
+          token,
+          pathName.get(),
+          PathSasPermission.parse(sasValues.get().getPermissions()),
+          sasValues.get().getExpiryTime().toInstant());
     }
   }
 
@@ -548,7 +568,8 @@ public class AzureCredentialsStorageIntegrationTest {
     return realmConfig;
   }
 
-  private record AdlsSas(String token, String pathName, PathSasPermission permissions) {}
+  private record AdlsSas(
+      String token, String pathName, PathSasPermission permissions, Instant expiry) {}
 
   private record VendedCredentials(
       OffsetDateTime keyStart,

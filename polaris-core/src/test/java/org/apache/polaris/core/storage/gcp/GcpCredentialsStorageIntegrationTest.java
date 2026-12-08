@@ -59,6 +59,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.apache.polaris.core.config.RealmConfig;
@@ -68,6 +69,7 @@ import org.apache.polaris.core.storage.BaseStorageIntegrationTest;
 import org.apache.polaris.core.storage.CredentialVendingContext;
 import org.apache.polaris.core.storage.LocationGrant;
 import org.apache.polaris.core.storage.PolarisStorageActions;
+import org.apache.polaris.core.storage.PolarisStorageIntegration.StagedCredentialRequest;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageAccessProperty;
 import org.assertj.core.api.Assertions;
@@ -449,12 +451,24 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   }
 
   @ParameterizedTest
-  @CsvSource({",3600", "900,900", "3600,3600", "7200,3600"})
-  public void testImpersonation(String configuredSeconds, int expectedSeconds) throws IOException {
+  @CsvSource({
+    ",3600,false",
+    "900,900,false",
+    "3600,3600,false",
+    "7200,3600,false",
+    "3600,1200,true"
+  })
+  public void testImpersonation(String configuredSeconds, int expectedSeconds, boolean staged)
+      throws IOException {
     RealmConfig realmConfig =
         configuredSeconds == null
             ? EMPTY_REALM_CONFIG
-            : configWith(Map.of("STORAGE_CREDENTIAL_DURATION_SECONDS", configuredSeconds));
+            : configWith(
+                Map.of(
+                    "STORAGE_CREDENTIAL_DURATION_SECONDS",
+                    configuredSeconds,
+                    "ENABLE_STAGED_GCS_CREDENTIAL_REFRESH",
+                    Boolean.toString(staged)));
     Date downscopedExpiration = Date.from(Instant.now().plusSeconds(300));
     String serviceAccount = "test-sa@project.iam.gserviceaccount.com";
     GcpStorageConfigurationInfo config =
@@ -487,12 +501,26 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             realmConfig,
             testOps);
 
-    StorageAccessConfig accessConfig =
-        integration.getStorageAccessConfig(
-            toGrants(
-                Set.of("gs://bucket/path"), Set.of("gs://bucket/path"), Set.of("gs://bucket/path")),
-            Optional.empty(),
-            CredentialVendingContext.empty());
+    StorageAccessConfig accessConfig;
+    if (staged) {
+      accessConfig =
+          integration.getStagedStorageAccessConfig(
+              new LocationGrant(Set.of("gs://bucket/path"), Set.of(PolarisStorageActions.ALL)),
+              CredentialVendingContext.empty(),
+              new StagedCredentialRequest(
+                  UUID.randomUUID(),
+                  List.of("principal", "1"),
+                  Instant.now().plusSeconds(expectedSeconds)));
+    } else {
+      accessConfig =
+          integration.getStorageAccessConfig(
+              toGrants(
+                  Set.of("gs://bucket/path"),
+                  Set.of("gs://bucket/path"),
+                  Set.of("gs://bucket/path")),
+              Optional.empty(),
+              CredentialVendingContext.empty());
+    }
 
     ArgumentCaptor<GenerateAccessTokenRequest> request =
         ArgumentCaptor.forClass(GenerateAccessTokenRequest.class);
@@ -501,7 +529,12 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         .isEqualTo(GcpCredentialsStorageIntegration.SERVICE_ACCOUNT_PREFIX + serviceAccount);
     assertThat(request.getValue().getScopeList())
         .contains(GcpCredentialsStorageIntegration.IMPERSONATION_SCOPE);
-    assertThat(request.getValue().getLifetime().getSeconds()).isEqualTo(expectedSeconds);
+    if (staged) {
+      assertThat(request.getValue().getLifetime().getSeconds())
+          .isBetween(expectedSeconds - 20L, expectedSeconds - 5L);
+    } else {
+      assertThat(request.getValue().getLifetime().getSeconds()).isEqualTo(expectedSeconds);
+    }
     assertThat(accessConfig.get(StorageAccessProperty.GCS_ACCESS_TOKEN_EXPIRES_AT_MS))
         .isEqualTo(Long.toString(downscopedExpiration.getTime()));
   }
