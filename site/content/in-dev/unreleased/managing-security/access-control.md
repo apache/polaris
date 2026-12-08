@@ -110,7 +110,7 @@ To grant the full set of privileges (drop, list, read, write, etc.) on an object
 | --------- | ----------- |
 | TABLE_CREATE | Enables registering a table with the catalog. |
 | TABLE_DROP | Enables dropping a table from the catalog. |
-| TABLE_LIST | Enables listing any table in the catalog. |
+| TABLE_LIST | A grant on the `sales` namespace allows listing its tables. A grant on `sales.orders` alone allows checking whether that table exists (`HEAD`), even without `TABLE_LIST` on `sales`. |
 | TABLE_READ_PROPERTIES | Enables reading properties of the table. |
 | TABLE_WRITE_PROPERTIES | Enables configuring properties for the table. |
 | TABLE_READ_DATA | Enables reading data from the table by receiving short-lived read-only storage credentials from the catalog. |
