@@ -39,6 +39,9 @@ dependencies {
   compileOnly(platform(libs.quarkus.bom))
   compileOnly("io.quarkus.arc:arc")
 
+  compileOnly(platform(libs.jackson.bom))
+  compileOnly("com.fasterxml.jackson.core:jackson-annotations")
+
   testImplementation(platform(libs.junit.bom))
   testImplementation("org.junit.jupiter:junit-jupiter")
   testImplementation(libs.assertj.core)
