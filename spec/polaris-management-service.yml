@@ -1192,9 +1192,11 @@ components:
               type: string
               readOnly: true
               description: >-
-                User ARN associated with the catalog. This value is informational and is set by the
-                service, not by clients: a value sent in a request is ignored. Apache Polaris does not
-                use it to assume roles or to vend credentials.
+                Informational. May be returned by the service; Apache Polaris itself does not populate
+                or use it, and a value sent in a request is ignored. Deployments that populate it
+                typically use it for the AWS identity associated with the Polaris server, which a
+                storage owner can reference in the IAM trust policy of the role. Polaris does not use
+                it to assume roles or to vend credentials.
               examples:
                 - "arn:aws:iam::123456789001:user/abc1-b-self1234"
             currentKmsKey:
