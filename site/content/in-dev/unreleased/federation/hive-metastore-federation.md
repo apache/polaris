@@ -98,11 +98,11 @@ Polaris talks to HMS over Thrift with the Hive 3.1.3 metastore client
 (`org.apache.hive:hive-metastore`) and Iceberg's `HiveCatalog`. The client version is fixed when
 Polaris is built; the HMS server can run a different version.
 
-| HMS server version | Status         | Notes                                                                       |
-|--------------------|----------------|-----------------------------------------------------------------------------|
-| 3.1.3              | Verified       | Namespace, table, view, rename, register, commit and drop operations work. |
-| 4.0.1              | Verified in CI | Used by the Hive federation integration test (`apache/hive:4.0.1` image).  |
-| 4.2.1              | Verified       | Same results as 3.1.3. See the note on database locations below.           |
+| HMS server version | Status          | Notes                                                                                                               |
+|--------------------|-----------------|---------------------------------------------------------------------------------------------------------------------|
+| 3.1.3              | Manually tested | Namespace, table, view, rename, register, commit and drop operations work.                                          |
+| 4.0.1              | Verified in CI  | Used by the Hive federation integration test (`apache/hive:4.0.1` image). See the note on database locations below. |
+| 4.2.1              | Manually tested | Same results as 3.1.3. See the note on database locations below.                                                    |
 
 Other versions are not tested. Independent of the HMS version, namespaces cannot be nested because
 HMS databases are flat, and multi-table commits (`POST /v1/{prefix}/transactions/commit`) are
