@@ -679,16 +679,17 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             String.valueOf(EXPIRE_TIME.toEpochMilli()));
   }
 
-  @Test
-  public void testGetSubscopedCredsInlinePolicyWithoutWrites() {
+  @ParameterizedTest
+  @ValueSource(strings = {AWS_PARTITION, "aws-cn", "aws-us-gov"})
+  public void testGetSubscopedCredsInlinePolicyWithoutWrites(String awsPartition) {
     StsClient stsClient = Mockito.mock(StsClient.class);
-    String roleARN = "arn:aws:iam::012345678901:role/jdoe";
+    String roleARN = iamRoleArn(awsPartition);
     String externalId = "externalId";
     String bucket = "bucket";
     String warehouseKeyPrefix = "path/to/warehouse";
     String firstPath = warehouseKeyPrefix + "/namespace/table";
     String secondPath = warehouseKeyPrefix + "/oldnamespace/table";
-    String region = "us-east-2";
+    String region = regionForPartition(awsPartition);
     String accountId = "012345678901";
     Mockito.when(stsClient.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
         .thenAnswer(invocation -> {
@@ -714,14 +715,13 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                                 .returns(
                                     List.of(
                                         IamResource.create(
-                                            String.format(
-                                                "arn:aws:kms:%s:%s:key/*", region, accountId))),
+                                            kmsWildcardArn(awsPartition, region, accountId))),
                                     IamStatement::resources),
                         statement ->
                             assertThat(statement)
                                 .returns(IamEffect.ALLOW, IamStatement::effect)
                                 .returns(
-                                    List.of(IamResource.create(s3Arn(AWS_PARTITION, bucket, null))),
+                                    List.of(IamResource.create(s3Arn(awsPartition, bucket, null))),
                                     IamStatement::resources)
                                 .returns(
                                     List.of(IamAction.create("s3:ListBucket")),
@@ -732,7 +732,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                                 .satisfies(st ->
                                     assertThat(st.resources())
                                         .contains(
-                                            IamResource.create(s3Arn(AWS_PARTITION, bucket, null))))
+                                            IamResource.create(s3Arn(awsPartition, bucket, null))))
                                 .returns(
                                     List.of(IamAction.create("s3:GetBucketLocation")),
                                     IamStatement::actions),
@@ -743,9 +743,9 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                                     assertThat(st.resources())
                                         .containsExactlyInAnyOrder(
                                             IamResource.create(
-                                                s3Arn(AWS_PARTITION, bucket, firstPath)),
+                                                s3Arn(awsPartition, bucket, firstPath)),
                                             IamResource.create(
-                                                s3Arn(AWS_PARTITION, bucket, secondPath))))
+                                                s3Arn(awsPartition, bucket, secondPath))))
                                 .returns(
                                     List.of(
                                         IamAction.create("s3:GetObject"),
@@ -780,14 +780,15 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             String.valueOf(EXPIRE_TIME.toEpochMilli()));
   }
 
-  @Test
-  public void testGetSubscopedCredsInlinePolicyWithEmptyReadAndWrite() {
+  @ParameterizedTest
+  @ValueSource(strings = {AWS_PARTITION, "aws-cn", "aws-us-gov"})
+  public void testGetSubscopedCredsInlinePolicyWithEmptyReadAndWrite(String awsPartition) {
     StsClient stsClient = Mockito.mock(StsClient.class);
-    String roleARN = "arn:aws:iam::012345678901:role/jdoe";
+    String roleARN = iamRoleArn(awsPartition);
     String externalId = "externalId";
     String bucket = "bucket";
     String warehouseKeyPrefix = "path/to/warehouse";
-    String region = "us-east-2";
+    String region = regionForPartition(awsPartition);
     String accountId = "012345678901";
     Mockito.when(stsClient.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
         .thenAnswer(invocation -> {
@@ -812,8 +813,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                             .returns(
                                 List.of(
                                     IamResource.create(
-                                        String.format(
-                                            "arn:aws:kms:%s:%s:key/*", region, accountId))),
+                                        kmsWildcardArn(awsPartition, region, accountId))),
                                 IamStatement::resources));
               });
           return ASSUME_ROLE_RESPONSE;
@@ -1168,9 +1168,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
           assertThat(policy.statements())
               .anySatisfy(stmt -> {
                 assertThat(stmt.resources())
-                    .contains(
-                        IamResource.create(
-                            String.format("arn:aws:kms:%s:%s:key/*", region, accountId)));
+                    .contains(IamResource.create(kmsWildcardArn(AWS_PARTITION, region, accountId)));
               });
 
           return ASSUME_ROLE_RESPONSE;
@@ -1343,6 +1341,23 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
 
   private static @NonNull String s3Path(String bucket, String keyPrefix) {
     return "s3://" + bucket + "/" + keyPrefix;
+  }
+
+  private static String iamRoleArn(String partition) {
+    return "arn:" + partition + ":iam::012345678901:role/jdoe";
+  }
+
+  private static String kmsWildcardArn(String partition, String region, String accountId) {
+    return String.format("arn:%s:kms:%s:%s:key/*", partition, region, accountId);
+  }
+
+  private static String regionForPartition(String partition) {
+    return switch (partition) {
+      case AWS_PARTITION -> "us-east-2";
+      case "aws-cn" -> "cn-north-1";
+      case "aws-us-gov" -> "us-gov-west-1";
+      default -> throw new IllegalArgumentException("Unknown aws partition: " + partition);
+    };
   }
 
   // Tests for AWS STS Session Tags functionality
