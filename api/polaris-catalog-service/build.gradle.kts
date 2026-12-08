@@ -101,7 +101,7 @@ openApiGenerate {
   ignoreFileOverride = rootDir.file(".openapi-generator-ignore")
   removeOperationIdPrefix.set(true)
   templateDir = templatesDir
-  globalProperties.put("apis", "GenericTableApi,PolicyApi")
+  globalProperties.put("apis", "GenericTableApi,PolicyApi,StagedCredentialsApi")
   globalProperties.put("models", models)
   globalProperties.put("apiDocs", "false")
   globalProperties.put("modelTests", "false")
@@ -122,6 +122,7 @@ openApiGenerate {
     mapOf(
       "ErrorModel" to "org.apache.iceberg.rest.responses.ErrorResponse",
       "IcebergErrorResponse" to "org.apache.iceberg.rest.responses.ErrorResponse",
+      "LoadCredentialsResponse" to "org.apache.iceberg.rest.responses.LoadCredentialsResponse",
       "TableIdentifier" to "org.apache.iceberg.catalog.TableIdentifier",
 
       // Custom types defined below

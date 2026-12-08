@@ -49,6 +49,7 @@ import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.PolarisEntityUtils;
 import org.apache.polaris.core.entity.table.GenericTableEntity;
+import org.apache.polaris.core.entity.table.IcebergTableLikeEntity;
 import org.apache.polaris.core.exceptions.CommitConflictException;
 import org.apache.polaris.core.persistence.LocationOverlapResult;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
@@ -227,6 +228,59 @@ public final class LocationOverlapValidator {
         resolveOptionalPaths(pathsToResolve, parentPath.getFirst().getName())) {
       for (String siblingLocation : getLocationsUsedBySibling(entityToCheck)) {
         checkOverlap(targetLocation, StorageLocation.of(siblingLocation));
+      }
+    }
+  }
+
+  /** Checks the whole catalog, including stored paths that predate the current layout policy. */
+  public void validateStagedLocation(
+      PolarisMetaStoreManager metaStoreManager, String location, List<PolarisEntity> parentPath) {
+    PolarisCallContext callCtx = callContext.getPolarisCallContext();
+    Set<Long> ancestorIds =
+        parentPath.stream().map(PolarisEntity::getId).collect(Collectors.toSet());
+    StorageLocation target = StorageLocation.of(location);
+    Deque<List<PolarisEntityCore>> pending = new ArrayDeque<>();
+    pending.add(List.of(PolarisEntity.toCore(parentPath.getFirst())));
+    while (!pending.isEmpty()) {
+      List<PolarisEntityCore> path = pending.removeLast();
+      for (PolarisBaseEntity table :
+          metaStoreManager.listFullEntitiesAll(
+              callCtx, path, PolarisEntityType.TABLE_LIKE, PolarisEntitySubType.ANY_SUBTYPE)) {
+        Set<String> locations;
+        if (table.getSubType() == PolarisEntitySubType.ICEBERG_TABLE
+            || table.getSubType() == PolarisEntitySubType.ICEBERG_VIEW) {
+          IcebergTableLikeEntity iceberg = new IcebergTableLikeEntity(table);
+          String baseLocation = iceberg.getBaseLocation();
+          locations =
+              StorageUtil.getLocationsUsedByTable(
+                  baseLocation == null || baseLocation.isBlank() ? null : baseLocation,
+                  iceberg.getInternalPropertiesAsMap());
+          String metadataLocation = iceberg.getMetadataLocation();
+          if (metadataLocation != null && !metadataLocation.isBlank()) {
+            checkOverlap(target, StorageLocation.of(metadataLocation));
+          }
+        } else {
+          locations = getLocationsUsedBySibling(new PolarisEntity(table));
+        }
+        for (String used : locations) {
+          checkOverlap(target, StorageLocation.of(used));
+        }
+      }
+      for (PolarisBaseEntity namespace :
+          metaStoreManager.listFullEntitiesAll(
+              callCtx, path, PolarisEntityType.NAMESPACE, PolarisEntitySubType.ANY_SUBTYPE)) {
+        var entity = new PolarisEntity(namespace);
+        for (String used : getLocationsUsedBySibling(entity)) {
+          StorageLocation existing = StorageLocation.of(used);
+          if (!ancestorIds.contains(entity.getId())
+              || target.isSameLocation(existing)
+              || !target.isChildOf(existing)) {
+            checkOverlap(target, existing);
+          }
+        }
+        List<PolarisEntityCore> childPath = new ArrayList<>(path);
+        childPath.add(PolarisEntity.toCore(entity));
+        pending.add(childPath);
       }
     }
   }

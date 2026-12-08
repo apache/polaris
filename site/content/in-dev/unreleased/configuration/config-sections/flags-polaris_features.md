@@ -356,6 +356,25 @@ If true, the semantic-model (Apache Ossie) endpoints are enabled. This is a beta
 
 ---
 
+##### `polaris.features."ENABLE_STAGED_CREDENTIAL_REFRESH"`
+
+Enables credential renewal for opted-in staged creates with randomized locations.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+- **Catalog Config:** `polaris.config.staged-credential-refresh.enabled`
+
+---
+
+##### `polaris.features."ENABLE_STAGED_GCS_CREDENTIAL_REFRESH"`
+
+Enables staged credential renewal with GCS service account impersonation.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+
+---
+
 ##### `polaris.features."ENABLE_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS"`
 
 When enabled, allows RBAC operations to create synthetic entities for entities in federated catalogs that don't exist in the local metastore.

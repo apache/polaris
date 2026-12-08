@@ -20,6 +20,7 @@ package org.apache.polaris.core.storage.gcp;
 
 import com.google.auth.http.HttpTransportFactory;
 import com.google.auth.oauth2.GoogleCredentials;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import org.apache.polaris.core.config.RealmConfig;
@@ -98,6 +99,11 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
   @Override
   default StorageAccessConfig load() {
     return GcpCredentialsStorageIntegration.compute(this);
+  }
+
+  @Override
+  default StorageAccessConfig loadStaged(Instant deadline) {
+    return GcpCredentialsStorageIntegration.compute(this, Optional.of(deadline));
   }
 
   static GcpStorageCredentialCacheKey of(

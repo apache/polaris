@@ -82,6 +82,35 @@ public abstract class CachingStorageIntegration<T extends PolarisStorageConfigur
     return addExtraProperties(accessConfig, effectiveRefreshEndpoint);
   }
 
+  @Override
+  public StorageAccessConfig getStagedStorageAccessConfig(
+      LocationGrant grant, CredentialVendingContext context, StagedCredentialRequest request) {
+    StagedCacheKey key = new StagedCacheKey(buildCacheKey(List.of(grant), context), request);
+    StorageAccessConfig config = cache == null ? key.load() : cache.getOrLoad(key);
+    if (!request.hasUsableGrant(config)) {
+      config = key.load();
+    }
+    return addExtraProperties(config, Optional.empty());
+  }
+
+  private record StagedCacheKey(StorageCredentialCacheKey delegate, StagedCredentialRequest request)
+      implements StorageCredentialCacheKey {
+    @Override
+    public RealmConfig realmConfig() {
+      return delegate.realmConfig();
+    }
+
+    @Override
+    public StorageAccessConfig load() {
+      StorageAccessConfig config = delegate.loadStaged(request.deadline());
+      if (!request.hasUsableGrant(config)) {
+        throw new UnsupportedOperationException(
+            "Provider did not issue scoped credentials within the staged deadline");
+      }
+      return config;
+    }
+  }
+
   protected static StorageAccessConfig withExtraProperty(
       StorageAccessConfig accessConfig, StorageAccessProperty property, String value) {
     return StorageAccessConfig.builder().from(accessConfig).put(property, value).build();

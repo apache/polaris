@@ -108,6 +108,47 @@ s3://bucket/warehouse/sales/emea/orders-<32 hexadecimal characters>/
 The suffix is only added when Polaris generates the location. Client-supplied locations are used
 as given.
 
+## Staged credential refresh
+
+An engine that supports the Polaris staged credential refresh extension can renew storage credentials
+for a long-running staged create. Enable `polaris.config.staged-credential-refresh.enabled` and
+`polaris.config.default-unique-table-location.enabled` on a native catalog with structured locations
+and overlap validation enabled. Each opted-in attempt keeps its assigned randomized path through
+commit. Clients opt in on staged create with `Polaris-Staged-Credential-Refresh: true` and
+`X-Iceberg-Access-Delegation: vended-credentials`. Explicit and deterministic locations retain
+ordinary staged-create behavior for requests without the opt-in.
+
+Configure the same signing key set on all serving replicas. These settings are independent of
+the credential mode used for catalog authentication.
+
+```properties
+polaris.staged-credential-refresh.max-token-lifetime=PT24H
+polaris.staged-credential-refresh.allowed-clock-skew-seconds=5
+polaris.staged-credential-refresh.active-key-id=key-a
+polaris.staged-credential-refresh.private-key-file=/etc/polaris/staged/key-a.pk8
+polaris.staged-credential-refresh.public-key-files.key-a=/etc/polaris/staged/key-a.pub
+```
+
+Mount a PKCS#8 private PEM and X.509 public PEM using read-only deployment secrets. To rotate the keys,
+first roll out the new public key everywhere. Then roll out the new active key ID and private PEM
+while retaining both public keys. Remove the old public key after all replicas have stopped signing
+with it and the maximum outstanding token lifetime plus clock skew has elapsed. Keep both verification
+keys during any rollback within that window.
+
+Staged refresh supports S3 STS and hierarchical ADLS directory credentials. GCS support requires
+service account impersonation and the additional realm flag
+`polaris.features."ENABLE_STAGED_GCS_CREDENTIAL_REFRESH"`. Enable this flag only after verifying
+actual downscoped token expiry with your provider configuration. Each provider grant must expire
+by the staged token's fixed deadline.
+
+The engine reads `polaris.staged-credentials-endpoint` and `polaris.staged-location-token` from the
+staged-create response configuration. To renew, it sends an authenticated POST to that endpoint with
+the token in `Polaris-Staged-Location-Token`. To identify its own commit after a lost response,
+the engine explicitly assigns the staged table UUID in the commit and compares the loaded table's
+UUID and location. After confirming the staged commit, the engine uses the standard Iceberg
+credentials endpoint. Disabling the extension stops renewals. Storage credentials
+already issued follow their storage provider's expiration and revocation rules.
+
 ## Custom namespace locations
 
 To create or update a namespace with a `location` property that is different from its default

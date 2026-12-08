@@ -162,6 +162,11 @@ public class AzureCredentialsStorageIntegration
 
   /** Mint a fresh {@link StorageAccessConfig} for the given Azure cache key. */
   static StorageAccessConfig compute(AzureStorageCredentialCacheKey key) {
+    return compute(key, Optional.empty());
+  }
+
+  static StorageAccessConfig compute(
+      AzureStorageCredentialCacheKey key, Optional<Instant> deadline) {
     RealmConfig realmConfig = key.realmConfig();
     AzureStorageConfigurationInfo azureStorageConfig = key.storageConfig();
     TokenCredential credential = key.credential();
@@ -178,6 +183,14 @@ public class AzureCredentialsStorageIntegration
     // schema://<container_name>@<account_name>.<endpoint>/<file_path>
     AzureLocation location = new AzureLocation(loc);
     validateAccountAndContainer(location, locations, writeLocations);
+    if (deadline.isPresent()
+        && (!AzureLocation.ADLS_ENDPOINT.equalsIgnoreCase(location.getEndpoint())
+            || !Boolean.TRUE.equals(azureStorageConfig.isHierarchical())
+            || location.getFilePath() == null
+            || location.getFilePath().isBlank())) {
+      throw new UnsupportedOperationException(
+          "Staged Azure credentials require a hierarchical ADLS directory");
+    }
 
     String storageDnsName = location.getStorageDnsName();
     String filePath = location.getFilePath();
@@ -206,8 +219,6 @@ public class AzureCredentialsStorageIntegration
 
     Instant start = Instant.now();
 
-    AccessToken accessToken =
-        getAccessToken(credential, realmConfig, azureStorageConfig.getTenantId());
     // Backdate the user delegation key start time by five minutes, following Microsoft's Java
     // user-delegation SAS example, to prevent authorization failures caused by clock skew.
     // Microsoft's general SAS guidance recommends a 15-minute backdate for an explicit SAS start
@@ -221,8 +232,19 @@ public class AzureCredentialsStorageIntegration
         start.plusSeconds(intendedDurationSeconds).atOffset(ZoneOffset.UTC);
     OffsetDateTime maxAllowedEndTime =
         clockSkewAdjustedStart.plus(Period.ofDays(7)).minusSeconds(60).atOffset(ZoneOffset.UTC);
-    OffsetDateTime sanitizedEndTime =
+    OffsetDateTime endTime =
         intendedEndTime.isBefore(maxAllowedEndTime) ? intendedEndTime : maxAllowedEndTime;
+    OffsetDateTime sanitizedEndTime =
+        deadline
+            .map(expiry -> expiry.truncatedTo(ChronoUnit.SECONDS).atOffset(ZoneOffset.UTC))
+            .filter(expiry -> expiry.isBefore(endTime))
+            .orElse(endTime);
+    if (deadline.isPresent() && !sanitizedEndTime.toInstant().isAfter(start)) {
+      throw new UnsupportedOperationException(
+          "ADLS cannot issue a staged SAS within the remaining lifetime");
+    }
+    AccessToken accessToken =
+        getAccessToken(credential, realmConfig, azureStorageConfig.getTenantId());
 
     LOGGER
         .atDebug()
@@ -266,13 +288,19 @@ public class AzureCredentialsStorageIntegration
               location.getContainer(),
               pathSasPermission,
               path,
-              Mono.just(accessToken));
+              Mono.just(accessToken),
+              deadline.isPresent());
     } else {
       throw new RuntimeException(
           String.format("Endpoint %s not supported", location.getEndpoint()));
     }
 
-    return toAccessConfig(sasToken, location, sanitizedEndTime.toInstant());
+    return toAccessConfig(
+        sasToken,
+        location,
+        deadline.isPresent()
+            ? sanitizedEndTime.toInstant().truncatedTo(ChronoUnit.SECONDS)
+            : sanitizedEndTime.toInstant());
   }
 
   @VisibleForTesting
@@ -373,7 +401,8 @@ public class AzureCredentialsStorageIntegration
       String fileSystemNameOrContainer,
       PathSasPermission pathSasPermission,
       String path,
-      Mono<AccessToken> accessTokenMono) {
+      Mono<AccessToken> accessTokenMono,
+      boolean staged) {
     String endpoint = "https://" + storageDnsName;
     try {
       DataLakeServiceClient dataLakeServiceClient =
@@ -384,6 +413,14 @@ public class AzureCredentialsStorageIntegration
       com.azure.storage.file.datalake.models.UserDelegationKey userDelegationKey =
           dataLakeServiceClient.getUserDelegationKey(startTime, endTime);
 
+      if (staged
+          && (userDelegationKey.getSignedExpiry() == null
+              || userDelegationKey
+                  .getSignedExpiry()
+                  .isBefore(sasExpiry.truncatedTo(ChronoUnit.SECONDS)))) {
+        throw new UnsupportedOperationException(
+            "Azure delegation key does not cover the staged SAS lifetime");
+      }
       DataLakeServiceSasSignatureValues signatureValues =
           new DataLakeServiceSasSignatureValues(sasExpiry, pathSasPermission);
 
