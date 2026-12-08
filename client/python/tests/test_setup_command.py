@@ -280,6 +280,51 @@ class TestSetupCommand(CLITestBase):
         policy_api.create_policy.assert_not_called()
         mock_attachment_command.assert_not_called()
 
+    @patch("apache_polaris.cli.command.setup.IcebergCatalogAPI")
+    @patch("apache_polaris.cli.command.setup.PolicyAPI")
+    def test_setup_continues_after_unserializable_policy_content(
+        self, mock_policy_api: MagicMock, mock_catalog_api: MagicMock
+    ) -> None:
+        with TemporaryDirectory() as directory:
+            mock_client, policy_api, config = self._prepare_policy_file_setup(
+                directory, mock_policy_api, mock_catalog_api
+            )
+            # YAML parses the unquoted date as a date object, which JSON cannot hold
+            config.write_text(
+                """catalogs:
+  - name: demo
+    policies:
+      - name: bad
+        namespace: [ns]
+        type: system.snapshot-expiry
+        content: {since: 2026-01-01}
+      - name: good
+        namespace: [ns]
+        type: system.snapshot-expiry
+        content: {enable: true}
+""",
+                encoding="utf-8",
+            )
+            with self.assertLogs(
+                "apache_polaris.cli.command.setup", level="INFO"
+            ) as logs:
+                with self.assertRaises(CliError) as cm:
+                    self.mock_execute(
+                        mock_client, ["setup", "apply", str(config), "--dry-run"]
+                    )
+            self.assertEqual(cm.exception.exit_code, CLI_ERROR_EXIT_CODE)
+            output = "\n".join(logs.output)
+            self.assertNotIn("Would create policy bad", output)
+            self.assertIn("Would create policy good", output)
+            policy_api.create_policy.assert_not_called()
+
+            with self.assertRaises(CliError) as cm:
+                self.mock_execute(mock_client, ["setup", "apply", str(config)])
+            self.assertEqual(cm.exception.exit_code, CLI_ERROR_EXIT_CODE)
+        policy_api.create_policy.assert_called_once()
+        request = policy_api.create_policy.call_args.kwargs["create_policy_request"]
+        self.assertEqual(request.name, "good")
+
     @patch("apache_polaris.cli.command.setup.PoliciesCommand")
     @patch("apache_polaris.cli.command.setup.IcebergCatalogAPI")
     @patch("apache_polaris.cli.command.setup.PolicyAPI")

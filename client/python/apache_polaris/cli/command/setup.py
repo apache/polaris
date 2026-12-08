@@ -1751,11 +1751,17 @@ class SetupCommand(Command):
                     continue
                 policy_content = policy_data.get("content")
                 if policy_content is not None:
-                    policy_content_str = (
-                        policy_content
-                        if isinstance(policy_content, str)
-                        else json.dumps(policy_content)
-                    )
+                    try:
+                        policy_content_str = (
+                            policy_content
+                            if isinstance(policy_content, str)
+                            else json.dumps(policy_content)
+                        )
+                    except (ValueError, TypeError):
+                        self._record_failure(
+                            f"Failed to serialize content for policy '{policy_name}'"
+                        )
+                        continue
                 elif "file" in policy_data:
                     policy_file = policy_data["file"]
                     try:
