@@ -33,6 +33,7 @@ import java.util.function.Supplier;
 import org.apache.polaris.persistence.nosql.api.index.Index;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
+import org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.IndexAccess;
 
 final class LazyIndexImplJCStressSupport {
   static final IndexKey FIRST_KEY = key("aaa");
@@ -46,11 +47,11 @@ final class LazyIndexImplJCStressSupport {
     var base = newStoreIndex(OBJ_REF_SERIALIZER);
     base.add(indexElement(FIRST_KEY, OBJ_REF));
     base.add(indexElement(LAST_KEY, OBJ_REF));
-    return deserializeStoreIndex(base.serialize(), OBJ_REF_SERIALIZER);
+    return deserializeStoreIndex(base.serialize(), OBJ_REF_SERIALIZER, IndexAccess.MUTABLE);
   }
 
   static IndexSpi<ObjRef> lazyIndex(Supplier<IndexSpi<ObjRef>> supplier) {
-    return lazyStoreIndex(supplier, FIRST_KEY, LAST_KEY);
+    return lazyStoreIndex(supplier, FIRST_KEY, LAST_KEY, true);
   }
 
   static int count(Index<ObjRef> index) {
