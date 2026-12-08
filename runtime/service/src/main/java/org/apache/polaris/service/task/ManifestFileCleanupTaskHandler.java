@@ -121,31 +121,26 @@ public class ManifestFileCleanupTaskHandler extends FileCleanupTaskHandler {
         contentFiles.size(),
         manifestFile.path(),
         manifestFile.content());
-    CompletableFuture<Void> deletion;
-    if (contentFiles.isEmpty()) {
-      deletion = tryDelete(tableId, fileIO, manifestFile.path(), manifestFile.path(), null, 1);
-    } else {
-      // Delete content files sequentially in fixed-size chunks before the manifest so failures
-      // cannot leave orphans, and each chunk has bounded logs, retries, and timeout scope.
-      // SupportsBulkOperations FileIOs (such as ResolvingFileIO and its delegates) use bulk delete;
-      // non-bulk FileIOs still fan out per chunk via executorService.
-      String contentTypeLabel =
-          manifestFile.content() == ManifestContent.DATA ? "data_files" : "delete_files";
-      deletion = CompletableFuture.completedFuture(null);
-      for (List<String> chunk : Lists.partition(contentFiles, CONTENT_FILE_DELETE_BATCH_SIZE)) {
-        deletion =
-            deletion.thenCompose(
-                v -> tryDelete(tableId, fileIO, chunk, contentTypeLabel, true, null, 1));
-      }
+    // Delete content files sequentially in fixed-size chunks before the manifest so failures
+    // cannot leave orphans, and each chunk has bounded logs, retries, and timeout scope.
+    // SupportsBulkOperations FileIOs (such as ResolvingFileIO and its delegates) use bulk delete;
+    // non-bulk FileIOs still fan out per chunk via executorService.
+    String contentTypeLabel =
+        manifestFile.content() == ManifestContent.DATA ? "data_files" : "delete_files";
+    CompletableFuture<Void> deletion = CompletableFuture.completedFuture(null);
+    for (List<String> chunk : Lists.partition(contentFiles, CONTENT_FILE_DELETE_BATCH_SIZE)) {
       deletion =
-          deletion.thenCompose(v -> {
-            LOGGER
-                .atInfo()
-                .addKeyValue(StructuredLogKeys.MANIFEST_FILE, manifestFile.path())
-                .log("All content files in manifest deleted - deleting manifest");
-            return tryDelete(tableId, fileIO, manifestFile.path(), manifestFile.path(), null, 1);
-          });
+          deletion.thenCompose(
+              v -> tryDelete(tableId, fileIO, chunk, contentTypeLabel, true, null, 1));
     }
+    deletion =
+        deletion.thenCompose(v -> {
+          LOGGER
+              .atInfo()
+              .addKeyValue(StructuredLogKeys.MANIFEST_FILE, manifestFile.path())
+              .log("All content files in manifest deleted - deleting manifest");
+          return tryDelete(tableId, fileIO, manifestFile.path(), manifestFile.path(), null, 1);
+        });
     awaitCompletion(deletion, "deletion of files in manifest " + manifestFile.path());
   }
 
