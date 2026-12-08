@@ -62,6 +62,14 @@ class ServiceProducersStorageCredentialCacheTest {
 
     Assertions.assertThat(gets(registry, "miss")).isEqualTo(1.0);
     Assertions.assertThat(gets(registry, "hit")).isEqualTo(2.0);
+    Assertions.assertThat(
+            registry
+                .get("cache.loads")
+                .tag("cache", "storage-credentials")
+                .tag("result", "success")
+                .timer()
+                .count())
+        .isEqualTo(1L);
   }
 
   @Test
