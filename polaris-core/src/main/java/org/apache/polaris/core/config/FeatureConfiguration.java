@@ -893,10 +893,11 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .key("ALLOW_UNRESTRICTED_STORAGE_CONFIG_ROLE_CHANGES")
           .description(
               "If set to true, allows unrestricted changes to storage configuration role "
-                  + "properties when updating a catalog, including changing the AWS account ID, "
-                  + "role ARN, external ID, or Azure tenant ID. When false (default), these "
-                  + "changes are restricted: new values can be set when none were previously "
-                  + "configured, but existing values cannot be changed to different ones.")
+                  + "properties when updating a catalog, including changing the role ARN, "
+                  + "external ID, or Azure tenant ID. When false (default), the external ID and "
+                  + "Azure tenant ID cannot change, including from unset to a value. The AWS "
+                  + "account ID comes from the role ARN, so the role ARN can only change within "
+                  + "the same account and cannot be added or removed.")
           .defaultValue(false)
           .buildFeatureConfiguration();
 
