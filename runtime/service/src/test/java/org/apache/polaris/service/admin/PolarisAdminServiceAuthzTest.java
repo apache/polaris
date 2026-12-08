@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.apache.iceberg.exceptions.ForbiddenException;
+import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.ResetPrincipalRequest;
 import org.apache.polaris.core.admin.model.UpdateCatalogRequest;
@@ -161,6 +162,23 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
         .shouldPassWith(PolarisPrivilege.CATALOG_WRITE_PROPERTIES)
         .shouldPassWith(PolarisPrivilege.SERVICE_MANAGE_ACCESS)
         .createTests();
+  }
+
+  @Test
+  void testListCatalogsRequiresRootPrivilege() {
+    assertSuccess(
+        adminService.grantPrivilegeOnCatalogToRole(
+            CATALOG_NAME, CATALOG_ROLE1, PolarisPrivilege.CATALOG_READ_PROPERTIES));
+    PolarisAdminService catalogReader = newTestAdminService(Set.of(PRINCIPAL_ROLE1));
+    assertThat(catalogReader.getCatalog(CATALOG_NAME).getName()).isEqualTo(CATALOG_NAME);
+    assertThatThrownBy(catalogReader::listCatalogs).isInstanceOf(ForbiddenException.class);
+
+    assertSuccess(
+        adminService.grantPrivilegeOnRootContainerToPrincipalRole(
+            PRINCIPAL_ROLE2, PolarisPrivilege.CATALOG_LIST));
+    assertThat(newTestAdminService(Set.of(PRINCIPAL_ROLE2)).listCatalogs())
+        .extracting(Catalog::getName)
+        .containsExactlyInAnyOrder(CATALOG_NAME, FEDERATED_CATALOG_NAME);
   }
 
   @TestFactory
