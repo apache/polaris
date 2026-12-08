@@ -82,6 +82,7 @@ import org.apache.iceberg.rest.responses.ListNamespacesResponse;
 import org.apache.iceberg.rest.responses.ListTablesResponse;
 import org.apache.iceberg.rest.responses.LoadCredentialsResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
+import org.apache.iceberg.rest.responses.UpdateNamespacePropertiesResponse;
 import org.apache.iceberg.types.Types;
 import org.apache.iceberg.view.BaseView;
 import org.apache.polaris.core.admin.model.Catalog;
@@ -2424,6 +2425,25 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
             })
         .isInstanceOf(BadRequestException.class)
         .hasMessageContaining("reserved prefix");
+    genericTableApi.purge(currentCatalogName, namespace);
+  }
+
+  @Test
+  public void testRemoveDuplicateNamespaceProperties() {
+    Namespace namespace = Namespace.of("ns1");
+    restCatalog.createNamespace(namespace, ImmutableMap.of("a", "b", "c", "d"));
+    // The Iceberg client deduplicates removals, so send the request body directly.
+    try (Response res =
+        catalogApi
+            .request("v1/" + currentCatalogName + "/namespaces/ns1/properties")
+            .post(Entity.json(Map.of("removals", List.of("a", "a"))))) {
+      assertThat(res.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+      assertThat(res.readEntity(UpdateNamespacePropertiesResponse.class).removed())
+          .containsExactly("a");
+    }
+    assertThat(restCatalog.loadNamespaceMetadata(namespace))
+        .doesNotContainKey("a")
+        .containsEntry("c", "d");
     genericTableApi.purge(currentCatalogName, namespace);
   }
 

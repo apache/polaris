@@ -138,7 +138,7 @@ public interface ReservedProperties {
   default List<String> removeReservedProperties(List<String> properties)
       throws IllegalArgumentException {
     Map<String, String> propertyMap =
-        properties.stream().collect(Collectors.toMap(k -> k, k -> ""));
+        properties.stream().distinct().collect(Collectors.toMap(k -> k, k -> ""));
     Map<String, String> filteredMap = removeReservedProperties(propertyMap);
     return filteredMap.keySet().stream().toList();
   }
