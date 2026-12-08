@@ -405,6 +405,9 @@ public class TestCatalogMaintenance {
 
     assertThat(runMaintenance().success()).isTrue();
 
+    // Maintenance committed changes, read them like a new request would.
+    callCtx = newCallContext();
+
     purgeBackendCache("");
 
     assertThat(countPolicyMappingsForPolicy(persistence, policy.getCatalogId(), policy.getId()))
@@ -492,6 +495,9 @@ public class TestCatalogMaintenance {
 
     assertThat(runMaintenance().success()).isTrue();
 
+    // Maintenance committed changes, read them like a new request would.
+    callCtx = newCallContext();
+
     purgeBackendCache("");
 
     assertThat(countPolicyMappingsForPolicy(persistence, policy.getCatalogId(), policy.getId()))
@@ -556,6 +562,9 @@ public class TestCatalogMaintenance {
     assertThat(staleGrants.getEntities()).isEmpty();
 
     assertThat(runMaintenance().success()).isTrue();
+
+    // Maintenance committed changes, read them like a new request would.
+    callCtx = newCallContext();
 
     purgeBackendCache("");
 
@@ -629,6 +638,9 @@ public class TestCatalogMaintenance {
     assertThat(staleGrants.getEntities()).hasSize(1);
 
     assertThat(runMaintenance().success()).isTrue();
+
+    // Maintenance committed changes, read them like a new request would.
+    callCtx = newCallContext();
 
     purgeBackendCache("");
 
@@ -718,6 +730,13 @@ public class TestCatalogMaintenance {
 
     mandatoryRealmObjsForTestImpl(persistence);
     return new TestSetup(manager, callCtx, persistence);
+  }
+
+  private PolarisCallContext newCallContext() {
+    return new PolarisCallContext(
+        realmContext,
+        metaStoreManagerFactory.getOrCreateSession(realmContext),
+        configurationSource);
   }
 
   private MaintenanceRunInformation runMaintenance() {

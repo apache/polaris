@@ -911,6 +911,73 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
   }
 
   @Test
+  void dropPolicyChecksMappingsAttachedAfterTheSessionReadThem() {
+    var catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStore.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.CATALOG,
+            PolarisEntitySubType.NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            "dropPolicyCatalog");
+    catalog = metaStore.createCatalog(callContext, catalog, List.of()).getCatalog();
+    var namespace =
+        createEntity(
+                List.of(catalog),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                "ns",
+                Map.of())
+            .getEntity();
+    var table =
+        createEntity(
+                List.of(catalog, namespace),
+                PolarisEntityType.TABLE_LIKE,
+                PolarisEntitySubType.ICEBERG_TABLE,
+                "tbl",
+                Map.of())
+            .getEntity();
+    var policy =
+        PolicyEntity.of(
+            createEntity(
+                    List.of(catalog, namespace),
+                    PolarisEntityType.POLICY,
+                    PolarisEntitySubType.NULL_SUBTYPE,
+                    "policy",
+                    Map.of(
+                        "policy-type-code",
+                        Integer.toString(PredefinedPolicyTypes.DATA_COMPACTION.getCode())))
+                .getEntity());
+
+    // Another session (request) reads the policy mappings before the policy gets attached.
+    var otherSession =
+        new PolarisCallContext(
+            realmContext,
+            metaStoreManagerFactory.getOrCreateSession(realmContext),
+            configurationSource);
+    assertThat(metaStore.loadPoliciesOnEntity(otherSession, table).getPolicyMappingRecords())
+        .isEmpty();
+
+    assertThat(
+            metaStore
+                .attachPolicyToEntity(
+                    callContext,
+                    List.of(catalog, namespace),
+                    table,
+                    List.of(catalog, namespace),
+                    policy,
+                    Map.of())
+                .isSuccess())
+        .isTrue();
+
+    assertThat(
+            metaStore.dropEntityIfExists(
+                otherSession, List.of(catalog, namespace), policy, null, false))
+        .extracting(BaseResult::getReturnStatus)
+        .isEqualTo(BaseResult.ReturnStatus.POLICY_HAS_MAPPINGS);
+  }
+
+  @Test
   void attachPolicyRejectsParametersExceedingSerializedSizeLimit() {
     var catalog =
         new PolarisBaseEntity(

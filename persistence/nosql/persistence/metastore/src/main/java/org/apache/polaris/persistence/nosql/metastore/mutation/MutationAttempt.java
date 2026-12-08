@@ -223,6 +223,10 @@ public record MutationAttempt(
             yield true;
           }
           case CATALOG -> {
+            // Check against the current state, not the request's snapshot, also on commit retries.
+            memoizedIndexedAccess.invalidateCatalogContent(entity.getId());
+            memoizedIndexedAccess.invalidateIndexedAccess(
+                entity.getId(), PolarisEntityType.CATALOG_ROLE.getCode());
             var catalogState = memoizedIndexedAccess.catalogContent(entity.getId());
 
             // A non-empty catalog may only be dropped if the caller requested it. Its remaining
@@ -271,31 +275,34 @@ public record MutationAttempt(
 
             yield true;
           }
-          case POLICY ->
-              memoizedIndexedAccess
-                  .referenceHead(POLICY_MAPPINGS_REF_NAME, PolicyMappingsObj.class)
-                  .map(policyMappingsObj -> {
-                    var index =
-                        policyMappingsObj
-                            .policyMappings()
-                            .indexForRead(persistence, POLICY_MAPPING_SERIALIZER);
+          case POLICY -> {
+            // Check against the current state, not the request's snapshot, also on commit retries.
+            memoizedIndexedAccess.invalidateReferenceHead(POLICY_MAPPINGS_REF_NAME);
+            yield memoizedIndexedAccess
+                .referenceHead(POLICY_MAPPINGS_REF_NAME, PolicyMappingsObj.class)
+                .map(policyMappingsObj -> {
+                  var index =
+                      policyMappingsObj
+                          .policyMappings()
+                          .indexForRead(persistence, POLICY_MAPPING_SERIALIZER);
 
-                    var prefixKey = policyIndexPrefixKey((PolicyObj) originalObj, entity);
+                  var prefixKey = policyIndexPrefixKey((PolicyObj) originalObj, entity);
 
-                    var iter = index.iterator(prefixKey, prefixKey, false);
+                  var iter = index.iterator(prefixKey, prefixKey, false);
 
-                    if (iter.hasNext() && !update.cleanup()) {
-                      mutationResults.dropResult(POLICY_HAS_MAPPINGS);
-                      return false;
-                    }
+                  if (iter.hasNext() && !update.cleanup()) {
+                    mutationResults.dropResult(POLICY_HAS_MAPPINGS);
+                    return false;
+                  }
 
-                    // Policy-mapping cleanup happens as a separate maintenance workflow,
-                    // because entity drops and policy-mappings updates cannot be made atomic
-                    // across multiple refs in the NoSQL model.
+                  // Policy-mapping cleanup happens as a separate maintenance workflow,
+                  // because entity drops and policy-mappings updates cannot be made atomic
+                  // across multiple refs in the NoSQL model.
 
-                    return true;
-                  })
-                  .orElse(true);
+                  return true;
+                })
+                .orElse(true);
+          }
           default -> true;
         };
     if (ok) {
