@@ -35,8 +35,10 @@ import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.admin.model.AuthenticationParameters;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
+import org.apache.polaris.core.admin.model.BearerAuthenticationParameters;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogProperties;
+import org.apache.polaris.core.admin.model.Catalogs;
 import org.apache.polaris.core.admin.model.ConnectionConfigInfo;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.ExternalCatalog;
@@ -415,6 +417,93 @@ public class ManagementServiceTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage(
             "Explicitly setting polaris.config.enable-sub-catalog-rbac-for-federated-catalogs is not allowed because ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS is set to false.");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("authenticationParametersMissingRequiredField")
+  public void testCreateCatalogWithoutRequiredAuthenticationFieldIsRejected(
+      String description,
+      AuthenticationParameters authenticationParameters,
+      String expectedMessage) {
+    AwsStorageConfigInfo awsConfigModel =
+        AwsStorageConfigInfo.builder()
+            .setRoleArn("arn:aws:iam::123456789012:role/my-role")
+            .setStorageType(StorageConfigInfo.StorageTypeEnum.S3)
+            .setAllowedLocations(List.of("s3://bucket/path/to/data"))
+            .build();
+    ConnectionConfigInfo connectionConfigInfo =
+        IcebergRestConnectionConfigInfo.builder(
+                ConnectionConfigInfo.ConnectionTypeEnum.ICEBERG_REST)
+            .setUri("https://myorg-my_account.snowflakecomputing.com/polaris/api/catalog")
+            .setRemoteCatalogName("my-remote-catalog")
+            .setAuthenticationParameters(authenticationParameters)
+            .build();
+    Catalog catalog =
+        ExternalCatalog.builder()
+            .setType(Catalog.TypeEnum.EXTERNAL)
+            .setName("mycatalog")
+            .setProperties(CatalogProperties.builder("s3://bucket/path/to/data").build())
+            .setStorageConfigInfo(awsConfigModel)
+            .setConnectionConfigInfo(connectionConfigInfo)
+            .build();
+
+    assertThatThrownBy(() -> create(services, catalog))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(expectedMessage);
+
+    // Nothing was stored, so the catalogs of the realm can still be listed.
+    try (Response response =
+        services.catalogsApi().listCatalogs(services.realmContext(), services.securityContext())) {
+      assertThat(response).returns(Response.Status.OK.getStatusCode(), Response::getStatus);
+      assertThat(((Catalogs) response.getEntity()).getCatalogs()).isEmpty();
+    }
+  }
+
+  private static Stream<Arguments> authenticationParametersMissingRequiredField() {
+    return Stream.of(
+        Arguments.of(
+            "OAUTH without clientId",
+            OAuthClientCredentialsParameters.builder(
+                    AuthenticationParameters.AuthenticationTypeEnum.OAUTH)
+                .setClientSecret("my-client-secret")
+                .build(),
+            "clientId is required for OAUTH authentication"),
+        Arguments.of(
+            "OAUTH with a blank clientId",
+            OAuthClientCredentialsParameters.builder(
+                    AuthenticationParameters.AuthenticationTypeEnum.OAUTH)
+                .setClientId(" ")
+                .setClientSecret("my-client-secret")
+                .build(),
+            "clientId is required for OAUTH authentication"),
+        Arguments.of(
+            "OAUTH without clientSecret",
+            OAuthClientCredentialsParameters.builder(
+                    AuthenticationParameters.AuthenticationTypeEnum.OAUTH)
+                .setClientId("my-client-id")
+                .build(),
+            "clientSecret is required for OAUTH authentication"),
+        Arguments.of(
+            "OAUTH with a blank clientSecret",
+            OAuthClientCredentialsParameters.builder(
+                    AuthenticationParameters.AuthenticationTypeEnum.OAUTH)
+                .setClientId("my-client-id")
+                .setClientSecret(" ")
+                .build(),
+            "clientSecret is required for OAUTH authentication"),
+        Arguments.of(
+            "BEARER without bearerToken",
+            BearerAuthenticationParameters.builder(
+                    AuthenticationParameters.AuthenticationTypeEnum.BEARER)
+                .build(),
+            "bearerToken is required for BEARER authentication"),
+        Arguments.of(
+            "BEARER with a blank bearerToken",
+            BearerAuthenticationParameters.builder(
+                    AuthenticationParameters.AuthenticationTypeEnum.BEARER)
+                .setBearerToken(" ")
+                .build(),
+            "bearerToken is required for BEARER authentication"));
   }
 
   @Test
