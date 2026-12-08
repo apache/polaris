@@ -38,10 +38,12 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.apache.commons.lang3.function.TriConsumer;
+import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.auth.ImmutablePolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
+import org.apache.polaris.core.config.RealmConfigurationSource;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisEntityType;
@@ -65,8 +67,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Given a list of registered {@link TaskHandler}s, execute tasks asynchronously with the provided
- * {@link CallContext}.
+ * Given a list of registered {@link TaskHandler}s, execute tasks asynchronously in the realm of the
+ * provided {@link CallContext}, each attempt with its own persistence session.
  */
 @ApplicationScoped
 public class TaskExecutorImpl implements TaskExecutor {
@@ -86,10 +88,11 @@ public class TaskExecutorImpl implements TaskExecutor {
   private final PolarisEventMetadataFactory eventMetadataFactory;
   @Nullable private final Tracer tracer;
   private final TaskHandlerConfiguration taskConfiguration;
+  private final RealmConfigurationSource configurationSource;
 
   @SuppressWarnings("unused") // Required by CDI
   protected TaskExecutorImpl() {
-    this(null, null, null, null, null, null, null, null, null, null, null, null);
+    this(null, null, null, null, null, null, null, null, null, null, null, null, null);
   }
 
   @Inject
@@ -106,7 +109,8 @@ public class TaskExecutorImpl implements TaskExecutor {
       @Nullable Tracer tracer,
       PolarisPrincipalHolder polarisPrincipalHolder,
       PolarisPrincipal polarisPrincipal,
-      TaskHandlerConfiguration taskConfiguration) {
+      TaskHandlerConfiguration taskConfiguration,
+      RealmConfigurationSource configurationSource) {
     this.executor = executor;
     this.clock = clock;
     this.metaStoreManagerFactory = metaStoreManagerFactory;
@@ -118,6 +122,7 @@ public class TaskExecutorImpl implements TaskExecutor {
     this.polarisPrincipalHolder = polarisPrincipalHolder;
     this.polarisPrincipal = polarisPrincipal;
     this.taskConfiguration = taskConfiguration;
+    this.configurationSource = configurationSource;
 
     if (errorHandler != null && errorHandler.isResolvable()) {
       this.errorHandler = Optional.of(errorHandler.get());
@@ -153,7 +158,8 @@ public class TaskExecutorImpl implements TaskExecutor {
 
   /**
    * Register a {@link CallContext} for a specific task id. That task will be loaded and executed
-   * asynchronously with a clone of the provided {@link CallContext}.
+   * asynchronously in the realm of the provided {@link CallContext}, each attempt with its own
+   * persistence session.
    */
   @Override
   @SuppressWarnings("FutureReturnValueIgnored") // it _should_ be okay in this particular case
@@ -163,7 +169,7 @@ public class TaskExecutorImpl implements TaskExecutor {
     // because its usage inside the TaskExecutor thread pool will outlive its
     // lifespan, so the original CallContext will eventually be closed while
     // the task is still running.
-    // Note: PolarisCallContext has request-scoped beans as well, and must be cloned.
+    // Only the realm of the clone is used, each task attempt uses its own persistence session.
     // FIXME replace with context propagation?
     CallContext clone = callContext.copy();
     PolarisPrincipal principalClone =
@@ -253,11 +259,19 @@ public class TaskExecutorImpl implements TaskExecutor {
     PolarisBaseEntity taskEntity = null;
     try {
       LOGGER.info("Handling task entity id {}", taskEntityId);
+      // Each attempt uses its own persistence session. Only the realm is taken from the given
+      // context: the session of the request that submitted the task must not be used beyond that
+      // request, it may hold state for that request only.
+      var realmContext = ctx.getRealmContext();
+      var attemptContext =
+          new PolarisCallContext(
+              realmContext,
+              metaStoreManagerFactory.getOrCreateSession(realmContext),
+              configurationSource);
       PolarisMetaStoreManager metaStoreManager =
-          metaStoreManagerFactory.getOrCreateMetaStoreManager(ctx.getRealmContext());
+          metaStoreManagerFactory.getOrCreateMetaStoreManager(realmContext);
       EntityResult loadResult =
-          metaStoreManager.loadEntity(
-              ctx.getPolarisCallContext(), 0L, taskEntityId, PolarisEntityType.TASK);
+          metaStoreManager.loadEntity(attemptContext, 0L, taskEntityId, PolarisEntityType.TASK);
       if (loadResult.getReturnStatus() == BaseResult.ReturnStatus.ENTITY_NOT_FOUND) {
         // The task entity is gone, so an earlier attempt already handled it and dropped the
         // entity. A retry reaches this point when the handler completed but the subsequent
@@ -304,15 +318,14 @@ public class TaskExecutorImpl implements TaskExecutor {
       // Normal return from handleTask means the task work completed successfully. Set success
       // before dropEntityIfExists so a later cleanup failure still reports TASK_SUCCESS=true
       // (the exception is rethrown for retry/logging, but the attempt is not a handler failure).
-      handler.handleTask(task, ctx);
+      handler.handleTask(task, attemptContext);
       success = true;
       LOGGER
           .atInfo()
           .addKeyValue(StructuredLogKeys.TASK_ENTITY_ID, taskEntityId)
           .addKeyValue(StructuredLogKeys.HANDLER_CLASS, handler.getClass())
           .log("Task successfully handled");
-      metaStoreManager.dropEntityIfExists(
-          ctx.getPolarisCallContext(), null, taskEntity, Map.of(), false);
+      metaStoreManager.dropEntityIfExists(attemptContext, null, taskEntity, Map.of(), false);
     } catch (TaskHandlerNotFoundException e) {
       // success stays false (never set true). Re-throw without the generic failure log below.
       throw e;

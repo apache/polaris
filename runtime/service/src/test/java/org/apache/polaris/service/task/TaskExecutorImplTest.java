@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -125,7 +126,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
@@ -165,6 +167,67 @@ public class TaskExecutorImplTest {
   }
 
   @Test
+  void taskAttemptUsesItsOwnPersistenceSession() {
+    String realm = "myrealm";
+    RealmContext realmContext = () -> realm;
+
+    TestServices testServices = TestServices.builder().realmContext(realmContext).build();
+
+    PolarisMetaStoreManager metaStoreManager = testServices.metaStoreManager();
+    PolarisCallContext polarisCallCtx = testServices.newCallContext();
+
+    TaskEntity taskEntity =
+        new TaskEntity.Builder()
+            .setName("session-task")
+            .setId(metaStoreManager.generateNewEntityId(polarisCallCtx).getId())
+            .setCreateTimestamp(testServices.clock().millis())
+            .build();
+    metaStoreManager.createEntityIfNotExists(polarisCallCtx, null, taskEntity);
+
+    TaskExecutorImpl executor =
+        new TaskExecutorImpl(
+            Runnable::run,
+            null,
+            testServices.clock(),
+            testServices.metaStoreManagerFactory(),
+            new TaskFileIOSupplier(
+                testServices.fileIOFactory(), testServices.storageAccessConfigProvider()),
+            new RealmContextHolder(),
+            testServices.polarisEventDispatcher(),
+            testServices.eventMetadataFactory(),
+            null,
+            new PolarisPrincipalHolder(),
+            testServices.principal(),
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
+
+    List<CallContext> handledContexts = new ArrayList<>();
+    executor.addTaskHandler(
+        new TaskHandler() {
+          @Override
+          public boolean canHandleTask(TaskEntity task) {
+            return true;
+          }
+
+          @Override
+          public void handleTask(TaskEntity task, CallContext callContext) {
+            handledContexts.add(callContext);
+          }
+        });
+
+    executor.addTaskHandlerContext(taskEntity.getId(), polarisCallCtx);
+
+    assertThat(handledContexts)
+        .singleElement()
+        .satisfies(ctx -> {
+          assertThat(ctx.getRealmContext().getRealmIdentifier()).isEqualTo(realm);
+          assertThat(ctx.getPolarisCallContext().getMetaStore())
+              .isNotNull()
+              .isNotSameAs(polarisCallCtx.getMetaStore());
+        });
+  }
+
+  @Test
   void handleTaskThrowsWhenNoHandlerFound() {
     String realm = "myrealm";
     RealmContext realmContext = () -> realm;
@@ -197,7 +260,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     // No handlers registered
     assertThatThrownBy(() ->
@@ -246,7 +310,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
@@ -309,7 +374,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
@@ -417,7 +483,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
@@ -509,7 +576,8 @@ public class TaskExecutorImplTest {
               null,
               new PolarisPrincipalHolder(),
               services.principal(),
-              taskHandlerConfiguration());
+              taskHandlerConfiguration(),
+              services.configurationSource());
       executor.addTaskHandler(
           new BatchFileCleanupTaskHandler(supplier, deletionExecutor, Duration.ofMinutes(5)));
 
@@ -575,7 +643,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
