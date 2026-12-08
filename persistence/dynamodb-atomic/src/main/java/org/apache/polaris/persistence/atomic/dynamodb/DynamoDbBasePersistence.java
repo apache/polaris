@@ -1263,9 +1263,9 @@ public class DynamoDbBasePersistence implements BasePersistence {
   /**
    * Deletes up to {@value #MAX_BATCH_WRITE_ITEMS} keys with one {@code BatchWriteItem},
    * re-submitting any {@code UnprocessedItems} with backoff. A hard failure after {@value
-   * #MAX_BATCH_WRITE_ATTEMPTS} attempts throws. Used by grant cleanup and realm teardown, both
-   * best-effort: the owning entity or realm is already being removed, so a partial delete leaves
-   * only ignorable orphans.
+   * #MAX_BATCH_WRITE_ATTEMPTS} attempts throws. For grant cleanup the owning entity is already
+   * gone, so a leftover grant is an ignorable orphan. For realm teardown a partial failure leaves
+   * live realm data that reads still return, so the caller re-runs {@code deleteAll} to finish.
    */
   private void batchDelete(List<Map<String, AttributeValue>> keys) {
     List<WriteRequest> writes =

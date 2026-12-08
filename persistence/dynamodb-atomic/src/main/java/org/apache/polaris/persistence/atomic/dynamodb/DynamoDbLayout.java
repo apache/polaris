@@ -61,8 +61,8 @@ public final class DynamoDbLayout {
   /**
    * Stamps the realm id on an item as its own attribute. Every stored item must carry it so {@code
    * deleteAll} can find a realm's items with one scan filter, regardless of how the realm is
-   * encoded in the partition key. Every item builder calls this, so a new item type cannot silently
-   * escape realm teardown.
+   * encoded in the partition key. Every item builder must call this, so a new item type is included
+   * in realm teardown.
    */
   public static void putRealmId(Map<String, AttributeValue> item, String realmId) {
     item.put(A_REALM_ID, AttributeValue.fromS(realmId));
