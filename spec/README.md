@@ -52,6 +52,9 @@ Apache Polaris provides the following OpenAPI specifications:
         - [oauth-tokens-api.yaml](polaris-catalog-apis/oauth-tokens-api.yaml) - Contains the specification for the
           internal OAuth Token endpoint, extracted from the Apache Iceberg REST Catalog API.
 
+        - [metrics-reports-api.yaml](polaris-catalog-apis/metrics-reports-api.yaml) - Contains the specification for the
+          experimental, read-only Metrics Reports API for querying persisted Iceberg table metrics.
+
 - [polaris-pagination.yaml](polaris-pagination.yaml) - Defines the pagination parameters and page token
   shared by the Polaris-specific list operations, in both the catalog and the management APIs.
 
@@ -82,11 +85,24 @@ leading comment block. The script behind the target is `spec/bundle.sh`.
 ### Updating the Iceberg specification
 
 The file `iceberg-rest-catalog-open-api.yaml` is copied from the upstream Iceberg REST catalog spec.
+The source ref and commit SHA are kept in `iceberg-rest-catalog-open-api.metadata.txt`.
+`make spec-bundle` fixes the upstream indentation in a temporary copy for the docs build.
 
-However, when copying it, you may need to make some nonfunctional changes to ensure that the generated Python types
-still allow all tests to pass. You can regenerate the Python client by running:
+Pull a specific Iceberg tag:
 ```
-make client-regenerate
+python3 spec/pull-iceberg-spec.py --tag apache-iceberg-1.12.0
 ```
-For more context, see [PR #2192](https://github.com/apache/polaris/pull/2192).
+
+A branch or commit can be used as well:
+```
+python3 spec/pull-iceberg-spec.py --branch main
+python3 spec/pull-iceberg-spec.py --sha 212aa894e919ff9fdf89160da4aadcbe6858ac01
+```
+
+The script downloads the YAML unchanged and writes the source ref and resolved commit SHA to
+`iceberg-rest-catalog-open-api.metadata.txt`. Review the resulting diff, run `make spec-bundle`,
+then commit the spec, metadata file, and generated bundle together.
+
+The Iceberg spec is used by the Python client generator. After updating it, run
+`make client-regenerate` and check the Python client tests.
 

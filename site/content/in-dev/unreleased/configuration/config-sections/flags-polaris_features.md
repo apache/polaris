@@ -75,16 +75,6 @@ If set to true, Polaris allows metadata files to be located outside the table's 
 
 ---
 
-##### `polaris.features."ALLOW_EXTERNAL_TABLE_LOCATION"`
-
-Deprecated. Use ALLOW_EXTERNAL_METADATA_FILE_LOCATION instead. When enabled, this legacy compatibility flag relaxes metadata location checks; it does not control whether table locations may escape the structured namespace layout. Use ALLOW_UNSTRUCTURED_TABLE_LOCATION for that behavior.
-
-- **Type:** `Boolean`
-- **Default:** `false`
-- **Catalog Config:** `polaris.config.allow.external.table.location`
-
----
-
 ##### `polaris.features."ALLOW_FEDERATED_CATALOGS_CREDENTIAL_VENDING"`
 
 If set to true (default), allow credential vending for external catalogs. Note this requires ALLOW_EXTERNAL_CATALOG_CREDENTIAL_VENDING to be true first.
@@ -101,6 +91,16 @@ Allow usage of FileIO implementations that are considered insecure. Enabling thi
 
 - **Type:** `Boolean`
 - **Default:** `false`
+
+---
+
+##### `polaris.features."ALLOW_NAMESPACE_CUSTOM_LOCATION"`
+
+If set to true, allow namespaces with completely arbitrary locations. This should not affect credential vending.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+- **Catalog Config:** `polaris.config.namespace-custom-location.enabled`
 
 ---
 
@@ -133,7 +133,7 @@ If set to true, allows catalog URLs to overlap.
 
 ##### `polaris.features."ALLOW_SETTING_S3_ENDPOINTS"`
 
-If set to true (default), Polaris will permit S3 storage configurations to have custom endpoints, and SigV4 connection configurations to set a custom STS endpoint used for credential vending. If set to false, Polaris will not accept catalog create and update requests that contain S3 endpoint properties, or catalog create requests that set a SigV4 connection STS endpoint.
+If set to true (default), Polaris will permit S3 storage configurations to have custom endpoints, and SigV4 connection configurations to set a custom STS endpoint used for credential vending. If set to false, Polaris will reject catalog create and update requests for catalogs that have S3 endpoint properties (endpoint, endpointInternal or stsEndpoint), a SigV4 connection STS endpoint, or STS disabled (stsUnavailable). This also applies to updates that do not change those settings.
 
 - **Type:** `Boolean`
 - **Default:** `true`
@@ -368,7 +368,7 @@ When enabled, allows RBAC operations to create synthetic entities for entities i
 
 ##### `polaris.features."ENFORCE_CATALOG_CONFIG_AUTHORIZATION"`
 
-When true, Iceberg REST GET /v1/config requires CATALOG_READ_CONFIG (or a catalog-level privilege that subsumes it); unauthorized callers get 403. Namespace- or table-scoped grants are not enough; grant CATALOG_READ_CONFIG on the catalog. When false (default), the endpoint is not authorization-gated so upgrades do not 403 bootstrap. On a 200 the response still includes catalog properties (defaults) as it does today. Enable after granting CATALOG_READ_CONFIG (or catalog-level content privileges) and after updating Ranger/OPA policies for GET_CATALOG_CONFIG. Ranger maps GET_CATALOG_CONFIG to catalog-config-read; catalog-properties-read implies catalog-config-read. Ranger operators must re-import polaris-ranger-servicedef.json (PUT the service definition) so the new access type exists in Ranger Admin; a Polaris upgrade does not update Ranger Admin. This flag is temporary. The default will not flip until client-facing catalog configuration is defined. A production-readiness warning is emitted while the flag remains false only when using the internal Polaris authorizer (`polaris.authorization.type=internal`).
+When true, Iceberg REST GET /v1/config requires CATALOG_READ_CONFIG (or a catalog-level privilege that subsumes it); unauthorized callers get 403. Namespace- or table-scoped grants are not enough; grant CATALOG_READ_CONFIG on the catalog. When false (default), the endpoint is not authorization-gated so upgrades do not 403 bootstrap. Enable after granting CATALOG_READ_CONFIG (or catalog-level content privileges) and after updating Ranger/OPA policies for GET_CATALOG_CONFIG. Ranger maps GET_CATALOG_CONFIG to catalog-config-read; catalog-properties-read implies catalog-config-read. Ranger operators must re-import polaris-ranger-servicedef.json (PUT the service definition) so the new access type exists in Ranger Admin; a Polaris upgrade does not update Ranger Admin. This flag is temporary. The default will not flip until client-facing catalog configuration is defined. A production-readiness warning is emitted while the flag remains false only when a realm uses the internal Polaris authorizer (`polaris.authorization.authorizer.type=internal`).
 
 - **Type:** `Boolean`
 - **Default:** `false`
@@ -378,6 +378,15 @@ When true, Iceberg REST GET /v1/config requires CATALOG_READ_CONFIG (or a catalo
 ##### `polaris.features."ENFORCE_PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_CHECKING"`
 
 If set to true, require that principals must rotate their credentials before being used for anything else.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+
+---
+
+##### `polaris.features."ENTITY_CACHE_SOFT_VALUES"`
+
+Whether or not to use soft values in the entity cache
 
 - **Type:** `Boolean`
 - **Default:** `false`
@@ -496,6 +505,42 @@ How many times to retry refreshing metadata when the previous error was retryabl
 
 ---
 
+##### `polaris.features."METRICS_QUERY_DEFAULT_PAGE_SIZE"`
+
+The page size used by the metrics reports query API when a request supplies neither a pageToken nor a pageSize. The metrics query API always paginates; it ignores LIST_PAGINATION_ENABLED. Values below 1 are treated as 1.
+
+- **Type:** `Integer`
+- **Default:** `100`
+
+---
+
+##### `polaris.features."METRICS_QUERY_DEFAULT_TIME_WINDOW_DAYS"`
+
+The time window, in days, applied by the metrics reports query API when a request omits timestampFrom. The window ends at timestampTo, or at the current time when timestampTo is also omitted. Values below 1 are treated as 1.
+
+- **Type:** `Integer`
+- **Default:** `7`
+
+---
+
+##### `polaris.features."METRICS_QUERY_MAX_OBJECTS"`
+
+The maximum number of entries allowed in the objects list of a single metrics reports query. Each entry selects one table, optionally restricted to one snapshot, so this also bounds the number of table/snapshot selectors sent to the metrics backend. Requests above the limit are rejected with a 400.
+
+- **Type:** `Integer`
+- **Default:** `100`
+
+---
+
+##### `polaris.features."METRICS_QUERY_MAX_PAGE_SIZE"`
+
+The largest page size a client may request from the metrics reports query API. Larger requested page sizes are reduced to this value. Values below 1 are treated as 1.
+
+- **Type:** `Integer`
+- **Default:** `1000`
+
+---
+
 ##### `polaris.features."OPTIMIZED_SIBLING_CHECK"`
 
 When set, Polaris uses an index to check overlap against base locations of tables, views, and namespaces across the catalog. If ALLOW_UNSTRUCTURED_TABLE_LOCATION is enabled (or the catalog is external), siblings are still listed when the index finds no conflict, to check sibling tables' write.data.path and write.metadata.path properties. Only enable it when the required index and backfill state is known to be correct. Locations written by Polaris always end with a slash; locations stored by older versions without one are still handled. Supported by the JDBC and NoSQL metastore implementations.
@@ -526,7 +571,7 @@ If set to true, Polaris will attempt to delete view metadata files when a view i
 
 ##### `polaris.features."RESOLVE_CREDENTIALS_BY_STORAGE_NAME"`
 
-If set to true, resolve AWS credentials based on the storageName field of the storage configuration. When disabled, the default AWS credentials are used for all storages.
+If set to true, resolve AWS and Azure credentials based on the storageName field of the storage configuration. When disabled, the default credentials are used for all storages.
 
 - **Type:** `Boolean`
 - **Default:** `false`
@@ -560,6 +605,15 @@ Test/dev-only. If true, bypass credential subscoping entirely: FileIO falls back
 
 ---
 
+##### `polaris.features."STORAGE_CONFIGURATION_MAX_LOCATIONS"`
+
+How many locations can be associated with a storage configuration, or -1 for unlimited locations
+
+- **Type:** `Integer`
+- **Default:** `-1`
+
+---
+
 ##### `polaris.features."STORAGE_CREDENTIAL_CACHE_DURATION_SECONDS"`
 
 How long to store storage credentials in the local cache. This should be less than STORAGE_CREDENTIAL_DURATION_SECONDS
@@ -571,7 +625,7 @@ How long to store storage credentials in the local cache. This should be less th
 
 ##### `polaris.features."STORAGE_CREDENTIAL_DURATION_SECONDS"`
 
-The duration of time that vended storage credentials are valid for. Support for longer (or shorter) durations is dependent on the storage provider. GCS currently does not respect this value.
+Requested lifetime of vended storage credentials in seconds. Supported durations depend on the storage provider. For GCS, this sets the source token lifetime requested when impersonating a service account, up to one hour. Google determines the expiration of the downscoped token returned to clients.
 
 - **Type:** `Integer`
 - **Default:** `3600`
@@ -621,5 +675,32 @@ Metadata batch size for tasks that clean up dropped tables' files.
 
 - **Type:** `Integer`
 - **Default:** `10`
+
+---
+
+##### `polaris.features."TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT"`
+
+If true, BasePolarisTableOperations should mark the metadata that is passed into `commit` as current, and reuse it to skip a trip to object storage to re-construct the committed metadata again.
+
+- **Type:** `Boolean`
+- **Default:** `true`
+
+---
+
+##### `polaris.features."VALIDATE_VIEW_LOCATION_OVERLAP"`
+
+If true, validate that view locations don't overlap when views are created
+
+- **Type:** `Boolean`
+- **Default:** `true`
+
+---
+
+##### `polaris.features."VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT"`
+
+If true, BasePolarisViewOperations should mark the metadata that is passed into `commit` as current, and reuse it to skip a trip to object storage to re-construct the committed metadata again.
+
+- **Type:** `Boolean`
+- **Default:** `true`
 
 ---

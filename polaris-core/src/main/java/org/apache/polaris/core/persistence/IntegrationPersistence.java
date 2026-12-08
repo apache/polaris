@@ -72,15 +72,16 @@ public interface IntegrationPersistence {
    * @param callCtx call context
    * @param clientId principal client id
    * @param principalId principal id
-   * @param reset true if the principal secrets should be disabled and replaced with a one-time
-   *     password
+   * @param discardPreviousSecret if true, the old main secret is not kept as the secondary secret,
+   *     so that only the newly generated main secret is valid. Used when the principal is required
+   *     to rotate its credentials, so that its initial secret does not remain valid.
    * @param oldSecretHash the principal secret's old main secret hash
    */
   @Nullable PolarisPrincipalSecrets rotatePrincipalSecrets(
       @NonNull PolarisCallContext callCtx,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
+      boolean discardPreviousSecret,
       @NonNull String oldSecretHash);
 
   /**

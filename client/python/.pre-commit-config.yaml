@@ -36,4 +36,4 @@ repos:
       - id: mypy
         args:
           [--disallow-untyped-defs, --ignore-missing-imports, --install-types, --non-interactive, --follow-imports=skip]
-        files: '(integration_tests/.*\.py)|(test/.*\.py)|(apache_polaris/cli/.*\.py)|generate_clients.py'
+        files: '(integration_tests/.*\.py)|(test/.*\.py)|(apache_polaris/cli/.*\.py)|generate_clients.py|generate_sbom.py'

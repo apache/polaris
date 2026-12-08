@@ -286,7 +286,7 @@ public interface TransactionalPersistence
       @NonNull PolarisCallContext callCtx,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
+      boolean discardPreviousSecret,
       @NonNull String oldSecretHash);
 
   /**

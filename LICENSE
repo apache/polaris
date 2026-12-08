@@ -277,7 +277,6 @@ This product includes code from Project Nessie.
 
 * .github/actions/ci-incr-build-cache-prepare/action.yml
 * .github/actions/ci-incr-build-cache-save/action.yml
-* .github/actions/free-disk-space/action.yml
 * .github/actions/setup-test-env/action.yml
 * build-logic/src/main/kotlin/copiedcode/CopiedCodeCheckerPlugin.kt
 * build-logic/src/main/kotlin/copiedcode/CopiedCodeCheckerExtension.kt
@@ -285,6 +284,13 @@ This product includes code from Project Nessie.
 * build-logic/src/main/kotlin/Utilities.kt
 * build-logic/src/main/kotlin/polaris-shadow-jar.gradle.kts
 * build-logic/src/main/kotlin/polaris-runtime.gradle.kts
+* gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/DistributionSbom.kt
+* gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/FinalizeDistributionSbom.kt
+* gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/PackageKind.kt
+* gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/SbomCore.kt
+* gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/SbomSubject.kt
+* gradle/license-check-plugin/src/test/kotlin/org/apache/polaris/gradle/sbom/DistributionSbomTaskTest.kt
+* gradle/license-check-plugin/src/test/kotlin/org/apache/polaris/gradle/sbom/SbomCoreTest.kt
 * site/content/guides/assets/keycloak/iceberg-realm.json
 * tools/config-docs/annotations/src/main/java/org/apache/polaris/docs/ConfigDocs.java
 * tools/config-docs/generator/src/main/java/org/apache/polaris/docs/generator/DocGenDoclet.java
@@ -329,7 +335,6 @@ This product includes code from Project Nessie.
 * tools/testcontainers/rustfs-testcontainer/src/main/java/org/apache/polaris/test/rustfs/RustfsAccess.java
 * tools/testcontainers/rustfs-testcontainer/src/main/java/org/apache/polaris/test/rustfs/RustfsContainer.java
 * tools/testcontainers/rustfs-testcontainer/src/main/java/org/apache/polaris/test/rustfs/RustfsExtension.java
-* runtime/service/src/main/java/org/apache/polaris/service/storage/aws/StsClientsPool.java
 * helm/polaris/tests/logging_storage_test.yaml
 * helm/polaris/tests/quantity_test.yaml
 * helm/polaris/tests/service_monitor_test.yaml

@@ -48,7 +48,7 @@ final class IndexesInternal {
   }
 
   static <V> IndexSpi<V> deserializeStoreIndex(ByteBuffer serialized, IndexValueSerializer<V> ser) {
-    return IndexImpl.deserializeStoreIndex(serialized.duplicate(), ser);
+    return IndexImpl.deserializeStoreIndex(serialized.slice(), ser);
   }
 
   /**

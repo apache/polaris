@@ -17,8 +17,11 @@
 # under the License.
 #
 
+import io
+from unittest.mock import patch
+
 from cli_test_utils import CLITestBase
-from apache_polaris.sdk.management import CatalogRole
+from apache_polaris.sdk.management import CatalogRole, GrantResource
 
 
 class TestCatalogRolesCommand(CLITestBase):
@@ -179,3 +182,62 @@ class TestCatalogRolesCommand(CLITestBase):
         )
         mock_client.get_catalog_role.assert_called_with("bar", "foo")
         mock_client.list_grants_for_catalog_role.assert_called_with("bar", "foo")
+
+    def test_catalog_roles_summarize_prints_every_grant_kind(self) -> None:
+        mock_client = self.build_mock_client()
+        # A grant of each kind the API can return. Only a namespace grant carries just a
+        # namespace; a catalog grant carries none, and the rest name a single object.
+        mock_client.list_grants_for_catalog_role.return_value.grants = [
+            GrantResource.from_dict(grant)
+            for grant in (
+                {"type": "catalog", "privilege": "CATALOG_MANAGE_CONTENT"},
+                {
+                    "type": "namespace",
+                    "namespace": ["ns1", "ns2"],
+                    "privilege": "NAMESPACE_FULL_METADATA",
+                },
+                {
+                    "type": "table",
+                    "namespace": ["ns1"],
+                    "tableName": "t1",
+                    "privilege": "TABLE_READ_DATA",
+                },
+                {
+                    "type": "view",
+                    "namespace": ["ns1"],
+                    "viewName": "v1",
+                    "privilege": "VIEW_FULL_METADATA",
+                },
+                {
+                    "type": "policy",
+                    "namespace": ["ns1"],
+                    "policyName": "p1",
+                    "privilege": "POLICY_READ",
+                },
+                {
+                    "type": "semantic-model",
+                    "namespace": ["ns1"],
+                    "semanticModelName": "m1",
+                    "privilege": "SEMANTIC_MODEL_READ",
+                },
+            )
+        ]
+        mock_client.get_catalog_role.return_value = CatalogRole(
+            name="foo",
+            entity_version=1,
+        )
+        mock_client.list_assignee_principal_roles_for_catalog_role.return_value.roles = []
+
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+            self.mock_execute(
+                mock_client, ["catalog-roles", "summarize", "foo", "--catalog", "bar"]
+            )
+            output = mock_stdout.getvalue()
+
+        self.assertIn("- CATALOG_MANAGE_CONTENT\n", output)
+        self.assertIn("- NAMESPACE_FULL_METADATA on ns1.ns2", output)
+        self.assertIn("- TABLE_READ_DATA on ns1.t1", output)
+        self.assertIn("- VIEW_FULL_METADATA on ns1.v1", output)
+        self.assertIn("- POLICY_READ on ns1.p1", output)
+        self.assertIn("- SEMANTIC_MODEL_READ on ns1.m1", output)
+        self.assertIn(f"{'Total Grants:':<30} 6", output)

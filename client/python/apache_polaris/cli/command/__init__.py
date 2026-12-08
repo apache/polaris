@@ -197,7 +197,7 @@ class Command(ABC):
 
             subcommand = options_get(f"{Commands.PROFILES}_subcommand")
             command = ProfilesCommand(
-                subcommand, profile_name=options_get(Arguments.PROFILE)
+                subcommand, profile_name=options_get(Arguments.PROFILE_NAME)
             )
         elif options.command == Commands.POLICIES:
             from apache_polaris.cli.command.policies import PoliciesCommand

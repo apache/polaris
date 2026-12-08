@@ -272,15 +272,6 @@ public abstract class PolarisConfiguration<T> {
       PolarisConfiguration.registerConfiguration(config);
       return config;
     }
-
-    public BehaviorChangeConfiguration<T> buildBehaviorChangeConfiguration() {
-      validateOrThrow();
-      BehaviorChangeConfiguration<T> config =
-          new BehaviorChangeConfiguration<>(
-              key, description, defaultValue, catalogConfig, catalogConfigUnsafe);
-      PolarisConfiguration.registerConfiguration(config);
-      return config;
-    }
   }
 
   public static <T> Builder<T> builder() {

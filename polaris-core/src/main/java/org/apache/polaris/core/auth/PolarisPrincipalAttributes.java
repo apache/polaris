@@ -81,4 +81,14 @@ public final class PolarisPrincipalAttributes {
    */
   public static final AttributeKey<String> JWT_ATTRIBUTE_KEY =
       new AttributeKey<>("org.apache.polaris.core.auth.JWT");
+
+  /**
+   * Attribute key, of type {@link String}, holding the credentials version carried by the
+   * credential the principal authenticated with.
+   *
+   * <p>Note: callers must never assume that this attribute is present. It is absent, for example,
+   * when the principal authenticated with a token issued by an external identity provider.
+   */
+  public static final AttributeKey<String> CREDENTIALS_VERSION_ATTRIBUTE_KEY =
+      new AttributeKey<>("org.apache.polaris.core.auth.CREDENTIALS_VERSION");
 }

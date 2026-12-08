@@ -25,10 +25,14 @@ import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_ID
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.PK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_ENTITY;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_GRANT_ON_PREFIX;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_GRANT_TO_PREFIX;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_NAME;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.childPk;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.childSk;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.entityPk;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.grantOnSk;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.grantToSk;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.sentinelPk;
 import static org.apache.polaris.persistence.atomic.dynamodb.TransactionFailures.conditionFailedAt;
 import static org.apache.polaris.persistence.atomic.dynamodb.TransactionFailures.onlyConflicts;
@@ -38,13 +42,16 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
 import java.util.function.Function;
@@ -69,13 +76,16 @@ import org.apache.polaris.core.persistence.pagination.Page;
 import org.apache.polaris.core.persistence.pagination.PageToken;
 import org.apache.polaris.persistence.atomic.dynamodb.models.ChildItem;
 import org.apache.polaris.persistence.atomic.dynamodb.models.EntityItem;
+import org.apache.polaris.persistence.atomic.dynamodb.models.GrantItem;
 import org.apache.polaris.persistence.atomic.dynamodb.models.NameSentinelItem;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 import software.amazon.awssdk.services.dynamodb.model.Delete;
+import software.amazon.awssdk.services.dynamodb.model.DeleteRequest;
 import software.amazon.awssdk.services.dynamodb.model.Get;
 import software.amazon.awssdk.services.dynamodb.model.ItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.Put;
@@ -84,6 +94,7 @@ import software.amazon.awssdk.services.dynamodb.model.TransactGetItem;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItem;
 import software.amazon.awssdk.services.dynamodb.model.TransactionCanceledException;
 import software.amazon.awssdk.services.dynamodb.model.TransactionConflictException;
+import software.amazon.awssdk.services.dynamodb.model.WriteRequest;
 
 /**
  * DynamoDB implementation of {@link BasePersistence}, meant to run under {@code
@@ -115,14 +126,41 @@ import software.amazon.awssdk.services.dynamodb.model.TransactionConflictExcepti
  * and pages with a single {@link EntityIdToken}. Each entity is re-checked against the queried
  * parent, so one that moved out by a concurrent re-parent is not listed.
  *
- * <p>This class currently covers entity writes, lookups and listing. Multi-entity writes, grant
- * records and realm teardown throw {@link UnsupportedOperationException} until they are
- * implemented.
+ * <p>Grants are stored as two base-table items per grant — one in the securable's partition and a
+ * mirror in the grantee's — so "grants on a securable" and "grants held by a grantee" are each a
+ * strongly-consistent {@code Query} of one partition, with no secondary index. A single grant's two
+ * items are written or deleted in one transaction; the bulk cleanup when an entity is dropped is a
+ * chunked, best-effort {@code BatchWriteItem}.
+ *
+ * <p>This class currently covers entity writes, lookups, listing, multi-entity writes and grants.
+ * Realm teardown and events throw {@link UnsupportedOperationException} until they are implemented.
  */
 public class DynamoDbBasePersistence implements BasePersistence {
 
   /** DynamoDB's limit on items per {@code TransactGetItems} request. */
   private static final int MAX_TRANSACT_GET_ITEMS = 100;
+
+  /**
+   * DynamoDB's limit on actions in one {@code TransactWriteItems} request.
+   *
+   * @see <a
+   *     href="https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_TransactWriteItems.html">TransactWriteItems</a>
+   */
+  private static final int MAX_TRANSACT_WRITE_ITEMS = 100;
+
+  /**
+   * DynamoDB's limit on items in one {@code BatchWriteItem} request.
+   *
+   * @see <a
+   *     href="https://docs.aws.amazon.com/amazondynamodb/latest/APIReference/API_BatchWriteItem.html">BatchWriteItem</a>
+   */
+  private static final int MAX_BATCH_WRITE_ITEMS = 25;
+
+  /** Attempts a grant-cleanup batch makes before a hard failure, re-submitting unprocessed keys. */
+  private static final int MAX_BATCH_WRITE_ATTEMPTS = 5;
+
+  /** Actions a create writes per entity: the entity item, its name sentinel, its child record. */
+  private static final int CREATE_ACTIONS_PER_ENTITY = 3;
 
   /** Upper bound on attempts of a snapshot read cancelled by concurrent writes. */
   private static final int MAX_TRANSACT_GET_ATTEMPTS = 5;
@@ -366,20 +404,212 @@ public class DynamoDbBasePersistence implements BasePersistence {
     return versions == null ? 0 : versions.grantRecordsVersion();
   }
 
-  // ---- Not yet implemented ---------------------------------------------------------------------
+  // ---- Multi-entity writes ---------------------------------------------------------------------
 
+  /**
+   * Writes several entities in one {@code TransactWriteItems}: all land or none. The batch is
+   * either all creates ({@code originalEntities == null}) or all property updates ({@code
+   * originalEntities} fully populated, aligned by index), matching the manager's two call sites
+   * ({@code createEntitiesIfNotExist} and {@code updateEntitiesPropertiesIfNotChanged}).
+   *
+   * <p>The update path is a per-entity compare-and-set on the versions only: the manager passes
+   * {@code nameOrParentChanged = false}, so a name or parent change is never part of a batch and is
+   * rejected here. A create writes the entity, its name sentinel and its child record, each {@code
+   * attribute_not_exists}, as a single create does.
+   *
+   * <p>DynamoDB caps a transaction at {@value #MAX_TRANSACT_WRITE_ITEMS} actions, so a create batch
+   * is limited to {@value #MAX_TRANSACT_WRITE_ITEMS}/{@value #CREATE_ACTIONS_PER_ENTITY} entities
+   * and an update batch to {@value #MAX_TRANSACT_WRITE_ITEMS}; a larger batch is rejected with
+   * {@link IllegalArgumentException}. A cancelled create batch is resolved as a whole (see {@link
+   * #resolveCreateConflict}): a full replay of an already-committed batch is an idempotent success,
+   * a name owned by a different id or a partially-existing batch fails with {@link
+   * EntityAlreadyExistsException}, and an otherwise conflicting batch retries with {@link
+   * RetryOnConcurrencyException}. A cancelled update batch names the stale entity and throws {@link
+   * RetryOnConcurrencyException}.
+   */
   @Override
   public void writeEntities(
       @NonNull PolarisCallContext callCtx,
       @NonNull List<PolarisBaseEntity> entities,
       @Nullable List<PolarisBaseEntity> originalEntities) {
-    throw notYetImplemented("writeEntities");
+    if (entities.isEmpty()) {
+      return;
+    }
+    if (originalEntities != null && originalEntities.size() != entities.size()) {
+      throw new IllegalArgumentException(
+          "originalEntities must align with entities: "
+              + originalEntities.size()
+              + " vs "
+              + entities.size());
+    }
+    rejectDuplicateIds(entities);
+    if (originalEntities == null) {
+      createEntities(callCtx, entities);
+    } else {
+      updateEntities(entities, originalEntities);
+    }
   }
+
+  private void createEntities(PolarisCallContext callCtx, List<PolarisBaseEntity> entities) {
+    if (entities.size() * CREATE_ACTIONS_PER_ENTITY > MAX_TRANSACT_WRITE_ITEMS) {
+      throw new IllegalArgumentException(
+          "Create batch of "
+              + entities.size()
+              + " entities exceeds the "
+              + MAX_TRANSACT_WRITE_ITEMS
+              + "-action transaction limit");
+    }
+    List<TransactWriteItem> items = new ArrayList<>(entities.size() * CREATE_ACTIONS_PER_ENTITY);
+    for (PolarisBaseEntity entity : entities) {
+      items.add(putIfAbsent(EntityItem.toItem(realmId, entity)));
+      items.add(putIfAbsent(sentinelItem(entity)));
+      items.add(putIfAbsent(childItem(entity)));
+    }
+    try {
+      client.transactWriteItems(b -> b.transactItems(items));
+    } catch (TransactionCanceledException e) {
+      if (!onlyConflicts(e)) {
+        throw e;
+      }
+      resolveCreateConflict(callCtx, entities, e);
+    }
+  }
+
+  /**
+   * Resolves a cancelled create batch at the batch level, keeping the write all-or-nothing. One
+   * {@code TransactWriteItems} is atomic, so a prior attempt of this batch created every entity or
+   * none; this never writes only part of a batch. The batch is classified as a whole:
+   *
+   * <ul>
+   *   <li>a name owned by a <em>different</em> id is a real collision -&gt; {@link
+   *       EntityAlreadyExistsException};
+   *   <li>every entity already present under its own id -&gt; the batch already landed, so this is
+   *       an idempotent retry and returns without writing;
+   *   <li>some present and some not -&gt; writing only the missing ones would land a partial batch,
+   *       so fail with {@link EntityAlreadyExistsException} instead;
+   *   <li>none present -&gt; a concurrent write cancelled the transaction -&gt; {@link
+   *       RetryOnConcurrencyException} so the manager retries the whole batch.
+   * </ul>
+   */
+  private void resolveCreateConflict(
+      PolarisCallContext callCtx,
+      List<PolarisBaseEntity> entities,
+      TransactionCanceledException e) {
+    PolarisBaseEntity alreadyCreated = null;
+    int alreadyCreatedCount = 0;
+    for (PolarisBaseEntity entity : entities) {
+      PolarisBaseEntity existing =
+          lookupEntityByName(
+              callCtx,
+              entity.getCatalogId(),
+              entity.getParentId(),
+              entity.getTypeCode(),
+              entity.getName());
+      if (existing == null) {
+        continue;
+      }
+      if (existing.getId() != entity.getId()) {
+        // The name is held by a different entity: a real collision, not an idempotent retry.
+        throw new EntityAlreadyExistsException(existing, e);
+      }
+      alreadyCreated = existing;
+      alreadyCreatedCount++;
+    }
+    if (alreadyCreatedCount == entities.size()) {
+      // The whole batch already landed in a prior attempt: an idempotent retry, nothing to write.
+      return;
+    }
+    if (alreadyCreatedCount > 0) {
+      // Some entities already exist and some do not. Writing only the missing ones would land a
+      // partial batch, breaking all-or-nothing, so fail with a conflict instead.
+      throw new EntityAlreadyExistsException(alreadyCreated, e);
+    }
+    // Nothing from this batch exists, so a concurrent write cancelled it: retry the whole batch.
+    throw new RetryOnConcurrencyException(
+        e, "Create of %s entities conflicted with a concurrent write", entities.size());
+  }
+
+  private void updateEntities(
+      List<PolarisBaseEntity> entities, List<PolarisBaseEntity> originalEntities) {
+    if (entities.size() > MAX_TRANSACT_WRITE_ITEMS) {
+      throw new IllegalArgumentException(
+          "Update batch of "
+              + entities.size()
+              + " entities exceeds the "
+              + MAX_TRANSACT_WRITE_ITEMS
+              + "-action transaction limit");
+    }
+    List<TransactWriteItem> items = new ArrayList<>(entities.size());
+    for (int i = 0; i < entities.size(); i++) {
+      PolarisBaseEntity entity = entities.get(i);
+      PolarisBaseEntity original = originalEntities.get(i);
+      if (!sameSentinel(entity, original)) {
+        // The manager only sends property updates in a batch (nameOrParentChanged=false). A name
+        // or parent change would also have to move the sentinel and child record, which this path
+        // does not do, so reject it rather than write a half-updated item.
+        throw new IllegalArgumentException(
+            "writeEntities does not support a name or parent change; entity id " + entity.getId());
+      }
+      items.add(putIfVersionsMatch(EntityItem.toItem(realmId, entity), original));
+    }
+    List<TransactWriteItem> batch = items;
+    try {
+      client.transactWriteItems(b -> b.transactItems(batch));
+    } catch (TransactionCanceledException e) {
+      if (!onlyConflicts(e)) {
+        throw e;
+      }
+      // Name the entity whose compare-and-set failed, like the single update does, instead of
+      // only reporting the batch size.
+      for (int i = 0; i < entities.size(); i++) {
+        if (conditionFailedAt(e, i)) {
+          throw concurrentModification(e, originalEntities.get(i));
+        }
+      }
+      throw new RetryOnConcurrencyException(
+          e, "Update of %s entities conflicted with a concurrent write", entities.size());
+    }
+  }
+
+  /**
+   * Rejects a batch that names the same entity twice; one transaction cannot act on an item twice.
+   */
+  private static void rejectDuplicateIds(List<PolarisBaseEntity> entities) {
+    Set<Long> seen = new HashSet<>();
+    for (PolarisBaseEntity entity : entities) {
+      if (!seen.add(entity.getId())) {
+        throw new IllegalArgumentException(
+            "writeEntities lists entity id " + entity.getId() + " more than once");
+      }
+    }
+  }
+
+  // ---- Not yet implemented ---------------------------------------------------------------------
 
   @Override
   public void writeToGrantRecords(
       @NonNull PolarisCallContext callCtx, @NonNull PolarisGrantRecord grantRec) {
-    throw notYetImplemented("writeToGrantRecords");
+    // Write the securable-side item and the grantee-side mirror in one transaction, so the two
+    // authorization reads can never see half a grant. Every field is part of the key, so re-writing
+    // the same grant is a no-op overwrite, matching the single-backend "existing record is a
+    // no-op".
+    List<TransactWriteItem> items =
+        grantItems(grantRec).stream()
+            .map(item ->
+                TransactWriteItem.builder()
+                    .put(Put.builder().tableName(tableName).item(item).build())
+                    .build())
+            .toList();
+    try {
+      client.transactWriteItems(b -> b.transactItems(items));
+    } catch (TransactionCanceledException e) {
+      if (!onlyConflicts(e)) {
+        throw e;
+      }
+      // The write is idempotent, so a concurrent conflict is safe to retry.
+      throw new RetryOnConcurrencyException(
+          e, "Write of a grant record conflicted with a concurrent write");
+    }
   }
 
   @Override
@@ -390,7 +620,25 @@ public class DynamoDbBasePersistence implements BasePersistence {
   @Override
   public void deleteFromGrantRecords(
       @NonNull PolarisCallContext callCtx, @NonNull PolarisGrantRecord grantRec) {
-    throw notYetImplemented("deleteFromGrantRecords");
+    // Remove both the securable-side item and the grantee-side mirror in one transaction. Deleting
+    // an absent item is a no-op, so a repeated delete is idempotent.
+    List<TransactWriteItem> items =
+        grantKeys(grantRec).stream()
+            .map(keyItem ->
+                TransactWriteItem.builder()
+                    .delete(Delete.builder().tableName(tableName).key(keyItem).build())
+                    .build())
+            .toList();
+    try {
+      client.transactWriteItems(b -> b.transactItems(items));
+    } catch (TransactionCanceledException e) {
+      if (!onlyConflicts(e)) {
+        throw e;
+      }
+      // The delete is idempotent, so a concurrent conflict is safe to retry.
+      throw new RetryOnConcurrencyException(
+          e, "Delete of a grant record conflicted with a concurrent write");
+    }
   }
 
   @Override
@@ -399,7 +647,21 @@ public class DynamoDbBasePersistence implements BasePersistence {
       @NonNull PolarisEntityCore entity,
       @NonNull List<PolarisGrantRecord> grantsOnGrantee,
       @NonNull List<PolarisGrantRecord> grantsOnSecurable) {
-    throw notYetImplemented("deleteAllEntityGrantRecords");
+    // Best-effort cleanup when an entity is dropped: remove both mirror items of every grant on it
+    // (as securable) and to it (as grantee). The entity row is already gone, so a dangling grant is
+    // ignored on lookup; the count can exceed a transaction's 100-action cap, so this is a chunked
+    // BatchWriteItem rather than an atomic transaction. A key set de-duplicates a grant that names
+    // this entity on both sides, so it appears in both input lists (a self-grant).
+    LinkedHashSet<Map<String, AttributeValue>> keys = new LinkedHashSet<>();
+    grantsOnSecurable.forEach(grant -> keys.addAll(grantKeys(grant)));
+    grantsOnGrantee.forEach(grant -> keys.addAll(grantKeys(grant)));
+    if (keys.isEmpty()) {
+      return;
+    }
+    List<Map<String, AttributeValue>> all = new ArrayList<>(keys);
+    for (int i = 0; i < all.size(); i += MAX_BATCH_WRITE_ITEMS) {
+      batchDeleteGrants(all.subList(i, Math.min(i + MAX_BATCH_WRITE_ITEMS, all.size())));
+    }
   }
 
   @Override
@@ -444,19 +706,23 @@ public class DynamoDbBasePersistence implements BasePersistence {
       long granteeCatalogId,
       long granteeId,
       int privilegeCode) {
-    throw notYetImplemented("lookupGrantRecord");
+    // One grant is one securable-side item; a strongly-consistent GetItem is the authoritative
+    // read.
+    Map<String, AttributeValue> item =
+        readItem(entityPk(realmId, securableId), grantOnSk(granteeId, privilegeCode));
+    return item == null ? null : GrantItem.toGrantRecord(item);
   }
 
   @Override
   public @NonNull List<PolarisGrantRecord> loadAllGrantRecordsOnSecurable(
       @NonNull PolarisCallContext callCtx, long securableCatalogId, long securableId) {
-    throw notYetImplemented("loadAllGrantRecordsOnSecurable");
+    return queryGrants(entityPk(realmId, securableId), SK_GRANT_ON_PREFIX);
   }
 
   @Override
   public @NonNull List<PolarisGrantRecord> loadAllGrantRecordsOnGrantee(
       @NonNull PolarisCallContext callCtx, long granteeCatalogId, long granteeId) {
-    throw notYetImplemented("loadAllGrantRecordsOnGrantee");
+    return queryGrants(entityPk(realmId, granteeId), SK_GRANT_TO_PREFIX);
   }
 
   @Override
@@ -787,7 +1053,7 @@ public class DynamoDbBasePersistence implements BasePersistence {
       Thread.sleep(millis);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while retrying TransactGetItems", e);
+      throw new IllegalStateException("Interrupted while backing off a DynamoDB retry", e);
     }
   }
 
@@ -920,6 +1186,84 @@ public class DynamoDbBasePersistence implements BasePersistence {
     return Map.of(
         ":ev", numberValue(expected.getEntityVersion()),
         ":grv", numberValue(expected.getGrantRecordsVersion()));
+  }
+
+  /**
+   * The two items a grant is stored as: the securable-side item ({@code GRANT#ON#}) and the
+   * grantee-side mirror ({@code GRANT#TO#}). Always two, even for a self-grant (securableId ==
+   * granteeId): the {@code ON}/{@code TO} sort-key prefixes keep them distinct, which is what
+   * {@code loadAllGrantRecordsOnGrantee} relies on to find a self-grant's grantee side.
+   */
+  private List<Map<String, AttributeValue>> grantItems(PolarisGrantRecord grant) {
+    return List.of(GrantItem.securableItem(realmId, grant), GrantItem.granteeItem(realmId, grant));
+  }
+
+  /** The {@code (PK, SK)} keys of a grant's two items. */
+  private List<Map<String, AttributeValue>> grantKeys(PolarisGrantRecord grant) {
+    return List.of(
+        key(
+            entityPk(realmId, grant.getSecurableId()),
+            grantOnSk(grant.getGranteeId(), grant.getPrivilegeCode())),
+        key(
+            entityPk(realmId, grant.getGranteeId()),
+            grantToSk(grant.getSecurableId(), grant.getPrivilegeCode())));
+  }
+
+  /**
+   * Strongly-consistent query of one partition for its grant items under {@code prefix}, each
+   * rebuilt into a {@link PolarisGrantRecord}. The securable side ({@code GRANT#ON#}) serves
+   * "grants on a securable" and the grantee side ({@code GRANT#TO#}) "grants held by a grantee";
+   * the prefix keeps the two apart when one entity's partition holds both.
+   */
+  private List<PolarisGrantRecord> queryGrants(String partitionKey, String prefix) {
+    QueryRequest request =
+        QueryRequest.builder()
+            .tableName(tableName)
+            .keyConditionExpression("#pk = :pk AND begins_with(#sk, :grant)")
+            .expressionAttributeNames(Map.of("#pk", PK, "#sk", SK))
+            .expressionAttributeValues(
+                Map.of(
+                    ":pk", AttributeValue.fromS(partitionKey),
+                    ":grant", AttributeValue.fromS(prefix)))
+            .consistentRead(true)
+            .build();
+    return client.queryPaginator(request).items().stream().map(GrantItem::toGrantRecord).toList();
+  }
+
+  /**
+   * Deletes up to {@value #MAX_BATCH_WRITE_ITEMS} grant keys with one {@code BatchWriteItem},
+   * re-submitting any {@code UnprocessedItems} with backoff. A hard failure after {@value
+   * #MAX_BATCH_WRITE_ATTEMPTS} attempts throws, as the JDBC backend does on a failed grant delete;
+   * the entity is already gone, so a partial delete leaves only ignorable orphans.
+   */
+  private void batchDeleteGrants(List<Map<String, AttributeValue>> keys) {
+    List<WriteRequest> writes =
+        keys.stream()
+            .map(k ->
+                WriteRequest.builder()
+                    .deleteRequest(DeleteRequest.builder().key(k).build())
+                    .build())
+            .toList();
+    Map<String, List<WriteRequest>> pending = new HashMap<>();
+    pending.put(tableName, new ArrayList<>(writes));
+    for (int attempt = 1; attempt <= MAX_BATCH_WRITE_ATTEMPTS; attempt++) {
+      Map<String, List<WriteRequest>> request = pending;
+      BatchWriteItemResponse response = client.batchWriteItem(b -> b.requestItems(request));
+      if (!response.hasUnprocessedItems() || response.unprocessedItems().isEmpty()) {
+        return;
+      }
+      pending = new HashMap<>(response.unprocessedItems());
+      if (attempt < MAX_BATCH_WRITE_ATTEMPTS) {
+        backOff(attempt);
+      }
+    }
+    int unprocessed = pending.getOrDefault(tableName, List.of()).size();
+    throw new RuntimeException(
+        "Failed to delete "
+            + unprocessed
+            + " grant key(s) after "
+            + MAX_BATCH_WRITE_ATTEMPTS
+            + " attempts");
   }
 
   private static RetryOnConcurrencyException concurrentModification(

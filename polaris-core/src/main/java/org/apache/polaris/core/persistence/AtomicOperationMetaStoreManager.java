@@ -796,7 +796,6 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
       @NonNull PolarisCallContext callCtx,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
       @NonNull String oldSecretHash) {
     // get metastore we should be using
     BasePersistence ms = callCtx.getMetaStore();
@@ -810,32 +809,24 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
     PrincipalEntity principal = principalLookup.get();
     Map<String, String> internalProps = principal.getInternalPropertiesAsMap();
 
-    boolean doReset =
-        reset
-            || internalProps.get(
-                    PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE)
-                != null;
+    // A principal required to rotate its credentials must not keep its initial secret as the
+    // secondary secret.
+    boolean discardPreviousSecret =
+        internalProps.containsKey(
+            PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE);
     PolarisPrincipalSecrets secrets;
     try {
       secrets =
           ((IntegrationPersistence) ms)
-              .rotatePrincipalSecrets(callCtx, clientId, principalId, doReset, oldSecretHash);
+              .rotatePrincipalSecrets(
+                  callCtx, clientId, principalId, discardPreviousSecret, oldSecretHash);
     } catch (RetryOnConcurrencyException e) {
       return new PrincipalSecretsResult(
           BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED, e.getMessage());
     }
 
-    PolarisBaseEntity.Builder principalBuilder = new PolarisBaseEntity.Builder(principal);
-    if (reset
-        && !internalProps.containsKey(
-            PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE)) {
-      internalProps.put(
-          PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE, "true");
-      principalBuilder.internalPropertiesAsMap(internalProps);
-      principalBuilder.entityVersion(principal.getEntityVersion() + 1);
-      ms.writeEntity(callCtx, principalBuilder.build(), true, principal);
-    } else if (internalProps.containsKey(
-        PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE)) {
+    if (discardPreviousSecret) {
+      PolarisBaseEntity.Builder principalBuilder = new PolarisBaseEntity.Builder(principal);
       internalProps.remove(PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE);
       principalBuilder.internalPropertiesAsMap(internalProps);
       principalBuilder.entityVersion(principal.getEntityVersion() + 1);

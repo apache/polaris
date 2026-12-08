@@ -22,6 +22,7 @@ import static org.apache.polaris.persistence.nosql.cassandra.CassandraBackendCon
 import static org.apache.polaris.persistence.nosql.cassandra.CassandraBackendConfig.DEFAULT_DML_TIMEOUT;
 import static org.apache.polaris.persistence.nosql.cassandra.CassandraBackendConfig.DEFAULT_KEYSPACE;
 
+import com.datastax.oss.driver.api.core.DefaultConsistencyLevel;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import io.quarkus.runtime.annotations.StaticInitSafe;
 import io.smallrye.config.ConfigMapping;
@@ -38,32 +39,33 @@ import org.immutables.value.Value;
 /**
  * Polaris persistence, Cassandra backend-specific configuration.
  *
- * <p>Configure Java-driver settings under {@code polaris.persistence.nosql.cassandra.driver}, using
- * exact driver option paths. For example, {@code
- * driver.basic.contact-points=cassandra.example:9042} configures the driver option {@code
- * basic.contact-points}.
+ * <p>Apache Cassandra Java driver options are configured under {@code
+ * polaris.persistence.nosql.cassandra.driver}, keyed by their exact driver option paths. For
+ * example, {@code driver.basic.contact-points=cassandra.example:9042} configures the driver option
+ * {@code basic.contact-points}, and {@code driver.basic.request.page-size=500} configures {@code
+ * basic.request.page-size}.
+ *
+ * <p>Polaris builds the driver configuration from the driver's built-in defaults and these
+ * properties only. The driver's own configuration files, such as the {@code application.conf} that
+ * standalone driver applications commonly use, are not loaded, so settings placed there have no
+ * effect.
+ *
+ * <p>The request timeout and consistency levels are configured through the Polaris properties
+ * below, not under {@code driver}. In Quarkus, metrics default to session {@code
+ * connected-nodes,cql-requests} and node {@code pool.open-connections} plus selected request and
+ * connection error counters. Override {@code driver.advanced.metrics.session.enabled} and {@code
+ * driver.advanced.metrics.node.enabled} with explicit metric-name lists; an empty list disables
+ * that category. The metrics factory and naming settings are managed by Polaris.
  *
  * <p>For Quarkus TLS or mTLS, set {@code tls-configuration-name} and configure the selected {@code
- * quarkus.tls.<name>.*} TLS Registry configuration. This mapping does not contain certificate,
- * private-key, trust CA, protocol, or cipher-suite settings. A driver {@code application.conf}
- * resource is neither needed nor consulted.
+ * quarkus.tls.<name>.*} TLS Registry configuration, which then is the only place for TLS settings;
+ * do not also configure driver TLS options under {@code driver}. Standalone users can configure the
+ * connection settings in this mapping, but cannot use {@code tls-configuration-name}, which
+ * requires Quarkus's TLS Registry.
  *
- * <p>Standalone users can configure the connection settings in this mapping, but cannot use {@code
- * tls-configuration-name}, which requires Quarkus's TLS Registry.
- *
- * <p>Additional Cassandra Java driver options can be configured under {@code driver}, using the
- * exact driver option path. For example, {@code driver.basic.request.page-size=500} configures the
- * driver option {@code basic.request.page-size}. This is an in-memory driver configuration; a
- * driver {@code application.conf} is not used. The Polaris-owned request timeout and consistency
- * settings cannot be configured through this subsection. In Quarkus, metrics default to session
- * {@code connected-nodes,cql-requests} and node {@code pool.open-connections} plus selected request
- * and connection error counters. Override {@code driver.advanced.metrics.session.enabled} and
- * {@code driver.advanced.metrics.node.enabled} with explicit metric-name lists; an empty list
- * disables that category. The metrics factory and naming settings are managed by Polaris. When
- * {@code tls-configuration-name} is set, configure TLS settings exclusively through the Quarkus TLS
- * Registry rather than this subsection. Native driver authentication options can be used only when
- * the default {@code auth.provider-name} is selected and {@code auth.username}, {@code
- * auth.password}, and {@code auth.authorization-id} are absent.
+ * <p>Native driver authentication options can be used only when the default {@code
+ * auth.provider-name} is selected and {@code auth.username}, {@code auth.password}, and {@code
+ * auth.authorization-id} are absent.
  */
 @ConfigMapping(prefix = "polaris.persistence.nosql.cassandra")
 @StaticInitSafe
@@ -138,6 +140,31 @@ public interface CassandraConfiguration {
   /** The named Quarkus TLS Registry configuration to use for TLS or mTLS. */
   Optional<String> tlsConfigurationName();
 
+  /**
+   * Consistency for object reads, writes, and backend scans, and for the commit phase of
+   * conditional mutations. Reference reads use {@link #serialConsistencyLevel()} instead. Supported
+   * values are {@code LOCAL_QUORUM}, {@code QUORUM}, and {@code ALL}; weaker levels do not ensure
+   * quorum overlap.
+   *
+   * <p>All Polaris instances accessing a realm must use compatible consistency settings. The
+   * default serial consistency confines Paxos to the local data center; selecting {@code SERIAL}
+   * alone does not establish support for writers in multiple data centers.
+   */
+  @WithDefault("LOCAL_QUORUM")
+  DefaultConsistencyLevel consistencyLevel();
+
+  /**
+   * Consistency for reference reads and the Paxos phase of conditional mutations: {@code
+   * LOCAL_SERIAL} or {@code SERIAL}. Reference reads resolve unfinished Paxos proposals before
+   * returning.
+   *
+   * <p>All Polaris instances accessing a realm must use compatible consistency settings. The
+   * default serial consistency confines Paxos to the local data center; selecting {@code SERIAL}
+   * alone does not establish support for writers in multiple data centers.
+   */
+  @WithDefault("LOCAL_SERIAL")
+  DefaultConsistencyLevel serialConsistencyLevel();
+
   /** Timeout used when creating tables. */
   @WithDefault(DEFAULT_DDL_TIMEOUT)
   @JsonFormat(shape = JsonFormat.Shape.STRING)
@@ -177,6 +204,18 @@ public interface CassandraConfiguration {
     @Value.Default
     default Map<String, String> driverOptions() {
       return Map.of();
+    }
+
+    @Override
+    @Value.Default
+    default DefaultConsistencyLevel consistencyLevel() {
+      return DefaultConsistencyLevel.LOCAL_QUORUM;
+    }
+
+    @Override
+    @Value.Default
+    default DefaultConsistencyLevel serialConsistencyLevel() {
+      return DefaultConsistencyLevel.LOCAL_SERIAL;
     }
 
     @Override

@@ -90,4 +90,14 @@ public interface PolarisCredential extends Credential {
 
   /** The principal roles, or empty if the principal has no roles. */
   Set<String> getPrincipalRoles();
+
+  /**
+   * The credentials version this credential was issued with, or null if the credential does not
+   * carry one. See {@link
+   * org.apache.polaris.core.entity.PolarisPrincipalSecrets#getCredentialsVersion()}.
+   */
+  @Nullable
+  default String getCredentialsVersion() {
+    return null;
+  }
 }

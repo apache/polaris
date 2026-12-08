@@ -58,10 +58,6 @@ set a value at a higher level.
 
 {{% include-config-section "flags-polaris_features" %}}
 
-### `polaris.behavior-changes`
-
-{{% include-config-section "flags-polaris_behavior_changes" %}}
-
 ## Authentication & Authorization
 
 ### `polaris.authentication`

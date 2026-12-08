@@ -230,7 +230,7 @@ client-license-check: client-setup-env ## Run license compliance check
 .PHONY: client-lint
 client-lint: client-setup-env ## Run linting checks for Polaris client
 	@echo "--- Running client linting checks ---"
-	@$(ACTIVATE_AND_CD) && uv run --active pre-commit run --files integration_tests/* generate_clients.py apache_polaris/cli/* apache_polaris/cli/command/* apache_polaris/cli/options/* test/*
+	@$(ACTIVATE_AND_CD) && uv run --active pre-commit run --files integration_tests/* generate_clients.py generate_sbom.py apache_polaris/cli/* apache_polaris/cli/command/* apache_polaris/cli/options/* test/*
 	@echo "--- Client linting checks complete ---"
 
 .PHONY: client-nightly-build
@@ -245,6 +245,7 @@ client-rc-build: client-setup-env ## Build RC wheel for staging to Apache dist d
 	@if [ -z "$(RC_NUMBER)" ]; then echo "ERROR: RC_NUMBER is not set"; exit 1; fi
 	@echo "--- Building RC wheel for version $(RC_VERSION) RC$(RC_NUMBER) ---"
 	@$(ACTIVATE_AND_CD) && uv version "$(RC_VERSION)" && uv build --wheel
+	@$(ACTIVATE_AND_CD) && uv run --active python generate_sbom.py dist/apache_polaris-$(RC_VERSION)-py3-none-any.whl
 	@echo "--- RC wheel build complete ---"
 
 .PHONY: client-rc-testpypi-build

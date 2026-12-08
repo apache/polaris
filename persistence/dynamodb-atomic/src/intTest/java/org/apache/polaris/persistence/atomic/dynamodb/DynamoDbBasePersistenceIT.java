@@ -31,6 +31,7 @@ import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisChangeTrackingVersions;
 import org.apache.polaris.core.entity.PolarisEntityId;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
+import org.apache.polaris.core.entity.PolarisGrantRecord;
 import org.apache.polaris.core.persistence.EntityAlreadyExistsException;
 import org.apache.polaris.core.persistence.RetryOnConcurrencyException;
 import org.junit.jupiter.api.AfterEach;
@@ -337,6 +338,294 @@ class DynamoDbBasePersistenceIT extends AbstractDynamoDbTest {
                     DynamoDbLayout.childPk("realm1", CATALOG, parentId, TYPE, subType)),
             DynamoDbLayout.SK, AttributeValue.fromS(DynamoDbLayout.childSk(id)));
     return client.getItem(b -> b.tableName(table).key(key).consistentRead(true)).hasItem();
+  }
+
+  @Test
+  void writeEntitiesCreatesAllOrNothing() {
+    persistence.writeEntities(
+        callCtx, List.of(entity(10L, PARENT, "a", 1), entity(20L, PARENT, "b", 1)), null);
+
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 10L, TYPE)).isNotNull();
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 20L, TYPE)).isNotNull();
+    assertThat(persistence.lookupEntityByName(callCtx, CATALOG, PARENT, TYPE, "b")).isNotNull();
+    // Each created entity also gets its child record, so listing can find it.
+    assertThat(childRecordExists(PARENT, 10L)).isTrue();
+    assertThat(childRecordExists(PARENT, 20L)).isTrue();
+  }
+
+  @Test
+  void writeEntitiesCreateRejectsADuplicateNameWithoutPartialWrites() {
+    persistence.writeEntity(callCtx, entity(10L, PARENT, "taken", 1), false, null);
+
+    assertThatThrownBy(() ->
+            persistence.writeEntities(
+                callCtx,
+                List.of(entity(20L, PARENT, "fresh", 1), entity(30L, PARENT, "taken", 1)),
+                null))
+        .isInstanceOfSatisfying(
+            EntityAlreadyExistsException.class,
+            e -> assertThat(e.getExistingEntity().getId()).isEqualTo(10L));
+    // Nothing from the cancelled batch landed.
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 20L, TYPE)).isNull();
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 30L, TYPE)).isNull();
+  }
+
+  @Test
+  void writeEntitiesUpdatesAllOrNothing() {
+    PolarisBaseEntity a1 = entity(10L, PARENT, "a", 1);
+    PolarisBaseEntity b1 = entity(20L, PARENT, "b", 1);
+    persistence.writeEntity(callCtx, a1, false, null);
+    persistence.writeEntity(callCtx, b1, false, null);
+
+    persistence.writeEntities(
+        callCtx,
+        List.of(withVersion(a1, 2, 1, Map.of("k", "a2")), withVersion(b1, 2, 1, Map.of("k", "b2"))),
+        List.of(a1, b1));
+
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 10L, TYPE).getEntityVersion())
+        .isEqualTo(2);
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 20L, TYPE).getEntityVersion())
+        .isEqualTo(2);
+  }
+
+  @Test
+  void writeEntitiesUpdateRejectsAStaleVersionWithoutPartialWrites() {
+    PolarisBaseEntity a1 = entity(10L, PARENT, "a", 1);
+    PolarisBaseEntity b1 = entity(20L, PARENT, "b", 1);
+    persistence.writeEntity(callCtx, a1, false, null);
+    persistence.writeEntity(callCtx, b1, false, null);
+    // Bump b out from under the batch, so b's original (v1) is now stale.
+    persistence.writeEntity(callCtx, withVersion(b1, 2, 1, Map.of()), false, b1);
+
+    assertThatThrownBy(() ->
+            persistence.writeEntities(
+                callCtx,
+                List.of(
+                    withVersion(a1, 2, 1, Map.of("k", "a2")),
+                    withVersion(b1, 2, 1, Map.of("k", "b2"))),
+                List.of(a1, b1)))
+        .isInstanceOf(RetryOnConcurrencyException.class);
+    // a was not updated, because the whole transaction was cancelled.
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 10L, TYPE).getEntityVersion())
+        .isEqualTo(1);
+  }
+
+  @Test
+  void writeEntitiesRejectsADuplicateId() {
+    assertThatThrownBy(() ->
+            persistence.writeEntities(
+                callCtx, List.of(entity(10L, PARENT, "a", 1), entity(10L, PARENT, "b", 1)), null))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void writeEntitiesRejectsANameOrParentChangeInABatch() {
+    PolarisBaseEntity sales = entity(10L, PARENT, "sales", 1);
+    persistence.writeEntity(callCtx, sales, false, null);
+    PolarisBaseEntity renamed = new PolarisBaseEntity.Builder(sales).name("revenue").build();
+
+    assertThatThrownBy(() -> persistence.writeEntities(callCtx, List.of(renamed), List.of(sales)))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void writeEntitiesRejectsAnOversizeCreateBatch() {
+    List<PolarisBaseEntity> tooMany = new ArrayList<>();
+    for (long id = 1; id <= 34; id++) {
+      tooMany.add(entity(id, PARENT, "t" + id, 1));
+    }
+    // 34 entities * 3 actions = 102 > the 100-action transaction limit.
+    assertThatThrownBy(() -> persistence.writeEntities(callCtx, tooMany, null))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void writeEntitiesRejectsAnOversizeUpdateBatch() {
+    List<PolarisBaseEntity> entities = new ArrayList<>();
+    List<PolarisBaseEntity> originals = new ArrayList<>();
+    for (long id = 1; id <= 101; id++) {
+      PolarisBaseEntity e = entity(id, PARENT, "t" + id, 1);
+      entities.add(withVersion(e, 2, 1, Map.of()));
+      originals.add(e);
+    }
+    // 101 updates > the 100-action transaction limit.
+    assertThatThrownBy(() -> persistence.writeEntities(callCtx, entities, originals))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void writeEntitiesCreateIsIdempotentOnRetry() {
+    List<PolarisBaseEntity> batch =
+        List.of(entity(10L, PARENT, "a", 1), entity(20L, PARENT, "b", 1));
+    persistence.writeEntities(callCtx, batch, null);
+
+    // The exact same create batch, replayed (a retry after it already landed): every entity
+    // already exists under its own id, so this is an idempotent success, not a collision.
+    assertThatCode(() -> persistence.writeEntities(callCtx, batch, null))
+        .doesNotThrowAnyException();
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 10L, TYPE)).isNotNull();
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 20L, TYPE)).isNotNull();
+  }
+
+  @Test
+  void writeEntitiesCreateReportsACollisionFromADifferentId() {
+    persistence.writeEntity(callCtx, entity(10L, PARENT, "taken", 1), false, null);
+
+    // A fresh entity plus one whose name is taken by a DIFFERENT id: a real collision, not an
+    // idempotent retry, so the batch fails and nothing new lands.
+    assertThatThrownBy(() ->
+            persistence.writeEntities(
+                callCtx,
+                List.of(entity(20L, PARENT, "fresh", 1), entity(30L, PARENT, "taken", 1)),
+                null))
+        .isInstanceOfSatisfying(
+            EntityAlreadyExistsException.class,
+            e -> assertThat(e.getExistingEntity().getId()).isEqualTo(10L));
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 20L, TYPE)).isNull();
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 30L, TYPE)).isNull();
+  }
+
+  @Test
+  void writeEntitiesCreateWithSomeAlreadyPresentFailsWithoutPartialWrites() {
+    // One entity already exists under its own id; the other is new. A prior batch could only have
+    // landed all or none, so a partially-present batch is a conflict: fail as a whole and do not
+    // write the new one, rather than completing the batch.
+    persistence.writeEntity(callCtx, entity(10L, PARENT, "a", 1), false, null);
+
+    assertThatThrownBy(() ->
+            persistence.writeEntities(
+                callCtx, List.of(entity(10L, PARENT, "a", 1), entity(20L, PARENT, "b", 1)), null))
+        .isInstanceOf(EntityAlreadyExistsException.class);
+    // The new entity did not land.
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 20L, TYPE)).isNull();
+  }
+
+  @Test
+  void grantIsReadableFromSecurableAndGranteeSides() {
+    PolarisGrantRecord g = grant(10L, 20L, 5);
+    persistence.writeToGrantRecords(callCtx, g);
+
+    assertThat(persistence.lookupGrantRecord(callCtx, CATALOG, 10L, CATALOG, 20L, 5)).isEqualTo(g);
+    assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 10L))
+        .containsExactly(g);
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 20L)).containsExactly(g);
+  }
+
+  @Test
+  void lookupGrantRecordReturnsNullWhenAbsent() {
+    assertThat(persistence.lookupGrantRecord(callCtx, CATALOG, 10L, CATALOG, 20L, 5)).isNull();
+  }
+
+  @Test
+  void writeGrantIsIdempotent() {
+    PolarisGrantRecord g = grant(10L, 20L, 5);
+    persistence.writeToGrantRecords(callCtx, g);
+    persistence.writeToGrantRecords(callCtx, g);
+
+    assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 10L))
+        .containsExactly(g);
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 20L)).containsExactly(g);
+  }
+
+  @Test
+  void deleteGrantRemovesBothSides() {
+    PolarisGrantRecord g = grant(10L, 20L, 5);
+    persistence.writeToGrantRecords(callCtx, g);
+
+    persistence.deleteFromGrantRecords(callCtx, g);
+
+    assertThat(persistence.lookupGrantRecord(callCtx, CATALOG, 10L, CATALOG, 20L, 5)).isNull();
+    assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 10L)).isEmpty();
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 20L)).isEmpty();
+  }
+
+  @Test
+  void deleteAllEntityGrantRecordsClearsBothSides() {
+    // Role 20 is the grantee of grants on tables 10 and 11.
+    PolarisGrantRecord g1 = grant(10L, 20L, 5);
+    PolarisGrantRecord g2 = grant(11L, 20L, 6);
+    persistence.writeToGrantRecords(callCtx, g1);
+    persistence.writeToGrantRecords(callCtx, g2);
+
+    // Drop role 20: it is the grantee of both grants, the securable of none.
+    persistence.deleteAllEntityGrantRecords(
+        callCtx, entity(20L, PARENT, "role20", 1), List.of(g1, g2), List.of());
+
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 20L)).isEmpty();
+    // The grantee-side mirror in each securable's partition is gone too.
+    assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 10L)).isEmpty();
+    assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 11L)).isEmpty();
+  }
+
+  @Test
+  void selfGrantWritesAndDeletesWithoutActingOnOneItemTwice() {
+    PolarisGrantRecord self = grant(30L, 30L, 5);
+
+    assertThatCode(() -> persistence.writeToGrantRecords(callCtx, self)).doesNotThrowAnyException();
+    assertThat(persistence.lookupGrantRecord(callCtx, CATALOG, 30L, CATALOG, 30L, 5))
+        .isEqualTo(self);
+
+    assertThatCode(() -> persistence.deleteFromGrantRecords(callCtx, self))
+        .doesNotThrowAnyException();
+    assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 30L)).isEmpty();
+  }
+
+  @Test
+  void deleteAllEntityGrantRecordsClearsTheSecurableSide() {
+    // Table 10 is the securable of grants held by grantees 20 and 21.
+    PolarisGrantRecord g1 = grant(10L, 20L, 5);
+    PolarisGrantRecord g2 = grant(10L, 21L, 6);
+    persistence.writeToGrantRecords(callCtx, g1);
+    persistence.writeToGrantRecords(callCtx, g2);
+
+    // Drop table 10: it is the securable of both grants, the grantee of none.
+    persistence.deleteAllEntityGrantRecords(
+        callCtx, entity(10L, PARENT, "table10", 1), List.of(), List.of(g1, g2));
+
+    assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 10L)).isEmpty();
+    // The grantee-side mirror in each grantee's partition is gone too.
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 20L)).isEmpty();
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 21L)).isEmpty();
+  }
+
+  @Test
+  void deleteAllEntityGrantRecordsSpansMoreThanOneBatchChunk() {
+    // 20 grants -> 40 keys, past the 25-key BatchWriteItem cap, so the chunking loop runs.
+    List<PolarisGrantRecord> grants = new ArrayList<>();
+    for (long securableId = 100L; securableId < 120L; securableId++) {
+      PolarisGrantRecord g = grant(securableId, 50L, 5);
+      grants.add(g);
+      persistence.writeToGrantRecords(callCtx, g);
+    }
+
+    persistence.deleteAllEntityGrantRecords(
+        callCtx, entity(50L, PARENT, "role50", 1), grants, List.of());
+
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 50L)).isEmpty();
+    for (long securableId = 100L; securableId < 120L; securableId++) {
+      assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, securableId))
+          .isEmpty();
+    }
+  }
+
+  @Test
+  void deleteAllEntityGrantRecordsDeDupesASelfGrantNamedInBothLists() {
+    // A self-grant names entity 30 on both sides, so it appears in both input lists. The key set
+    // must de-dupe it; a raw BatchWriteItem would otherwise carry duplicate keys and be rejected.
+    PolarisGrantRecord self = grant(30L, 30L, 5);
+    persistence.writeToGrantRecords(callCtx, self);
+
+    assertThatCode(() ->
+            persistence.deleteAllEntityGrantRecords(
+                callCtx, entity(30L, PARENT, "entity30", 1), List.of(self), List.of(self)))
+        .doesNotThrowAnyException();
+
+    assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 30L)).isEmpty();
+    assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 30L)).isEmpty();
+  }
+
+  private static PolarisGrantRecord grant(long securableId, long granteeId, int privilegeCode) {
+    return new PolarisGrantRecord(CATALOG, securableId, CATALOG, granteeId, privilegeCode);
   }
 
   private static PolarisBaseEntity entity(long id, long parentId, String name, int version) {

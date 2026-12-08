@@ -153,15 +153,16 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
   // subpath shouldn't start with a slash, as it is appended to the base URI
   private static final String CATALOG_LOCATION_SUBPATH =
       Optional.ofNullable(System.getenv("INTEGRATION_TEST_CATALOG_LOCATION_SUBPATH"))
-          .orElse("path/to/data");
+          .orElse("path/to/data-" + UUID.randomUUID());
   private static final String EXTERNAL_CATALOG_LOCATION_SUBPATH =
       Optional.ofNullable(System.getenv("INTEGRATION_TEST_EXTERNAL_CATALOG_LOCATION_SUBPATH"))
-          .orElse("external-catalog");
+          .orElse("external-catalog-" + UUID.randomUUID());
   private static ClientPrincipal adminPrincipal;
   private static PolarisApiEndpoints endpoints;
   private static PolarisClient client;
 
   private String principalToken;
+  private String principalRoleName;
   private String adminToken;
 
   private ManagementApi managementApi;
@@ -284,7 +285,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
     managementApi = client.managementApi(adminToken);
 
     String principalName = client.newEntityName("snowman-rest");
-    String principalRoleName = client.newEntityName("rest-admin");
+    principalRoleName = client.newEntityName("rest-admin");
     ClientPrincipal testPrincipal = createTestPrincipal(client, principalName, principalRoleName);
     principalToken = obtainToken(client, testPrincipal);
 
@@ -356,6 +357,10 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
 
     restCatalogConfig = restCatalogConfigBuilder.buildKeepingLast();
     restCatalog = initCatalog(currentCatalogName, Map.of());
+  }
+
+  protected boolean vendsCredentials() {
+    return true;
   }
 
   protected void makeAdmin(String principalRoleName, Catalog catalog) {
@@ -858,6 +863,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
 
   @Test
   public void testLoadCredentialsEndpoint() {
+    Assumptions.assumeThat(vendsCredentials()).isTrue();
     Namespace ns1 = Namespace.of("ns1");
     restCatalog.createNamespace(ns1);
     try {
@@ -1054,6 +1060,71 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
   }
 
   /**
+   * Verify that a table with commit history can be handed off from a retired catalog to a new
+   * catalog sharing the same storage configuration and base location, preserving table UUID,
+   * snapshots, history, and schemas, and allowing subsequent commits whose parent is the source
+   * table's last snapshot.
+   */
+  @Test
+  public void testRegisterTableHandoffToNewCatalog() throws IOException {
+    Namespace ns = Namespace.of("ns_handoff");
+    restCatalog.createNamespace(ns);
+
+    TableIdentifier ident = TableIdentifier.of(ns, "handoff_table");
+    Table source = restCatalog.createTable(ident, SCHEMA);
+    source.newFastAppend().appendFile(FILE_A).commit();
+    source.newFastAppend().appendFile(FILE_B).commit();
+
+    String metadataFileLocation =
+        ((BaseTable) source).operations().current().metadataFileLocation();
+    UUID sourceUuid = source.uuid();
+    var sourceCurrentSnapshot = source.currentSnapshot();
+    var sourceSnapshots = source.snapshots();
+    var sourceHistory = source.history();
+    var sourceSchemas = source.schemas();
+
+    Catalog sourceCatalog = managementApi.getCatalog(currentCatalogName);
+    String newCatalogName = client.newEntityName("handoff_target");
+    Catalog targetCatalog =
+        PolarisCatalog.builder()
+            .setType(sourceCatalog.getType())
+            .setName(newCatalogName)
+            .setProperties(sourceCatalog.getProperties())
+            .setStorageConfigInfo(sourceCatalog.getStorageConfigInfo())
+            .build();
+
+    // Retire the source catalog: drop table without purge, drop namespace, drop catalog
+    assertThat(restCatalog.dropTable(ident, false)).isTrue();
+    assertThat(restCatalog.dropNamespace(ns)).isTrue();
+    managementApi.dropCatalog(currentCatalogName);
+
+    // Create the new catalog with the source catalog's storage config and register the table
+    createPolarisCatalog(targetCatalog);
+    makeAdmin(principalRoleName, targetCatalog);
+
+    try (RESTCatalog targetRestCatalog =
+        IcebergHelper.restCatalog(endpoints, newCatalogName, restCatalogConfig, principalToken)) {
+      targetRestCatalog.createNamespace(ns);
+      Table registered = targetRestCatalog.registerTable(ident, metadataFileLocation);
+
+      assertThat(registered.uuid()).isEqualTo(sourceUuid);
+      assertThat(registered.currentSnapshot()).isEqualTo(sourceCurrentSnapshot);
+      assertThat(registered.snapshots()).containsExactlyElementsOf(sourceSnapshots);
+      assertThat(registered.history()).isEqualTo(sourceHistory);
+      assertThat(registered.schemas().keySet()).isEqualTo(sourceSchemas.keySet());
+      sourceSchemas.forEach((schemaId, expectedSchema) -> {
+        Schema actualSchema = registered.schemas().get(schemaId);
+        assertThat(actualSchema).isNotNull();
+        assertThat(actualSchema.sameSchema(expectedSchema)).isTrue();
+      });
+
+      registered.newFastAppend().appendFile(FILE_C).commit();
+      assertThat(registered.currentSnapshot().parentId())
+          .isEqualTo(sourceCurrentSnapshot.snapshotId());
+    }
+  }
+
+  /**
    * Create an INTERNAL catalog. Register a table WITH access delegation and verify that the
    * registerTable response contains vended credentials (when supported by the storage type).
    */
@@ -1083,7 +1154,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
         assertThat(registerResponse.tableMetadata().location()).isEqualTo(tableMetadata.location());
         assertThat(registerResponse.metadataLocation()).isEqualTo(fileLocation);
 
-        if (getStorageConfigInfo().getStorageType() != StorageConfigInfo.StorageTypeEnum.FILE) {
+        if (vendsCredentials()) {
           assertThat(registerResponse.credentials())
               .as("Cloud storage should vend credentials")
               .isNotEmpty();
@@ -1128,7 +1199,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
         assertThat(registerResponse.tableMetadata().location()).isEqualTo(tableMetadata.location());
         assertThat(registerResponse.metadataLocation()).isEqualTo(fileLocation);
 
-        if (getStorageConfigInfo().getStorageType() != StorageConfigInfo.StorageTypeEnum.FILE) {
+        if (vendsCredentials()) {
           assertThat(registerResponse.credentials())
               .as("Cloud storage should vend credentials")
               .isNotEmpty();
@@ -1216,7 +1287,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
         assertThat(registerResponse.metadataLocation())
             .isEqualTo(tableMetadata.metadataFileLocation());
 
-        if (getStorageConfigInfo().getStorageType() != StorageConfigInfo.StorageTypeEnum.FILE) {
+        if (vendsCredentials()) {
           assertThat(registerResponse.credentials())
               .as("Cloud storage should vend credentials")
               .isNotEmpty();
