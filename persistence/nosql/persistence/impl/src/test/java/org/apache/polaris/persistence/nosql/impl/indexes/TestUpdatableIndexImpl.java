@@ -51,6 +51,7 @@ import org.apache.polaris.persistence.nosql.api.index.IndexStripe;
 import org.apache.polaris.persistence.nosql.api.index.IndexValueSerializer;
 import org.apache.polaris.persistence.nosql.api.obj.Obj;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
+import org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.IndexAccess;
 import org.apache.polaris.persistence.nosql.testextension.BackendSpec;
 import org.apache.polaris.persistence.nosql.testextension.PersistenceTestExtension;
 import org.apache.polaris.persistence.nosql.testextension.PolarisPersistence;
@@ -344,7 +345,9 @@ public class TestUpdatableIndexImpl {
     updatable.put(key("added"), value);
 
     var indexed = updatable.toIndexed("idx-", (name, obj) -> soft.fail("Unexpected obj persist"));
-    var embedded = IndexesInternal.deserializeStoreIndex(indexed.embedded(), OBJ_REF_SERIALIZER);
+    var embedded =
+        IndexesInternal.deserializeStoreIndex(
+            indexed.embedded(), OBJ_REF_SERIALIZER, IndexAccess.READ_ONLY);
 
     soft.assertThat(embedded.asKeyList()).containsExactly(key("added"), kept, shadowing);
     soft.assertThat(embedded.get(kept)).isEqualTo(value);
@@ -495,7 +498,8 @@ public class TestUpdatableIndexImpl {
         deserializeStoreIndex(
             requireNonNull(persistence.fetch(stripeToEmpty.segment(), IndexStripeObj.class))
                 .index(),
-            OBJ_TEST_SERIALIZER);
+            OBJ_TEST_SERIALIZER,
+            IndexAccess.MUTABLE);
     stripeObj.asKeyList().forEach(updatable::remove);
 
     // Index was NOT spilled-out yet.
