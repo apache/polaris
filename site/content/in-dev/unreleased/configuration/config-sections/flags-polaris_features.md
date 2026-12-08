@@ -170,7 +170,7 @@ If set to true, Polaris allows table or view locations to overlap existing table
 
 ##### `polaris.features."ALLOW_UNRESTRICTED_STORAGE_CONFIG_ROLE_CHANGES"`
 
-If set to true, allows unrestricted changes to storage configuration role properties when updating a catalog, including changing the AWS account ID, role ARN, external ID, or Azure tenant ID. When false (default), the AWS account ID, external ID, and Azure tenant ID cannot be changed, including from unset to a value. The AWS role ARN can only be changed within the same AWS account.
+If set to true, allows unrestricted changes to storage configuration role properties when updating a catalog, including changing the role ARN, external ID, or Azure tenant ID. When false (default), the external ID and Azure tenant ID cannot change, including from unset to a value. The AWS account ID comes from the role ARN, so the role ARN can only change within the same account and cannot be added or removed.
 
 - **Type:** `Boolean`
 - **Default:** `false`
