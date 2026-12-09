@@ -56,11 +56,6 @@ request body for retries. The advertised window starts when you first send the r
 Idempotency is off by default. Administrators can enable it with `polaris.idempotency.enabled`
 and set the retry window with `polaris.idempotency.ttl` (default five minutes).
 
-If your update depends on a branch, include its expected snapshot ID. Suppose you load `main`
-at snapshot `100` and prepare an append. Set `assert-ref-snapshot-id` for
-`main` to `100`. If another writer advances `main` before your append commits, Polaris rejects
-the stale update. When creating a branch, use `null` to require that the name is still free.
-
 ## Can I retry after a timeout?
 
 If the original request had no key, the catalog omitted `idempotency-key-lifetime`, or the window
