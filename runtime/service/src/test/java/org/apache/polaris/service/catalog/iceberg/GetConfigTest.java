@@ -60,6 +60,12 @@ public class GetConfigTest {
 
     assertThat(configResponse.endpoints()).contains(PolicyEndpoints.V1_CREATE_POLICY);
     assertThat(configResponse.endpoints()).contains(Endpoint.V1_TABLE_CREDENTIALS);
+    assertThat(configResponse.endpoints())
+        .doesNotContain(
+            Endpoint.V1_SUBMIT_TABLE_SCAN_PLAN,
+            Endpoint.V1_FETCH_TABLE_SCAN_PLAN,
+            Endpoint.V1_CANCEL_TABLE_SCAN_PLAN,
+            Endpoint.V1_FETCH_TABLE_SCAN_PLAN_TASKS);
     assertEndpointOrder(configResponse, enableGenericTable);
     assertGenericTableEndpoints(configResponse, enableGenericTable);
   }
