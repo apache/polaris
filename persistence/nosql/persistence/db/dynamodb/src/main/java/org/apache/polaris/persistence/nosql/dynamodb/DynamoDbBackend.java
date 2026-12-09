@@ -98,8 +98,11 @@ public class DynamoDbBackend implements Backend {
   /** Cap on resending {@code UnprocessedItems} from {@code BatchWriteItem}. */
   static final int MAX_BATCH_WRITE_ATTEMPTS = 10;
 
-  /** Cap on resending {@code UnprocessedKeys} from {@code BatchGetItem}. */
-  static final int MAX_BATCH_GET_ATTEMPTS = 10;
+  /**
+   * Cap on {@code BatchGetItem} rounds that leave all remaining keys unprocessed. Rounds that
+   * process some keys do not count, since each of them shrinks the remaining set.
+   */
+  static final int MAX_BATCH_GET_STALLED_ROUNDS = 10;
 
   final DynamoDbClient client;
   private final boolean closeClient;
@@ -351,10 +354,9 @@ public class DynamoDbBackend implements Backend {
   void batchGetItemWithRetry(
       Map<String, KeysAndAttributes> requestItems, HashMap<PersistId, FetchedObj> result) {
     var remaining = requestItems;
-    for (var attempt = 1; attempt <= MAX_BATCH_GET_ATTEMPTS; attempt++) {
-      if (remaining == null || remaining.isEmpty()) {
-        return;
-      }
+    var remainingKeys = keyCount(remaining);
+    var stalledRounds = 0;
+    while (remainingKeys > 0) {
       var response =
           client.batchGetItem(BatchGetItemRequest.builder().requestItems(remaining).build());
       for (var objMap : response.responses().getOrDefault(tableObjs, List.of())) {
@@ -370,23 +372,38 @@ public class DynamoDbBackend implements Backend {
         }
       }
       remaining = response.unprocessedKeys();
-      if (remaining == null || remaining.isEmpty()) {
+      var previousKeys = remainingKeys;
+      remainingKeys = keyCount(remaining);
+      if (remainingKeys == 0) {
         return;
       }
-      LOGGER.warn(
-          "DynamoDB batchGetItem left unprocessed keys on attempt {}/{}; retrying",
-          attempt,
-          MAX_BATCH_GET_ATTEMPTS);
-      if (attempt == MAX_BATCH_GET_ATTEMPTS) {
-        break;
+      if (remainingKeys < previousKeys) {
+        LOGGER.debug("DynamoDB batchGetItem left {} unprocessed keys, resending", remainingKeys);
+        continue;
       }
-      sleepBeforeBatchGetRetry(attempt - 1);
+      if (++stalledRounds == MAX_BATCH_GET_STALLED_ROUNDS) {
+        throw new UnknownOperationResultException(
+            "DynamoDB batchGetItem made no progress on "
+                + remainingKeys
+                + " unprocessed keys after "
+                + MAX_BATCH_GET_STALLED_ROUNDS
+                + " rounds",
+            null);
+      }
+      LOGGER.debug(
+          "DynamoDB batchGetItem made no progress on {} unprocessed keys ({}/{}), backing off",
+          remainingKeys,
+          stalledRounds,
+          MAX_BATCH_GET_STALLED_ROUNDS);
+      sleepBeforeBatchGetRetry(stalledRounds - 1);
     }
-    throw new UnknownOperationResultException(
-        "DynamoDB batchGetItem still had unprocessed keys after "
-            + MAX_BATCH_GET_ATTEMPTS
-            + " attempts",
-        null);
+  }
+
+  private static int keyCount(Map<String, KeysAndAttributes> requestItems) {
+    if (requestItems == null) {
+      return 0;
+    }
+    return requestItems.values().stream().mapToInt(k -> k.keys().size()).sum();
   }
 
   /** Package-visible so unit tests can stub the backoff. */

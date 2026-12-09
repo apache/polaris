@@ -32,6 +32,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -41,6 +42,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.apache.polaris.persistence.nosql.api.backend.FetchedObj;
 import org.apache.polaris.persistence.nosql.api.backend.PersistId;
 import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
@@ -141,7 +144,7 @@ class DynamoDbBackendTest {
   }
 
   @Test
-  void batchGetItemWithRetryThrowsAfterMaxAttempts() {
+  void batchGetItemWithRetryThrowsAfterMaxStalledRounds() {
     var client = mock(DynamoDbClient.class);
     var backend =
         spy(new DynamoDbBackend(new DynamoDbBackendConfig(false, client, Optional.empty())));
@@ -156,10 +159,45 @@ class DynamoDbBackendTest {
         .isInstanceOf(UnknownOperationResultException.class)
         .hasMessageContaining("unprocessed keys");
 
-    verify(client, times(DynamoDbBackend.MAX_BATCH_GET_ATTEMPTS))
+    verify(client, times(DynamoDbBackend.MAX_BATCH_GET_STALLED_ROUNDS))
         .batchGetItem(any(BatchGetItemRequest.class));
-    verify(backend, times(DynamoDbBackend.MAX_BATCH_GET_ATTEMPTS - 1))
+    verify(backend, times(DynamoDbBackend.MAX_BATCH_GET_STALLED_ROUNDS - 1))
         .sleepBeforeBatchGetRetry(anyInt());
+  }
+
+  @Test
+  void batchGetItemWithRetryDoesNotCountRoundsWithProgressTowardTheCap() {
+    var client = mock(DynamoDbClient.class);
+    var backend =
+        spy(new DynamoDbBackend(new DynamoDbBackendConfig(false, client, Optional.empty())));
+    doNothing().when(backend).sleepBeforeBatchGetRetry(anyInt());
+
+    var numKeys = DynamoDbBackend.MAX_BATCH_GET_STALLED_ROUNDS + 2;
+    var keys = IntStream.range(0, numKeys).mapToObj(i -> "k" + i).toArray(String[]::new);
+
+    // Each round returns one row and leaves the other requested keys unprocessed, so the fetch
+    // needs more rounds than the cap, but every round makes progress.
+    when(client.batchGetItem(any(BatchGetItemRequest.class)))
+        .thenAnswer(invocation -> {
+          BatchGetItemRequest request = invocation.getArgument(0);
+          var requested = request.requestItems().get("objs").keys();
+          var row = sampleObjItem(PersistId.persistId(numKeys - requested.size(), 0));
+          var rest = requested.subList(1, requested.size());
+          return BatchGetItemResponse.builder()
+              .responses(singletonMap("objs", List.of(row)))
+              .unprocessedKeys(
+                  rest.isEmpty()
+                      ? Map.of()
+                      : singletonMap("objs", KeysAndAttributes.builder().keys(rest).build()))
+              .build();
+        });
+
+    var result = new HashMap<PersistId, FetchedObj>();
+    backend.batchGetItemWithRetry(singletonMap("objs", sampleKeys(keys)), result);
+
+    verify(client, times(numKeys)).batchGetItem(any(BatchGetItemRequest.class));
+    verify(backend, never()).sleepBeforeBatchGetRetry(anyInt());
+    assertThat(result).hasSize(numKeys);
   }
 
   @Test
@@ -187,9 +225,10 @@ class DynamoDbBackendTest {
                 .build());
 
     var result = new HashMap<PersistId, FetchedObj>();
-    backend.batchGetItemWithRetry(singletonMap("objs", sampleKeys("k1")), result);
+    backend.batchGetItemWithRetry(singletonMap("objs", sampleKeys("k1", "k2")), result);
 
     verify(client, times(2)).batchGetItem(any(BatchGetItemRequest.class));
+    verify(backend, never()).sleepBeforeBatchGetRetry(anyInt());
     assertThat(result).containsOnlyKeys(id1, id2);
   }
 
@@ -214,9 +253,9 @@ class DynamoDbBackendTest {
         .build();
   }
 
-  private static KeysAndAttributes sampleKeys(String key) {
+  private static KeysAndAttributes sampleKeys(String... keys) {
     return KeysAndAttributes.builder()
-        .keys(List.of(Map.of("k", AttributeValue.builder().s(key).build())))
+        .keys(Stream.of(keys).map(k -> Map.of("k", AttributeValue.builder().s(k).build())).toList())
         .build();
   }
 }
