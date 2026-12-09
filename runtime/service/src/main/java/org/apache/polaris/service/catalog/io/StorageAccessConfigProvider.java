@@ -106,7 +106,10 @@ public class StorageAccessConfigProvider {
   }
 
   public StorageAccessConfig getStagedStorageAccessConfig(
-      String location, PolarisResolvedPathWrapper resolvedPath, StagedCredentialRequest request) {
+      TableIdentifier identifier,
+      String location,
+      PolarisResolvedPathWrapper resolvedPath,
+      StagedCredentialRequest request) {
     if (callContext
         .getRealmConfig()
         .getConfig(FeatureConfiguration.SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION)) {
@@ -121,7 +124,10 @@ public class StorageAccessConfigProvider {
     StorageAccessConfig access =
         integration.getStagedStorageAccessConfig(
             new LocationGrant(Set.of(location), Set.of(PolarisStorageActions.ALL)),
-            buildCredentialVendingContext(path),
+            credentialVendingContextBuilder(path)
+                .namespace(Optional.of(identifier.namespace().toString()))
+                .tableName(Optional.of(identifier.name()))
+                .build(),
             request);
     if (!request.hasUsableGrant(access)) {
       throw new UnsupportedOperationException(
@@ -151,7 +157,7 @@ public class StorageAccessConfigProvider {
     }
 
     CredentialVendingContext credentialVendingContext =
-        buildCredentialVendingContext(resolvedEntityPath);
+        credentialVendingContextBuilder(resolvedEntityPath).build();
 
     // Non-delegated loadTable still calls in here to fetch storage extra-properties
     // (endpoint/region/path-style) and passes no actions; treat that as a READ grant so
@@ -165,7 +171,7 @@ public class StorageAccessConfigProvider {
         credentialVendingContext);
   }
 
-  private CredentialVendingContext buildCredentialVendingContext(
+  private CredentialVendingContext.Builder credentialVendingContextBuilder(
       List<PolarisEntity> resolvedEntityPath) {
     CredentialVendingContext.Builder builder = CredentialVendingContext.builder();
 
@@ -209,7 +215,7 @@ public class StorageAccessConfigProvider {
       builder.traceId(getCurrentTraceId());
     }
 
-    return builder.build();
+    return builder;
   }
 
   private Optional<String> getCurrentTraceId() {

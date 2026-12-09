@@ -60,6 +60,7 @@ import org.apache.iceberg.SortOrder;
 import org.apache.iceberg.Table;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.TableOperations;
+import org.apache.iceberg.TableProperties;
 import org.apache.iceberg.UpdateRequirement;
 import org.apache.iceberg.catalog.Catalog;
 import org.apache.iceberg.catalog.Namespace;
@@ -772,6 +773,9 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     if (clientSpecifiedLocationSource(request.location(), request.properties()) != null) {
       throw new BadRequestException("Staged refresh requires a Polaris-assigned location");
     }
+    if (request.properties().containsKey(TableProperties.WRITE_LOCATION_PROVIDER_IMPL)) {
+      throw new BadRequestException("Staged refresh does not support a custom location provider");
+    }
 
     TableIdentifier identifier = TableIdentifier.of(namespace, request.name());
     PolarisResolvedPathWrapper parent = stagedTargetNamespace(identifier);
@@ -784,7 +788,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     localCatalog.validateStagedCredentialLocation(identifier, location, parent);
     StorageAccessConfig access =
         storageAccessConfigProvider()
-            .getStagedStorageAccessConfig(location, parent, vendingRequest);
+            .getStagedStorageAccessConfig(identifier, location, parent, vendingRequest);
     String token = tokens.issue(target, location, vendingRequest);
     return LoadTableResponse.builder()
         .withTableMetadata(metadata)
@@ -810,7 +814,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     localCatalog.validateStagedCredentialLocation(identifier, grant.location(), parent);
     StorageAccessConfig access =
         storageAccessConfigProvider()
-            .getStagedStorageAccessConfig(grant.location(), parent, grant.request());
+            .getStagedStorageAccessConfig(identifier, grant.location(), parent, grant.request());
     return ImmutableLoadCredentialsResponse.builder()
         .addCredentials(stagedCredential(grant.location(), access))
         .build();

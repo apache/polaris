@@ -29,6 +29,8 @@ import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -48,10 +50,12 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.iceberg.MetadataUpdate;
+import org.apache.iceberg.TableProperties;
 import org.apache.iceberg.UpdateRequirement;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
+import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.inmemory.InMemoryFileIO;
@@ -74,6 +78,7 @@ import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.table.GenericTableEntity;
 import org.apache.polaris.core.persistence.resolver.ResolvedPathKey;
+import org.apache.polaris.core.storage.CredentialVendingContext;
 import org.apache.polaris.core.storage.PolarisStorageIntegration.StagedCredentialRequest;
 import org.apache.polaris.core.storage.StorageAccessProperty;
 import org.apache.polaris.service.TestServices;
@@ -83,10 +88,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.services.sts.StsClient;
 import software.amazon.awssdk.services.sts.model.AssumeRoleRequest;
 import software.amazon.awssdk.services.sts.model.AssumeRoleResponse;
 import software.amazon.awssdk.services.sts.model.Credentials;
+import software.amazon.awssdk.services.sts.model.Tag;
 
 class StagedCredentialRefreshTest {
   private static final String CATALOG = "warehouse";
@@ -99,6 +106,113 @@ class StagedCredentialRefreshTest {
           FeatureConfiguration.VALIDATE_VIEW_LOCATION_OVERLAP.key(), "false");
 
   @TempDir Path tempDir;
+
+  @Test
+  void testStagedRefreshLocationRestrictionsAreOptIn() throws Exception {
+    var config = new HashMap<>(STAGED_REFRESH_CONFIG);
+    config.put(FeatureConfiguration.ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "true");
+    StsClient sts = mockSts();
+    var services = TestServices.builder().config(config).stsClient(sts).build();
+    createCatalog(services);
+    var tokens = new StagedCredentialTokens(Clock.systemUTC(), signingConfiguration("a", Map.of()));
+    var adapter = services.catalogAdapter();
+    var delegation = EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS);
+    var customProvider =
+        CreateTableRequest.builder()
+            .withName("custom_provider")
+            .withSchema(SCHEMA)
+            .stageCreate()
+            .setProperty(TableProperties.WRITE_LOCATION_PROVIDER_IMPL, "example.LocationProvider")
+            .build();
+    String location = "s3://bucket/warehouse/db/explicit_location";
+    var explicitLocation =
+        CreateTableRequest.builder()
+            .withName("explicit_location")
+            .withSchema(SCHEMA)
+            .stageCreate()
+            .withLocation(location)
+            .build();
+
+    clearInvocations(sts);
+    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
+      assertThatThrownBy(() ->
+              handler.createTableStagedWithRefresh(
+                  NAMESPACE, customProvider, delegation, "renewal-path", tokens))
+          .isInstanceOf(BadRequestException.class)
+          .hasMessageContaining("custom location provider");
+    }
+    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
+      assertThatThrownBy(() ->
+              handler.createTableStagedWithRefresh(
+                  NAMESPACE, explicitLocation, delegation, "renewal-path", tokens))
+          .isInstanceOf(BadRequestException.class)
+          .hasMessageContaining("Polaris-assigned location");
+    }
+    verifyNoInteractions(sts);
+
+    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
+      var staged =
+          handler.createTableStaged(NAMESPACE, explicitLocation, delegation, Optional.empty());
+      assertThat(staged.tableMetadata().location()).isEqualTo(location);
+      assertThat(staged.config())
+          .containsKey(StorageAccessProperty.AWS_TOKEN.getPropertyName())
+          .doesNotContainKey(StagedCredentialTokens.TOKEN_PROPERTY);
+    }
+  }
+
+  @Test
+  void testStagedS3CredentialsIncludeTableAndFullNamespaceTags() throws Exception {
+    var config = new HashMap<>(STAGED_REFRESH_CONFIG);
+    config.put(
+        FeatureConfiguration.SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL.key(),
+        List.of("namespace", "table"));
+    StsClient sts = mockSts();
+    var services = TestServices.builder().config(config).stsClient(sts).build();
+    createCatalog(services);
+    var namespace = Namespace.of("db", "child");
+    createNamespace(services, namespace);
+    var identifier = TableIdentifier.of(namespace, "table");
+    var tokens = new StagedCredentialTokens(Clock.systemUTC(), signingConfiguration("a", Map.of()));
+    var adapter = services.catalogAdapter();
+    var request =
+        CreateTableRequest.builder()
+            .withName(identifier.name())
+            .withSchema(SCHEMA)
+            .stageCreate()
+            .build();
+
+    clearInvocations(sts);
+    LoadTableResponse staged;
+    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
+      staged =
+          handler.createTableStagedWithRefresh(
+              namespace,
+              request,
+              EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS),
+              "renewal-path",
+              tokens);
+    }
+    services.storageCredentialCache().invalidateAll();
+    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
+      handler.refreshStagedCredentials(
+          identifier, staged.config().get(StagedCredentialTokens.TOKEN_PROPERTY), tokens);
+    }
+
+    var requests = ArgumentCaptor.forClass(AssumeRoleRequest.class);
+    verify(sts, times(2)).assumeRole(requests.capture());
+    assertThat(requests.getAllValues())
+        .allSatisfy(assumeRole ->
+            assertThat(assumeRole.tags())
+                .containsExactlyInAnyOrder(
+                    Tag.builder()
+                        .key(CredentialVendingContext.TAG_KEY_NAMESPACE)
+                        .value("db.child")
+                        .build(),
+                    Tag.builder()
+                        .key(CredentialVendingContext.TAG_KEY_TABLE)
+                        .value("table")
+                        .build()));
+  }
 
   @Test
   void testStagedCredentialRefreshAndCommit() throws Exception {
@@ -432,12 +546,16 @@ class StagedCredentialRefreshTest {
                 services.securityContext())) {
       assertThat(response.getStatus()).isEqualTo(201);
     }
+    createNamespace(services, NAMESPACE);
+  }
+
+  private static void createNamespace(TestServices services, Namespace namespace) {
     try (var response =
         services
             .restApi()
             .createNamespace(
                 CATALOG,
-                CreateNamespaceRequest.builder().withNamespace(NAMESPACE).build(),
+                CreateNamespaceRequest.builder().withNamespace(namespace).build(),
                 null,
                 services.realmContext(),
                 services.securityContext())) {

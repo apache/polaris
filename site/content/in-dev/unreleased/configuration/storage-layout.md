@@ -115,8 +115,9 @@ for a long-running staged create. Enable `polaris.config.staged-credential-refre
 `polaris.config.default-unique-table-location.enabled` on a native catalog with structured locations
 and overlap validation enabled. Each opted-in attempt keeps its assigned randomized path through
 commit. Clients opt in on staged create with `Polaris-Staged-Credential-Refresh: true` and
-`X-Iceberg-Access-Delegation: vended-credentials`. Explicit and deterministic locations retain
-ordinary staged-create behavior for requests without the opt-in.
+`X-Iceberg-Access-Delegation: vended-credentials`. Opted-in requests use the built-in Iceberg
+location providers. Explicit and deterministic locations retain ordinary staged-create behavior
+for requests without the opt-in.
 
 Configure the same signing key set on all serving replicas. These settings are independent of
 the credential mode used for catalog authentication.
