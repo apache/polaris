@@ -50,9 +50,8 @@ idempotency support.
 Check whether your native Polaris catalog supports idempotency keys. For example, call
 `GET /api/catalog/v1/config?warehouse=analytics` for the `analytics` catalog. If the response
 includes `idempotency-key-lifetime`, generate a new key for each supported operation and send it in the
-`Idempotency-Key` header. The Iceberg REST specification calls for UUIDv7. Polaris also accepts
-other UUID versions. Keep the key and request body for retries. The advertised window starts when
-you first send the request.
+`Idempotency-Key` header. Use UUIDv7, as specified by the Iceberg REST API. Keep the key and
+request body for retries. The advertised window starts when you first send the request.
 
 Idempotency is off by default. Administrators can enable it with `polaris.idempotency.enabled`
 and set the retry window with `polaris.idempotency.ttl` (default five minutes).
