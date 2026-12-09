@@ -382,13 +382,12 @@ public class DynamoDbBackend implements Backend {
         continue;
       }
       if (++stalledRounds == MAX_BATCH_GET_STALLED_ROUNDS) {
-        throw new UnknownOperationResultException(
+        throw new RuntimeException(
             "DynamoDB batchGetItem made no progress on "
                 + remainingKeys
                 + " unprocessed keys after "
                 + MAX_BATCH_GET_STALLED_ROUNDS
-                + " rounds",
-            null);
+                + " rounds");
       }
       LOGGER.debug(
           "DynamoDB batchGetItem made no progress on {} unprocessed keys ({}/{}), backing off",
@@ -413,8 +412,7 @@ public class DynamoDbBackend implements Backend {
       Thread.sleep(delayMs);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new UnknownOperationResultException(
-          "Interrupted while retrying DynamoDB batchGetItem", e);
+      throw new RuntimeException("Interrupted while retrying DynamoDB batchGetItem", e);
     }
   }
 
