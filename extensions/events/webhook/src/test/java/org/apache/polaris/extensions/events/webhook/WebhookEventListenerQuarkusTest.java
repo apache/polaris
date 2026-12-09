@@ -47,8 +47,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Boots this extension with {@code @QuarkusTest} so production {@link
- * WebhookEventListener#createTransport()} (Quarkus REST client) posts a live HTTP request.
+ * Boots this extension with {@code @QuarkusTest} so the production Quarkus REST client posts a live
+ * HTTP request.
  */
 @QuarkusTest
 @QuarkusTestResource(value = WebhookReceiverTestResource.class, restrictToAnnotatedClass = true)
@@ -160,8 +160,9 @@ class WebhookEventListenerQuarkusTest {
     listener.onEvent(testEvent());
 
     // @Retry maxRetries=2 is two extra attempts after the first POST.
+    // The counter records only attempts that will be retried, not the final failure.
     assertThat(capture.requests()).hasSize(3);
-    assertThat(retryCount() - retriesBefore).isEqualTo(3.0);
+    assertThat(retryCount() - retriesBefore).isEqualTo(2.0);
     assertThat(deliveryCount("failure") - failuresBefore).isEqualTo(1.0);
   }
 

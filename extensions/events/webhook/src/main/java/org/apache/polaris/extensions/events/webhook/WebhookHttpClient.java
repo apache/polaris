@@ -18,25 +18,46 @@
  */
 package org.apache.polaris.extensions.events.webhook;
 
+import io.quarkus.rest.client.reactive.ClientExceptionMapper;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import org.eclipse.microprofile.rest.client.annotation.RegisterClientHeaders;
+import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
 
 /**
- * REST client abstraction over the configured webhook endpoint. Instances are built
- * programmatically via {@link org.eclipse.microprofile.rest.client.RestClientBuilder} so that the
- * endpoint remains a runtime configuration value. A {@code null} {@code signature} omits the
- * signature header.
+ * Declarative REST client for the webhook endpoint. The URL, timeouts, and redirect policy come
+ * from {@code quarkus.rest-client.polaris-webhook.*}, which the runtime aliases from {@code
+ * polaris.event-listener.webhook.*}. A {@code null} signature omits {@code Polaris-Signature-256}.
  */
+@RegisterRestClient(configKey = "polaris-webhook")
+@RegisterClientHeaders(WebhookCustomHeadersFactory.class)
 @Path("")
-interface WebhookHttpClient {
+public interface WebhookHttpClient {
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
-  Response post(
+  void post(
       @HeaderParam(WebhookEventListener.EVENT_TYPE_HEADER) String eventType,
       @HeaderParam(WebhookEventListener.SIGNATURE_HEADER) String signature,
       String payload);
+
+  /**
+   * Maps non-2xx responses to the listener's retry exceptions. Returning an exception here replaces
+   * the MicroProfile default mapper, which would otherwise hide the status.
+   */
+  @ClientExceptionMapper
+  static RuntimeException toException(Response response) {
+    int status = response.getStatus();
+    if (status >= 200 && status < 300) {
+      return null;
+    }
+    String message = "Webhook delivery failed with status " + status;
+    if (WebhookEventListener.isTransient(status, null)) {
+      return new WebhookEventListener.TransientWebhookDeliveryException(message);
+    }
+    return new WebhookEventListener.PermanentWebhookDeliveryException(message);
+  }
 }

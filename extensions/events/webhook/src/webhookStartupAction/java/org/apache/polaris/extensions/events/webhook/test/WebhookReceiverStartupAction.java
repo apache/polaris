@@ -50,9 +50,9 @@ public class WebhookReceiverStartupAction implements PolarisServerStartupAction 
     server.createContext("/hook", this::handle);
     server.start();
     int port = server.getAddress().getPort();
-    context
-        .getSystemProperties()
-        .put("polaris.event-listener.webhook.endpoint", "http://127.0.0.1:" + port + "/hook");
+    String url = "http://127.0.0.1:" + port + "/hook";
+    context.getSystemProperties().put("polaris.event-listener.webhook.endpoint", url);
+    context.getSystemProperties().put("quarkus.rest-client.polaris-webhook.url", url);
   }
 
   private void handle(HttpExchange exchange) throws IOException {

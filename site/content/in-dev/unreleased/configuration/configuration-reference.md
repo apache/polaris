@@ -201,7 +201,7 @@ header contains `sha256=` followed by the hex-encoded HMAC-SHA256 of the raw req
 Delivery is **best-effort**. `onEvent` POSTs on the shared event-listener executor. Transient
 failures (network errors, 408/425/429/5xx) retry immediately in that call via SmallRye Fault
 Tolerance (two extra attempts, 1s delay with jitter and exponential backoff, 60s max delay).
-Permanent 4xx responses are not retried. In-flight work is in-memory only and lost on restart.
+Permanent 4xx responses are not retried. `Retry-After` is not honored. In-flight work is in-memory only and lost on restart.
 This is **not** a durable spool; enabling `persistence-in-memory-buffer` does not replay webhook
 deliveries. Deployments that need durable, replayable delivery should instead consume Polaris
 events from Kafka and run their own webhook processor with endpoint-specific retry and dead-letter

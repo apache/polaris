@@ -22,23 +22,19 @@ import com.google.common.annotations.VisibleForTesting;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
-import io.quarkus.rest.client.reactive.QuarkusRestClientBuilder;
 import io.smallrye.common.annotation.Identifier;
+import io.smallrye.faulttolerance.api.BeforeRetry;
+import io.smallrye.faulttolerance.api.BeforeRetryHandler;
 import io.smallrye.faulttolerance.api.ExponentialBackoff;
 import jakarta.annotation.PostConstruct;
-import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.context.Dependent;
 import jakarta.inject.Inject;
-import jakarta.ws.rs.WebApplicationException;
-import jakarta.ws.rs.client.ClientRequestContext;
-import jakarta.ws.rs.client.ClientRequestFilter;
-import jakarta.ws.rs.core.Response;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
@@ -46,8 +42,10 @@ import javax.crypto.spec.SecretKeySpec;
 import org.apache.polaris.service.events.CloudEventsEventJsonMapper;
 import org.apache.polaris.service.events.PolarisEvent;
 import org.apache.polaris.service.events.listeners.PolarisEventListener;
+import org.eclipse.microprofile.faulttolerance.ExecutionContext;
 import org.eclipse.microprofile.faulttolerance.Fallback;
 import org.eclipse.microprofile.faulttolerance.Retry;
+import org.eclipse.microprofile.rest.client.inject.RestClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
@@ -60,8 +58,8 @@ import tools.jackson.core.JacksonException;
  *
  * <p>{@code onEvent} POSTs on the shared event-listener executor. Transient failures (network
  * errors, 408/425/429/5xx) retry immediately in that call via SmallRye Fault Tolerance; permanent
- * 4xx responses are not retried. Ordering of events for this listener follows the shared executor.
- * Delivery is best-effort and not durable across restarts.
+ * 4xx responses are not retried. {@code Retry-After} is not honored. Ordering of events for this
+ * listener follows the shared executor. Delivery is best-effort and not durable across restarts.
  */
 @ApplicationScoped
 @Identifier("webhook")
@@ -74,6 +72,8 @@ public class WebhookEventListener implements PolarisEventListener {
   private static final CloudEventsEventJsonMapper EVENT_JSON_MAPPER =
       new CloudEventsEventJsonMapper();
 
+  static final String RETRY_METER = "polaris.event.webhook.retries";
+
   private static final Set<String> RESERVED_HEADERS =
       Set.of(
           "content-type",
@@ -84,34 +84,30 @@ public class WebhookEventListener implements PolarisEventListener {
 
   private final URI endpoint;
   private final String secret;
-  private final Map<String, String> headers;
-  private final java.time.Duration timeout;
   private final boolean requireHttps;
   private final MeterRegistry meterRegistry;
-
-  private WebhookTransport transport;
-  private WebhookEventListener self;
+  private final WebhookHttpClient client;
 
   private Counter successCounter;
   private Counter failureCounter;
-  private Counter retryCounter;
   private Counter dropCounter;
   private Timer deliveryTimer;
 
   @Inject
   public WebhookEventListener(
-      WebhookEventListenerConfiguration config, MeterRegistry meterRegistry) {
+      WebhookEventListenerConfiguration config,
+      MeterRegistry meterRegistry,
+      @RestClient WebhookHttpClient client) {
     this.endpoint = config.endpoint().orElse(null);
     this.secret = config.secret().orElse(null);
-    this.headers = Map.copyOf(config.headers());
-    this.timeout = config.timeout();
     this.requireHttps = config.requireHttps();
     this.meterRegistry = meterRegistry;
+    this.client = client;
   }
 
-  @Inject
-  void setSelf(@Identifier("webhook") WebhookEventListener self) {
-    this.self = self;
+  @VisibleForTesting
+  WebhookEventListener(WebhookEventListenerConfiguration config, MeterRegistry meterRegistry) {
+    this(config, meterRegistry, null);
   }
 
   @PostConstruct
@@ -122,8 +118,9 @@ public class WebhookEventListener implements PolarisEventListener {
               + " not set");
     }
     validateEndpoint(endpoint, requireHttps);
-    this.transport = createTransport();
-    registerMetrics();
+    if (successCounter == null) {
+      registerMetrics();
+    }
   }
 
   private void registerMetrics() {
@@ -137,10 +134,9 @@ public class WebhookEventListener implements PolarisEventListener {
             .tag("result", "failure")
             .description("Failed webhook deliveries after retries exhausted or permanent errors")
             .register(meterRegistry);
-    retryCounter =
-        Counter.builder("polaris.event.webhook.retries")
-            .description("Transient webhook delivery failures that will be retried")
-            .register(meterRegistry);
+    Counter.builder(RETRY_METER)
+        .description("Transient webhook delivery failures that will be retried")
+        .register(meterRegistry);
     dropCounter =
         Counter.builder("polaris.event.webhook.drops")
             .description("Events dropped because the payload could not be encoded")
@@ -174,110 +170,6 @@ public class WebhookEventListener implements PolarisEventListener {
     }
   }
 
-  /**
-   * Minimal transport seam over the webhook endpoint. Production uses a Quarkus REST client. Tests
-   * that do not boot Quarkus exercise {@link #restClientTransport(WebhookHttpClient)} with a mock
-   * client.
-   */
-  interface WebhookTransport extends AutoCloseable {
-    record Result(int status, String retryAfter) {}
-
-    Result post(String eventType, String signature, String payload) throws Exception;
-
-    @Override
-    default void close() throws Exception {}
-  }
-
-  WebhookTransport createTransport() {
-    // disableDefaultMapper is required: a ResponseExceptionMapper that returns null does not
-    // suppress the MP default mapper, which throws on >=400 and drops status / Retry-After.
-    WebhookHttpClient client =
-        QuarkusRestClientBuilder.newBuilder()
-            .baseUri(endpoint)
-            .connectTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS)
-            .readTimeout(timeout.toMillis(), TimeUnit.MILLISECONDS)
-            .followRedirects(false)
-            .disableDefaultMapper(true)
-            .register(new CustomHeadersFilter(headers))
-            .build(WebhookHttpClient.class);
-    return new RestClientTransport(client);
-  }
-
-  @VisibleForTesting
-  static WebhookTransport restClientTransport(WebhookHttpClient client) {
-    return new RestClientTransport(client);
-  }
-
-  private static final class RestClientTransport implements WebhookTransport {
-    private final WebhookHttpClient client;
-
-    private RestClientTransport(WebhookHttpClient client) {
-      this.client = client;
-    }
-
-    @Override
-    public Result post(String eventType, String signature, String payload) {
-      try {
-        try (Response response = client.post(eventType, signature, payload)) {
-          return toResult(response);
-        }
-      } catch (WebApplicationException e) {
-        // If the default mapper is still enabled, non-2xx arrive as WAE with the Response
-        // attached. Prefer disableDefaultMapper(true); this keeps status / Retry-After usable.
-        Response response = e.getResponse();
-        if (response == null) {
-          throw e;
-        }
-        try {
-          return toResult(response);
-        } finally {
-          response.close();
-        }
-      }
-    }
-
-    private static Result toResult(Response response) {
-      return new Result(response.getStatus(), response.getHeaderString("Retry-After"));
-    }
-
-    @Override
-    public void close() throws Exception {
-      ((AutoCloseable) client).close();
-    }
-  }
-
-  /** Adds the configured custom headers to every request, skipping reserved header names. */
-  private static final class CustomHeadersFilter implements ClientRequestFilter {
-    private final Map<String, String> customHeaders;
-
-    private CustomHeadersFilter(Map<String, String> customHeaders) {
-      this.customHeaders = customHeaders;
-    }
-
-    @Override
-    public void filter(ClientRequestContext requestContext) {
-      customHeaders.forEach((name, value) -> {
-        if (name != null && !isReservedHeader(name)) {
-          requestContext.getHeaders().putSingle(name, value);
-        } else if (name != null) {
-          LOGGER.debug("Ignoring reserved custom webhook header '{}'", name);
-        }
-      });
-    }
-  }
-
-  @PreDestroy
-  void shutdown() {
-    if (transport != null) {
-      try {
-        transport.close();
-      } catch (Exception e) {
-        LOGGER.debug("Failed to close webhook transport", e);
-      }
-      transport = null;
-    }
-  }
-
   @Override
   public void onEvent(PolarisEvent event) {
     String payload = toJson(event);
@@ -285,9 +177,8 @@ public class WebhookEventListener implements PolarisEventListener {
       dropCounter.increment();
       return;
     }
-    WebhookEventListener target = self != null ? self : this;
     try {
-      target.deliver(event.type().name(), payload);
+      deliver(event.type().name(), payload);
     } catch (WebhookDeliveryException e) {
       onDeliveryError(event.type().name(), payload, e);
     }
@@ -296,7 +187,7 @@ public class WebhookEventListener implements PolarisEventListener {
   /**
    * POSTs one event. Fault Tolerance retries transient failures immediately on the calling thread
    * (the shared event-listener executor). {@code maxRetries} is additional attempts after the first
-   * try (three attempts total, matching the previous default).
+   * try (three attempts total). {@code Retry-After} is not read; backoff is the annotation delay.
    */
   @Retry(
       maxRetries = 2,
@@ -305,44 +196,49 @@ public class WebhookEventListener implements PolarisEventListener {
       retryOn = TransientWebhookDeliveryException.class,
       abortOn = PermanentWebhookDeliveryException.class)
   @ExponentialBackoff(maxDelay = 60_000)
+  // A no-arg @BeforeRetry method is not called: SmallRye forwards this method's arguments, logs
+  // the mismatch, and still retries. The handler runs only when another attempt is about to start.
+  @BeforeRetry(CountScheduledRetry.class)
   @Fallback(fallbackMethod = "onDeliveryError")
   protected void deliver(String eventType, String payload) {
     long startNanos = System.nanoTime();
     String signature = secret != null ? "sha256=" + sign(payload, secret) : null;
     try {
-      WebhookTransport.Result result = transport.post(eventType, signature, payload);
+      client.post(eventType, signature, payload);
       deliveryTimer.record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
-      int status = result.status();
-      if (status >= 200 && status < 300) {
-        successCounter.increment();
-        return;
-      }
-      throwForStatus(eventType, status);
+      successCounter.increment();
     } catch (WebhookDeliveryException e) {
+      deliveryTimer.record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
+      LOGGER.debug("Webhook delivery to {} failed; retrying if attempts remain", endpoint, e);
       throw e;
     } catch (Exception e) {
       if (e instanceof InterruptedException) {
         Thread.currentThread().interrupt();
       }
       deliveryTimer.record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
-      retryCounter.increment();
       LOGGER.debug("Webhook delivery to {} failed; retrying if attempts remain", endpoint, e);
       throw new TransientWebhookDeliveryException("Webhook delivery failed", e);
     }
   }
 
-  private void throwForStatus(String eventType, int status) {
-    if (isTransient(status, null)) {
-      retryCounter.increment();
-      LOGGER.debug(
-          "Webhook delivery to {} failed (status {}); retrying if attempts remain",
-          endpoint,
-          status);
-      throw new TransientWebhookDeliveryException(
-          "Webhook delivery of " + eventType + " failed with status " + status);
+  /**
+   * Counts a scheduled retry. Fault Tolerance calls this only when another attempt will run, so the
+   * final failed attempt is not included.
+   */
+  @Dependent
+  static final class CountScheduledRetry implements BeforeRetryHandler {
+    private final MeterRegistry meterRegistry;
+
+    @Inject
+    CountScheduledRetry(MeterRegistry meterRegistry) {
+      this.meterRegistry = meterRegistry;
     }
-    throw new PermanentWebhookDeliveryException(
-        "Webhook delivery of " + eventType + " failed with status " + status);
+
+    @Override
+    public void handle(ExecutionContext context) {
+      meterRegistry.counter(RETRY_METER).increment();
+      LOGGER.debug("Retrying webhook delivery");
+    }
   }
 
   @SuppressWarnings("unused")
