@@ -39,6 +39,12 @@ a previously applied request for these operations:
 When Polaris recognizes the key on a retry, it returns a successful response without applying
 the change again.
 
+For other mutations, check the catalog state before retrying, even if the client sent a key.
+These include finishing a staged create, registering, dropping, or renaming a table, changing
+views or namespaces, and committing a multi-table transaction. For example, the Iceberg 1.12.0
+Java client sends a key when registering a table or replacing a view if the catalog advertises
+idempotency support.
+
 ## Before you send the first request
 
 Check whether your native Polaris catalog supports idempotency keys. For example, call
