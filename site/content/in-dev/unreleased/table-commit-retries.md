@@ -56,9 +56,6 @@ request body for retries. The advertised window starts when you first send the r
 Idempotency is off by default. Administrators can enable it with `polaris.idempotency.enabled`
 and set the retry window with `polaris.idempotency.ttl` (default five minutes).
 
-For an update, include `assert-table-uuid` with the UUID of the table you loaded. This prevents
-a retry from changing a different table that later takes the same name.
-
 If your update depends on a branch, include its expected snapshot ID. Suppose you load `main`
 at snapshot `100` and prepare an append. Set `assert-ref-snapshot-id` for
 `main` to `100`. If another writer advances `main` before your append commits, Polaris rejects
@@ -72,8 +69,8 @@ For a supported operation within the window, use the original request body and k
 
 * **Update an existing table.** If your request committed a change, the retry can return newer
   metadata from another writer. An update that changes no metadata records no key.
-  If the original request lacked the table or branch requirement and the table or branch may
-  have changed, check what committed before retrying.
+  If your update depended on a branch and the request omitted `assert-ref-snapshot-id`,
+  check what committed before retrying if the branch may have changed.
 * **Create a table directly** (`stage-create: false`). If someone may have renamed or dropped the
   table, check first. Polaris stores the key on the table. Once the name is free, a retry can create
   another table under that name. If the retry overlaps the first request, it can
