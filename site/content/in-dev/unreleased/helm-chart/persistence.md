@@ -30,7 +30,7 @@ Polaris supports three metastore implementations:
 
 - [In-Memory](#in-memory-metastore) - for testing only
 - [PostgreSQL (JDBC)](#postgresql-jdbc-metastore) - recommended for production
-- [MongoDB (NoSQL)](#mongodb-nosql-metastore) - experimental (beta)
+- [MongoDB (NoSQL)](#mongodb-nosql-metastore) - ready to use
 
 {{< alert warning >}}
 The default `in-memory` metastore is **not suitable for production**. Data will be lost when pods restart, and you cannot run multiple replicas.
@@ -106,10 +106,6 @@ advancedConfig:
 See the [Quarkus Datasource configuration reference](https://quarkus.io/guides/datasource#configuration-reference) for all available options.
 
 ## MongoDB (NoSQL) Metastore
-
-{{< alert note >}}
-The MongoDB NoSQL metastore is currently in **beta**.
-{{< /alert >}}
 
 The MongoDB metastore stores all Polaris metadata in a MongoDB database.
 
