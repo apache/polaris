@@ -50,7 +50,7 @@ For general information on persistence in Polaris, see the &lt;a href="https://p
 &lt;ul&gt;
 &lt;li&gt;&lt;a href="#in-memory-metastore"&gt;In-Memory&lt;/a&gt; - for testing only&lt;/li&gt;
 &lt;li&gt;&lt;a href="#postgresql-jdbc-metastore"&gt;PostgreSQL (JDBC)&lt;/a&gt; - recommended for production&lt;/li&gt;
-&lt;li&gt;&lt;a href="#mongodb-nosql-metastore"&gt;MongoDB (NoSQL)&lt;/a&gt; - experimental (beta)&lt;/li&gt;
+&lt;li&gt;&lt;a href="#mongodb-nosql-metastore"&gt;MongoDB (NoSQL)&lt;/a&gt; - ready to use&lt;/li&gt;
 &lt;/ul&gt;
 &lt;div class="alert alert-warning"&gt;&lt;p class="alert-heading"&gt;
  ⚠️ Warning&lt;/p&gt;

@@ -4763,12 +4763,7 @@ storage services (which is certain to fail in this case).&lt;/p&gt;
 &lt;p&gt;Note: the region setting is not required by MinIO, but it is set in this example for the sake of
 simplicity as it is usually required by the AWS SDK (used internally by Polaris). One can also
 set the &lt;code&gt;AWS_REGION&lt;/code&gt; environment variable in the Polaris server process and avoid setting region
-as a catalog property.&lt;/p&gt;</description></item><item><title>NoSQL MongoDB</title><link>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-mongodb/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-mongodb/</guid><description>&lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
- 📝 Note&lt;/p&gt;
- The MongoDB backend is currently in &lt;strong&gt;beta&lt;/strong&gt;.
-&lt;/div&gt;
-
-&lt;p&gt;This implementation uses MongoDB as the persistence backend and leverages the Quarkus MongoDB extension for connection management. Configuration can be done through environment variables or JVM -D flags at startup.&lt;/p&gt;
+as a catalog property.&lt;/p&gt;</description></item><item><title>NoSQL MongoDB</title><link>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-mongodb/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-mongodb/</guid><description>&lt;p&gt;This implementation uses MongoDB as the persistence backend and leverages the Quarkus MongoDB extension for connection management. Configuration can be done through environment variables or JVM -D flags at startup.&lt;/p&gt;
 &lt;h2 id="basic-configuration" id="basic-configuration"&gt;Basic Configuration&lt;a class="heading-anchor" href="#basic-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
 &lt;p&gt;Using environment variables:&lt;/p&gt;
@@ -4783,7 +4778,14 @@ as a catalog property.&lt;/p&gt;</description></item><item><title>NoSQL MongoDB<
 &lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;quarkus.mongodb.connection-string&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;mongodb://&amp;lt;username&amp;gt;:&amp;lt;password&amp;gt;@&amp;lt;host&amp;gt;:&amp;lt;port&amp;gt;&lt;/span&gt;
 &lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;h2 id="mongodb-atlas-configuration" id="mongodb-atlas-configuration"&gt;MongoDB Atlas Configuration&lt;a class="heading-anchor" href="#mongodb-atlas-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
-&lt;p&gt;For MongoDB Atlas deployments, use the &lt;code&gt;mongodb+srv://&lt;/code&gt; connection string format:&lt;/p&gt;</description></item><item><title>NoSQL MongoDB</title><link>https://polaris.apache.org/releases/1.4.0/metastores/nosql-mongodb/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.4.0/metastores/nosql-mongodb/</guid><description>&lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
+&lt;p&gt;For MongoDB Atlas deployments, use the &lt;code&gt;mongodb+srv://&lt;/code&gt; connection string format:&lt;/p&gt;
+&lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-properties" data-lang="properties"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;polaris.persistence.type&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;nosql&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;polaris.persistence.nosql.backend&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;MongoDb&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;quarkus.mongodb.database&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;polaris&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;quarkus.mongodb.connection-string&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;mongodb+srv://&amp;lt;username&amp;gt;:&amp;lt;password&amp;gt;@&amp;lt;cluster&amp;gt;.mongodb.net/?retryWrites=true&amp;amp;w=majority&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;h2 id="mongodb-replica-set-configuration" id="mongodb-replica-set-configuration"&gt;MongoDB Replica Set Configuration&lt;a class="heading-anchor" href="#mongodb-replica-set-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;For replica set deployments:&lt;/p&gt;</description></item><item><title>NoSQL MongoDB</title><link>https://polaris.apache.org/releases/1.4.0/metastores/nosql-mongodb/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.4.0/metastores/nosql-mongodb/</guid><description>&lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
  📝 Note&lt;/p&gt;
  The MongoDB backend is currently in &lt;strong&gt;beta&lt;/strong&gt;.
 &lt;/div&gt;
@@ -7529,7 +7531,7 @@ For general information on persistence in Polaris, see the &lt;a href="https://p
 &lt;ul&gt;
 &lt;li&gt;&lt;a href="#in-memory-metastore"&gt;In-Memory&lt;/a&gt; - for testing only&lt;/li&gt;
 &lt;li&gt;&lt;a href="#postgresql-jdbc-metastore"&gt;PostgreSQL (JDBC)&lt;/a&gt; - recommended for production&lt;/li&gt;
-&lt;li&gt;&lt;a href="#mongodb-nosql-metastore"&gt;MongoDB (NoSQL)&lt;/a&gt; - experimental (beta)&lt;/li&gt;
+&lt;li&gt;&lt;a href="#mongodb-nosql-metastore"&gt;MongoDB (NoSQL)&lt;/a&gt; - ready to use&lt;/li&gt;
 &lt;/ul&gt;
 &lt;div class="alert alert-warning"&gt;&lt;p class="alert-heading"&gt;
  ⚠️ Warning&lt;/p&gt;
