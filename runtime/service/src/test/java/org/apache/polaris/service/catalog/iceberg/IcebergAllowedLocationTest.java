@@ -699,16 +699,20 @@ public class IcebergAllowedLocationTest {
 
     List<MetadataUpdate> updates =
         new ArrayList<>(snapshotUpdates(tableLocation + "/metadata/", 10));
-    var outsideLocation = tmpDir.resolve("outside").toAbsolutePath().toUri().toString();
+    // the directory does not exist, so toUri() returns it without a trailing slash
+    var outsideDirectory = tmpDir.resolve("outside").toAbsolutePath().toUri() + "/";
     updates.add(
         new MetadataUpdate.AddSnapshot(
             new TestSnapshot(
-                11L, 11L, 10L, System.currentTimeMillis(), outsideLocation + "snap.avro")));
+                11L, 11L, 10L, System.currentTimeMillis(), outsideDirectory + "snap.avro")));
     var updateRequest = UpdateTableRequest.create(tableId, List.of(), updates);
 
+    // directories are validated, not the individual manifest lists
     assertThatThrownBy(() -> newHandler(services).updateTable(tableId, updateRequest))
         .isInstanceOf(ForbiddenException.class)
-        .hasMessageContaining("Invalid locations");
+        .hasMessageContaining("Invalid locations")
+        .hasMessageContaining(outsideDirectory)
+        .hasMessageNotContaining(".avro");
   }
 
   /**

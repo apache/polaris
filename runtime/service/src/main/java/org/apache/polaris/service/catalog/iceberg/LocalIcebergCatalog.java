@@ -1528,7 +1528,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
             metadata.snapshots().stream().map(Snapshot::manifestListLocation),
             metadata.statisticsFiles().stream().map(StatisticsFile::path),
             metadata.partitionStatisticsFiles().stream().map(PartitionStatisticsFile::path))
-        .flatMap(paths -> paths)
+        .flatMap(Function.identity())
         .filter(path -> path != null)
         .map(LocalIcebergCatalog::containingDirectory)
         .forEach(locations::add);
