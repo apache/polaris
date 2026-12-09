@@ -152,9 +152,8 @@ public abstract class PolarisConfiguration<T> {
         }
         if (propertyValue != null) {
           LOGGER.warn(
-              String.format(
-                  "Deprecated config %s is in use and will be removed in a future version",
-                  catalogConfigUnsafe()));
+              "Deprecated config {} is in use and will be removed in a future version",
+              catalogConfigUnsafe());
         }
       }
     }
@@ -218,9 +217,9 @@ public abstract class PolarisConfiguration<T> {
 
     @SuppressWarnings("unchecked")
     public Builder<T> defaultValue(T defaultValue) {
-      if (defaultValue instanceof List<?>) {
+      if (defaultValue instanceof List<?> listValue) {
         // Type-safe handling of List
-        this.defaultValue = (T) new ArrayList<>((List<?>) defaultValue);
+        this.defaultValue = (T) new ArrayList<>(listValue);
       } else {
         this.defaultValue = defaultValue;
       }
