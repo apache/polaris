@@ -3422,22 +3422,18 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
             purge);
   }
 
-  private boolean tableSoftDeleteEnabled() {
-    return realmConfig.getConfig(FeatureConfiguration.TABLE_SOFT_DELETE_ENABLED, catalogEntity);
-  }
-
   private long softDeleteHoldPeriodMillis() {
     String spec =
         realmConfig.getConfig(FeatureConfiguration.TABLE_SOFT_DELETE_HOLD_PERIOD, catalogEntity);
     try {
       long millis = Duration.parse(spec).toMillis();
       if (millis < 0) {
-        throw new BadRequestException(
+        throw new UnprocessableEntityException(
             "Invalid table soft-delete hold period '%s'; duration must not be negative", spec);
       }
       return millis;
     } catch (DateTimeException | ArithmeticException e) {
-      throw new BadRequestException(
+      throw new UnprocessableEntityException(
           "Invalid table soft-delete hold period '%s'; expected an ISO-8601 duration such as P7D",
           spec);
     }
@@ -3673,26 +3669,15 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
 
     List<PolarisEntity> catalogPath = resolvedEntities.getRawFullPath();
     Namespace parentNamespace = PolarisCatalogHelpers.parentNamespace(catalogPath);
-    if (subType == PolarisEntitySubType.ICEBERG_TABLE && tableSoftDeleteEnabled()) {
-      return getMetaStoreManager()
-          .listFullEntities(
-              getCurrentPolarisContext(),
-              PolarisEntity.toCoreList(catalogPath),
-              PolarisEntityType.TABLE_LIKE,
-              subType,
-              pageToken)
-          .filter(entity -> !entity.isDropped())
-          .map(entity -> TableIdentifier.of(parentNamespace, entity.getName()));
-    }
     return getMetaStoreManager()
-        .listEntities(
+        .listFullEntities(
             getCurrentPolarisContext(),
             PolarisEntity.toCoreList(catalogPath),
             PolarisEntityType.TABLE_LIKE,
             subType,
             pageToken)
-        .getPage()
-        .map(record -> TableIdentifier.of(parentNamespace, record.getName()));
+        .filter(entity -> !entity.isDropped())
+        .map(entity -> TableIdentifier.of(parentNamespace, entity.getName()));
   }
 
   private int getMaxMetadataRefreshRetries() {

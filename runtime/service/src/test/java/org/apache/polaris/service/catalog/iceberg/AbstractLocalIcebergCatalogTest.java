@@ -52,6 +52,7 @@ import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -136,6 +137,7 @@ import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.entity.PolarisTaskConstants;
 import org.apache.polaris.core.entity.TaskEntity;
 import org.apache.polaris.core.entity.table.IcebergTableLikeEntity;
 import org.apache.polaris.core.exceptions.CommitConflictException;
@@ -2520,11 +2522,10 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
         ImmutableMap.of(
             CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
 
-    // Load/HEAD still hide a held table. Cheap listEntities (flag off) includes the reserved name.
     Assertions.assertThat(refreshedCatalog.tableExists(TABLE)).isFalse();
     Assertions.assertThatThrownBy(() -> refreshedCatalog.loadTable(TABLE))
         .isInstanceOf(NoSuchTableException.class);
-    Assertions.assertThat(refreshedCatalog.listTables(NS)).contains(TABLE);
+    Assertions.assertThat(refreshedCatalog.listTables(NS)).doesNotContain(TABLE);
   }
 
   @Test
@@ -2664,9 +2665,18 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
   }
 
   private void expireSoftDeletedTables(String catalogName) {
-    SoftDeletedTableExpiration.Summary summary =
-        new SoftDeletedTableExpiration(java.time.Clock.systemUTC())
-            .expireAll(metaStoreManager, polarisContext, catalogName);
+    SoftDeletedTableExpiration expiration = new SoftDeletedTableExpiration();
+    SoftDeletedTableExpiration.Summary summary = SoftDeletedTableExpiration.Summary.empty();
+    for (CatalogEntity catalogEntity :
+        expiration.listInternalCatalogs(metaStoreManager, polarisContext)) {
+      if (!catalogName.equals(catalogEntity.getName())) {
+        continue;
+      }
+      summary =
+          summary.plus(
+              expiration.expireCatalog(
+                  metaStoreManager, polarisContext, catalogEntity, Instant.now()));
+    }
     Assertions.assertThat(summary.failed()).isZero();
   }
 

@@ -29,6 +29,7 @@ import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.inject.Alternative;
 import jakarta.inject.Inject;
 import java.io.IOException;
+import java.time.Clock;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -530,7 +531,7 @@ public abstract class PolarisAuthzTestBase {
         CallContext callContext,
         PolarisPrincipal principal,
         IdempotencyRequestContext idempotencyRequestContext,
-        java.time.Clock clock) {
+        Clock clock) {
       super(
           diagnostics,
           resolverFactory,

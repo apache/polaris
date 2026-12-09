@@ -65,6 +65,8 @@ Expire Iceberg tables whose soft-delete hold has ended (catalog state; file purg
 
 ```shell
 java -jar polaris-admin-<version>-runner.jar expire-soft-deleted-tables -r <realm>
+java -jar polaris-admin-<version>-runner.jar expire-soft-deleted-tables -r <realm1> -r <realm2>
+# -c requires exactly one -r (same catalog name in another realm is a different catalog)
 java -jar polaris-admin-<version>-runner.jar expire-soft-deleted-tables -r <realm> -c <catalog>
 ```
 

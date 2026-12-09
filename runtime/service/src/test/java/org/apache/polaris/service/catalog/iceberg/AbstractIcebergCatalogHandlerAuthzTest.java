@@ -24,6 +24,7 @@ import com.google.common.collect.ImmutableMap;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.lang.annotation.Annotation;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -2015,7 +2016,7 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
                 return Duration.ofMinutes(5);
               }
             }),
-        java.time.Clock.systemUTC()) {
+        Clock.systemUTC()) {
       @Override
       public Catalog createCatalog(PolarisResolutionManifest resolvedManifest) {
         Catalog catalog = super.createCatalog(resolvedManifest);
