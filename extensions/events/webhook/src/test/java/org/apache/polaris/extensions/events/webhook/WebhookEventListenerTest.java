@@ -23,10 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import jakarta.ws.rs.WebApplicationException;
-import jakarta.ws.rs.core.Response;
 import java.net.URI;
-import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
@@ -36,8 +33,8 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
 /**
- * Listener checks that do not need HTTP. Live POSTs go through production {@code createTransport()}
- * in {@link WebhookEventListenerQuarkusTest} and {@code WebhookEventListenerIT}.
+ * Listener checks that do not need HTTP. Live POSTs go through the production REST client in {@link
+ * WebhookEventListenerQuarkusTest} and {@code WebhookEventListenerIT}.
  */
 class WebhookEventListenerTest {
 
@@ -53,7 +50,6 @@ class WebhookEventListenerTest {
     when(config.endpoint()).thenReturn(Optional.of(URI.create("http://127.0.0.1/hook")));
     when(config.secret()).thenReturn(Optional.empty());
     when(config.headers()).thenReturn(Map.of());
-    when(config.timeout()).thenReturn(Duration.ofSeconds(5));
     when(config.requireHttps()).thenReturn(false);
   }
 
@@ -83,29 +79,10 @@ class WebhookEventListenerTest {
   }
 
   @Test
-  void restClientTransportPreservesStatusFromResponse() throws Exception {
-    WebhookHttpClient client = (eventType, signature, payload) -> Response.status(400).build();
-    WebhookEventListener.WebhookTransport.Result result =
-        WebhookEventListener.restClientTransport(client).post("T", null, "{}");
-    assertThat(result.status()).isEqualTo(400);
-    assertThat(result.retryAfter()).isNull();
-    assertThat(WebhookEventListener.isTransient(result.status(), null)).isFalse();
-  }
-
-  @Test
-  void restClientTransportPreservesStatusAndRetryAfterFromWebApplicationException()
-      throws Exception {
-    // Simulates the MP default mapper path that disableDefaultMapper(true) avoids in production.
-    WebhookHttpClient client =
-        (eventType, signature, payload) -> {
-          throw new WebApplicationException(
-              Response.status(429).header("Retry-After", "7").build());
-        };
-    WebhookEventListener.WebhookTransport.Result result =
-        WebhookEventListener.restClientTransport(client).post("T", null, "{}");
-    assertThat(result.status()).isEqualTo(429);
-    assertThat(result.retryAfter()).isEqualTo("7");
-    assertThat(WebhookEventListener.isTransient(result.status(), null)).isTrue();
+  void restClientTimeoutAliasUsesMilliseconds() {
+    assertThat(WebhookRestClientConfigInterceptor.toMillis("10s")).isEqualTo(10_000L);
+    assertThat(WebhookRestClientConfigInterceptor.toMillis("500ms")).isEqualTo(500L);
+    assertThat(WebhookRestClientConfigInterceptor.toMillis("PT1S")).isEqualTo(1_000L);
   }
 
   @Test

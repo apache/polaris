@@ -50,7 +50,8 @@ public interface WebhookEventListenerConfiguration {
    *
    * <p>A 2xx response marks success. Transient failures (network errors, 408/425/429/5xx) are
    * retried immediately on the shared event-listener executor; permanent client errors (other 4xx)
-   * are not retried.
+   * are not retried. Retries use Fault Tolerance backoff (1 second plus jitter, exponential up to
+   * 60 seconds). {@code Retry-After} is not honored.
    *
    * <p>Required when the {@code webhook} event listener is enabled.
    *

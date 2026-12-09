@@ -55,9 +55,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Exercises production {@link WebhookEventListener#createTransport()} (Quarkus REST client) by
- * spawning a full Polaris server with the webhook listener enabled. A Gradle startup action binds
- * the HTTP receiver before the server starts and records POSTs for this test to read.
+ * Exercises the production Quarkus REST client by spawning a full Polaris server with the webhook
+ * listener enabled. A Gradle startup action binds the HTTP receiver before the server starts and
+ * records POSTs for this test to read.
  *
  * <p>{@code WebhookEventListenerQuarkusTest} covers the same client in-process with
  * {@code @QuarkusTest}. Unit tests cover listener checks that do not need HTTP.
