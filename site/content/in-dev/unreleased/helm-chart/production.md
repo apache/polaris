@@ -74,7 +74,7 @@ See the [Authentication]({{% relref "authentication" %}}) page for detailed conf
 
 By default, the Polaris Helm chart uses the `in-memory` metastore, which is not suitable for production. A persistent metastore must be configured to ensure data is not lost when pods restart.
 
-Polaris supports PostgreSQL (JDBC) and MongoDB (NoSQL, beta) as production-ready metastores. See the [Persistence]({{% relref "persistence" %}}) page for detailed configuration instructions.
+Polaris supports PostgreSQL (JDBC) and MongoDB (NoSQL) as production-ready metastores. See the [Persistence]({{% relref "persistence" %}}) page for detailed configuration instructions.
 
 ### Networking
 
