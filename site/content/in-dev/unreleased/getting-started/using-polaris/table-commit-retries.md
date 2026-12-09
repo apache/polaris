@@ -17,28 +17,24 @@
 # specific language governing permissions and limitations
 # under the License.
 #
-title: 'Did my Iceberg table commit succeed?'
-linkTitle: 'Table commit retries'
+title: 'Retrying Iceberg table commits'
+linkTitle: 'Iceberg table commit retries'
 type: docs
-weight: 210
 ---
 
 If your request times out or Polaris reports an unknown commit state, **keep the files you wrote**.
 The commit may have succeeded, and the table may already reference those files.
 
-## Which operations can Polaris replay?
+## Which operations support idempotency keys?
 
-When idempotency is enabled on a native Polaris catalog, support depends on the operation.
+When idempotency is enabled on a native Polaris catalog, Polaris uses the key to recognize
+a previously applied request for these operations:
 
-| Resource | Operations with key replay | Operations without key replay |
-| --- | --- | --- |
-| Table | Create a table directly, update an existing table | Finish a staged create, register, drop, or rename a table |
-| View | None | Create, register, replace, drop, or rename a view |
-| Namespace | None | Create or drop a namespace, update its properties |
-| Transaction | None | Commit changes to multiple tables |
+* Create a table directly (`stage-create: false`).
+* Update an existing table.
 
-For example, the Iceberg 1.12.0 Java client sends a key when registering a table or replacing a
-view if the catalog advertises support. Polaris does not replay either operation.
+When Polaris recognizes the key on a retry, it returns a successful response without applying
+the change again.
 
 ## Before you send the first request
 
@@ -74,9 +70,10 @@ For a supported operation within the window, use the original request body and k
   table, check first. Polaris stores the key on the table. Once the name is free, a retry can create
   another table under that name. If the retry overlaps the first request, it can
   return `409 Conflict` even when the first request succeeds.
-* **Finish a staged create.** A retry checks `assert-create` again. If the first request created
-  the table, the retry can return `409 Conflict`. For either kind of create, a conflict alone
-  leaves the outcome uncertain.
+
+Finishing a staged create checks `assert-create` again if retried. If the first request created
+the table, the retry can return `409 Conflict`. For either kind of create, a conflict alone
+leaves the outcome uncertain.
 
 ## Check what committed
 
