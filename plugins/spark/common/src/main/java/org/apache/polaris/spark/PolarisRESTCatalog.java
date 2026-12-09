@@ -39,6 +39,7 @@ import org.apache.iceberg.rest.Endpoint;
 import org.apache.iceberg.rest.ErrorHandlers;
 import org.apache.iceberg.rest.HTTPClient;
 import org.apache.iceberg.rest.RESTClient;
+import org.apache.iceberg.rest.RESTUtil;
 import org.apache.iceberg.rest.ResourcePaths;
 import org.apache.iceberg.rest.auth.AuthManager;
 import org.apache.iceberg.rest.auth.AuthManagers;
@@ -76,7 +77,12 @@ public class PolarisRESTCatalog implements PolarisCatalog, Closeable {
       GenericTableEndpoints.GENERIC_TABLE_ENDPOINTS;
 
   public PolarisRESTCatalog() {
-    this(config -> HTTPClient.builder(config).uri(config.get(CatalogProperties.URI)).build());
+    this(
+        config ->
+            HTTPClient.builder(config)
+                .uri(config.get(CatalogProperties.URI))
+                .withHeaders(RESTUtil.configHeaders(config))
+                .build());
   }
 
   public PolarisRESTCatalog(Function<Map<String, String>, RESTClient> clientBuilder) {

@@ -32,9 +32,14 @@ import static org.mockito.Mockito.when;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
@@ -201,6 +206,44 @@ public class PolarisRESTCatalogTest {
     assertThatThrownBy(() -> catalog.initialize("test", null))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Invalid configuration: null");
+  }
+
+  @Test
+  public void testDefaultClientSendsConfigHeaders() throws Exception {
+    AtomicReference<String> realm = new AtomicReference<>();
+    AtomicReference<String> delegation = new AtomicReference<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+    server.createContext(
+        "/v1/config",
+        exchange -> {
+          realm.set(exchange.getRequestHeaders().getFirst("Polaris-Realm"));
+          delegation.set(exchange.getRequestHeaders().getFirst("X-Iceberg-Access-Delegation"));
+          byte[] body = "{\"defaults\":{},\"overrides\":{}}".getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().add("Content-Type", "application/json");
+          exchange.sendResponseHeaders(200, body.length);
+          try (OutputStream os = exchange.getResponseBody()) {
+            os.write(body);
+          }
+        });
+    server.start();
+    try {
+      String uri = "http://127.0.0.1:" + server.getAddress().getPort();
+      try (PolarisRESTCatalog restCatalog = new PolarisRESTCatalog()) {
+        restCatalog.initialize(
+            "test",
+            ImmutableMap.of(
+                CatalogProperties.URI,
+                uri,
+                "header.Polaris-Realm",
+                "my-realm",
+                "header.X-Iceberg-Access-Delegation",
+                "vended-credentials"));
+      }
+      assertThat(realm.get()).isEqualTo("my-realm");
+      assertThat(delegation.get()).isEqualTo("vended-credentials");
+    } finally {
+      server.stop(0);
+    }
   }
 
   @Test
