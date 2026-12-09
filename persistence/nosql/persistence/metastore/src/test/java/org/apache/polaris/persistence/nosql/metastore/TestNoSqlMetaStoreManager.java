@@ -84,6 +84,7 @@ import org.apache.polaris.core.storage.StorageLocation;
 import org.apache.polaris.ids.api.MonotonicClock;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.RealmPersistenceFactory;
+import org.apache.polaris.persistence.nosql.api.cache.CacheBackend;
 import org.apache.polaris.persistence.nosql.api.commit.CommitterState;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.index.UpdatableIndex;
@@ -130,6 +131,7 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
   MetaStoreManagerFactory metaStoreManagerFactory;
 
   @Inject RealmPersistenceFactory realmPersistenceFactory;
+  @Inject CacheBackend cacheBackend;
   @Inject RealmManagement realmManagement;
   @Inject RealmConfigurationSource configurationSource;
   @Inject Privileges privileges;
@@ -186,6 +188,57 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
   void setup() {
     this.metaStore = polarisTestMetaStoreManager.polarisMetaStoreManager();
     this.callContext = polarisTestMetaStoreManager.polarisCallContext();
+  }
+
+  @Test
+  public void testLoadNewTableWithStaleCatalogReference() {
+    var catalog =
+        metaStore
+            .createCatalog(
+                callContext,
+                new PolarisBaseEntity(
+                    PolarisEntityConstants.getNullId(),
+                    metaStore.generateNewEntityId(callContext).getId(),
+                    CATALOG,
+                    NULL_SUBTYPE,
+                    PolarisEntityConstants.getRootEntityId(),
+                    "staleReferenceCatalog"),
+                List.of())
+            .getCatalog();
+    var namespace =
+        createEntity(List.of(catalog), PolarisEntityType.NAMESPACE, NULL_SUBTYPE, "ns", Map.of())
+            .getEntity();
+    createTables(List.of(catalog, namespace), "existing");
+    var referenceName = format(CATALOG_STATE_REF_NAME_PATTERN, catalog.getId());
+    var staleReference = readPersistence().fetchReference(referenceName);
+    createTables(List.of(catalog, namespace), "newTable");
+
+    var readerContext =
+        new PolarisCallContext(
+            realmContext, new NoSqlMetaStore(readPersistence(), privileges), configurationSource);
+    cacheBackend.putReferenceLocal(realmId, staleReference);
+    var path = List.<PolarisEntityCore>of(catalog, namespace);
+    var tableType = PolarisEntityType.TABLE_LIKE;
+    var tableSubtype = PolarisEntitySubType.ICEBERG_TABLE;
+
+    assertThat(
+            metaStore
+                .readEntityByName(readerContext, path, tableType, tableSubtype, "existing")
+                .isSuccess())
+        .isTrue();
+    assertThat(cacheBackend.getReference(realmId, referenceName)).isEqualTo(staleReference);
+    assertThat(
+            metaStore
+                .readEntityByName(readerContext, path, tableType, tableSubtype, "newTable")
+                .getEntity())
+        .isNotNull()
+        .extracting(PolarisBaseEntity::getName)
+        .isEqualTo("newTable");
+    assertThat(
+            metaStore
+                .readEntityByName(readerContext, path, tableType, tableSubtype, "missing")
+                .getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.ENTITY_NOT_FOUND);
   }
 
   @Test

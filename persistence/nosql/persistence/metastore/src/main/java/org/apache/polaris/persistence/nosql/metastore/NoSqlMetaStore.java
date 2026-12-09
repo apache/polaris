@@ -95,6 +95,7 @@ import org.apache.polaris.core.policy.PolicyMappingUtil;
 import org.apache.polaris.core.policy.PolicyType;
 import org.apache.polaris.core.storage.StorageLocation;
 import org.apache.polaris.persistence.nosql.api.Persistence;
+import org.apache.polaris.persistence.nosql.api.exceptions.ReferenceNotFoundException;
 import org.apache.polaris.persistence.nosql.api.index.Index;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
@@ -822,8 +823,24 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
 
     var rootAccess = parentId == catalogId;
     var access = memoizedIndexedAccess.indexedAccess(catalogId, entityTypeCode);
-    var resolved =
-        rootAccess ? access.byNameOnRoot(name) : access.byParentIdAndName(parentId, name);
+    Function<IndexedContainerAccess<?>, Optional<ObjBase>> lookup =
+        index ->
+            (rootAccess ? index.byNameOnRoot(name) : index.byParentIdAndName(parentId, name))
+                .flatMap(obj -> filterIsEntityType(obj, entityTypeCode));
+    var resolved = lookup.apply(access);
+    if (resolved.isEmpty()) {
+      var refName =
+          EntityObjMappings.byEntityTypeCode(entityTypeCode)
+              .refNameForCatalog(access.catalogStableId());
+      try {
+        var freshPointer = persistence.fetchReferenceForUpdate(refName).pointer();
+        if (!freshPointer.equals(access.refObj().map(ObjRef::objRef))) {
+          resolved = freshPointer.map(memoizedIndexedAccess::indexedAccessDirect).flatMap(lookup);
+        }
+      } catch (ReferenceNotFoundException e) {
+        return null;
+      }
+    }
 
     LOGGER.debug(
         "lookupEntityByName result : entityTypeCode: {}, catalogId: {}, parentId: {}, name: {} : {}",
@@ -833,10 +850,7 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
         name,
         resolved);
 
-    return resolved
-        .flatMap(objBase -> filterIsEntityType(objBase, entityTypeCode))
-        .map(objBase -> mapToEntity(objBase, access.catalogStableId()))
-        .orElse(null);
+    return resolved.map(objBase -> mapToEntity(objBase, access.catalogStableId())).orElse(null);
   }
 
   Optional<PolarisBaseEntity> lookupRoot() {
