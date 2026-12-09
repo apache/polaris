@@ -39,11 +39,16 @@ a previously applied request for these operations:
 When Polaris recognizes the key on a retry, it returns a successful response without applying
 the change again.
 
+Starting in 1.11.0, the Iceberg Java REST client sends `Idempotency-Key` on mutation requests
+when the catalog advertises support. Starting in 1.12.0, the client also uses the key to decide
+whether to retry automatically. For example, if a table update receives `503 Service Unavailable`
+without a `Retry-After` header, the client can resend the same request with the same key.
+
 For other mutations, check the catalog state before retrying, even if the client sent a key.
 These include finishing a staged create, registering, dropping, or renaming a table, changing
-views or namespaces, and committing a multi-table transaction. For example, the Iceberg 1.12.0
-Java client sends a key when registering a table or replacing a view if the catalog advertises
-idempotency support.
+views or namespaces, and committing a multi-table transaction. The Java client sends a key
+when registering a table or replacing a view, but Polaris cannot use it to recognize a retry
+of either operation.
 
 ## Before you send the first request
 
