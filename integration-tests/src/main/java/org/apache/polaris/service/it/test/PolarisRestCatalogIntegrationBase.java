@@ -1345,9 +1345,9 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
       delimiter = '|',
       value = {
         "POST|plan|{}|406|UnsupportedOperationException|not supported",
-        "GET|plan/plan-1||404|NoSuchPlanIdException|plan-1",
-        "DELETE|plan/plan-1||404|NoSuchPlanIdException|plan-1",
-        "POST|tasks|{\"plan-task\": \"task-1\"}|404|NoSuchPlanTaskException|Plan task"
+        "GET|plan/plan-1||406|UnsupportedOperationException|not supported",
+        "DELETE|plan/plan-1||406|UnsupportedOperationException|not supported",
+        "POST|tasks|{\"plan-task\": \"task-1\"}|406|UnsupportedOperationException|not supported"
       })
   public void testScanPlanningEndpointsNotSupported(
       String method, String path, String body, int status, String type, String messagePart) {
