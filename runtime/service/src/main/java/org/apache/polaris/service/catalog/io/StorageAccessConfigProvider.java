@@ -42,6 +42,7 @@ import org.apache.polaris.core.storage.CredentialVendingContext;
 import org.apache.polaris.core.storage.LocationGrant;
 import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.PolarisStorageIntegration;
+import org.apache.polaris.core.storage.PolarisStorageIntegration.StagedCredentialRequest;
 import org.apache.polaris.core.storage.PolarisStorageIntegrationProvider;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.jspecify.annotations.NonNull;
@@ -91,6 +92,42 @@ public class StorageAccessConfigProvider {
         storageActions,
         refreshCredentialsEndpoint,
         buildCredentialVendingContext(resolvedEntityPath));
+  }
+
+  public StorageAccessConfig getStagedStorageAccessConfig(
+      TableIdentifier identifier,
+      String location,
+      PolarisResolvedPathWrapper resolvedPath,
+      StagedCredentialRequest request,
+      Optional<String> refreshEndpoint) {
+    if (callContext
+        .getRealmConfig()
+        .getConfig(FeatureConfiguration.SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION)) {
+      throw new UnsupportedOperationException("Staged refresh requires scoped credential vending");
+    }
+    List<PolarisEntity> path = resolvedPath.getRawFullPath();
+    PolarisStorageIntegration integration = storageIntegrationProvider.getStorageIntegration(path);
+    if (integration == null) {
+      throw new UnsupportedOperationException(
+          "Staged refresh requires a configured storage integration");
+    }
+    Optional<String> catalogName =
+        path.stream()
+            .findFirst()
+            .filter(entity -> entity.getType() == PolarisEntityType.CATALOG)
+            .map(PolarisEntity::getName);
+    StorageAccessConfig access =
+        integration.getStagedStorageAccessConfig(
+            new LocationGrant(Set.of(location), Set.of(PolarisStorageActions.ALL)),
+            buildCredentialVendingContext(
+                catalogName, identifier.namespace(), Optional.of(identifier.name())),
+            request,
+            refreshEndpoint);
+    if (!request.hasUsableGrant(access)) {
+      throw new UnsupportedOperationException(
+          "Provider did not issue scoped credentials within the staged deadline");
+    }
+    return access;
   }
 
   /**

@@ -108,6 +108,38 @@ s3://bucket/warehouse/sales/emea/orders-<32 hexadecimal characters>/
 The suffix is only added when Polaris generates the location. Client-supplied locations are used
 as given.
 
+## Staged credential refresh
+
+Long-running staged creates can outlive their initial storage credentials. The planned Polaris
+extension will reuse the Iceberg table credentials endpoint:
+
+```http
+GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials?polaris.staging.token=<token>
+```
+
+`polaris.staging.token` is a Polaris extension to this operation. Polaris will read it from the
+request context outside the generated Iceberg API. Clients can include it alongside standard Iceberg
+query parameters such as `planId` and `referenced-by`.
+
+A catalog setting will enable staged credential refresh and default to off. On an enabled
+catalog, staged creates that request vended credentials and receive a unique Polaris-assigned
+location will get the signed token in the provider's refresh URL. Staged creates with explicit
+locations retain their ordinary behavior. Java S3 FileIO uses its existing
+`client.refresh-credentials-endpoint` property and normal catalog authentication.
+
+Before commit, a tokenless request for the missing table returns `404`. Staged renewal will
+require the bound principal, current delegated staged-create authorization, and a target name
+that is free of both tables and views. On each renewal, Polaris will revalidate the location in
+the signed token against current storage policy and reject overlap with persisted catalog entities.
+It will vend credentials only for that location.
+
+Once a table exists, the same URL will use normal table authorization and the persisted table's
+locations. Polaris will ignore the staged token. Keep token-bearing URLs out of access logs,
+traces, and diagnostics.
+
+Staged refresh is currently unavailable. The credentials endpoint uses ordinary table
+authorization and lookup for all requests.
+
 ## Custom namespace locations
 
 To create or update a namespace with a `location` property that is different from its default
