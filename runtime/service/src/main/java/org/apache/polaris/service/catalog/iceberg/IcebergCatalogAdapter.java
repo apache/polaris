@@ -681,6 +681,11 @@ public class IcebergCatalogAdapter
       UUID idempotencyKey,
       RealmContext realmContext,
       SecurityContext securityContext) {
+    commitViewRequest.updates().stream()
+        .filter(MetadataUpdate.SetProperties.class::isInstance)
+        .map(MetadataUpdate.SetProperties.class::cast)
+        .forEach(setProperties -> validateIcebergProperties(realmConfig, setProperties.updated()));
+
     UpdateTableRequest revisedRequest =
         UpdateTableRequest.create(
             commitViewRequest.identifier(),
