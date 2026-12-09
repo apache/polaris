@@ -81,9 +81,10 @@ leaves the outcome uncertain.
 **For a create**, reload the table. If you have the UUID from a staged create, compare it with
 the loaded table's UUID. The table name alone cannot tell you which request created it.
 
-**For an append**, load the table with `snapshots=all`. Start at the target branch's current
-snapshot and follow its parents. Finding your original snapshot ID confirms the append, even if
-another writer has advanced the branch. An expired snapshot can leave that history incomplete.
+**If your write produces a new snapshot on the target branch**, load the table with `snapshots=all`.
+Starting from the branch's current snapshot, follow the parent snapshots and look for the snapshot ID
+from your original request. Finding it confirms that the snapshot was committed to the branch, even
+if another writer has since advanced it. If a snapshot has expired, the history may be incomplete.
 
 If the outcome is still unclear, keep the files and investigate before writing again. Rebuilding
 the append with a new snapshot ID can add the same data files twice.
