@@ -126,7 +126,7 @@ To grant the full set of privileges (drop, list, read, write, etc.) on an object
 | --------- | ----------- |
 | VIEW_CREATE  | Enables registering a view with the catalog. |
 | VIEW_DROP | Enables dropping a view from the catalog. |
-| VIEW_LIST | Enables listing any views in the catalog.  |
+| VIEW_LIST | Granting `VIEW_LIST` on a catalog lets a caller list views in any namespace in that catalog, without a separate grant on each namespace. Granting `VIEW_LIST` on a namespace lets a caller list all views in that namespace. Granting it on an individual view lets the caller check whether that view exists with a `HEAD` request. For example, `VIEW_LIST` on `sales.order_summary` is enough for `HEAD` on that view, even without `VIEW_LIST` on `sales`. |
 | VIEW_READ_PROPERTIES | Enables reading all the view properties. |
 | VIEW_WRITE_PROPERTIES | Enables configuring view properties. |
 | VIEW_FULL_METADATA | Grants all view privileges. |

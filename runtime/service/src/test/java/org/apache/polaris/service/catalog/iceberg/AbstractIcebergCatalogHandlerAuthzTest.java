@@ -1641,6 +1641,17 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         .createTests();
   }
 
+  @Test
+  public void testViewExistsWithListGrantedOnOneView() {
+    assertSuccess(
+        adminService.grantPrivilegeOnViewToRole(
+            CATALOG_NAME, CATALOG_ROLE1, VIEW_NS1A_1, PolarisPrivilege.VIEW_LIST));
+
+    newHandler().viewExists(VIEW_NS1A_1);
+    Assertions.assertThatThrownBy(() -> newHandler().viewExists(VIEW_NS1A_2))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
   @TestFactory
   Stream<DynamicNode> testRenameViewPrivileges() {
     allowUnstructuredTableLocations();
