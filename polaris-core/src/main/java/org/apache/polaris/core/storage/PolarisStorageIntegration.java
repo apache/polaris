@@ -54,6 +54,10 @@ public interface PolarisStorageIntegration {
    *     enforces this for its subclasses; direct implementations have to do the same
    * @param context metadata (catalog, principal, roles, trace id, etc.) attached to the vending
    *     call — used for audit tagging and cache keying
+   *     <p>If one or more grants are supplied and each requests no actions, implementations must
+   *     not mint credentials. They may still return non-credential properties needed by clients to
+   *     access the configured storage backend. An empty grant list retains implementation-specific
+   *     behavior.
    */
   StorageAccessConfig getStorageAccessConfig(
       @NonNull List<LocationGrant> grants,

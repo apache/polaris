@@ -404,6 +404,25 @@ class CloudflareR2CredentialsStorageIntegrationTest {
   }
 
   @Test
+  void returnsStoragePropertiesWithoutResolvingParentTokenWhenNoActionsWereRequested() {
+    CloudflareR2CredentialsStorageIntegration integration =
+        integration(NO_TOKENS, CLOCK, null, CONFIG);
+
+    StorageAccessConfig accessConfig =
+        integration.getStorageAccessConfig(
+            List.of(new LocationGrant(Set.of("s3://bucket/wh/db/t/"), Set.of())),
+            Optional.of("/v1/credentials"),
+            CredentialVendingContext.empty());
+
+    assertThat(accessConfig.credentials()).isEmpty();
+    assertThat(accessConfig.extraProperties())
+        .containsEntry("s3.endpoint", ENDPOINT)
+        .containsEntry("s3.path-style-access", "true")
+        .containsEntry("client.region", "auto")
+        .doesNotContainKey(REFRESH_PROPERTY);
+  }
+
+  @Test
   void refreshEndpointIsAddedWhenPresentAndOmittedWhenAbsent() {
     CloudflareR2CredentialsStorageIntegration integration =
         integration(RESOLVER, CLOCK, null, CONFIG);

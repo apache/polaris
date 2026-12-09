@@ -72,6 +72,10 @@ public abstract class CachingStorageIntegration<T extends PolarisStorageConfigur
       @NonNull List<LocationGrant> grants,
       @NonNull Optional<String> refreshEndpoint,
       @NonNull CredentialVendingContext context) {
+    if (!grants.isEmpty() && grants.stream().allMatch(grant -> grant.actions().isEmpty())) {
+      return addExtraProperties(StorageAccessConfig.builder().build(), Optional.empty());
+    }
+
     StorageCredentialCacheKey key = buildCacheKey(grants, context);
     StorageAccessConfig accessConfig = cache != null ? cache.getOrLoad(key) : key.load();
     // The refresh endpoint only makes sense when there are credentials for the client to refresh.

@@ -115,11 +115,25 @@ public class CloudflareR2CredentialsStorageIntegration
   @Override
   protected StorageAccessConfig addExtraProperties(
       @NonNull StorageAccessConfig accessConfig, @NonNull Optional<String> refreshEndpoint) {
-    return refreshEndpoint
-        .map(endpoint ->
-            withExtraProperty(
-                accessConfig, StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT, endpoint))
-        .orElse(accessConfig);
+    StorageAccessConfig configWithStorageProperties = accessConfig;
+    if (accessConfig.credentials().isEmpty() && accessConfig.extraProperties().isEmpty()) {
+      AwsStorageConfigurationInfo config = storageConfig();
+      CloudflareR2Endpoint.parse(config.getEndpoint());
+      R2LocalSigningCredentialVendingMechanism.requirePathStyleAndAutoRegion(config);
+      configWithStorageProperties =
+          StorageAccessConfig.builder()
+              .from(accessConfig)
+              .put(StorageAccessProperty.AWS_ENDPOINT, String.valueOf(config.getEndpointUri()))
+              .put(StorageAccessProperty.AWS_PATH_STYLE_ACCESS, "true")
+              .put(StorageAccessProperty.CLIENT_REGION, "auto")
+              .build();
+    }
+    return refreshEndpoint.isPresent()
+        ? withExtraProperty(
+            configWithStorageProperties,
+            StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT,
+            refreshEndpoint.get())
+        : configWithStorageProperties;
   }
 
   /**
