@@ -445,7 +445,85 @@ using &lt;code&gt;RangerAdminRESTClient&lt;/code&gt; as the policy source. Range
 API, so &lt;code&gt;javax.ws.rs:jsr311-api&lt;/code&gt; is now shipped with the Ranger extension (see #5728).&lt;/li&gt;
 &lt;li&gt;Iceberg REST: creating a namespace with a request that omits &lt;code&gt;namespace&lt;/code&gt; now returns
 &lt;code&gt;400 Bad Request&lt;/code&gt; instead of &lt;code&gt;500 Internal Server Error&lt;/code&gt;.&lt;/li&gt;
-&lt;/ul&gt;</description></item><item><title>Apache Polaris 1.8.0</title><link>https://polaris.apache.org/downloads/1.8.0/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.8.0/</guid><description>&lt;p&gt;Released on September 28th, 2026.&lt;/p&gt;
+&lt;/ul&gt;</description></item><item><title>CVE-2026-129921 - Same-named table and namespace can share a storage location</title><link>https://polaris.apache.org/community/security-advisories/cve-2026-129921/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-129921/</guid><description>&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;A table and a namespace with the same name could share a storage location, because the list-based location-overlap check skipped same-named siblings of the other type.&lt;/p&gt;
+&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;Low&lt;/strong&gt;&lt;/p&gt;
+&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Apache Polaris from 0.9.0 before 1.9.0&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;When creating or updating a table or namespace, the default (list-based) sibling check skipped any sibling whose name equaled the entity being validated, regardless of whether the sibling was a table or a namespace. Because a table and a namespace may share the same name under one parent namespace, a table could be created at the same storage location as a sibling namespace of the same name (and vice versa), and the two were never compared. A principal allowed to create tables in a namespace could therefore obtain storage credentials, vended for its own table, that also cover the data of tables subsequently created in the same-named child namespace, which that principal is not authorized to access through Polaris.&lt;/p&gt;</description></item><item><title>CVE-2026-129962 - Allowed locations with an empty trailing path segment bypass the cross-catalog overlap check</title><link>https://polaris.apache.org/community/security-advisories/cve-2026-129962/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-129962/</guid><description>&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Allowed locations ending in an empty path segment passed the cross-catalog overlap check, but were interpreted as a broader location by a later validation, because trailing slashes were trimmed only there.&lt;/p&gt;
+&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;Low&lt;/strong&gt;&lt;/p&gt;
+&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Apache Polaris from 0.9.0 before 1.9.0&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;When a catalog is created or updated, Polaris rejects allowed locations that overlap those of another catalog, comparing them as supplied. When a table location is later validated against the catalog&amp;rsquo;s allowed locations, Polaris removed one trailing slash from each allowed location first. A location ending in an empty path segment, such as a bucket root followed by an extra slash, was therefore treated as distinct from a sibling catalog&amp;rsquo;s location during the overlap check, yet was interpreted as the whole bucket (or container path) during later validation. A principal able to set the allowed locations of one catalog could thereby place tables, and obtain storage credentials, under the storage prefix of another catalog. The same inconsistency existed in the Azure location comparison for paths with an empty leading segment.&lt;/p&gt;</description></item><item><title>CVE-2026-129974 - Table rename skips location validation</title><link>https://polaris.apache.org/community/security-advisories/cve-2026-129974/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-129974/</guid><description>&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Renaming a table into another namespace skipped location validation, so credentials vended for the table could reach other tables&amp;rsquo; data and outlive the principal&amp;rsquo;s authorization.&lt;/p&gt;
+&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;Important&lt;/strong&gt;&lt;/p&gt;
+&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Apache Polaris from 0.9.0 before 1.9.0&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;When a table was renamed into a different namespace, Polaris did not validate the table&amp;rsquo;s stored locations against the destination namespace, as it does when a table is created: neither the catalog&amp;rsquo;s allowed locations, nor the namespace boundary (unless &lt;code&gt;ALLOW_UNSTRUCTURED_TABLE_LOCATION&lt;/code&gt; is enabled), nor overlap with the destination&amp;rsquo;s sibling tables was checked, and the renamed table kept its old location. In addition, the location checks applied to existing tables when committing and when vending storage credentials did not compare the table&amp;rsquo;s location with its parent namespace&amp;rsquo;s location. A principal able to create and drop tables in one namespace and create tables in another could therefore cause a table to point outside the boundaries of its namespace, including at the location of tables that are created later by other principals. Storage credentials vended for the renamed table then covered that data and remained valid for access after the principal&amp;rsquo;s privileges on the original namespace were revoked, allowing the data to be read, overwritten or deleted. Views are affected by the same rename gap, but Polaris does not vend credentials for views.&lt;/p&gt;</description></item><item><title>CVE-2026-130015 - Table write paths are not covered by location overlap checks</title><link>https://polaris.apache.org/community/security-advisories/cve-2026-130015/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-130015/</guid><description>&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;The &lt;code&gt;write.data.path&lt;/code&gt; and &lt;code&gt;write.metadata.path&lt;/code&gt; properties of tables were not covered by the overlap checks, so credentials vended for a table could reach another table&amp;rsquo;s or namespace&amp;rsquo;s data.&lt;/p&gt;
+&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;Low&lt;/strong&gt;&lt;/p&gt;
+&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Apache Polaris from 0.9.0 before 1.9.0&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;An Iceberg table may keep data or metadata outside its base location through the &lt;code&gt;write.data.path&lt;/code&gt; and &lt;code&gt;write.metadata.path&lt;/code&gt; properties, and storage credentials vended for the table cover those paths. The overlap checks that run when a table or namespace is created compared only the base locations of sibling tables, and never the write paths. A principal allowed to create tables in a namespace could therefore create a table whose write path points at the default location of a table or namespace that did not exist yet, and obtain storage credentials that cover it. When another principal then created a table or namespace at that location, the overlap check did not detect the conflict, and the credentials issued earlier gave access to that principal&amp;rsquo;s data. Tables with write paths outside their own location were also accepted at creation although every later load of them was refused.&lt;/p&gt;</description></item><item><title>CVE-2026-130017 - Cleanup operations delete files outside the table location</title><link>https://polaris.apache.org/community/security-advisories/cve-2026-130017/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-130017/</guid><description>&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Table purge and metadata cleanup deleted paths read from writer-controlled files without checking them against the table location.&lt;/p&gt;
+&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;Important&lt;/strong&gt;&lt;/p&gt;
+&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Apache Polaris from 0.9.0 before 1.9.0&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;When a table is dropped with purge, and when old metadata files are deleted after a commit (&lt;code&gt;write.metadata.delete-after-commit.enabled&lt;/code&gt;), Polaris deleted file paths that it read from files stored in the table&amp;rsquo;s own storage (the table metadata file, manifest lists and manifests) without checking that they were located under the table. In addition, the storage location used to scope the credentials of a purge task was read from the table metadata file instead of from the table recorded in Polaris. A principal able to write to a table&amp;rsquo;s storage could therefore add paths belonging to other tables or buckets to those files, so that Polaris deleted them using the cleanup credentials, or widen the scope of the purge credentials.&lt;/p&gt;</description></item><item><title>CVE-2026-130019 - Table location trusted from a writer-controlled metadata file</title><link>https://polaris.apache.org/community/security-advisories/cve-2026-130019/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-130019/</guid><description>&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Polaris trusted the table location and write paths read from a writer-controlled metadata file, which allowed obtaining vended credentials for other tables&amp;rsquo; data.&lt;/p&gt;
+&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;Important&lt;/strong&gt;&lt;/p&gt;
+&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Apache Polaris from 0.9.0 before 1.9.0&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;When a table is loaded or committed, Polaris read the table metadata file from the table&amp;rsquo;s own storage and used the location and the &lt;code&gt;write.data.path&lt;/code&gt; / &lt;code&gt;write.metadata.path&lt;/code&gt; values it contained, without comparing them to the locations recorded for the table in Polaris. A commit then persisted these values as the table&amp;rsquo;s stored locations, and storage credentials vended for the table were scoped to them. A principal with write access to the storage of one table could therefore modify that table&amp;rsquo;s metadata file so that it named the location of another table, and then obtain vended storage credentials covering the other table&amp;rsquo;s data. These credentials allow reading, writing and deleting that data, and are issued even when per-table credential scoping (for example STS) is in use and with default settings.&lt;/p&gt;</description></item><item><title>Apache Polaris 1.8.0</title><link>https://polaris.apache.org/downloads/1.8.0/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.8.0/</guid><description>&lt;p&gt;Released on September 28th, 2026.&lt;/p&gt;
 &lt;h3 id="downloads" id="downloads"&gt;Downloads&lt;a class="heading-anchor" href="#downloads" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h3&gt;
 &lt;table&gt;
@@ -516,7 +594,21 @@ need them created manually:
 &lt;/h3&gt;
 &lt;ul&gt;
 &lt;li&gt;
-&lt;p&gt;Concurrent table commits that hit a stale sequence number now return a retryable &lt;code&gt;409&lt;/code&gt; instead of a fatal &lt;code&gt;400&lt;/code&gt;, for both single-table commits and &lt;code&gt;commitTransaction&lt;/code&gt;.&lt;/p&gt;</description></item><item><title>Apache Polaris 1.7.0</title><link>https://polaris.apache.org/downloads/1.7.0/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.7.0/</guid><description>&lt;p&gt;Released on August 2nd, 2026.&lt;/p&gt;
+&lt;p&gt;Concurrent table commits that hit a stale sequence number now return a retryable &lt;code&gt;409&lt;/code&gt; instead of a fatal &lt;code&gt;400&lt;/code&gt;, for both single-table commits and &lt;code&gt;commitTransaction&lt;/code&gt;.&lt;/p&gt;</description></item><item><title>CVE-2026-97395 - Allows authorized table writers to redirect server-side Iceberg FileIO requests to attacker-controlled endpoints using operation-scoped storage credentials</title><link>https://polaris.apache.org/community/security-advisories/cve-2026-97395/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-97395/</guid><description>&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Allows authorized table writers to redirect server-side Iceberg FileIO requests to attacker-controlled endpoints using operation-scoped storage credentials&lt;/p&gt;
+&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;Important&lt;/strong&gt;&lt;/p&gt;
+&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Apache Polaris &amp;lt; 1.8.0&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Apache Polaris allows an authenticated principal with permission to create or update Iceberg table properties to set FileIO client settings such as s3.endpoint in table metadata.&lt;/p&gt;
+&lt;p&gt;In versions &amp;lt; 1.8.0, when Polaris performs server-side Iceberg operations, including commits and purges, it may use those settings to construct its (server-side) FileIO client. If the catalog storage configuration does not override the endpoint, Polaris can send storage requests to a host chosen by the table writer, using credentials scoped to the operation.&lt;/p&gt;</description></item><item><title>Apache Polaris 1.7.0</title><link>https://polaris.apache.org/downloads/1.7.0/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.7.0/</guid><description>&lt;p&gt;Released on August 2nd, 2026.&lt;/p&gt;
 &lt;h3 id="downloads" id="downloads"&gt;Downloads&lt;a class="heading-anchor" href="#downloads" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h3&gt;
 &lt;table&gt;
@@ -788,7 +880,54 @@ are now always bootstrapped with the latest available schema version.&lt;/p&gt;<
 &lt;li&gt;&lt;a href="../../community/security-advisories/cve-2026-42810/"&gt;CVE-2026-42810&lt;/a&gt;&lt;/li&gt;
 &lt;li&gt;&lt;a href="../../community/security-advisories/cve-2026-42811/"&gt;CVE-2026-42811&lt;/a&gt;&lt;/li&gt;
 &lt;li&gt;&lt;a href="../../community/security-advisories/cve-2026-42812/"&gt;CVE-2026-42812&lt;/a&gt;&lt;/li&gt;
-&lt;/ul&gt;</description></item><item><title>Apache Polaris 1.4.0</title><link>https://polaris.apache.org/downloads/1.4.0/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.4.0/</guid><description>&lt;p&gt;Released on April 21st, 2026.&lt;/p&gt;
+&lt;/ul&gt;</description></item><item><title>CVE-2026-42809 - Stage-Create Credential Vending (pre-validation credential minting)</title><link>https://polaris.apache.org/community/security-advisories/cve-2026-42809/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-42809/</guid><description>&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;An authenticated Apache Polaris user with permission to create a table can use a staged table creation request to obtain temporary storage credentials for any storage location reachable by the catalog&amp;rsquo;s configured role, regardless of whether they have permission to access that location. Polaris issues credentials before validating the requested location, allowing an attacker to target arbitrary storage paths including entire buckets.&lt;/p&gt;
+&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;Important&lt;/strong&gt;&lt;/p&gt;
+&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Apache Polaris &amp;lt; 1.4.1&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Apache Polaris can issue broad temporary (&amp;ldquo;vended&amp;rdquo;) storage credentials during staged table creation before the effective table location has been validated or durably reserved. Those temporary credentials are meant to limit the scope of accessible table data and metadata, but this scope limitation becomes attacker-directed because the attacker can choose a reachable target location.&lt;/p&gt;</description></item><item><title>CVE-2026-42810 - AWS S3 IAM Wildcard Injection</title><link>https://polaris.apache.org/community/security-advisories/cve-2026-42810/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-42810/</guid><description>&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;An authenticated Apache Polaris user with permission to create a table can use wildcard characters (*) in namespace or table names to broaden the scope of vended AWS S3 credentials beyond the intended table path. Because * is treated as a wildcard in S3 IAM policy resource patterns and prefix conditions, temporary credentials issued for a crafted table can match other tables&amp;rsquo; storage paths, allowing cross-table read, write, and delete access. This issue only affects Polaris deployments using AWS S3 for credential vending.&lt;/p&gt;</description></item><item><title>CVE-2026-42811 - GCS CEL Expression Injection</title><link>https://polaris.apache.org/community/security-advisories/cve-2026-42811/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-42811/</guid><description>&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;An authenticated Apache Polaris user with permission to create a table can use a crafted table name containing CEL expression syntax to bypass GCS credential path restrictions, gaining Google Cloud Storage credentials scoped to the entire configured bucket rather than a single table&amp;rsquo;s path. This issue only affects Polaris deployments using Google Cloud Storage for credential vending.&lt;/p&gt;
+&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;Important&lt;/strong&gt;&lt;/p&gt;
+&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Apache Polaris &amp;lt; 1.4.1&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;In plain terms, Apache Polaris is supposed to issue short-lived GCS credentials
+that only work for one table&amp;rsquo;s files, but a crafted namespace or table name can
+cause those credentials to work across the configured bucket instead.
+Apache Polaris builds Google Cloud Storage downscoped credentials by creating a
+Credential Access Boundary (CAB) with CEL conditions that are intended to
+restrict access to the requested table&amp;rsquo;s storage path.&lt;/p&gt;</description></item><item><title>CVE-2026-42812 - write.metadata.path Location Escape</title><link>https://polaris.apache.org/community/security-advisories/cve-2026-42812/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-42812/</guid><description>&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;A user with permissions to alter a table can use write.metadata.path to cause Polaris to write a metadata.json file to any location within the catalog&amp;rsquo;s allowed locations. If ALLOW_UNSTRUCTURED_TABLE_LOCATION is enabled, the user can then gain credentials scoped to this location.&lt;/p&gt;
+&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;&lt;strong&gt;Important&lt;/strong&gt;&lt;/p&gt;
+&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Apache Polaris &amp;lt; 1.4.1&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;In Apache Iceberg, the table&amp;rsquo;s metadata files are control files: they tell readers
+which data files belong to the table and which table version to read.&lt;/p&gt;</description></item><item><title>Apache Polaris 1.4.0</title><link>https://polaris.apache.org/downloads/1.4.0/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.4.0/</guid><description>&lt;p&gt;Released on April 21st, 2026.&lt;/p&gt;
 &lt;h3 id="downloads" id="downloads"&gt;Downloads&lt;a class="heading-anchor" href="#downloads" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h3&gt;
 &lt;table&gt;
@@ -1271,7 +1410,85 @@ a query engine. It covers the steps most setups need:&lt;/p&gt;
 &lt;li&gt;Clean up.&lt;/li&gt;
 &lt;/ol&gt;
 &lt;p&gt;The catalog uses &lt;code&gt;FILE&lt;/code&gt; storage inside the Polaris container, so no cloud account or object
-store is needed. &lt;strong&gt;This setup is not intended for production use.&lt;/strong&gt;&lt;/p&gt;</description></item><item><title>Quickstart</title><link>https://polaris.apache.org/in-dev/unreleased/getting-started/quick-start/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/getting-started/quick-start/</guid><description>&lt;p&gt;Use the &lt;strong&gt;&lt;a href="https://polaris.apache.org/guides/quickstart/"&gt;Quickstart guide&lt;/a&gt;&lt;/strong&gt; for running Polaris locally with Docker Compose: prerequisites, the one-liner command, default catalog and principal, service URLs, and suggested next steps.&lt;/p&gt;
+store is needed. &lt;strong&gt;This setup is not intended for production use.&lt;/strong&gt;&lt;/p&gt;</description></item><item><title>Apache Polaris Proposals &amp; Roadmap</title><link>https://polaris.apache.org/community/proposals/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/proposals/</guid><description>&lt;div class="sect1"&gt;
+&lt;h2 id="_proposals"&gt;Proposals&lt;/h2&gt;
+&lt;div class="sectionbody"&gt;
+&lt;div class="ulist"&gt;
+&lt;ul&gt;
+&lt;li&gt;
+&lt;p&gt;&lt;a href="https://github.com/apache/polaris/issues?q=is%3Aissue%20state%3Aopen%20label%3Aproposal"&gt;Active&lt;/a&gt;&lt;/p&gt;
+&lt;/li&gt;
+&lt;li&gt;
+&lt;p&gt;&lt;a href="https://github.com/apache/polaris/issues?q=is%3Aissue%20state%3Aclosed%20label%3Aproposal"&gt;Past&lt;/a&gt;&lt;/p&gt;
+&lt;/li&gt;
+&lt;/ul&gt;
+&lt;/div&gt;
+&lt;/div&gt;
+&lt;/div&gt;
+&lt;div class="sect1"&gt;
+&lt;h2 id="_polaris_roadmap"&gt;Polaris Roadmap&lt;/h2&gt;
+&lt;div class="sectionbody"&gt;
+&lt;div class="ulist"&gt;
+&lt;ul&gt;
+&lt;li&gt;
+&lt;p&gt;&lt;a href="https://github.com/apache/polaris/discussions/1028"&gt;Discussed Roadmap&lt;/a&gt;&lt;/p&gt;
+&lt;/li&gt;
+&lt;/ul&gt;
+&lt;/div&gt;
+&lt;/div&gt;
+&lt;/div&gt;</description></item><item><title/><link>https://polaris.apache.org/community/chat-bylaws/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/chat-bylaws/</guid><description>&lt;!--
+ Licensed to the Apache Software Foundation (ASF) under one
+ or more contributor license agreements. See the NOTICE file
+ distributed with this work for additional information
+ regarding copyright ownership. The ASF licenses this file
+ to you under the Apache License, Version 2.0 (the
+ "License"); you may not use this file except in compliance
+ with the License. You may obtain a copy of the License at
+
+ http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing,
+ software distributed under the License is distributed on an
+ "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ KIND, either express or implied. See the License for the
+ specific language governing permissions and limitations
+ under the License.
+--&gt;
+&lt;h1 id="apache-polaris---project-chat-bylaws" id="apache-polaris---project-chat-bylaws"&gt;Apache Polaris - Project Chat Bylaws&lt;a class="heading-anchor" href="#apache-polaris---project-chat-bylaws" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h1&gt;
+&lt;p&gt;Apache Polaris is a top level project at the Apache Software Foundation.&lt;/p&gt;</description></item><item><title/><link>https://polaris.apache.org/community/contributing-guidelines/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/contributing-guidelines/</guid><description>&lt;!--
+ Licensed to the Apache Software Foundation (ASF) under one
+ or more contributor license agreements. See the NOTICE file
+ distributed with this work for additional information
+ regarding copyright ownership. The ASF licenses this file
+ to you under the Apache License, Version 2.0 (the
+ "License"); you may not use this file except in compliance
+ with the License. You may obtain a copy of the License at
+
+ http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing,
+ software distributed under the License is distributed on an
+ "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ KIND, either express or implied. See the License for the
+ specific language governing permissions and limitations
+ under the License.
+--&gt;
+&lt;h1 id="contributing-to-apache-polaris" id="contributing-to-apache-polaris"&gt;Contributing to Apache Polaris&lt;a class="heading-anchor" href="#contributing-to-apache-polaris" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h1&gt;
+&lt;p&gt;Thank you for considering contributing to Apache Polaris. Any contribution (code, test cases, documentation, use cases, &amp;hellip;) is valuable!&lt;/p&gt;</description></item><item><title/><link>https://polaris.apache.org/community/community-guidelines/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/community-guidelines/</guid><description>&lt;h1 id="community-guidelines" id="community-guidelines"&gt;Community Guidelines&lt;a class="heading-anchor" href="#community-guidelines" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h1&gt;
+&lt;p&gt;We value and appreciate the diverse contributions and ideas from the community. To maintain a welcoming and inclusive environment, we kindly ask you to adhere to the following guidelines:&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;Be respectful and considerate of other community members. Treat everyone with respect and professionalism.&lt;/li&gt;
+&lt;li&gt;Refrain from engaging in offensive, discriminatory, or harassing behavior.&lt;/li&gt;
+&lt;li&gt;Be patient and understanding towards others, especially newcomers who may be learning.&lt;/li&gt;
+&lt;li&gt;Stay constructive and provide helpful feedback.&lt;/li&gt;
+&lt;li&gt;Engage in meaningful and relevant discussions related to the project.&lt;/li&gt;
+&lt;li&gt;Avoid spamming, excessive self-promotion, or advertising unrelated content.&lt;/li&gt;
+&lt;li&gt;Use clear and consise language to facilitate effective communication.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;You can also take a look on the &lt;a href="https://github.com/apache/polaris/blob/main/CODE_OF_CONDUCT.md"&gt;Code of Conduct&lt;/a&gt;, and the ASF &lt;a href="https://www.apache.org/foundation/policies/conduct.html"&gt;Code of Conduct&lt;/a&gt;.&lt;/p&gt;</description></item><item><title>Quickstart</title><link>https://polaris.apache.org/in-dev/unreleased/getting-started/quick-start/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/getting-started/quick-start/</guid><description>&lt;p&gt;Use the &lt;strong&gt;&lt;a href="https://polaris.apache.org/guides/quickstart/"&gt;Quickstart guide&lt;/a&gt;&lt;/strong&gt; for running Polaris locally with Docker Compose: prerequisites, the one-liner command, default catalog and principal, service URLs, and suggested next steps.&lt;/p&gt;
 &lt;p&gt;This setup is not intended for production use.&lt;/p&gt;</description></item><item><title>Quickstart</title><link>https://polaris.apache.org/releases/1.3.0/getting-started/quick-start/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.3.0/getting-started/quick-start/</guid><description>&lt;p&gt;Use this guide to quickly start running Polaris. This is not intended for production use.&lt;/p&gt;
 &lt;h2 id="prerequisites" id="prerequisites"&gt;Prerequisites&lt;a class="heading-anchor" href="#prerequisites" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
@@ -4879,33 +5096,7 @@ or namespaces have been created yet for Catalog2 or Catalog3.&lt;/p&gt;</descrip
 &lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;helm repo update
 &lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;h2 id="installation" id="installation"&gt;Installation&lt;a class="heading-anchor" href="#installation" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
-&lt;p&gt;Create a &lt;code&gt;values.yaml&lt;/code&gt; file with your production configuration. See the Chart &lt;a href="https://polaris.apache.org/releases/1.9.1/helm-chart/reference/"&gt;Values Reference&lt;/a&gt; for all available configuration options.&lt;/p&gt;</description></item><item><title>Apache Polaris Proposals &amp; Roadmap</title><link>https://polaris.apache.org/community/proposals/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/proposals/</guid><description>&lt;div class="sect1"&gt;
-&lt;h2 id="_proposals"&gt;Proposals&lt;/h2&gt;
-&lt;div class="sectionbody"&gt;
-&lt;div class="ulist"&gt;
-&lt;ul&gt;
-&lt;li&gt;
-&lt;p&gt;&lt;a href="https://github.com/apache/polaris/issues?q=is%3Aissue%20state%3Aopen%20label%3Aproposal"&gt;Active&lt;/a&gt;&lt;/p&gt;
-&lt;/li&gt;
-&lt;li&gt;
-&lt;p&gt;&lt;a href="https://github.com/apache/polaris/issues?q=is%3Aissue%20state%3Aclosed%20label%3Aproposal"&gt;Past&lt;/a&gt;&lt;/p&gt;
-&lt;/li&gt;
-&lt;/ul&gt;
-&lt;/div&gt;
-&lt;/div&gt;
-&lt;/div&gt;
-&lt;div class="sect1"&gt;
-&lt;h2 id="_polaris_roadmap"&gt;Polaris Roadmap&lt;/h2&gt;
-&lt;div class="sectionbody"&gt;
-&lt;div class="ulist"&gt;
-&lt;ul&gt;
-&lt;li&gt;
-&lt;p&gt;&lt;a href="https://github.com/apache/polaris/discussions/1028"&gt;Discussed Roadmap&lt;/a&gt;&lt;/p&gt;
-&lt;/li&gt;
-&lt;/ul&gt;
-&lt;/div&gt;
-&lt;/div&gt;
-&lt;/div&gt;</description></item><item><title>Quickstart</title><link>https://polaris.apache.org/releases/1.0.0/getting-started/quickstart/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.0.0/getting-started/quickstart/</guid><description>&lt;p&gt;Polaris can be deployed via a docker image or as a standalone process. Before starting, be sure that you&amp;rsquo;ve satisfied the relevant prerequisites detailed in the previous page.&lt;/p&gt;
+&lt;p&gt;Create a &lt;code&gt;values.yaml&lt;/code&gt; file with your production configuration. See the Chart &lt;a href="https://polaris.apache.org/releases/1.9.1/helm-chart/reference/"&gt;Values Reference&lt;/a&gt; for all available configuration options.&lt;/p&gt;</description></item><item><title>Quickstart</title><link>https://polaris.apache.org/releases/1.0.0/getting-started/quickstart/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.0.0/getting-started/quickstart/</guid><description>&lt;p&gt;Polaris can be deployed via a docker image or as a standalone process. Before starting, be sure that you&amp;rsquo;ve satisfied the relevant prerequisites detailed in the previous page.&lt;/p&gt;
 &lt;h2 id="common-setup" id="common-setup"&gt;Common Setup&lt;a class="heading-anchor" href="#common-setup" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
 &lt;p&gt;Before running Polaris, ensure you have completed the following setup steps:&lt;/p&gt;
@@ -7125,27 +7316,7 @@ plus a Polaris Server pre-configured to that MinIO instance.&lt;/p&gt;</descript
 &lt;p&gt;&lt;a href="https://olake.io/docs"&gt;OLake Go&lt;/a&gt; is an open-source EL (Extract–Load) tool that replicates operational databases into
 Apache Iceberg tables, with incremental sync, change data capture (CDC) and resumable syncs. In this guide, it replicates
 a PostgreSQL table, including ongoing changes captured through logical replication, and creates and updates the matching
-Iceberg table in Polaris through the Iceberg REST API. Trino then queries that table through the same Polaris catalog.&lt;/p&gt;</description></item><item><title/><link>https://polaris.apache.org/community/chat-bylaws/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/chat-bylaws/</guid><description>&lt;!--
- Licensed to the Apache Software Foundation (ASF) under one
- or more contributor license agreements. See the NOTICE file
- distributed with this work for additional information
- regarding copyright ownership. The ASF licenses this file
- to you under the Apache License, Version 2.0 (the
- "License"); you may not use this file except in compliance
- with the License. You may obtain a copy of the License at
-
- http://www.apache.org/licenses/LICENSE-2.0
-
- Unless required by applicable law or agreed to in writing,
- software distributed under the License is distributed on an
- "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- KIND, either express or implied. See the License for the
- specific language governing permissions and limitations
- under the License.
---&gt;
-&lt;h1 id="apache-polaris---project-chat-bylaws" id="apache-polaris---project-chat-bylaws"&gt;Apache Polaris - Project Chat Bylaws&lt;a class="heading-anchor" href="#apache-polaris---project-chat-bylaws" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h1&gt;
-&lt;p&gt;Apache Polaris is a top level project at the Apache Software Foundation.&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and Apache Flink</title><link>https://polaris.apache.org/guides/flink/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/flink/</guid><description>&lt;p&gt;This getting started guide provides a &lt;code&gt;docker-compose&lt;/code&gt; file to set up &lt;a href="https://flink.apache.org/"&gt;Apache Flink&lt;/a&gt; with Apache Polaris. Apache Polaris is configured as an Iceberg REST Catalog in Flink.&lt;/p&gt;
+Iceberg table in Polaris through the Iceberg REST API. Trino then queries that table through the same Polaris catalog.&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and Apache Flink</title><link>https://polaris.apache.org/guides/flink/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/flink/</guid><description>&lt;p&gt;This getting started guide provides a &lt;code&gt;docker-compose&lt;/code&gt; file to set up &lt;a href="https://flink.apache.org/"&gt;Apache Flink&lt;/a&gt; with Apache Polaris. Apache Polaris is configured as an Iceberg REST Catalog in Flink.&lt;/p&gt;
 &lt;ol&gt;
 &lt;li&gt;
 &lt;p&gt;Build the Polaris server image if it&amp;rsquo;s not already present locally:&lt;/p&gt;
@@ -8560,92 +8731,9 @@ and then grants access to resources to principals by assigning catalog roles to 
 &lt;h2 id="securable-object" id="securable-object"&gt;Securable object&lt;a class="heading-anchor" href="#securable-object" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
 &lt;p&gt;A securable object is an object to which access can be granted. Polaris
-has the following securable objects:&lt;/p&gt;</description></item><item><title/><link>https://polaris.apache.org/community/community-guidelines/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/community-guidelines/</guid><description>&lt;h1 id="community-guidelines" id="community-guidelines"&gt;Community Guidelines&lt;a class="heading-anchor" href="#community-guidelines" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h1&gt;
-&lt;p&gt;We value and appreciate the diverse contributions and ideas from the community. To maintain a welcoming and inclusive environment, we kindly ask you to adhere to the following guidelines:&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;Be respectful and considerate of other community members. Treat everyone with respect and professionalism.&lt;/li&gt;
-&lt;li&gt;Refrain from engaging in offensive, discriminatory, or harassing behavior.&lt;/li&gt;
-&lt;li&gt;Be patient and understanding towards others, especially newcomers who may be learning.&lt;/li&gt;
-&lt;li&gt;Stay constructive and provide helpful feedback.&lt;/li&gt;
-&lt;li&gt;Engage in meaningful and relevant discussions related to the project.&lt;/li&gt;
-&lt;li&gt;Avoid spamming, excessive self-promotion, or advertising unrelated content.&lt;/li&gt;
-&lt;li&gt;Use clear and consise language to facilitate effective communication.&lt;/li&gt;
-&lt;/ul&gt;
-&lt;p&gt;You can also take a look on the &lt;a href="https://github.com/apache/polaris/blob/main/CODE_OF_CONDUCT.md"&gt;Code of Conduct&lt;/a&gt;, and the ASF &lt;a href="https://www.apache.org/foundation/policies/conduct.html"&gt;Code of Conduct&lt;/a&gt;.&lt;/p&gt;</description></item><item><title/><link>https://polaris.apache.org/community/contributing-guidelines/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/contributing-guidelines/</guid><description>&lt;!--
- Licensed to the Apache Software Foundation (ASF) under one
- or more contributor license agreements. See the NOTICE file
- distributed with this work for additional information
- regarding copyright ownership. The ASF licenses this file
- to you under the Apache License, Version 2.0 (the
- "License"); you may not use this file except in compliance
- with the License. You may obtain a copy of the License at
-
- http://www.apache.org/licenses/LICENSE-2.0
-
- Unless required by applicable law or agreed to in writing,
- software distributed under the License is distributed on an
- "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- KIND, either express or implied. See the License for the
- specific language governing permissions and limitations
- under the License.
---&gt;
-&lt;h1 id="contributing-to-apache-polaris" id="contributing-to-apache-polaris"&gt;Contributing to Apache Polaris&lt;a class="heading-anchor" href="#contributing-to-apache-polaris" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h1&gt;
-&lt;p&gt;Thank you for considering contributing to Apache Polaris. Any contribution (code, test cases, documentation, use cases, &amp;hellip;) is valuable!&lt;/p&gt;</description></item><item><title/><link>https://polaris.apache.org/community/security-advisories/cve-2026-42809/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-42809/</guid><description>&lt;h1 id="cve-2026-42809---stage-create-credential-vending-pre-validation-credential-minting" id="cve-2026-42809---stage-create-credential-vending-pre-validation-credential-minting"&gt;CVE-2026-42809 - Stage-Create Credential Vending (pre-validation credential minting)&lt;a class="heading-anchor" href="#cve-2026-42809---stage-create-credential-vending-pre-validation-credential-minting" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h1&gt;
-&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;An authenticated Apache Polaris user with permission to create a table can use a staged table creation request to obtain temporary storage credentials for any storage location reachable by the catalog&amp;rsquo;s configured role, regardless of whether they have permission to access that location. Polaris issues credentials before validating the requested location, allowing an attacker to target arbitrary storage paths including entire buckets.&lt;/p&gt;</description></item><item><title/><link>https://polaris.apache.org/community/security-advisories/cve-2026-42810/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-42810/</guid><description>&lt;h1 id="cve-2026-42810---aws-s3-iam-wildcard-injection" id="cve-2026-42810---aws-s3-iam-wildcard-injection"&gt;CVE-2026-42810 - AWS S3 IAM Wildcard Injection&lt;a class="heading-anchor" href="#cve-2026-42810---aws-s3-iam-wildcard-injection" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h1&gt;
-&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;An authenticated Apache Polaris user with permission to create a table can use wildcard characters (*) in namespace or table names to broaden the scope of vended AWS S3 credentials beyond the intended table path. Because * is treated as a wildcard in S3 IAM policy resource patterns and prefix conditions, temporary credentials issued for a crafted table can match other tables&amp;rsquo; storage paths, allowing cross-table read, write, and delete access. This issue only affects Polaris deployments using AWS S3 for credential vending.&lt;/p&gt;</description></item><item><title/><link>https://polaris.apache.org/community/security-advisories/cve-2026-42811/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-42811/</guid><description>&lt;h1 id="cve-2026-42811---gcs-cel-expression-injection" id="cve-2026-42811---gcs-cel-expression-injection"&gt;CVE-2026-42811 - GCS CEL Expression Injection&lt;a class="heading-anchor" href="#cve-2026-42811---gcs-cel-expression-injection" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h1&gt;
-&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;An authenticated Apache Polaris user with permission to create a table can use a crafted table name containing CEL expression syntax to bypass GCS credential path restrictions, gaining Google Cloud Storage credentials scoped to the entire configured bucket rather than a single table&amp;rsquo;s path. This issue only affects Polaris deployments using Google Cloud Storage for credential vending.&lt;/p&gt;
-&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;&lt;strong&gt;Important&lt;/strong&gt;&lt;/p&gt;</description></item><item><title/><link>https://polaris.apache.org/community/security-advisories/cve-2026-42812/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-42812/</guid><description>&lt;h1 id="cve-2026-42812---writemetadatapath-location-escape" id="cve-2026-42812---writemetadatapath-location-escape"&gt;CVE-2026-42812 - write.metadata.path Location Escape&lt;a class="heading-anchor" href="#cve-2026-42812---writemetadatapath-location-escape" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h1&gt;
-&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;A user with permissions to alter a table can use write.metadata.path to cause Polaris to write a metadata.json file to any location within the catalog&amp;rsquo;s allowed locations. If ALLOW_UNSTRUCTURED_TABLE_LOCATION is enabled, the user can then gain credentials scoped to this location.&lt;/p&gt;
-&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;&lt;strong&gt;Important&lt;/strong&gt;&lt;/p&gt;
-&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;ul&gt;
-&lt;li&gt;Apache Polaris &amp;lt; 1.4.1&lt;/li&gt;
-&lt;/ul&gt;
-&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;In Apache Iceberg, the table&amp;rsquo;s metadata files are control files: they tell readers
-which data files belong to the table and which table version to read.&lt;/p&gt;</description></item><item><title/><link>https://polaris.apache.org/community/security-advisories/cve-2026-97395/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-advisories/cve-2026-97395/</guid><description>&lt;h1 id="cve-2026-97395---allows-authorized-table-writers-to-redirect-server-side-iceberg-fileio-requests-to-attacker-controlled-endpoints-using-operation-scoped-storage-credentials" id="cve-2026-97395---allows-authorized-table-writers-to-redirect-server-side-iceberg-fileio-requests-to-attacker-controlled-endpoints-using-operation-scoped-storage-credentials"&gt;CVE-2026-97395 - Allows authorized table writers to redirect server-side Iceberg FileIO requests to attacker-controlled endpoints using operation-scoped storage credentials&lt;a class="heading-anchor" href="#cve-2026-97395---allows-authorized-table-writers-to-redirect-server-side-iceberg-fileio-requests-to-attacker-controlled-endpoints-using-operation-scoped-storage-credentials" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h1&gt;
-&lt;h2 id="abstract" id="abstract"&gt;Abstract&lt;a class="heading-anchor" href="#abstract" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;Allows authorized table writers to redirect server-side Iceberg FileIO requests to attacker-controlled endpoints using operation-scoped storage credentials&lt;/p&gt;
-&lt;h2 id="severity" id="severity"&gt;Severity&lt;a class="heading-anchor" href="#severity" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;&lt;strong&gt;Important&lt;/strong&gt;&lt;/p&gt;
-&lt;h2 id="affected-versions" id="affected-versions"&gt;Affected versions&lt;a class="heading-anchor" href="#affected-versions" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;ul&gt;
-&lt;li&gt;Apache Polaris &amp;lt; 1.8.0&lt;/li&gt;
-&lt;/ul&gt;
-&lt;h2 id="description" id="description"&gt;Description&lt;a class="heading-anchor" href="#description" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;Apache Polaris allows an authenticated principal with permission to create or update Iceberg table properties to set FileIO client settings such as s3.endpoint in table metadata.&lt;/p&gt;</description></item><item><title>Polaris Benchmarks</title><link>https://polaris.apache.org/tools/polaris-benchmarks/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/tools/polaris-benchmarks/</guid><description>&lt;p&gt;Polaris Benchmarks is a tool to measure the performance of Polaris.
+has the following securable objects:&lt;/p&gt;</description></item><item><title>Polaris Benchmarks</title><link>https://polaris.apache.org/tools/polaris-benchmarks/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/tools/polaris-benchmarks/</guid><description>&lt;p&gt;Polaris Benchmarks is a tool to measure the performance of Polaris.
 It can be used for comparing the performance of different Polaris instances or for monitoring the performance of a Polaris instance over time.&lt;/p&gt;
-&lt;p&gt;To use this tool, please see this &lt;a href="https://github.com/apache/polaris-tools/blob/main/benchmarks/README.md"&gt;guide&lt;/a&gt;.&lt;/p&gt;</description></item><item><title/><link>https://polaris.apache.org/community/security-report/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/community/security-report/</guid><description>&lt;h1 id="security" id="security"&gt;Security&lt;a class="heading-anchor" href="#security" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h1&gt;
-&lt;p&gt;Adhering to the specifications of The ASF, the Apache Polaris community maintains a highly proactive and open attitude towards addressing security issues.&lt;/p&gt;
-&lt;p&gt;We strongly recommend that users first report such issues on the &lt;a href="mailto:security@apache.org"&gt;security@apache.org&lt;/a&gt; and &lt;a href="mailto:private@polaris.apache.org"&gt;private@polaris.apache.org&lt;/a&gt;, using the procedure details on &lt;a href="https://www.apache.org/security/committers.html"&gt;The ASF Security page&lt;/a&gt;.&lt;/p&gt;
-&lt;p&gt;Please note that the &lt;a href="mailto:security@apache.org"&gt;security@apache.org&lt;/a&gt; and &lt;a href="mailto:private@polaris.apache.org"&gt;private@polaris.apache.org&lt;/a&gt; mailing lists are reserved for reporting undisclosed security vulnerabilities and following the vulnerability resolution process.
-Regular issue reports should be directed to GitHub Issue or the &lt;a href="mailto:dev@polaris.apache.org"&gt;dev@polaris.apache.org&lt;/a&gt; mailing list.&lt;/p&gt;</description></item><item><title>Services &amp; Networking</title><link>https://polaris.apache.org/in-dev/unreleased/helm-chart/networking/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/helm-chart/networking/</guid><description>&lt;p&gt;This guide describes the Kubernetes services created by the Polaris Helm chart and how to configure external access using the Gateway API or Ingress.&lt;/p&gt;
+&lt;p&gt;To use this tool, please see this &lt;a href="https://github.com/apache/polaris-tools/blob/main/benchmarks/README.md"&gt;guide&lt;/a&gt;.&lt;/p&gt;</description></item><item><title>Services &amp; Networking</title><link>https://polaris.apache.org/in-dev/unreleased/helm-chart/networking/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/helm-chart/networking/</guid><description>&lt;p&gt;This guide describes the Kubernetes services created by the Polaris Helm chart and how to configure external access using the Gateway API or Ingress.&lt;/p&gt;
 &lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
  💡 Tip&lt;/p&gt;
  The &lt;a href="https://gateway-api.sigs.k8s.io/"&gt;Kubernetes Gateway API&lt;/a&gt; is the recommended approach for exposing Polaris externally. It provides a more expressive, extensible, and role-oriented API compared to Ingress, and is the future direction for Kubernetes traffic management.
