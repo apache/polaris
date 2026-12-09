@@ -25,6 +25,8 @@ weight: 465
 
 If your request times out or Polaris reports an unknown commit state, **keep the files you wrote**.
 The commit may have succeeded, and the table may already reference those files.
+Before you retry, check whether your original request included an idempotency key and whether
+Polaris supports keys for that operation.
 
 ## Which operations support idempotency keys?
 
