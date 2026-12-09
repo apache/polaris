@@ -20,6 +20,7 @@
 title: 'Retrying Iceberg table commits'
 linkTitle: 'Iceberg table commit retries'
 type: docs
+weight: 465
 ---
 
 If your request times out or Polaris reports an unknown commit state, **keep the files you wrote**.
