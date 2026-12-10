@@ -37,7 +37,7 @@ developers and operators alike.
 
 ## The big picture
 
-![Architecture of the NoSQL metastore](/img/blog/2026/12/05/fig01-big-picture.svg)
+![Architecture of the NoSQL metastore](/img/blog/2026/12/10/fig01-big-picture.svg)
 
 Polaris talks to the database through a very narrow _Backend SPI_. Above it, everything is
 database-agnostic. And the database itself only holds two tables:
@@ -51,7 +51,7 @@ updated _conditionally_ ("set the pointer to X, but only if it is still Y").
 
 ## What the rows look like
 
-![The refs and objs tables](/img/blog/2026/12/05/fig02-rows.svg)
+![The refs and objs tables](/img/blog/2026/12/10/fig02-rows.svg)
 
 A few things worth noticing:
 
@@ -83,7 +83,7 @@ If you are familiar with Git, the mapping is straightforward:
 And just like in Git, **nothing is ever modified in place**. A change creates new objs, then moves
 a pointer:
 
-{{< animated-figure src="/img/blog/2026/12/05/fig03-copy-on-write.svg" alt="Copy-on-write commits" >}}
+{{< animated-figure src="/img/blog/2026/12/10/fig03-copy-on-write.svg" alt="Copy-on-write commits" >}}
 
 This simple idea has big consequences:
 
@@ -99,7 +99,7 @@ What if two Polaris servers commit to the same catalog at the same time? Both pr
 change, but only one compare-and-swap can win. The other one simply tries again on top of the
 winner:
 
-{{< animated-figure src="/img/blog/2026/12/05/fig04-concurrent-commits.svg" alt="Concurrent commits" >}}
+{{< animated-figure src="/img/blog/2026/12/10/fig04-concurrent-commits.svg" alt="Concurrent commits" >}}
 
 Some details about the retry loop:
 
@@ -121,12 +121,12 @@ Some details about the retry loop:
 Every new obj needs a unique ID, and Polaris servers don't coordinate to get one. The trick is
 the well-known [Snowflake ID](https://en.wikipedia.org/wiki/Snowflake_ID) scheme:
 
-![Snowflake ID layout](/img/blog/2026/12/05/fig05-snowflake-ids.svg)
+![Snowflake ID layout](/img/blog/2026/12/10/fig05-snowflake-ids.svg)
 
 The only shared resource is the _node ID_. Each running server leases one, using, you guessed
 it, a compare-and-swap:
 
-{{< animated-figure src="/img/blog/2026/12/05/fig05b-node-leases.svg" alt="Node ID leases" >}}
+{{< animated-figure src="/img/blog/2026/12/10/fig05b-node-leases.svg" alt="Node ID leases" >}}
 
 The golden rule: a server only generates IDs while it holds a valid lease. Even a server that is
 cut off from the database stops generating IDs before anybody else can take over its node ID.
@@ -138,7 +138,7 @@ names. This is the job of the **index**: a sorted map from a key (e.g. a table n
 reference. But a single row cannot hold an index of that size: most databases limit row sizes
 (DynamoDB, for instance, caps items at 400 KB). So the index lives in two places:
 
-{{< animated-figure src="/img/blog/2026/12/05/fig06-index.svg" alt="How indexes grow" >}}
+{{< animated-figure src="/img/blog/2026/12/10/fig06-index.svg" alt="How indexes grow" >}}
 
 * The **embedded index** lives inside the commit obj (up to 32 KB). Recent changes always land
   there first.
@@ -162,7 +162,7 @@ common beginnings of names are not repeated.
 What about a single obj that is larger than the row limit? It is split into several rows, which
 are put back together when reading:
 
-![Multipart objects](/img/blog/2026/12/05/fig07-multipart.svg)
+![Multipart objects](/img/blog/2026/12/10/fig07-multipart.svg)
 
 Regular writes (entities, commits, index stripes) can use this path. Objs that need a
 compare-and-swap, like node leases, must fit in a single row.
@@ -173,27 +173,34 @@ Each Polaris server keeps a large in-memory cache (by default, 60% of the heap).
 immutable objs is easy. The only cached values that can become stale are the _refs_. When a server
 moves a ref, it tells its peers to forget their cached copy:
 
-{{< animated-figure src="/img/blog/2026/12/05/fig08-cache.svg" alt="Caching and invalidation" >}}
+{{< animated-figure src="/img/blog/2026/12/10/fig08-cache.svg" alt="Caching and invalidation" >}}
 
 * Only "evict" messages are sent, never values. A peer that needs the ref simply reads it again.
 * Peers are found via DNS, which works well with a Kubernetes headless service.
 * Messages go to the Quarkus _management_ port, and are authenticated with a shared token.
-* If no peers are configured, cached refs simply expire after 15 minutes. That's fine for a single
-  server, but in a cluster, other servers could serve a slightly outdated view of a catalog for
-  that long. So configure peers when running more than one server!
+* Invalidation needs **both** peer discovery
+  (`polaris.persistence.distributed-cache-invalidations.service-names`) and a shared token
+  (`polaris.persistence.distributed-cache-invalidations.valid-tokens`). Without them, cached refs
+  simply expire after 15 minutes.
+
+> [!WARNING]
+> Without invalidation, a single server is fine, but in a cluster, the other servers can use an
+> outdated ref for up to 15 minutes. This applies to catalog content, and also to **grants**: a
+> revoked privilege or role membership can still be honored by other servers for that long. Always
+> configure invalidation when running more than one server.
 
 ## How Polaris concepts map to refs
 
 So far, everything was generic. Here is how Polaris uses it. Each realm has a fixed set of refs,
 plus two refs per catalog. A special `::system::` realm holds cluster-wide information:
 
-![Named pointers in a realm](/img/blog/2026/12/05/fig09-realm-map.svg)
+![Named pointers in a realm](/img/blog/2026/12/10/fig09-realm-map.svg)
 
 The most important ref is `cat/<id>/heads/main`. It points to the _catalog state_: everything
 that lives in a catalog (namespaces, tables, views, policies, generic tables) is reachable from
 it. Let's zoom in:
 
-![Anatomy of a catalog commit](/img/blog/2026/12/05/fig10-catalog-commit.svg)
+![Anatomy of a catalog commit](/img/blog/2026/12/10/fig10-catalog-commit.svg)
 
 A Polaris entity therefore has two kinds of IDs:
 
@@ -209,14 +216,14 @@ ordered feed of everything that happened in it.
 The other refs of a realm follow the same recipe. Principals, principal roles and catalog roles
 each have their own ref, pointing to a commit obj with a "by name" and a "by ID" index:
 
-![Principals and roles](/img/blog/2026/12/05/fig11-principals-roles.svg)
+![Principals and roles](/img/blog/2026/12/10/fig11-principals-roles.svg)
 
 Notice what is _not_ there: role memberships. In Polaris, "alice has the principal role
 `data_eng`" is a grant, just like "`analyst` can read table `ns1.orders`". So all of them are
 stored in one place, the `grants` ref, as one access-control list (ACL) per entity. Each grant is
 recorded twice, once in each direction:
 
-{{< animated-figure src="/img/blog/2026/12/05/fig12-grants.svg" alt="Grants" >}}
+{{< animated-figure src="/img/blog/2026/12/10/fig12-grants.svg" alt="Grants" >}}
 
 Writing each grant twice makes both common questions cheap. Authorizing a request needs "what
 can this principal do?": follow the `r/` entries from the principal's ACL. Listing the grants
@@ -227,7 +234,7 @@ Policies use the same two-way trick. The policy itself is catalog content, store
 and views. Its _attachments_ to catalogs, namespaces or tables live in the realm-wide
 `policy-mappings` ref, with two index keys per attachment:
 
-![Policies](/img/blog/2026/12/05/fig13-policies.svg)
+![Policies](/img/blog/2026/12/10/fig13-policies.svg)
 
 Because keys are sorted, "all policies attached to this table" and "all tables this policy is
 attached to" are both simple prefix scans.
@@ -238,7 +245,15 @@ Realms have a lifecycle of their own, tracked in the `::system::` realm. This ma
 disable a tenant before actually deleting its data, and to delete that data safely, even on
 databases that cannot delete millions of rows in one go:
 
-![Realm lifecycle](/img/blog/2026/12/05/fig14-realm-lifecycle.svg)
+![Realm lifecycle: CREATED, then INITIALIZING or LOADING, then ACTIVE; ACTIVE and INACTIVE switch back and forth; INACTIVE, then PURGING, then PURGED](/img/blog/2026/12/10/fig14-realm-lifecycle.svg)
+
+* A new realm starts as `CREATED`. It becomes `ACTIVE` after being either initialized from scratch
+  (`INITIALIZING`, the bootstrap) or loaded with data exported from another Polaris (`LOADING`).
+* Only an `ACTIVE` realm serves requests. Deactivating it (`INACTIVE`) is **reversible**: it can
+  be reactivated at any time, with all its data.
+* Purging an `INACTIVE` realm is **irreversible**: once it is `PURGING`, its data is being
+  deleted, and the realm can never be reactivated. The maintenance service deletes the data and
+  marks the realm `PURGED`, after which the realm itself can be deleted.
 
 ## Garbage collection: the maintenance service
 
@@ -246,7 +261,7 @@ Copy-on-write has a cost: old commits, old entity versions and dropped tables ac
 `objs` table. Like `git gc`, the maintenance service removes what is no longer reachable, using a
 classic _mark and sweep_:
 
-{{< animated-figure src="/img/blog/2026/12/05/fig15-maintenance.svg" alt="Maintenance: mark and sweep" >}}
+{{< animated-figure src="/img/blog/2026/12/10/fig15-maintenance.svg" alt="Maintenance: mark and sweep" >}}
 
 * **Mark** walks from every ref of every realm and records every reachable obj in a
   [Bloom filter](https://en.wikipedia.org/wiki/Bloom_filter). If the filter turns out to be less
