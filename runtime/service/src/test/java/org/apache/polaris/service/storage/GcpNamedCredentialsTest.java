@@ -253,7 +253,7 @@ class GcpNamedCredentialsTest {
                 "polaris.storage.gcp.credentials", serviceAccountJson("unnamed@p.iam")));
 
     assertThatThrownBy(() -> factory(config, true).credentials(storage(storageName)))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining(storageName)
         .hasMessageContaining("not configured");
   }
@@ -373,25 +373,19 @@ class GcpNamedCredentialsTest {
     assertThat(clientEmail(factory.credentials(storage(null)))).isEqualTo("u@p.iam");
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"credentials-file", "credentials"})
-  void unnamedCredentialsCannotBeCombinedWithTheGcpAccessToken(String property) {
+  @Test
+  void unnamedCredentialsTakePrecedenceOverTheGcpAccessToken() {
     GcpCredentialsFactory factory =
         factory(
             configFrom(
                 Map.of(
                     "polaris.storage.gcp.token",
                     "gcp-token",
-                    "polaris.storage.gcp." + property,
-                    "/secrets/unnamed.json")),
+                    "polaris.storage.gcp.credentials",
+                    serviceAccountJson("u@p.iam"))),
             true);
 
-    assertThatThrownBy(() -> factory.credentials(storage(null)))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("polaris.storage.gcp.token")
-        .hasMessageContaining("polaris.storage.gcp.credentials-file")
-        .hasMessageNotContaining("gcp-token")
-        .hasMessageNotContaining("/secrets/unnamed.json");
+    assertThat(clientEmail(factory.credentials(storage(null)))).isEqualTo("u@p.iam");
   }
 
   @Test

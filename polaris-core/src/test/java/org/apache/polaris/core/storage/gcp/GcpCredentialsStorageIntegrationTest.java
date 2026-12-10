@@ -38,7 +38,6 @@ import com.google.api.client.testing.http.MockLowLevelHttpRequest;
 import com.google.api.client.testing.http.MockLowLevelHttpResponse;
 import com.google.api.client.util.NanoClock;
 import com.google.api.client.util.Sleeper;
-import com.google.auth.Credentials;
 import com.google.auth.http.HttpTransportFactory;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.CredentialAccessBoundary;
@@ -1522,13 +1521,6 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     assertThat(jwt.getClaim("realm").asString()).isEqualTo("realm1");
   }
 
-  private static GoogleCredentials sourceCredentials() throws IOException {
-    GoogleCredentials credentials = Mockito.mock(GoogleCredentials.class);
-    Mockito.when(credentials.createScoped(Mockito.any(String.class))).thenReturn(credentials);
-    Mockito.when(credentials.getUniverseDomain()).thenReturn(Credentials.GOOGLE_DEFAULT_UNIVERSE);
-    return credentials;
-  }
-
   private static GcpStorageConfigurationInfo namedConfig(String storageName) {
     return GcpStorageConfigurationInfo.builder()
         .addAllowedLocation("gs://bucket/path")
@@ -1585,7 +1577,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   }
 
   @Test
-  public void testCacheKeyIdentityFollowsStorageNameNotSourceCredentials() throws IOException {
+  public void testCacheKeyIdentityFollowsStorageNameNotSourceCredentials() {
     GoogleCredentials source = sourceCredentials();
     HttpTransportFactory transport = NetHttpTransport::new;
 
@@ -1603,11 +1595,14 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         Set.of("gs://bucket/path"),
         Set.of(),
         Set.of(),
+        false,
         Optional.empty(),
         source,
         transport,
         EMPTY_REALM_CONFIG,
         GcpCredentialOps.DEFAULT,
-        Optional.empty());
+        Optional.empty(),
+        Sleeper.DEFAULT,
+        NanoClock.SYSTEM);
   }
 }

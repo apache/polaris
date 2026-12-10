@@ -47,6 +47,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.mockito.MockedConstruction;
 import org.mockito.Mockito;
 
@@ -151,9 +152,11 @@ class GcpNamedCredentialsProviderTest {
     assertThat(sourceCredentials()).containsExactly("team-a@p.iam");
   }
 
-  @Test
-  void flagOnWithoutNameUsesTheDefault() {
-    provider(resolveByName()).getStorageIntegration(entityPath(PolarisEntityType.CATALOG, null));
+  @ParameterizedTest
+  @NullAndEmptySource
+  void flagOnWithoutNameUsesTheDefault(String storageName) {
+    provider(resolveByName())
+        .getStorageIntegration(entityPath(PolarisEntityType.CATALOG, storageName));
 
     assertThat(sourceCredentials()).containsExactly("token");
   }
@@ -175,7 +178,7 @@ class GcpNamedCredentialsProviderTest {
     PolarisStorageIntegrationProviderImpl provider = provider(resolveByName());
 
     assertThatThrownBy(() -> provider.getStorageIntegration(entityPath(type, "unknown")))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("unknown")
         .hasMessageContaining("not configured");
     assertThat(sources).isEmpty();
@@ -231,12 +234,13 @@ class GcpNamedCredentialsProviderTest {
     assertThat(sources.get(2)).isSameAs(sources.get(0));
   }
 
-  @Test
-  void unnamedCredentialsReplaceTheDefaultWithoutAName() {
+  @ParameterizedTest
+  @NullAndEmptySource
+  void unnamedCredentialsReplaceTheDefaultWithoutAName(String storageName) {
     PolarisStorageIntegrationProviderImpl provider = provider(resolveByName(), teamAAndUnnamed());
 
-    provider.getStorageIntegration(entityPath(PolarisEntityType.CATALOG, null));
-    provider.getStorageIntegration(entityPath(PolarisEntityType.TASK, null));
+    provider.getStorageIntegration(entityPath(PolarisEntityType.CATALOG, storageName));
+    provider.getStorageIntegration(entityPath(PolarisEntityType.TASK, storageName));
 
     assertThat(sourceCredentials()).containsExactly("unnamed@p.iam", "unnamed@p.iam");
   }

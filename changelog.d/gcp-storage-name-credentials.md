@@ -16,5 +16,5 @@
   realm. A storage name is refused while `GCS_PRINCIPAL_ATTRIBUTION_ENABLED` is true.
 - Added `polaris.storage.gcp.credentials-file` and `polaris.storage.gcp.credentials` to set the GCP
   credentials used when no `storageName` selects named ones. When unset, `polaris.storage.gcp.token`
-  or the application default credentials are used as before. They cannot be combined with
-  `polaris.storage.gcp.token`.
+  or the application default credentials are used as before. When set, they take precedence over
+  `polaris.storage.gcp.token`, and a production readiness check reports the ignored token.
