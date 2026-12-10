@@ -75,16 +75,6 @@ If set to true, Polaris allows metadata files to be located outside the table's 
 
 ---
 
-##### `polaris.features."ALLOW_EXTERNAL_TABLE_LOCATION"`
-
-Deprecated. Use ALLOW_EXTERNAL_METADATA_FILE_LOCATION instead. When enabled, this legacy compatibility flag relaxes metadata location checks; it does not control whether table locations may escape the structured namespace layout. Use ALLOW_UNSTRUCTURED_TABLE_LOCATION for that behavior.
-
-- **Type:** `Boolean`
-- **Default:** `false`
-- **Catalog Config:** `polaris.config.allow.external.table.location`
-
----
-
 ##### `polaris.features."ALLOW_FEDERATED_CATALOGS_CREDENTIAL_VENDING"`
 
 If set to true (default), allow credential vending for external catalogs. Note this requires ALLOW_EXTERNAL_CATALOG_CREDENTIAL_VENDING to be true first.
@@ -143,7 +133,7 @@ If set to true, allows catalog URLs to overlap.
 
 ##### `polaris.features."ALLOW_SETTING_S3_ENDPOINTS"`
 
-If set to true (default), Polaris will permit S3 storage configurations to have custom endpoints, and SigV4 connection configurations to set a custom STS endpoint used for credential vending. If set to false, Polaris will not accept catalog create and update requests that contain S3 endpoint properties, or catalog create requests that set a SigV4 connection STS endpoint.
+If set to true (default), Polaris will permit S3 storage configurations to have custom endpoints, and SigV4 connection configurations to set a custom STS endpoint used for credential vending. If set to false, Polaris will reject catalog create and update requests for catalogs that have S3 endpoint properties (endpoint, endpointInternal or stsEndpoint), a SigV4 connection STS endpoint, or STS disabled (stsUnavailable). This also applies to updates that do not change those settings.
 
 - **Type:** `Boolean`
 - **Default:** `true`
@@ -180,7 +170,7 @@ If set to true, Polaris allows table or view locations to overlap existing table
 
 ##### `polaris.features."ALLOW_UNRESTRICTED_STORAGE_CONFIG_ROLE_CHANGES"`
 
-If set to true, allows unrestricted changes to storage configuration role properties when updating a catalog, including changing the AWS account ID, role ARN, external ID, or Azure tenant ID. When false (default), these changes are restricted: new values can be set when none were previously configured, but existing values cannot be changed to different ones.
+If set to true, allows unrestricted changes to storage configuration role properties when updating a catalog, including changing the role ARN, external ID, or Azure tenant ID. When false (default), the external ID and Azure tenant ID cannot change, including from unset to a value. The AWS account ID comes from the role ARN, so the role ARN can only change within the same account and cannot be added or removed.
 
 - **Type:** `Boolean`
 - **Default:** `false`

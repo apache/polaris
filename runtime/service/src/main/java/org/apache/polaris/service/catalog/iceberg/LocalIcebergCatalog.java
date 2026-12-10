@@ -2919,16 +2919,11 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     }
   }
 
-  @SuppressWarnings({"deprecation", "removal"})
   private boolean allowExternalMetadataFileLocation() {
-    // ALLOW_EXTERNAL_TABLE_LOCATION is deprecated, but remains honored as a compatibility alias for
-    // existing catalogs during the migration to ALLOW_EXTERNAL_METADATA_FILE_LOCATION.
     CatalogEntity resolvedCatalogEntity =
         Optional.ofNullable(resolvedEntityView.getResolvedCatalogEntity()).orElse(catalogEntity);
     return realmConfig.getConfig(
-            FeatureConfiguration.ALLOW_EXTERNAL_METADATA_FILE_LOCATION, resolvedCatalogEntity)
-        || realmConfig.getConfig(
-            FeatureConfiguration.ALLOW_EXTERNAL_TABLE_LOCATION, resolvedCatalogEntity);
+        FeatureConfiguration.ALLOW_EXTERNAL_METADATA_FILE_LOCATION, resolvedCatalogEntity);
   }
 
   /**
@@ -3257,12 +3252,60 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     }
 
     List<PolarisEntity> catalogPath = resolvedEntities.getRawParentPath();
-    EntityResult res =
-        getMetaStoreManager()
-            .updateEntityPropertiesIfNotChanged(
-                getCurrentPolarisContext(),
-                PolarisEntity.toCoreList(catalogPath),
-                icebergTableLikeEntity);
+    EntityResult res;
+    try {
+      res =
+          getMetaStoreManager()
+              .updateEntityPropertiesIfNotChanged(
+                  getCurrentPolarisContext(),
+                  PolarisEntity.toCoreList(catalogPath),
+                  icebergTableLikeEntity);
+    } catch (PersistenceCommitStateUnknownException e) {
+      try {
+        EntityResult persisted =
+            getMetaStoreManager()
+                .loadEntity(
+                    getCurrentPolarisContext(),
+                    icebergTableLikeEntity.getCatalogId(),
+                    icebergTableLikeEntity.getId(),
+                    icebergTableLikeEntity.getType());
+        if (persisted.isSuccess() && persisted.getEntity() != null) {
+          IcebergTableLikeEntity stored = IcebergTableLikeEntity.of(persisted.getEntity());
+          // Notifications can advance the timestamp without changing the metadata location.
+          // Matching only the location could acknowledge an unapplied notification and let an
+          // older, delayed one pass the out-of-order check, so confirm both.
+          if (Objects.equal(
+                  stored.getMetadataLocation(), icebergTableLikeEntity.getMetadataLocation())
+              && stored
+                  .getLastAdmittedNotificationTimestamp()
+                  .equals(icebergTableLikeEntity.getLastAdmittedNotificationTimestamp())) {
+            LOGGER.info(
+                "Recovered unknown-outcome table or view update for {} with metadata location {}",
+                identifier,
+                icebergTableLikeEntity.getMetadataLocation());
+            return;
+          }
+          LOGGER.warn(
+              "Could not confirm unknown-outcome table or view update for {}: expected metadata"
+                  + " location {} and notification timestamp {}, found {} and {}",
+              identifier,
+              icebergTableLikeEntity.getMetadataLocation(),
+              icebergTableLikeEntity.getLastAdmittedNotificationTimestamp(),
+              stored.getMetadataLocation(),
+              stored.getLastAdmittedNotificationTimestamp());
+        } else {
+          LOGGER.warn(
+              "Could not confirm unknown-outcome table or view update for {}: entity not found on"
+                  + " reload (status {})",
+              identifier,
+              persisted.getReturnStatus());
+        }
+      } catch (RuntimeException reconciliationFailure) {
+        e.addSuppressed(reconciliationFailure);
+      }
+      // Preserve the shared unknown-outcome signal and its metadata cleanup protection.
+      throw e;
+    }
     if (!res.isSuccess()) {
       switch (res.getReturnStatus()) {
         case BaseResult.ReturnStatus.CATALOG_PATH_CANNOT_BE_RESOLVED:
@@ -3317,12 +3360,20 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       }
     }
 
+    Map<String, String> cleanupProperties = storageProperties;
+    if (purge) {
+      // Cleanup tasks vend storage credentials outside of a catalog request, so they need the
+      // catalog name for the credential vending context (e.g. STS session tags).
+      cleanupProperties = new HashMap<>(storageProperties);
+      cleanupProperties.put(PolarisTaskConstants.CATALOG_NAME, catalogName);
+    }
+
     return getMetaStoreManager()
         .dropEntityIfExists(
             getCurrentPolarisContext(),
             PolarisEntity.toCoreList(catalogPath),
             leafEntity,
-            storageProperties,
+            cleanupProperties,
             purge);
   }
 

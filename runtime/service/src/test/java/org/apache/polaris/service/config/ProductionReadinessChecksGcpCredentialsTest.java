@@ -19,11 +19,14 @@
 package org.apache.polaris.service.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import java.util.Map;
 import org.apache.polaris.core.config.ProductionReadinessCheck;
+import org.apache.polaris.core.config.RealmConfigurationSource;
+import org.apache.polaris.service.context.RealmContextConfiguration;
 import org.apache.polaris.service.storage.StorageConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,7 +34,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class ProductionReadinessChecksGcpCredentialsTest {
 
-  private final ProductionReadinessChecks checks = new ProductionReadinessChecks();
+  private final ProductionReadinessChecks checks =
+      new ProductionReadinessChecks(
+          mock(RealmConfigurationSource.class), mock(RealmContextConfiguration.class));
 
   @ParameterizedTest
   @ValueSource(strings = {"credentials-file", "credentials"})

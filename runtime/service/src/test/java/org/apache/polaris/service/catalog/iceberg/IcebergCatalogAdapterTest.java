@@ -32,6 +32,7 @@ import org.apache.iceberg.Schema;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.BadRequestException;
+import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.iceberg.inmemory.InMemoryCatalog;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
@@ -50,6 +51,7 @@ import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.service.TestServices;
 import org.apache.polaris.service.config.PolarisIcebergObjectMapperCustomizer;
+import org.apache.polaris.service.types.CommitViewRequest;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -510,5 +512,39 @@ public class IcebergCatalogAdapterTest {
         Arguments.of("5", 3),
         Arguments.of("5", 5),
         Arguments.of("5", 10));
+  }
+
+  /**
+   * The view update path must honour {@code ALLOW_SPECIFYING_FILE_IO_IMPL} like every other
+   * property-carrying endpoint; otherwise a view created without {@code io-impl} can be given one
+   * on replace.
+   */
+  @Test
+  void testReplaceViewRejectsFileIoImpl() throws IOException {
+    CommitViewRequest request =
+        commitViewRequest(
+            "{\"identifier\":{\"namespace\":[\"ns\"],\"name\":\"v\"},"
+                + "\"requirements\":[],"
+                + "\"updates\":[{\"action\":\"set-properties\","
+                + "\"updates\":{\"io-impl\":\"org.apache.iceberg.hadoop.HadoopFileIO\"}}]}");
+
+    Assertions.assertThatThrownBy(() ->
+            catalogAdapter.replaceView(
+                FEDERATED_CATALOG_NAME,
+                "ns",
+                "v",
+                request,
+                UUID.randomUUID(),
+                testServices.realmContext(),
+                testServices.securityContext()))
+        .isInstanceOf(ValidationException.class)
+        .hasMessageContaining("io-impl");
+  }
+
+  /** Deserializes a commit-view request the same way the server does. */
+  private static CommitViewRequest commitViewRequest(String json) throws IOException {
+    ObjectMapper mapper = new ObjectMapper();
+    new PolarisIcebergObjectMapperCustomizer("1M").customize(mapper);
+    return mapper.readValue(json, CommitViewRequest.class);
   }
 }

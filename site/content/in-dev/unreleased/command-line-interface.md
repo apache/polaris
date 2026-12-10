@@ -696,9 +696,9 @@ Command Options:
 ```
 polaris principal-roles list
 
-polaris principal-roles --principal d.knuth
+polaris principal-roles list --principal d.knuth
 
-polaris principal-roles --catalog-role super_secret_data
+polaris principal-roles list --catalog-role super_secret_data
 ```
 
 #### update
@@ -908,9 +908,9 @@ Command Options:
 ##### Examples
 
 ```
-polaris catalog-roles list
+polaris catalog-roles list some_catalog
 
-polaris catalog-roles list --principal-role data_engineer
+polaris catalog-roles list some_catalog --principal-role data_engineer
 ```
 
 #### update
@@ -1220,7 +1220,7 @@ Command Options:
 ```
 polaris privileges  list --catalog my_catalog --catalog-role my_role
 
-polaris privileges my_role list --catalog-role my_other_role --catalog my_catalog
+polaris privileges list --catalog-role my_other_role --catalog my_catalog
 ```
 
 #### catalog
@@ -1324,7 +1324,7 @@ polaris privileges \
 
 polaris privileges \
   table \
-  grant \
+  revoke \
   --catalog my_catalog \
   --catalog-role catalog_role \
   --namespace a.b \
@@ -1363,7 +1363,7 @@ polaris privileges \
 
 polaris privileges \
   view \
-  grant \
+  revoke \
   --catalog my_catalog \
   --catalog-role catalog_role \
   --namespace a.b.c \
@@ -1426,7 +1426,7 @@ polaris profiles delete dev
 
 #### get
 
-The `get` subcommand removes a stored profile.
+The `get` subcommand displays a stored profile, with its client secret masked.
 
 ```
 usage: polaris profiles get [-h] [options] PROFILE_NAME
@@ -1823,7 +1823,7 @@ Command Options:
 ##### Examples
 
 ```
-polaris tables list
+polaris tables list --catalog my_catalog --namespace ns1
 ```
 
 #### get
@@ -1954,7 +1954,7 @@ Command Options:
 ##### Examples
 
 ```
-polaris views list
+polaris views list --catalog my_catalog --namespace ns1
 ```
 
 #### get
@@ -2082,7 +2082,7 @@ Command Options:
 ##### Examples
 
 ```
-polaris generic-tables list
+polaris generic-tables list --catalog my_catalog --namespace ns1
 ```
 
 #### get

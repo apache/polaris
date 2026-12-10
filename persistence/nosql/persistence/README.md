@@ -35,10 +35,11 @@ in Polaris, and a target Java type: the Jackson serializable Java type.
 Object types are registered using the Java service API using `ObjType`.
 The actual java target types must extend the `Obj` interface.
 The (logical) key for each `Obj` is a composite of the `ObjType.id()` and a `long` ID (64-bit signed int),
-combined using the `ObjId` composite type.
+combined using the `ObjRef` composite type, which also carries the number of parts of the object's serialized
+representation (see [big objects](#strong-vs-eventual-consistency)).
 
-The "primary key" of each object in a database is always _realmId + object-ID_, where realm-ID is a string and
-object-ID is a 64-bit integer.
+The "primary key" of each object in a database is always _realmId + object-ID + part number_, where realm-ID is a
+string, object-ID is a 64-bit integer and the part number is `0`, unless the object is split into multiple parts.
 This allows, but does not enforce, storing multiple realms in one backend database.
 
 Data in/for/of each Polaris realm (think: _tenant_) is isolated using the realm's ID (string).
@@ -101,8 +102,14 @@ This requirement is satisfied using a monotonic clock implementation.
 
 ## Caching
 
-Since most `Obj`s are by default assumed to be immutable, caching is very straight forward and does not require any
-coordination, which simplifies the design and implementation quite a bit.
+Since most `Obj`s are by default assumed to be immutable, caching them is very straight forward and does not require
+any coordination, which simplifies the design and implementation quite a bit.
+
+Named pointers are mutable, so cached named pointers can become stale.
+Cached named pointers expire after a configurable time.
+When distributed cache invalidation is configured, a Polaris node that changes a named pointer also tells the other
+Polaris nodes to evict it from their caches.
+Commits always read the current value of a named pointer from the database.
 
 ## Strong vs. eventual consistency
 
@@ -122,8 +129,9 @@ The state of a data-lakehouse catalog can contain many thousand, potentially a f
 Even space-efficient serialization of an index for that many entries can exceed the "common hard 350kB limit."
 New changes end in the index, which is "embedded" in the "current catalog state `Obj`".
 If the respective index size limit of this "embedded" index is being approached,
-the index is spilled out to separate rows in the database.
-The implementation is built to split and combine when needed.
+the index is spilled out to separate rows in the database, the index stripes.
+Index stripes that become too big are split, index stripes that become empty are removed.
+Index stripes are currently not combined.
 
 ## Change log / events / notifications
 
@@ -194,9 +202,11 @@ The realm-IDs starting with two colons (`::`) are reserved for system use.
 
 ### Named pointers in the `::system::` realm
 
-| Named pointer | Meaning         |
-|---------------|-----------------|
-| `realms`      | Realms, by name |
+| Named pointer        | Meaning                                    |
+|----------------------|--------------------------------------------|
+| `realms`             | Realms, by name                            |
+| `privileges-mapping` | Mapping of privilege names to integer IDs  |
+| `maintenance-runs`   | Information about recent maintenance runs  |
 
 ## "User" realms
 
@@ -224,10 +234,8 @@ Per catalog named pointers, where `%d` refers to the catalog's integer ID:
 
 ## Maintenance Service
 
-**Note**: maintenance service not yet in the code base.
-
-The maintenance service is a mechanism to scan the backend database and perform necessary maintenance operations
-as a background service.
+The maintenance service is a mechanism to scan the backend database and perform necessary maintenance operations.
+It is run using the `nosql maintenance-run` command of the Polaris admin tool.
 
 The most important maintenance operation is to purge unreferenced objects from the database.
 Pluggable "identifiers" are used to "mark" objects to retain.
