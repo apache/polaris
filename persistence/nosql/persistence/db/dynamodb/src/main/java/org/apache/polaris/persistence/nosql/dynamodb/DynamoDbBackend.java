@@ -98,6 +98,12 @@ public class DynamoDbBackend implements Backend {
   /** Cap on resending {@code UnprocessedItems} from {@code BatchWriteItem}. */
   static final int MAX_BATCH_WRITE_ATTEMPTS = 10;
 
+  /**
+   * Cap on {@code BatchGetItem} rounds that leave all remaining keys unprocessed. Rounds that
+   * process some keys do not count, since each of them shrinks the remaining set.
+   */
+  static final int MAX_BATCH_GET_STALLED_ROUNDS = 10;
+
   final DynamoDbClient client;
   private final boolean closeClient;
 
@@ -335,22 +341,78 @@ public class DynamoDbBackend implements Backend {
 
   private void doFetchObjs(
       ArrayList<Map<String, AttributeValue>> keys, HashMap<PersistId, FetchedObj> result) {
-    var response =
-        client.batchGetItem(
-            BatchGetItemRequest.builder()
-                .requestItems(Map.of(tableObjs, KeysAndAttributes.builder().keys(keys).build()))
-                .build());
-    for (var objMap : response.responses().getOrDefault(tableObjs, List.of())) {
-      var key = objMap.get(KEY_NAME).b();
-      try (var in = new DataInputStream(key.asInputStream())) {
-        in.readUTF(); // realm
-        var id = in.readLong();
-        var part = in.readInt();
-        var persistId = PersistId.persistId(id, part);
-        result.put(persistId, fetchedObj(objMap));
-      } catch (IOException e) {
-        throw new RuntimeException(e);
+    batchGetItemWithRetry(
+        Map.of(tableObjs, KeysAndAttributes.builder().keys(keys).build()), result);
+  }
+
+  /**
+   * DynamoDB {@code BatchGetItem} can return successfully with {@code UnprocessedKeys} when
+   * throttled or partially failed. The SDK does not retry those; callers must resend them or risk
+   * silently treating present rows as missing, which upper layers interpret as "object does not
+   * exist".
+   */
+  void batchGetItemWithRetry(
+      Map<String, KeysAndAttributes> requestItems, HashMap<PersistId, FetchedObj> result) {
+    var remaining = requestItems;
+    var remainingKeys = keyCount(remaining);
+    var stalledRounds = 0;
+    while (remainingKeys > 0) {
+      var response =
+          client.batchGetItem(BatchGetItemRequest.builder().requestItems(remaining).build());
+      for (var objMap : response.responses().getOrDefault(tableObjs, List.of())) {
+        var key = objMap.get(KEY_NAME).b();
+        try (var in = new DataInputStream(key.asInputStream())) {
+          in.readUTF(); // realm
+          var id = in.readLong();
+          var part = in.readInt();
+          var persistId = PersistId.persistId(id, part);
+          result.put(persistId, fetchedObj(objMap));
+        } catch (IOException e) {
+          throw new RuntimeException(e);
+        }
       }
+      remaining = response.unprocessedKeys();
+      var previousKeys = remainingKeys;
+      remainingKeys = keyCount(remaining);
+      if (remainingKeys == 0) {
+        return;
+      }
+      if (remainingKeys < previousKeys) {
+        LOGGER.debug("DynamoDB batchGetItem left {} unprocessed keys, resending", remainingKeys);
+        continue;
+      }
+      if (++stalledRounds == MAX_BATCH_GET_STALLED_ROUNDS) {
+        throw new RuntimeException(
+            "DynamoDB batchGetItem made no progress on "
+                + remainingKeys
+                + " unprocessed keys after "
+                + MAX_BATCH_GET_STALLED_ROUNDS
+                + " rounds");
+      }
+      LOGGER.debug(
+          "DynamoDB batchGetItem made no progress on {} unprocessed keys ({}/{}), backing off",
+          remainingKeys,
+          stalledRounds,
+          MAX_BATCH_GET_STALLED_ROUNDS);
+      sleepBeforeBatchGetRetry(stalledRounds - 1);
+    }
+  }
+
+  private static int keyCount(Map<String, KeysAndAttributes> requestItems) {
+    if (requestItems == null) {
+      return 0;
+    }
+    return requestItems.values().stream().mapToInt(k -> k.keys().size()).sum();
+  }
+
+  /** Package-visible so unit tests can stub the backoff. */
+  void sleepBeforeBatchGetRetry(int attempt) {
+    var delayMs = Math.min(1_000L, 25L << Math.min(attempt, 5));
+    try {
+      Thread.sleep(delayMs);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new RuntimeException("Interrupted while retrying DynamoDB batchGetItem", e);
     }
   }
 
