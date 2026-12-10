@@ -200,9 +200,6 @@ catalogs:
     role_arn: "arn:aws:iam::123456789012:role/QuickstartS3Role"
     # The External ID for the IAM role assumption.
     external_id: "12345678-1234-1234-1234-123456789abc"
-    # Deprecated and informational only: Polaris does not use this value. It is kept so that
-    # existing configuration files keep working.
-    user_arn: "arn:aws:iam::123456789012:user/QuickstartUser"
     # The AWS region for the S3 bucket.
     region: "us-west-2"
     # Custom S3 endpoint.
