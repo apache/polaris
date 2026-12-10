@@ -74,7 +74,8 @@ public class DefaultFileIOFactoryAccessConfigTest {
         .containsEntry(StorageAccessProperty.AWS_ENDPOINT.getPropertyName(), catalogEndpoint)
         .containsEntry(S3FileIOProperties.ACCESS_KEY_ID, "ak")
         .containsEntry(S3FileIOProperties.SECRET_ACCESS_KEY, "sk")
-        .containsEntry(S3FileIOProperties.SESSION_TOKEN, "token");
+        .containsEntry(S3FileIOProperties.SESSION_TOKEN, "token")
+        .doesNotContainKey(AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER);
   }
 
   @Test
@@ -153,16 +154,11 @@ public class DefaultFileIOFactoryAccessConfigTest {
         .containsEntry(S3FileIOProperties.SECRET_ACCESS_KEY, "polaris-secret");
   }
 
-  /** Loads a FileIO with the access config of a catalog with {@code stsUnavailable: true}. */
+  /** Loads a FileIO with no vended credentials (e.g. {@code stsUnavailable: true}). */
   private static Map<String, String> loadWithSharedProvider(
       Map<String, String> contextualProperties) {
     StorageAccessConfig accessConfig =
-        StorageAccessConfig.builder()
-            .putInternalProperty(
-                AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER,
-                SharedDefaultCredentialsProvider.class.getName())
-            .supportsCredentialVending(false)
-            .build();
+        StorageAccessConfig.builder().supportsCredentialVending(false).build();
 
     AtomicReference<Map<String, String>> captured = new AtomicReference<>();
     DefaultFileIOFactory factory =
