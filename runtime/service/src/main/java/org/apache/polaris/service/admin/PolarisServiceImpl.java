@@ -117,13 +117,18 @@ public class PolarisServiceImpl
 
   private static Response toResponse(BaseResult result, Response.Status successStatus) {
     if (!result.isSuccess()) {
+      // a concurrent modification is transient: report it as a conflict, so clients can retry
+      Response.Status errorStatus =
+          result.getReturnStatus() == BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED
+              ? Response.Status.CONFLICT
+              : Response.Status.BAD_REQUEST;
       ErrorResponse icebergErrorResponse =
           ErrorResponse.builder()
-              .responseCode(Response.Status.BAD_REQUEST.getStatusCode())
+              .responseCode(errorStatus.getStatusCode())
               .withType(result.getReturnStatus().toString())
               .withMessage("Operation failed: " + result.getReturnStatus().toString())
               .build();
-      return Response.status(Response.Status.BAD_REQUEST)
+      return Response.status(errorStatus)
           .type(MediaType.APPLICATION_JSON_TYPE)
           .entity(icebergErrorResponse)
           .build();

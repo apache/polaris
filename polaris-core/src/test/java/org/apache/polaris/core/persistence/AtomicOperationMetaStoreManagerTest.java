@@ -22,9 +22,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -32,18 +37,24 @@ import java.util.Collections;
 import java.util.List;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDefaultDiagServiceImpl;
-import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisChangeTrackingVersions;
 import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.entity.PolarisGrantRecord;
+import org.apache.polaris.core.entity.PolarisPrivilege;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
 import org.apache.polaris.core.persistence.dao.entity.EntityResult;
+import org.apache.polaris.core.persistence.dao.entity.PrivilegeResult;
 import org.apache.polaris.core.persistence.dao.entity.ResolvedEntityResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
+import org.mockito.verification.VerificationMode;
 
 /**
  * Unit tests for {@link AtomicOperationMetaStoreManager}, exercising the manager against a mocked
@@ -56,17 +67,16 @@ public class AtomicOperationMetaStoreManagerTest {
   private static final long PARENT_ID = 50L;
   private static final String ENTITY_NAME = "catalog_admin";
 
-  private PolarisDiagnostics diagnostics;
   private BasePersistence metaStore;
   private PolarisCallContext callCtx;
   private AtomicOperationMetaStoreManager manager;
 
   @BeforeEach
   public void setUp() {
-    diagnostics = new PolarisDefaultDiagServiceImpl();
     metaStore = Mockito.mock(BasePersistence.class);
     callCtx = new PolarisCallContext(() -> "testRealm", metaStore);
-    manager = new AtomicOperationMetaStoreManager(Clock.systemUTC(), diagnostics);
+    manager =
+        new AtomicOperationMetaStoreManager(Clock.systemUTC(), new PolarisDefaultDiagServiceImpl());
   }
 
   private PolarisBaseEntity buildEntity(int entityVersion, int grantRecordsVersion) {
@@ -211,5 +221,165 @@ public class AtomicOperationMetaStoreManagerTest {
 
     assertThat(result.getReturnStatus())
         .isEqualTo(BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED);
+  }
+
+  /**
+   * The grant record change and the grant records version increments of the grantee and the
+   * securable are submitted together. When the securable was concurrently modified, both entities
+   * are re-read and the whole change is submitted again.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void testGrantRecordChangeIsRetriedOnConcurrentModification(boolean grant) {
+    PolarisBaseEntity role = buildRole(1, 3);
+    PolarisBaseEntity table = buildTable(5, 3);
+    PolarisBaseEntity updatedTable = new PolarisBaseEntity.Builder(table).entityVersion(6).build();
+
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(ROLE_ID), anyInt())).thenReturn(role);
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(TABLE_ID), anyInt()))
+        .thenReturn(table, updatedTable);
+    stubGrantRecordChangeFailure(grant, new RetryOnConcurrencyException("concurrent update"));
+
+    PrivilegeResult result = grantOrRevoke(grant, role, table);
+
+    assertThat(result.isSuccess()).isTrue();
+    verifyGrantRecordChange(
+        grant,
+        times(1),
+        List.of(role.withGrantRecordsVersion(4), table.withGrantRecordsVersion(4)),
+        List.of(role, table));
+    verifyGrantRecordChange(
+        grant,
+        times(1),
+        List.of(role.withGrantRecordsVersion(4), updatedTable.withGrantRecordsVersion(4)),
+        List.of(role, updatedTable));
+    verify(metaStore, never()).writeEntity(any(), any(), anyBoolean(), any());
+  }
+
+  /**
+   * When the grantee or the securable is still concurrently modified after all attempts, the grant
+   * change fails with a result status rather than an exception.
+   */
+  @ParameterizedTest
+  @CsvSource({"false, false", "true, false", "false, true", "true, true"})
+  public void testGrantRecordChangeGivesUpAfterRepeatedConcurrentModifications(
+      boolean grant, boolean usage) {
+    PolarisBaseEntity role = buildRole(1, 3);
+    PolarisBaseEntity table = buildTable(5, 3);
+    RetryOnConcurrencyException failure = new RetryOnConcurrencyException("concurrent update");
+
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(ROLE_ID), anyInt())).thenReturn(role);
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(TABLE_ID), anyInt())).thenReturn(table);
+    if (grant) {
+      doThrow(failure).when(metaStore).writeToGrantRecords(any(), any(), anyList(), anyList());
+    } else {
+      doThrow(failure).when(metaStore).deleteFromGrantRecords(any(), any(), anyList(), anyList());
+    }
+
+    PrivilegeResult result = grantOrRevoke(grant, usage, role, table);
+
+    assertThat(result.isSuccess()).isFalse();
+    assertThat(result.getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED);
+    verifyGrantRecordChange(
+        grant,
+        times(10),
+        List.of(role.withGrantRecordsVersion(4), table.withGrantRecordsVersion(4)),
+        List.of(role, table));
+  }
+
+  /** A grant whose securable is the grantee itself updates that entity only once. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void testGrantRecordChangeOnGranteeItselfUpdatesItOnce(boolean grant) {
+    PolarisBaseEntity role = buildRole(1, 3);
+
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(ROLE_ID), anyInt())).thenReturn(role);
+
+    PrivilegeResult result = grantOrRevoke(grant, role, role);
+
+    assertThat(result.isSuccess()).isTrue();
+    verifyGrantRecordChange(
+        grant, times(1), List.of(role.withGrantRecordsVersion(4)), List.of(role));
+  }
+
+  private static final long ROLE_ID = 300L;
+  private static final long TABLE_ID = 400L;
+
+  @SuppressWarnings("SameParameterValue")
+  private PolarisBaseEntity buildRole(int entityVersion, int grantRecordsVersion) {
+    return new PolarisBaseEntity.Builder(buildEntity(entityVersion, grantRecordsVersion))
+        .id(ROLE_ID)
+        .build();
+  }
+
+  @SuppressWarnings("SameParameterValue")
+  private PolarisBaseEntity buildTable(int entityVersion, int grantRecordsVersion) {
+    return new PolarisBaseEntity.Builder(buildEntity(entityVersion, grantRecordsVersion))
+        .id(TABLE_ID)
+        .typeCode(PolarisEntityType.TABLE_LIKE.getCode())
+        .subTypeCode(PolarisEntitySubType.ICEBERG_TABLE.getCode())
+        .name("my_table")
+        .build();
+  }
+
+  private PrivilegeResult grantOrRevoke(
+      boolean grant, PolarisBaseEntity role, PolarisBaseEntity securable) {
+    return grantOrRevoke(grant, false, role, securable);
+  }
+
+  /**
+   * Grants or revokes a privilege on the securable to the role, or, if {@code usage} is set, the
+   * usage of the securable (as a role) to the role.
+   */
+  private PrivilegeResult grantOrRevoke(
+      boolean grant, boolean usage, PolarisBaseEntity role, PolarisBaseEntity securable) {
+    if (!grant) {
+      when(metaStore.lookupGrantRecord(any(), anyLong(), anyLong(), anyLong(), anyLong(), anyInt()))
+          .thenReturn(
+              new PolarisGrantRecord(
+                  securable.getCatalogId(),
+                  securable.getId(),
+                  role.getCatalogId(),
+                  role.getId(),
+                  PolarisPrivilege.TABLE_WRITE_DATA.getCode()));
+    }
+    if (usage) {
+      return grant
+          ? manager.grantUsageOnRoleToGrantee(callCtx, null, securable, role)
+          : manager.revokeUsageOnRoleFromGrantee(callCtx, null, securable, role);
+    }
+    return grant
+        ? manager.grantPrivilegeOnSecurableToRole(
+            callCtx, role, null, securable, PolarisPrivilege.TABLE_WRITE_DATA)
+        : manager.revokePrivilegeOnSecurableFromRole(
+            callCtx, role, null, securable, PolarisPrivilege.TABLE_WRITE_DATA);
+  }
+
+  private void verifyGrantRecordChange(
+      boolean grant,
+      VerificationMode mode,
+      List<PolarisBaseEntity> entities,
+      List<PolarisBaseEntity> originalEntities) {
+    if (grant) {
+      verify(metaStore, mode).writeToGrantRecords(any(), any(), eq(entities), eq(originalEntities));
+    } else {
+      verify(metaStore, mode)
+          .deleteFromGrantRecords(any(), any(), eq(entities), eq(originalEntities));
+    }
+  }
+
+  private void stubGrantRecordChangeFailure(boolean grant, RetryOnConcurrencyException failure) {
+    if (grant) {
+      doThrow(failure)
+          .doNothing()
+          .when(metaStore)
+          .writeToGrantRecords(any(), any(), anyList(), anyList());
+    } else {
+      doThrow(failure)
+          .doNothing()
+          .when(metaStore)
+          .deleteFromGrantRecords(any(), any(), anyList(), anyList());
+    }
   }
 }
