@@ -199,8 +199,6 @@ public final class EventAttributes {
 
   // Generic table attributes
   public static final AttributeKey<String> NAMESPACE_NAME = new AttributeKey<>("namespace_name");
-  public static final AttributeKey<String> GENERIC_TABLE_NAME =
-      new AttributeKey<>("generic_table_name");
   public static final AttributeKey<GenericTable> GENERIC_TABLE =
       new AttributeKey<>("generic_table");
   public static final AttributeKey<CreateGenericTableRequest> CREATE_GENERIC_TABLE_REQUEST =
