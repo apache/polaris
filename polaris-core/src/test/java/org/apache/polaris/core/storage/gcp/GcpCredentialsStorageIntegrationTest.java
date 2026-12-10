@@ -36,6 +36,7 @@ import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.testing.http.MockHttpTransport;
 import com.google.api.client.testing.http.MockLowLevelHttpRequest;
 import com.google.api.client.testing.http.MockLowLevelHttpResponse;
+import com.google.api.client.util.NanoClock;
 import com.google.api.client.util.Sleeper;
 import com.google.auth.http.HttpTransportFactory;
 import com.google.auth.oauth2.AccessToken;
@@ -70,6 +71,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.apache.polaris.core.config.RealmConfig;
@@ -83,8 +86,6 @@ import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageAccessProperty;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.api.Assumptions;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -114,20 +115,29 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                   .withContentInclusion(JsonInclude.Include.NON_NULL))
           .build();
 
+  /** Fake time seen by folder creation, advanced by the fake sleeper and by the fake transport. */
+  private final AtomicLong folderNanos = new AtomicLong();
+
   /** The backoff delays requested by folder creation retries; nothing actually sleeps. */
   private final List<Long> folderRetrySleeps = new ArrayList<>();
 
-  private Sleeper originalFolderRetrySleeper;
+  /** The timeouts of each folder request attempt, as "connect/read" in milliseconds. */
+  private final List<String> folderTimeouts = new ArrayList<>();
 
-  @BeforeEach
-  void recordFolderRetrySleeps() {
-    originalFolderRetrySleeper = GcpCredentialsStorageIntegration.folderRetrySleeper;
-    GcpCredentialsStorageIntegration.folderRetrySleeper = folderRetrySleeps::add;
-  }
+  private final NanoClock folderClock = folderNanos::get;
 
-  @AfterEach
-  void restoreFolderRetrySleeper() {
-    GcpCredentialsStorageIntegration.folderRetrySleeper = originalFolderRetrySleeper;
+  private final Sleeper folderRetrySleeper =
+      millis -> {
+        folderRetrySleeps.add(millis);
+        folderNanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(millis));
+      };
+
+  /** Makes {@code integration} create folders in fake time. */
+  private GcpCredentialsStorageIntegration withFakeTime(
+      GcpCredentialsStorageIntegration integration) {
+    integration.setFolderRetrySleeper(folderRetrySleeper);
+    integration.setFolderClock(folderClock);
+    return integration;
   }
 
   private static List<LocationGrant> toGrants(
@@ -362,8 +372,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                 + "/')");
     assertThat(expressionAt(parsedRules, 1))
         .isEqualTo(
-            "resource.name.startsWith('projects/_/buckets/bucket1/objects/a\\'b\\\"c\\\\d/')"
-                + " || resource.name.startsWith('projects/_/buckets/bucket1/folders/a\\'b\\\"c\\\\d/')");
+            "resource.name.startsWith('projects/_/buckets/bucket1/objects/a\\'b\\\"c\\\\d/')");
   }
 
   @ParameterizedTest
@@ -604,9 +613,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                 + " || api.getAttribute('storage.googleapis.com/objectListPrefix', '')"
                 + ".startsWith('')");
     assertThat(expressionAt(parsedRules, 1))
-        .isEqualTo(
-            "resource.name.startsWith('projects/_/buckets/bucket1/objects/')"
-                + " || resource.name.startsWith('projects/_/buckets/bucket1/folders/')");
+        .isEqualTo("resource.name.startsWith('projects/_/buckets/bucket1/objects/')");
   }
 
   @Test
@@ -624,9 +631,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                 + " || api.getAttribute('storage.googleapis.com/objectListPrefix', '')"
                 + ".startsWith('data/')");
     assertThat(expressionAt(parsedRules, 1))
-        .isEqualTo(
-            "resource.name.startsWith('projects/_/buckets/bucket1/objects/data/')"
-                + " || resource.name.startsWith('projects/_/buckets/bucket1/folders/data/')");
+        .isEqualTo("resource.name.startsWith('projects/_/buckets/bucket1/objects/data/')");
   }
 
   @Test
@@ -634,7 +639,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     // HNS buckets check storage.folders.* against folders/<path>, not objects/<path>.
     CredentialAccessBoundary credentialAccessBoundary =
         GcpCredentialsStorageIntegration.generateAccessBoundaryRules(
-            Set.of("gs://bucket1/data"), Set.of(), Set.of("gs://bucket1/data"));
+            Set.of("gs://bucket1/data"), Set.of(), Set.of("gs://bucket1/data"), true);
 
     ObjectMapper mapper = JsonMapper.builder().build();
     JsonNode parsedRules = mapper.convertValue(credentialAccessBoundary, JsonNode.class);
@@ -654,7 +659,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     // another, so the boundary covers folders only inside the write locations.
     CredentialAccessBoundary credentialAccessBoundary =
         GcpCredentialsStorageIntegration.generateAccessBoundaryRules(
-            Set.of(), Set.of(), Set.of("gs://bucket1/warehouse/ns/table1"));
+            Set.of(), Set.of(), Set.of("gs://bucket1/warehouse/ns/table1"), true);
 
     JsonNode parsedRules = MAPPER.convertValue(credentialAccessBoundary, JsonNode.class);
 
@@ -669,7 +674,10 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   public void testGenerateAccessBoundaryWriteRuleCoversFoldersOfEachWriteLocation() {
     CredentialAccessBoundary credentialAccessBoundary =
         GcpCredentialsStorageIntegration.generateAccessBoundaryRules(
-            Set.of(), Set.of(), Set.of("gs://bucket1/warehouse/t1", "gs://bucket1/warehouse/t2"));
+            Set.of(),
+            Set.of(),
+            Set.of("gs://bucket1/warehouse/t1", "gs://bucket1/warehouse/t2"),
+            true);
 
     JsonNode parsedRules = MAPPER.convertValue(credentialAccessBoundary, JsonNode.class);
 
@@ -688,7 +696,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   public void testGenerateAccessBoundaryEscapesCelLiteralCharactersInFolderExpressions() {
     CredentialAccessBoundary credentialAccessBoundary =
         GcpCredentialsStorageIntegration.generateAccessBoundaryRules(
-            Set.of(), Set.of(), Set.of("gs://bucket1/a'b/c\"d"));
+            Set.of(), Set.of(), Set.of("gs://bucket1/a'b/c\"d"), true);
 
     JsonNode parsedRules = MAPPER.convertValue(credentialAccessBoundary, JsonNode.class);
 
@@ -708,7 +716,8 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         GcpCredentialsStorageIntegration.generateAccessBoundaryRules(
             Set.of(),
             Set.of(),
-            Set.of("gs://bucket2/custom/ns/t1", "gs://bucket1/warehouse/data/t1"));
+            Set.of("gs://bucket2/custom/ns/t1", "gs://bucket1/warehouse/data/t1"),
+            true);
 
     JsonNode parsedRules = MAPPER.convertValue(credentialAccessBoundary, JsonNode.class);
 
@@ -722,6 +731,43 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             "resource.name.startsWith('projects/_/buckets/bucket1/objects/warehouse/data/t1/')"
                 + " || resource.name.startsWith("
                 + "'projects/_/buckets/bucket1/folders/warehouse/data/t1/')");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"gs://bucket1", "gs://bucket1/"})
+  public void testGenerateAccessBoundaryFolderClauseForBucketRoot(String location) {
+    // A bucket-root write location covers every folder: the prefix is the bare "folders/", never
+    // "folders//", which matches no folder name.
+    CredentialAccessBoundary credentialAccessBoundary =
+        GcpCredentialsStorageIntegration.generateAccessBoundaryRules(
+            Set.of(), Set.of(), Set.of(location), true);
+
+    JsonNode parsedRules = MAPPER.convertValue(credentialAccessBoundary, JsonNode.class);
+
+    assertThat(expressionOf(parsedRules, "bucket1", "inRole:roles/storage.legacyBucketWriter"))
+        .isEqualTo(
+            "resource.name.startsWith('projects/_/buckets/bucket1/objects/')"
+                + " || resource.name.startsWith('projects/_/buckets/bucket1/folders/')")
+        .doesNotContain("folders//");
+  }
+
+  @Test
+  public void testGenerateAccessBoundaryWithoutFoldersMatchesDefault() {
+    // With HNS support off the boundary is the one the 3-argument method builds, with no folder
+    // clause.
+    Set<String> read = Set.of("gs://bucket1/a/b", "gs://bucket2/c");
+    Set<String> list = Set.of("gs://bucket1/a/b");
+    Set<String> write = Set.of("gs://bucket1/a/b", "gs://bucket2/c");
+    CredentialAccessBoundary withoutFolders =
+        GcpCredentialsStorageIntegration.generateAccessBoundaryRules(read, list, write, false);
+
+    assertThat(MAPPER.convertValue(withoutFolders, JsonNode.class))
+        .isEqualTo(
+            MAPPER.convertValue(
+                GcpCredentialsStorageIntegration.generateAccessBoundaryRules(read, list, write),
+                JsonNode.class));
+    assertThat(MAPPER.convertValue(withoutFolders, JsonNode.class).toString())
+        .doesNotContain("/folders/");
   }
 
   private static Stream<Arguments> parentFolderCases() {
@@ -752,7 +798,14 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             Set.of("gs://b1/x/t", "gs://b2/y/z/t"),
             Map.of("b1", Set.of("x/"), "b2", Set.of("y/z/"))),
         // Consecutive slashes are kept as they are.
-        Arguments.of(Set.of("gs://b1/a//t"), Map.of("b1", Set.of("a//"))));
+        Arguments.of(Set.of("gs://b1/a//t"), Map.of("b1", Set.of("a//"))),
+        Arguments.of(Set.of("gs://b1/a//b//t"), Map.of("b1", Set.of("a//b//"))),
+        // A parent with "//" is dropped under its deeper parent, and is not confused with "a/b/".
+        Arguments.of(
+            Set.of("gs://b1/a//b/t", "gs://b1/a//b/c/t", "gs://b1/a/b/t"),
+            Map.of("b1", Set.of("a//b/c/", "a/b/"))),
+        // "a//" is a folder under "a/", so creating it recursively also creates "a/".
+        Arguments.of(Set.of("gs://b1/a/t", "gs://b1/a//t"), Map.of("b1", Set.of("a//"))));
   }
 
   @ParameterizedTest
@@ -764,7 +817,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   }
 
   /** Vends with a fake transport that answers the folder requests with {@code statuses}. */
-  private static List<String> vendAndRecordFolderRequests(
+  private List<String> vendAndRecordFolderRequests(
       Set<String> readLocations, Set<String> writeLocations, int... statuses) {
     List<String> requests = new ArrayList<>();
     vend(
@@ -777,14 +830,28 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   /**
    * A transport factory whose requests are recorded in {@code requests} as "method url body
    * authorization" and answered with {@code statuses} in turn, repeating the last one; a negative
-   * status throws an {@link IOException} instead.
+   * status throws an {@link IOException} instead. The timeouts of each attempt are recorded in
+   * {@link #folderTimeouts}.
    */
-  private static HttpTransportFactory folderTransport(List<String> requests, int... statuses) {
+  private HttpTransportFactory folderTransport(List<String> requests, int... statuses) {
+    return slowFolderTransport(requests, 0, statuses);
+  }
+
+  /**
+   * Like {@link #folderTransport}, but each request takes {@code millisPerRequest} of fake time.
+   */
+  private HttpTransportFactory slowFolderTransport(
+      List<String> requests, long millisPerRequest, int... statuses) {
     MockHttpTransport transport =
         new MockHttpTransport() {
           @Override
           public LowLevelHttpRequest buildRequest(String method, String url) {
             return new MockLowLevelHttpRequest(url) {
+              @Override
+              public void setTimeout(int connectTimeout, int readTimeout) {
+                folderTimeouts.add(connectTimeout + "/" + readTimeout);
+              }
+
               @Override
               public LowLevelHttpResponse execute() throws IOException {
                 requests.add(
@@ -795,6 +862,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                         + getContentAsString()
                         + " "
                         + getHeaderValues("Authorization"));
+                folderNanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(millisPerRequest));
                 int status = statuses[Math.min(requests.size(), statuses.length) - 1];
                 if (status < 0) {
                   throw new IOException("connection refused");
@@ -811,24 +879,25 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
    * Vends {@code grants} with service account impersonation and a stubbed downscoping call, and
    * returns the access boundary the token was downscoped with.
    */
-  private static CredentialAccessBoundary vend(
+  private CredentialAccessBoundary vend(
       List<LocationGrant> grants, RealmConfig realmConfig, HttpTransportFactory transportFactory) {
     return vend(GCS_CONFIG, grants, realmConfig, transportFactory);
   }
 
-  private static CredentialAccessBoundary vend(
+  private CredentialAccessBoundary vend(
       GcpStorageConfigurationInfo storageConfig,
       List<LocationGrant> grants,
       RealmConfig realmConfig,
       HttpTransportFactory transportFactory) {
     AtomicReference<CredentialAccessBoundary> boundary = new AtomicReference<>();
     StorageAccessConfig accessConfig =
-        new GcpCredentialsStorageIntegration(
-                sourceCredentials(),
-                transportFactory,
-                storageConfig,
-                realmConfig,
-                credentialOps(boundary, new Date()))
+        withFakeTime(
+                new GcpCredentialsStorageIntegration(
+                    sourceCredentials(),
+                    transportFactory,
+                    storageConfig,
+                    realmConfig,
+                    credentialOps(boundary, new Date())))
             .getStorageAccessConfig(grants, Optional.empty(), CredentialVendingContext.empty());
     assertThat(accessConfig.get(StorageAccessProperty.GCS_ACCESS_TOKEN))
         .isEqualTo("downscoped-token");
@@ -888,18 +957,19 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   private static final String L = "gs://bucket/ns/tbl";
 
   /** Builds the cache key for a single grant of {@code actions} on {@link #L}. */
-  private static GcpStorageCredentialCacheKey keyFor(
+  private GcpStorageCredentialCacheKey keyFor(
       boolean folderCreationEnabled, Set<PolarisStorageActions> actions) {
     return (GcpStorageCredentialCacheKey)
-        new GcpCredentialsStorageIntegration(
-                sourceCredentials(),
-                folderTransport(new ArrayList<>(), 200),
-                GCS_CONFIG,
-                configWith(
-                    Map.of(
-                        "GCS_HNS_PARENT_FOLDER_CREATION_ENABLED",
-                        String.valueOf(folderCreationEnabled))),
-                credentialOps(new AtomicReference<>(), new Date()))
+        withFakeTime(
+                new GcpCredentialsStorageIntegration(
+                    sourceCredentials(),
+                    folderTransport(new ArrayList<>(), 200),
+                    GCS_CONFIG,
+                    configWith(
+                        Map.of(
+                            "GCS_HNS_PARENT_FOLDER_CREATION_ENABLED",
+                            String.valueOf(folderCreationEnabled))),
+                    credentialOps(new AtomicReference<>(), new Date())))
             .buildCacheKey(
                 List.of(new LocationGrant(Set.of(L), actions)), CredentialVendingContext.empty());
   }
@@ -947,7 +1017,9 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             folderTransport(requests, 200),
             EMPTY_REALM_CONFIG,
             credentialOps(new AtomicReference<>(), new Date()),
-            Optional.empty()));
+            Optional.empty(),
+            folderRetrySleeper,
+            folderClock));
     assertThat(requests)
         .containsExactly(
             "POST https://storage.googleapis.com/storage/v1/b/bucket/folders?recursive=true"
@@ -1117,6 +1189,124 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
       assertThat(logs.events())
           .filteredOn(event -> event.getLevel() == Level.WARN)
           .hasSize(expectedWarnings);
+    }
+  }
+
+  @Test
+  public void testVendedWriteRuleHasFolderClauseOnlyWhenFlagIsOn() {
+    List<LocationGrant> grants = toGrants(Set.of(), Set.of(), Set.of("gs://bucket/ns/tbl"));
+    String writer = "inRole:roles/storage.legacyBucketWriter";
+    String objects = "resource.name.startsWith('projects/_/buckets/bucket/objects/ns/tbl/')";
+    String folders = "resource.name.startsWith('projects/_/buckets/bucket/folders/ns/tbl/')";
+
+    CredentialAccessBoundary flagOff =
+        vend(grants, EMPTY_REALM_CONFIG, folderTransport(new ArrayList<>(), 200));
+    assertThat(expressionOf(MAPPER.convertValue(flagOff, JsonNode.class), "bucket", writer))
+        .isEqualTo(objects);
+
+    CredentialAccessBoundary flagOn =
+        vend(grants, FOLDER_CREATION_ENABLED, folderTransport(new ArrayList<>(), 200));
+    assertThat(expressionOf(MAPPER.convertValue(flagOn, JsonNode.class), "bucket", writer))
+        .isEqualTo(objects + " || " + folders);
+  }
+
+  @Test
+  public void testFoldersLeftAfterTheDeadlineAreSkippedWithOneWarning() {
+    GcpStorageConfigurationInfo twoBuckets =
+        GcpStorageConfigurationInfo.builder()
+            .addAllAllowedLocations(List.of("gs://bucket/", "gs://bucket2/"))
+            .gcpServiceAccount("test-sa@project.iam.gserviceaccount.com")
+            .build();
+    List<String> requests = new ArrayList<>();
+    try (LogCapture logs = new LogCapture()) {
+      // The first folder, bucket/a/, succeeds but takes the whole deadline. vend() asserts that
+      // the token is still returned.
+      vend(
+          twoBuckets,
+          toGrants(
+              Set.of(), Set.of(), Set.of("gs://bucket/a/t", "gs://bucket/b/t", "gs://bucket2/c/t")),
+          FOLDER_CREATION_ENABLED,
+          slowFolderTransport(requests, 10_000, 200));
+      assertThat(requests).singleElement().asString().contains("/b/bucket/", "\"a/\"");
+      assertThat(logs.events())
+          .filteredOn(event -> event.getLevel() == Level.WARN)
+          .singleElement()
+          .satisfies(event ->
+              assertThat(event.getFormattedMessage())
+                  .contains("gs://bucket/b/", "gs://bucket2/c/")
+                  .doesNotContain("gs://bucket/a/"));
+    }
+  }
+
+  @Test
+  public void testFolderRequestTimeoutsAreCappedByTheTimeLeft() {
+    List<String> requests = new ArrayList<>();
+    try (LogCapture logs = new LogCapture()) {
+      vend(
+          toGrants(Set.of(), Set.of(), Set.of("gs://bucket/a/t", "gs://bucket/b/t")),
+          FOLDER_CREATION_ENABLED,
+          slowFolderTransport(requests, 7_000, 200));
+      assertThat(requests).hasSize(2);
+      assertThat(folderTimeouts).containsExactly("5000/5000", "3000/3000");
+      assertThat(logs.events()).noneMatch(event -> event.getLevel() == Level.WARN);
+    }
+  }
+
+  @Test
+  public void testRetryTimeoutsAreCappedByTheTimeLeft() {
+    // The timeouts are set again for every attempt, after the backoff sleep.
+    List<String> requests = new ArrayList<>();
+    try (LogCapture logs = new LogCapture()) {
+      vend(
+          toGrants(Set.of(), Set.of(), Set.of("gs://bucket/ns/tbl")),
+          FOLDER_CREATION_ENABLED,
+          slowFolderTransport(requests, 6_000, 503, 200));
+      assertThat(requests).hasSize(2);
+      assertThat(folderRetrySleeps).containsExactly(500L);
+      assertThat(folderTimeouts).containsExactly("5000/5000", "3500/3500");
+      assertThat(logs.events()).noneMatch(event -> event.getLevel() == Level.WARN);
+    }
+  }
+
+  @Test
+  public void testNoRetryWhenTheBackoffDoesNotFitInTheTimeLeft() {
+    List<String> requests = new ArrayList<>();
+    try (LogCapture logs = new LogCapture()) {
+      vend(
+          toGrants(Set.of(), Set.of(), Set.of("gs://bucket/ns/tbl")),
+          FOLDER_CREATION_ENABLED,
+          slowFolderTransport(requests, 9_800, 503));
+      assertThat(requests).hasSize(1);
+      assertThat(folderRetrySleeps).isEmpty();
+      assertThat(logs.events())
+          .filteredOn(event -> event.getLevel() == Level.WARN)
+          .singleElement()
+          .satisfies(event -> assertThat(event.getFormattedMessage()).contains("HTTP 503"));
+    }
+  }
+
+  @Test
+  public void testNoAttemptStartsAfterTheDeadline() {
+    // Without gcpServiceAccount the credentials adapter retries a 401 after refreshing, without a
+    // backoff. Once the deadline has passed that attempt is refused instead of being sent with no
+    // timeout.
+    GcpStorageConfigurationInfo withoutServiceAccount =
+        GcpStorageConfigurationInfo.builder()
+            .addAllAllowedLocations(List.of("gs://bucket/"))
+            .build();
+    List<String> requests = new ArrayList<>();
+    try (LogCapture logs = new LogCapture()) {
+      vend(
+          withoutServiceAccount,
+          toGrants(Set.of(), Set.of(), Set.of("gs://bucket/ns/tbl")),
+          FOLDER_CREATION_ENABLED,
+          slowFolderTransport(requests, 10_000, 401, 200));
+      assertThat(requests).hasSize(1);
+      assertThat(folderTimeouts).containsExactly("5000/5000");
+      assertThat(logs.events())
+          .filteredOn(event -> event.getLevel() == Level.WARN)
+          .singleElement()
+          .satisfies(event -> assertThat(event.getFormattedMessage()).contains("IOException"));
     }
   }
 

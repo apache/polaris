@@ -18,6 +18,8 @@
  */
 package org.apache.polaris.core.storage.gcp;
 
+import com.google.api.client.util.NanoClock;
+import com.google.api.client.util.Sleeper;
 import com.google.auth.http.HttpTransportFactory;
 import com.google.auth.oauth2.GoogleCredentials;
 import java.util.Optional;
@@ -59,10 +61,12 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
   Set<String> allowedWriteLocations();
 
   /**
-   * Whether loading this key creates the missing parent folders of all {@link
-   * #allowedWriteLocations()}: the value of {@code GCS_HNS_PARENT_FOLDER_CREATION_ENABLED},
-   * resolved when the key is built so that {@code compute()} does not read the realm config. It is
-   * a data field because it changes what loading the key does.
+   * Whether Hierarchical Namespace (HNS) support is on for this key: the write rule of the access
+   * boundary also covers {@code folders/<path>} of each of the {@link #allowedWriteLocations()},
+   * and loading the key creates their missing parent folders. It is the value of {@code
+   * GCS_HNS_PARENT_FOLDER_CREATION_ENABLED}, resolved when the key is built so that {@code
+   * compute()} does not read the realm config. It is a data field because it changes the vended
+   * credentials and what loading the key does.
    */
   @Value.Parameter(order = 6)
   boolean createParentFolders();
@@ -104,6 +108,16 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
   @Value.Auxiliary
   Optional<GcpAttributionParams> attributionParams();
 
+  /** Sleeps between parent folder creation retries; replaced in tests. */
+  @Value.Parameter(order = 13)
+  @Value.Auxiliary
+  Sleeper folderRetrySleeper();
+
+  /** Measures the parent folder creation deadline; replaced in tests. */
+  @Value.Parameter(order = 14)
+  @Value.Auxiliary
+  NanoClock folderClock();
+
   @Override
   default StorageAccessConfig load() {
     return GcpCredentialsStorageIntegration.compute(this);
@@ -121,7 +135,9 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
       HttpTransportFactory transportFactory,
       RealmConfig realmConfig,
       GcpCredentialOps credentialOps,
-      Optional<GcpAttributionParams> attributionParams) {
+      Optional<GcpAttributionParams> attributionParams,
+      Sleeper folderRetrySleeper,
+      NanoClock folderClock) {
     return ImmutableGcpStorageCredentialCacheKey.of(
         realmId,
         storageConfig,
@@ -134,6 +150,8 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
         transportFactory,
         realmConfig,
         credentialOps,
-        attributionParams);
+        attributionParams,
+        folderRetrySleeper,
+        folderClock);
   }
 }

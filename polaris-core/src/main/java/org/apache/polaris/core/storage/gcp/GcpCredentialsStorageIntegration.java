@@ -27,7 +27,9 @@ import com.google.api.client.http.HttpBackOffUnsuccessfulResponseHandler;
 import com.google.api.client.http.HttpResponse;
 import com.google.api.client.http.HttpResponseException;
 import com.google.api.client.json.gson.GsonFactory;
+import com.google.api.client.util.BackOff;
 import com.google.api.client.util.ExponentialBackOff;
+import com.google.api.client.util.NanoClock;
 import com.google.api.client.util.Sleeper;
 import com.google.api.services.storage.Storage;
 import com.google.api.services.storage.model.Folder;
@@ -57,6 +59,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.polaris.core.StructuredLogKeys;
@@ -99,14 +103,21 @@ public class GcpCredentialsStorageIntegration
   private static final int FOLDER_CREATE_TIMEOUT_MS = 5_000;
   // Retries after the first attempt, so 3 attempts in total.
   private static final int FOLDER_CREATE_RETRIES = 2;
-
-  // Sleeps between folder creation retries; tests replace it so that they do not sleep.
-  @VisibleForTesting static Sleeper folderRetrySleeper = Sleeper.DEFAULT;
+  // Bounds all parent folder creation in one compute() call: no attempt or backoff sleep starts
+  // without enough time left, and each attempt's connect and read timeouts are capped by the time
+  // left. The deadline can be overrun by up to 5 s, because an attempt that starts with t <= 5 s
+  // left may use t to connect and t to read (about 15 s in total); the read timeout applies to
+  // each socket read. A refresh of the source credentials after a 401 is outside these timeouts.
+  private static final long FOLDER_CREATION_DEADLINE_MS = 10_000;
 
   private final GoogleCredentials sourceCredentials;
   private final HttpTransportFactory transportFactory;
   private final GcpCredentialOps credentialOps;
   private final Optional<GcpAttributionParams> attributionParams;
+
+  // Used by parent folder creation; tests replace them so that it runs in fake time.
+  private Sleeper folderRetrySleeper = Sleeper.DEFAULT;
+  private NanoClock folderClock = NanoClock.SYSTEM;
 
   public GcpCredentialsStorageIntegration(
       GoogleCredentials sourceCredentials,
@@ -193,6 +204,16 @@ public class GcpCredentialsStorageIntegration
     this.transportFactory = transportFactory;
     this.credentialOps = credentialOps;
     this.attributionParams = attributionParams;
+  }
+
+  @VisibleForTesting
+  void setFolderRetrySleeper(Sleeper folderRetrySleeper) {
+    this.folderRetrySleeper = folderRetrySleeper;
+  }
+
+  @VisibleForTesting
+  void setFolderClock(NanoClock folderClock) {
+    this.folderClock = folderClock;
   }
 
   /**
@@ -324,7 +345,9 @@ public class GcpCredentialsStorageIntegration
         transportFactory,
         realmConfig(),
         credentialOps,
-        resolvedAttributionParams);
+        resolvedAttributionParams,
+        folderRetrySleeper,
+        folderClock);
   }
 
   /** Mint a fresh {@link StorageAccessConfig} for the given GCP cache key. */
@@ -344,8 +367,10 @@ public class GcpCredentialsStorageIntegration
 
     GoogleCredentials credentialsToDownscope = resolveSourceCredentials(key);
 
+    // createParentFolders() is GCS_HNS_PARENT_FOLDER_CREATION_ENABLED, resolved in buildCacheKey.
     CredentialAccessBoundary accessBoundary =
-        generateAccessBoundaryRules(readLocations, listLocations, writeLocations);
+        generateAccessBoundaryRules(
+            readLocations, listLocations, writeLocations, key.createParentFolders());
     DownscopedCredentials credentials =
         DownscopedCredentials.newBuilder()
             .setHttpTransportFactory(transportFactory)
@@ -368,7 +393,12 @@ public class GcpCredentialsStorageIntegration
 
     // GCS_HNS_PARENT_FOLDER_CREATION_ENABLED, resolved in buildCacheKey.
     if (key.createParentFolders()) {
-      createParentFolders(writeLocations, credentialsToDownscope, transportFactory);
+      createParentFolders(
+          writeLocations,
+          credentialsToDownscope,
+          transportFactory,
+          key.folderRetrySleeper(),
+          key.folderClock());
     }
 
     // If expires_in missing, use source credential's expire time, which require another api call to
@@ -462,27 +492,50 @@ public class GcpCredentialsStorageIntegration
    * rename is authorized by the same permission on its destination. Creating the parents here keeps
    * the token's folder access inside its write locations, as on buckets without HNS.
    *
-   * <p>Transient failures (HTTP 5xx, 429 and I/O errors) are retried with backoff. Failures never
-   * fail the vend: they leave the token unchanged, and writes under a still-missing parent fail
-   * until it exists. Creation is tried again whenever new credentials are generated. A bucket
-   * without HNS rejects the call with 409, or with 403 when the identity lacks {@code
-   * storage.folders.create}. Called only when the key's {@code createParentFolders()} is true (see
-   * {@code buildCacheKey}).
+   * <p>Transient failures (HTTP 5xx, 429 and I/O errors) are retried with backoff. All folders
+   * share one deadline ({@link #FOLDER_CREATION_DEADLINE_MS}); the folders left when it passes are
+   * skipped, with one warning. Failures never fail the vend: they leave the token unchanged, and
+   * writes under a still-missing parent fail until it exists. Creation is tried again whenever new
+   * credentials are generated. A bucket without HNS rejects the call with 409, or with 403 when the
+   * identity lacks {@code storage.folders.create}. Called only when the key's {@code
+   * createParentFolders()} is true (see {@code buildCacheKey}).
    */
   private static void createParentFolders(
       Set<String> writeLocations,
       GoogleCredentials credentials,
-      HttpTransportFactory transportFactory) {
+      HttpTransportFactory transportFactory,
+      Sleeper sleeper,
+      NanoClock clock) {
+    long deadlineNanos =
+        clock.nanoTime() + TimeUnit.MILLISECONDS.toNanos(FOLDER_CREATION_DEADLINE_MS);
+    LongSupplier millisLeft = () -> TimeUnit.NANOSECONDS.toMillis(deadlineNanos - clock.nanoTime());
+    List<String> skipped = new ArrayList<>();
     parentFoldersToCreate(writeLocations)
         .forEach((bucket, folders) ->
-            folders.forEach(folder -> createFolder(transportFactory, credentials, bucket, folder)));
+            folders.forEach(folder -> {
+              if (millisLeft.getAsLong() <= 0) {
+                skipped.add("gs://" + bucket + "/" + folder);
+              } else {
+                createFolder(transportFactory, credentials, bucket, folder, sleeper, millisLeft);
+              }
+            }));
+    if (!skipped.isEmpty()) {
+      LOGGER.warn(
+          "Skipped creating parent folders {} in GCS after {} ms. If their buckets have"
+              + " hierarchical namespace enabled, writes under these folders fail until they exist."
+              + " Polaris tries again whenever it generates new credentials.",
+          skipped,
+          FOLDER_CREATION_DEADLINE_MS);
+    }
   }
 
   private static void createFolder(
       HttpTransportFactory transportFactory,
       GoogleCredentials credentials,
       String bucket,
-      String folder) {
+      String folder,
+      Sleeper sleeper,
+      LongSupplier millisLeft) {
     // The client is built inside the try, so that a failure to build it is logged like a failed
     // request and does not fail the vend.
     try {
@@ -493,35 +546,41 @@ public class GcpCredentialsStorageIntegration
                   GsonFactory.getDefaultInstance(),
                   request -> {
                     credentialsAdapter.initialize(request);
-                    // Worst case per parent folder: 3 attempts x (5 s connect + 5 s read) plus
-                    // 0.5 s and 1 s of backoff, about 31.5 s. Folders are created one after
-                    // another while the cache entry loads, so it multiplies by their number.
-                    ExponentialBackOff backOff =
-                        new ExponentialBackOff.Builder()
-                            .setInitialIntervalMillis(500)
-                            .setMultiplier(2.0)
-                            .setRandomizationFactor(0)
-                            .build();
+                    BackOff backOff =
+                        withinDeadline(
+                            new ExponentialBackOff.Builder()
+                                .setInitialIntervalMillis(500)
+                                .setMultiplier(2.0)
+                                .setRandomizationFactor(0)
+                                .build(),
+                            millisLeft);
                     HttpBackOffUnsuccessfulResponseHandler backOffHandler =
                         new HttpBackOffUnsuccessfulResponseHandler(backOff)
                             .setBackOffRequired(response ->
                                 response.getStatusCode() / 100 == 5
                                     || response.getStatusCode() == 429)
-                            .setSleeper(folderRetrySleeper);
+                            .setSleeper(sleeper);
                     // The credentials adapter handles 401 itself. Without gcpServiceAccount it
                     // refreshes the source credentials and retries, after which it is the only
                     // handler left for that request. With gcpServiceAccount the impersonated token
                     // cannot be refreshed, so a 401 ends in a warning.
                     request
-                        .setConnectTimeout(FOLDER_CREATE_TIMEOUT_MS)
-                        .setReadTimeout(FOLDER_CREATE_TIMEOUT_MS)
                         .setNumberOfRetries(FOLDER_CREATE_RETRIES)
+                        // Runs before every attempt, including retries. A timeout of 0 would mean
+                        // no timeout, so an attempt without time left is refused instead.
+                        .setInterceptor(req -> {
+                          long left = millisLeft.getAsLong();
+                          if (left <= 0) {
+                            throw new IOException("Parent folder creation deadline passed");
+                          }
+                          int timeout = (int) Math.min(FOLDER_CREATE_TIMEOUT_MS, left);
+                          req.setConnectTimeout(timeout).setReadTimeout(timeout);
+                        })
                         .setUnsuccessfulResponseHandler((req, response, supportsRetry) ->
                             credentialsAdapter.handleResponse(req, response, supportsRetry)
                                 || backOffHandler.handleResponse(req, response, supportsRetry))
                         .setIOExceptionHandler(
-                            new HttpBackOffIOExceptionHandler(backOff)
-                                .setSleeper(folderRetrySleeper));
+                            new HttpBackOffIOExceptionHandler(backOff).setSleeper(sleeper));
                   })
               .setApplicationName("Apache Polaris")
               .build();
@@ -551,6 +610,24 @@ public class GcpCredentialsStorageIntegration
     } catch (IOException | RuntimeException e) {
       warnFolderNotCreated(bucket, folder, e.getClass().getSimpleName(), e);
     }
+  }
+
+  /**
+   * Wraps {@code backOff} so that it stops when its next interval does not fit in the time left.
+   */
+  private static BackOff withinDeadline(BackOff backOff, LongSupplier millisLeft) {
+    return new BackOff() {
+      @Override
+      public void reset() throws IOException {
+        backOff.reset();
+      }
+
+      @Override
+      public long nextBackOffMillis() throws IOException {
+        long interval = backOff.nextBackOffMillis();
+        return interval == STOP || interval >= millisLeft.getAsLong() ? STOP : interval;
+      }
+    };
   }
 
   private static void warnFolderNotCreated(
@@ -621,20 +698,33 @@ public class GcpCredentialsStorageIntegration
    * allowedListLocations}; write access only on {@code allowedWriteLocations}. CEL conditions are
    * de-duplicated so a path that appears in both the read and list sets contributes a single {@code
    * resourceNameStartsWith} expression.
-   *
-   * <p>On Hierarchical Namespace (HNS) buckets, the write rule also covers {@code folders/<path>/},
-   * so folders inside a write location can be created, renamed and deleted, as directories can on
-   * buckets without HNS. No folder outside the write locations is covered: the missing parent
-   * folders are created by Polaris before the token is vended, when {@code
-   * GCS_HNS_PARENT_FOLDER_CREATION_ENABLED} is true (created in {@code compute}; the flag is
-   * resolved in {@code buildCacheKey}). Buckets without HNS have no folder resources, so the folder
-   * conditions grant nothing there.
    */
   @VisibleForTesting
   public static CredentialAccessBoundary generateAccessBoundaryRules(
       @NonNull Set<String> allowedReadLocations,
       @NonNull Set<String> allowedListLocations,
       @NonNull Set<String> allowedWriteLocations) {
+    return generateAccessBoundaryRules(
+        allowedReadLocations, allowedListLocations, allowedWriteLocations, false);
+  }
+
+  /**
+   * Like {@link #generateAccessBoundaryRules(Set, Set, Set)}, with Hierarchical Namespace (HNS)
+   * support when {@code includeFolders} is true: the write rule then also covers {@code
+   * folders/<path>/} of each write location, so folders inside a write location can be created,
+   * renamed and deleted on HNS buckets, as directories can on buckets without HNS. No folder
+   * outside the write locations is covered: {@code compute} creates the missing parent folders
+   * before the token is vended. Buckets without HNS have no folder resources, so the folder
+   * conditions grant nothing there, but they still count against the length limit of the condition
+   * expression. {@code includeFolders} is the key's {@code createParentFolders()}, the value of
+   * {@code GCS_HNS_PARENT_FOLDER_CREATION_ENABLED}.
+   */
+  @VisibleForTesting
+  static CredentialAccessBoundary generateAccessBoundaryRules(
+      @NonNull Set<String> allowedReadLocations,
+      @NonNull Set<String> allowedListLocations,
+      @NonNull Set<String> allowedWriteLocations,
+      boolean includeFolders) {
     Map<String, LinkedHashSet<String>> readConditionsByBucket = new LinkedHashMap<>();
     Map<String, LinkedHashSet<String>> writeConditionsByBucket = new LinkedHashMap<>();
     HashSet<String> bucketsWithList = new HashSet<>();
@@ -670,7 +760,9 @@ public class GcpCredentialsStorageIntegration
       // HNS buckets authorize storage.folders.* (from legacyBucketWriter) on folders/<path>. The
       // parent folders get no rule: folders.create there would also authorize renaming a folder
       // from this location into a missing parent of another location.
-      conditions.add(folderNameStartsWithExpression(bucket, path));
+      if (includeFolders) {
+        conditions.add(folderNameStartsWithExpression(bucket, path));
+      }
     });
 
     CredentialAccessBoundary.Builder accessBoundaryBuilder = CredentialAccessBoundary.newBuilder();

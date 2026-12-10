@@ -404,7 +404,7 @@ The maximum weight for the entity cache. Weights approximate the size in bytes o
 
 ##### `polaris.features."GCS_HNS_PARENT_FOLDER_CREATION_ENABLED"`
 
-When true, before vending GCS write credentials Polaris creates the missing parent folders of each write location, using the identity it downscopes from. Buckets with hierarchical namespace (HNS) need this, because vended credentials get no access to folders outside their write locations. Polaris does not detect HNS, so the request is sent for every GCS bucket; buckets without HNS reject it, and a failure never blocks vending. Applies to the whole realm. Off by default: enable it when catalogs in the realm write to HNS buckets, otherwise those writes fail until the parent folders exist.
+Enables support for GCS buckets with hierarchical namespace (HNS). When true, vended GCS write credentials also cover the folders/ prefix of each write location, and before vending them Polaris creates the missing parent folders of each write location, using the identity it downscopes from, within a total time limit of 10 seconds. Polaris does not detect HNS, so this applies to every GCS bucket in the realm; buckets without HNS reject the folder requests, and a failure never blocks vending. The folders/ clauses count against Google's 2,048-character limit on access boundary conditions. When false (the default), vended credentials have no folders/ clause, and writes that create folders on HNS buckets fail.
 
 - **Type:** `Boolean`
 - **Default:** `false`
