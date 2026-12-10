@@ -20,12 +20,15 @@ package org.apache.polaris.spark;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.Maps;
+import java.io.Closeable;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.apache.arrow.util.VisibleForTesting;
 import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.CatalogUtil;
+import org.apache.iceberg.io.CloseableGroup;
 import org.apache.iceberg.util.PropertyUtil;
 import org.apache.iceberg.util.Tasks;
 import org.apache.polaris.spark.utils.DeltaHelper;
@@ -61,7 +64,7 @@ import org.slf4j.LoggerFactory;
  * SparkCatalog implementation that is able to interact with both Iceberg SparkCatalog and Polaris.
  */
 public abstract class BasePolarisSparkCatalog
-    implements StagingTableCatalog, TableCatalog, SupportsNamespaces, FunctionCatalog {
+    implements StagingTableCatalog, TableCatalog, SupportsNamespaces, FunctionCatalog, Closeable {
 
   private static final Logger LOG = LoggerFactory.getLogger(BasePolarisSparkCatalog.class);
   private static final int MAX_POLARIS_REGISTRATION_RETRIES = 3;
@@ -125,10 +128,28 @@ public abstract class BasePolarisSparkCatalog
     this.icebergsSparkCatalog.initialize(name, resolvedOptions);
 
     // initialize the polaris spark catalog
+    PolarisCatalogUtils catalogUtils = createCatalogUtils();
     PolarisRESTCatalog restCatalog = new PolarisRESTCatalog();
     restCatalog.initialize(name, options);
-    this.polarisSparkCatalog = new PolarisSparkCatalog(restCatalog, createCatalogUtils());
+    this.polarisSparkCatalog = new PolarisSparkCatalog(restCatalog, catalogUtils);
     this.polarisSparkCatalog.initialize(name, resolvedOptions);
+  }
+
+  /**
+   * Closes the underlying Polaris catalog resources (such as {@link PolarisRESTCatalog}) and the
+   * Iceberg Spark catalog if it implements {@link Closeable}. Spark's {@code CatalogPlugin}
+   * interface does not define a close lifecycle hook yet (tracked in apache/iceberg#14590), so
+   * embedders and tests should invoke {@link #close()} explicitly when discarding a catalog
+   * instance.
+   */
+  @Override
+  public void close() throws IOException {
+    CloseableGroup closeables = new CloseableGroup();
+    closeables.addCloseable(this.polarisSparkCatalog);
+    if (this.icebergsSparkCatalog instanceof Closeable closeable) {
+      closeables.addCloseable(closeable);
+    }
+    closeables.close();
   }
 
   @Override
