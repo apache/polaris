@@ -18,8 +18,8 @@
  */
 package org.apache.polaris.persistence.nosql.metastore;
 
-import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
+import static java.lang.String.format;
 import static org.apache.polaris.core.auth.AuthBootstrapUtil.createPolarisPrincipalForRealm;
 import static org.apache.polaris.persistence.nosql.coretypes.refs.References.realmReferenceNames;
 import static org.apache.polaris.persistence.nosql.realms.api.RealmDefinition.RealmStatus.ACTIVE;
@@ -223,20 +223,8 @@ class NoSqlMetaStoreManagerFactory implements MetaStoreManagerFactory {
       return persistence;
     }
 
-    // Check the realm before synchronizing, so that requests for realms that are not served do not
-    // delay the first use of other realms.
-    LOGGER.debug("Checking realm '{}' on first use", realmId);
-    var realmDesc = realmManagement.get(realmId);
-    checkArgument(realmDesc.isPresent(), "Realm '%s' does not exist", realmId);
-    checkArgument(
-        !realmDesc.get().needsBootstrap(),
-        "Realm '%s' has not been fully bootstrapped. Re-run the bootstrap admin command.",
-        realmId);
-    checkArgument(
-        realmDesc.get().status() == ACTIVE,
-        "Realm '%s' is not active, its status is %s",
-        realmId,
-        realmDesc.get().status());
+    // Check the realm before synchronizing.
+    checkRealmBeforeUse(realmId);
 
     // This synchronization is there to prevent the CHM from locking and causing "strange" side
     // effects. A naive "computeIfAbsent" with 'initializeIfNecessary' called from the mapping
@@ -255,6 +243,27 @@ class NoSqlMetaStoreManagerFactory implements MetaStoreManagerFactory {
       realmPersistenceMap.put(realmId, persistence);
       LOGGER.info("Done initializing realm '{}'", realmId);
       return persistence;
+    }
+  }
+
+  /**
+   * Rejects realms that must not be served. The reason is only logged: the exception message can
+   * reach unauthenticated clients.
+   */
+  private void checkRealmBeforeUse(String realmId) {
+    LOGGER.debug("Checking realm '{}' on first use", realmId);
+    var realmDesc = realmManagement.get(realmId);
+    String reason = null;
+    if (realmDesc.isEmpty()) {
+      reason = "it does not exist";
+    } else if (realmDesc.get().needsBootstrap()) {
+      reason = "it has not been fully bootstrapped, re-run the bootstrap admin command";
+    } else if (realmDesc.get().status() != ACTIVE) {
+      reason = "its status is " + realmDesc.get().status();
+    }
+    if (reason != null) {
+      LOGGER.info("Not serving realm '{}': {}", realmId, reason);
+      throw new IllegalArgumentException(format("Realm '%s' is not available", realmId));
     }
   }
 
