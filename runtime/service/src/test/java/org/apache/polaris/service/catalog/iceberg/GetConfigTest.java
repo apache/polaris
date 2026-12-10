@@ -32,6 +32,7 @@ import java.util.UUID;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.rest.Endpoint;
 import org.apache.iceberg.rest.RESTCatalogProperties;
+import org.apache.iceberg.rest.RESTUtil;
 import org.apache.iceberg.rest.responses.ConfigResponse;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogProperties;
@@ -205,6 +206,24 @@ public class GetConfigTest {
         .containsExactly(PolarisAuthorizableOperation.GET_CATALOG_CONFIG);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {" with space", "%percent", "#hash", "?query", "/slash"})
+  public void testConfigPrefixIsEncodedAsPathSegment(String suffix) {
+    TestServices services = TestServices.builder().config(baseConfig(Map.of())).build();
+    String catalogName =
+        createCatalog(services, Map.of(), "test-catalog-" + UUID.randomUUID() + suffix);
+
+    Response response =
+        services
+            .restConfigurationApi()
+            .getConfig(catalogName, services.realmContext(), services.securityContext());
+    assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+    ConfigResponse configResponse = response.readEntity(ConfigResponse.class);
+
+    assertThat(configResponse.overrides())
+        .contains(Map.entry("prefix", RESTUtil.encodePathSegment(catalogName)));
+  }
+
   @Test
   public void testIcebergDefaultsEmptyWhenCatalogKeysUnset() {
     ConfigResponse configResponse = getConfig(Map.of(), Map.of("custom-property", "custom-value"));
@@ -257,11 +276,15 @@ public class GetConfigTest {
 
   private static String createCatalog(
       TestServices services, Map<String, String> extraCatalogProperties) {
+    return createCatalog(services, extraCatalogProperties, "test-catalog-" + UUID.randomUUID());
+  }
+
+  private static String createCatalog(
+      TestServices services, Map<String, String> extraCatalogProperties, String catalogName) {
     FileStorageConfigInfo fileStorage =
         FileStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.FILE)
             .setAllowedLocations(List.of("file://"))
             .build();
-    String catalogName = "test-catalog-" + UUID.randomUUID();
     CatalogProperties catalogProperties = new CatalogProperties("file:///tmp/path/to/data");
     extraCatalogProperties.forEach(catalogProperties::put);
     Catalog catalog =
