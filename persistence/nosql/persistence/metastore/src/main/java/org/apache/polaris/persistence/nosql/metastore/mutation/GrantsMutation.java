@@ -84,15 +84,6 @@ public record GrantsMutation(
                           .map(c -> c.asUpdatableIndex(persistence, OBJ_REF_SERIALIZER))
                           .orElseGet(() -> newUpdatableIndex(persistence, OBJ_REF_SERIALIZER));
 
-                  if (validateEntityReferences) {
-                    // Check against the current state, not the request's snapshot, also on commit
-                    // retries.
-                    for (var g : grants) {
-                      invalidateEntityReference(g.securable());
-                      invalidateEntityReference(g.grantee());
-                    }
-                  }
-
                   var changed = false;
                   for (var g : grants) {
                     if (validateEntityReferences && !allEntityReferencesExist(g)) {
@@ -205,17 +196,12 @@ public record GrantsMutation(
                       && entityReferenceExists(grant.grantee());
                 }
 
-                private void invalidateEntityReference(PolarisEntityCore entity) {
-                  try {
-                    memoizedIndexedAccess.invalidateIndexedAccess(
-                        entity.getCatalogId(), entity.getTypeCode());
-                  } catch (IllegalArgumentException e) {
-                    // not an indexed entity type, entityReferenceExists() rejects it
-                  }
-                }
-
                 private boolean entityReferenceExists(PolarisEntityCore entity) {
                   try {
+                    // Check against the current state, not the request's snapshot, also on commit
+                    // retries.
+                    memoizedIndexedAccess.invalidateIndexedAccess(
+                        entity.getCatalogId(), entity.getTypeCode());
                     return memoizedIndexedAccess
                         .indexedAccess(entity.getCatalogId(), entity.getTypeCode())
                         .nameKeyById(entity.getId())

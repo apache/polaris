@@ -978,6 +978,116 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
   }
 
   @Test
+  void dropCatalogChecksNamespacesCreatedAfterTheSessionReadThem() {
+    var catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStore.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.CATALOG,
+            PolarisEntitySubType.NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            "dropCatalogCatalog");
+    catalog = metaStore.createCatalog(callContext, catalog, List.of()).getCatalog();
+
+    // Another session (request) reads the catalog content before the namespace gets created.
+    var otherSession =
+        new PolarisCallContext(
+            realmContext,
+            metaStoreManagerFactory.getOrCreateSession(realmContext),
+            configurationSource);
+    assertThat(
+            metaStore
+                .listFullEntities(
+                    otherSession,
+                    List.<PolarisEntityCore>of(catalog),
+                    PolarisEntityType.NAMESPACE,
+                    PolarisEntitySubType.ANY_SUBTYPE,
+                    PageToken.readEverything())
+                .items())
+        .isEmpty();
+
+    assertThat(
+            createEntity(
+                List.of(catalog),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                "ns",
+                Map.of()))
+        .extracting(EntityResult::isSuccess, BOOLEAN)
+        .isTrue();
+
+    assertThat(metaStore.dropEntityIfExists(otherSession, null, catalog, Map.of(), false))
+        .extracting(BaseResult::getReturnStatus)
+        .isEqualTo(BaseResult.ReturnStatus.NAMESPACE_NOT_EMPTY);
+  }
+
+  @Test
+  void grantChecksGranteeDroppedAfterTheSessionReadIt() {
+    var catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStore.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.CATALOG,
+            PolarisEntitySubType.NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            "grantDroppedGranteeCatalog");
+    catalog = metaStore.createCatalog(callContext, catalog, List.of()).getCatalog();
+    var catalogAdminRole =
+        metaStore
+            .readEntityByName(
+                callContext,
+                List.of(catalog),
+                PolarisEntityType.CATALOG_ROLE,
+                PolarisEntitySubType.ANY_SUBTYPE,
+                PolarisEntityConstants.getNameOfCatalogAdminRole())
+            .getEntity();
+    var principalRole =
+        metaStore
+            .createEntityIfNotExists(
+                callContext,
+                null,
+                new PolarisBaseEntity(
+                    PolarisEntityConstants.getNullId(),
+                    metaStore.generateNewEntityId(callContext).getId(),
+                    PolarisEntityType.PRINCIPAL_ROLE,
+                    PolarisEntitySubType.NULL_SUBTYPE,
+                    PolarisEntityConstants.getRootEntityId(),
+                    "grantDroppedGranteePrincipalRole"))
+            .getEntity();
+
+    // Another session (request) reads the principal role and the catalog role before the principal
+    // role gets dropped.
+    var otherSession =
+        new PolarisCallContext(
+            realmContext,
+            metaStoreManagerFactory.getOrCreateSession(realmContext),
+            configurationSource);
+    assertThat(
+            metaStore.loadEntity(
+                otherSession, 0L, principalRole.getId(), PolarisEntityType.PRINCIPAL_ROLE))
+        .extracting(EntityResult::isSuccess, BOOLEAN)
+        .isTrue();
+    assertThat(
+            metaStore.loadEntity(
+                otherSession,
+                catalog.getId(),
+                catalogAdminRole.getId(),
+                PolarisEntityType.CATALOG_ROLE))
+        .extracting(EntityResult::isSuccess, BOOLEAN)
+        .isTrue();
+
+    assertThat(
+            metaStore.dropEntityIfExists(callContext, null, principalRole, null, false).isSuccess())
+        .isTrue();
+
+    assertThat(
+            metaStore
+                .grantUsageOnRoleToGrantee(otherSession, catalog, catalogAdminRole, principalRole)
+                .getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.ENTITY_CANNOT_BE_RESOLVED);
+  }
+
+  @Test
   void attachPolicyRejectsParametersExceedingSerializedSizeLimit() {
     var catalog =
         new PolarisBaseEntity(
