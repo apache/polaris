@@ -26,6 +26,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.google.auth.oauth2.ExternalAccountCredentials;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.auth.oauth2.ServiceAccountCredentials;
+import com.google.common.base.Strings;
 import com.google.common.base.Suppliers;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -52,7 +53,7 @@ import org.apache.polaris.service.storage.StorageConfiguration.GcpStorageConfig;
  * loaded the first time they are used and then shared; a failed load is retried on the next use.
  * The vended credentials are cached by the caller.
  *
- * <p>The messages can reach API clients, so they never include a configured value.
+ * <p>The error messages can reach API clients, so they never include a configured value.
  */
 @ApplicationScoped
 class GcpCredentialsFactory {
@@ -96,12 +97,12 @@ class GcpCredentialsFactory {
   /**
    * Returns the credentials of the storage configuration. With {@code
    * RESOLVE_CREDENTIALS_BY_STORAGE_NAME}, a storage name selects its named credentials and never
-   * falls back. Otherwise the unnamed credentials are used if set, else the GCP access token or the
-   * application default credentials.
+   * falls back; an empty name counts as no name. Otherwise the unnamed credentials are used if set,
+   * else the GCP access token or the application default credentials.
    */
   GoogleCredentials credentials(GcpStorageConfigurationInfo storageConfig) {
     String storageName = storageConfig.getStorageName();
-    if (storageName != null
+    if (!Strings.isNullOrEmpty(storageName)
         && realmConfig.getConfig(FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME)) {
       // Attribution may replace the source credentials with a per-principal federated identity: it
       // does when the storage has a gcpServiceAccount and the request has a principal, and falls
@@ -115,7 +116,7 @@ class GcpCredentialsFactory {
       }
       GcpNamedStorageConfig named = storageConfiguration.gcp().storages().get(storageName);
       if (named == null) {
-        throw new IllegalArgumentException(
+        throw new IllegalStateException(
             "Storage name '" + storageName + "' is not configured on the server");
       }
       // A failed load throws out of computeIfAbsent and stores nothing.
@@ -126,16 +127,6 @@ class GcpCredentialsFactory {
     GcpStorageConfig gcp = storageConfiguration.gcp();
     if (gcp.credentialsFile().isEmpty() && gcp.credentials().isEmpty()) {
       return defaultCredentials.get();
-    }
-    if (storageConfiguration.gcpAccessToken().isPresent()) {
-      throw new IllegalStateException(
-          "GCP credentials are configured twice on the server: "
-              + PREFIX
-              + "token cannot be combined with "
-              + PREFIX
-              + "credentials-file or "
-              + PREFIX
-              + "credentials");
     }
     return unnamedCredentials.get();
   }

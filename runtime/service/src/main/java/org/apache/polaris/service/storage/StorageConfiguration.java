@@ -132,7 +132,8 @@ public interface StorageConfiguration extends S3AccessConfig {
      * GOOGLE_APPLICATION_CREDENTIALS} environment variable points to. Service account key files and
      * Workload Identity Federation configuration files are accepted. Set this or {@code
      * polaris.storage.gcp.credentials}, not both. If neither is present, the GCP access token or
-     * the default credentials provider chain is used. Cannot be combined with the GCP access token.
+     * the default credentials provider chain is used. If either is present, the GCP access token is
+     * ignored.
      */
     @WithName("credentials-file")
     Optional<Path> credentialsFile();

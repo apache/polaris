@@ -36,7 +36,7 @@ Polaris requires both IAM roles and [Hierarchical Namespace (HNS)](https://docs.
 By default, Polaris uses one server-side GCP credential to mint vended tokens and to access storage. Catalogs never carry this credential. Polaris uses the first of these that is configured:
 
 1. A credentials file, set with `polaris.storage.gcp.credentials-file`, or its content, set with `polaris.storage.gcp.credentials`. Set one of the two, not both. Only service account key files (`service_account`) and Workload Identity Federation configuration files (`external_account`) are accepted.
-2. A static access token, set with `polaris.storage.gcp.token`. Polaris does not refresh it, so it stops working when it expires. It cannot be combined with the properties above.
+2. A static access token, set with `polaris.storage.gcp.token`. Polaris does not refresh it, so it stops working when it expires. It is ignored when one of the properties above is set, and Polaris then reports a production readiness warning at startup.
 3. [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials): the `GOOGLE_APPLICATION_CREDENTIALS` environment variable pointing to a credentials file, or the service account attached to the workload.
 
 ```properties
@@ -68,7 +68,7 @@ The credentials have the format `GOOGLE_APPLICATION_CREDENTIALS` points to, and 
 
 The following rules apply:
 
-- A storage without a `storageName` uses the credentials described in [Server credentials](#server-credentials).
+- A storage without a `storageName`, or with an empty one, uses the credentials described in [Server credentials](#server-credentials).
 - A `storageName` with no matching properties fails. Polaris does not fall back to the default credentials. Names are case-sensitive.
 - When the feature flag is disabled, `storageName` is ignored for credential selection.
 - If `gcsServiceAccount` is also set, the named credentials are used to impersonate that service account.
