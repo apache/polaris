@@ -763,6 +763,9 @@ public class TaskExecutorImplTest {
               testServices.principal(),
               taskHandlerConfiguration());
 
+      // The first attempt waits until tryHandleTask has returned. Otherwise it could fail before
+      // the failure callback is attached, and that callback would then run on the calling thread.
+      CountDownLatch handedBack = new CountDownLatch(1);
       executor.addTaskHandler(
           new TaskHandler() {
             @Override
@@ -772,6 +775,11 @@ public class TaskExecutorImplTest {
 
             @Override
             public void handleTask(TaskEntity task, CallContext callContext) {
+              try {
+                handedBack.await(5, TimeUnit.SECONDS);
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
               throw new RuntimeException("transient failure");
             }
           });
@@ -782,6 +790,7 @@ public class TaskExecutorImplTest {
               polarisCallCtx.copy(),
               testServices.principal(),
               testServices.eventMetadataFactory().create());
+      handedBack.countDown();
 
       // All 3 attempts fail, with a delay of 1s and then 2s between them.
       result.handle((ignored, error) -> error).get(30, TimeUnit.SECONDS);
