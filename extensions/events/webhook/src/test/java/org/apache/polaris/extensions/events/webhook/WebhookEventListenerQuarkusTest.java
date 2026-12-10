@@ -160,7 +160,6 @@ class WebhookEventListenerQuarkusTest {
     listener.onEvent(testEvent());
 
     // @Retry maxRetries=2 is two extra attempts after the first POST.
-    // The counter records only attempts that will be retried, not the final failure.
     assertThat(capture.requests()).hasSize(3);
     assertThat(retryCount() - retriesBefore).isEqualTo(2.0);
     assertThat(deliveryCount("failure") - failuresBefore).isEqualTo(1.0);
@@ -173,7 +172,10 @@ class WebhookEventListenerQuarkusTest {
   }
 
   private double retryCount() {
-    Counter retries = meterRegistry.find("polaris.event.webhook.retries").counter();
+    Counter retries = meterRegistry.find("ft.retry.retries.total").counter();
+    if (retries == null) {
+      retries = meterRegistry.find("ft.retry.retries").counter();
+    }
     return retries == null ? 0.0 : retries.count();
   }
 

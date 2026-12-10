@@ -166,6 +166,14 @@ set a value at a higher level.
 
 {{% include-config-section "smallrye-polaris_event_listener_webhook" %}}
 
+The webhook URL and HTTP timeouts are Quarkus REST client keys (timeouts are milliseconds):
+
+```properties
+quarkus.rest-client.polaris-webhook.url=https://example.com/polaris-events
+quarkus.rest-client.polaris-webhook.connect-timeout=10000
+quarkus.rest-client.polaris-webhook.read-timeout=10000
+```
+
 The webhook listener delivers each (sanitized) event as an HTTP POST with a JSON body shaped after
 the CloudEvents envelope (no CloudEvents SDK required):
 
@@ -206,8 +214,9 @@ This is **not** a durable spool; enabling `persistence-in-memory-buffer` does no
 deliveries. Deployments that need durable, replayable delivery should instead consume Polaris
 events from Kafka and run their own webhook processor with endpoint-specific retry and dead-letter
 handling. By default only HTTPS endpoints are accepted (`require-https=true`). Redirects are not
-followed. Metrics include `polaris.event.webhook.deliveries`, `retries`, `drops`, and `delivery`
-latency.
+followed. Metrics include `polaris.event.webhook.deliveries`, `drops`, and `delivery` latency.
+Retry counts are SmallRye Fault Tolerance meters `ft.retry.retries.total` and
+`ft.invocations.total`.
 
 ### `opentelemetry` event listener
 

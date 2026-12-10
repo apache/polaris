@@ -25,14 +25,14 @@ build:
 
 Configuration for the webhook event listener. 
 
+The URL and HTTP timeouts are Quarkus REST client keys: `quarkus.rest-client.polaris-webhook.url`, `quarkus.rest-client.polaris-webhook.connect-timeout`, and `quarkus.rest-client.polaris-webhook.read-timeout` (timeouts are milliseconds). A 2xx response marks success. Transient failures (network errors, 408/425/429/5xx) retry immediately on the shared event-listener executor; permanent client errors (other 4xx) are not retried. Retries use Fault Tolerance backoff (1 second plus jitter, exponential up to 60 seconds). `Retry-After` is not honored. Retry counts are SmallRye Fault Tolerance meters `ft.retry.retries.total` and `ft.invocations.total`. 
+
 Delivery is best-effort and in-process only: `onEvent` POSTs on the shared event-listener executor. Transient failures retry immediately in that call; events that exhaust retries are dropped. In-flight work is not durable and is lost on process restart. This listener is not a durable audit spool and is not strengthened by enabling `persistence-in-memory-buffer` (that buffer is a separate listener, not a webhook delivery queue). 
 
 HTTP redirects are not followed; the endpoint must respond directly. When `require-https` is `true` (the default), only `https` endpoints are accepted.
 
 | Property | Default Value | Type | Description |
 |----------|---------------|------|-------------|
-| `polaris.event-listener.webhook.endpoint` |  | `uri` | HTTP(S) endpoint that receives webhook POSTs with a JSON body. <br><br>A 2xx response marks success. Transient failures (network errors, 408/425/429/5xx) are retried immediately on the shared event-listener executor; permanent client errors (other 4xx) are not retried. Retries use Fault Tolerance backoff (1 second plus jitter, exponential up to 60 seconds). `Retry-After` is not honored. <br><br>Required when the `webhook` event listener is enabled. <br><br>Configuration property: `polaris.event-listener.webhook.endpoint` |
 | `polaris.event-listener.webhook.secret` |  | `string` | Shared secret for HMAC-SHA256 signing. When set, each request includes `Polaris-Signature-256: sha256=<hex>` over the raw body. HMAC authenticates and protects integrity; it does not encrypt the payload — use HTTPS for confidentiality. <br><br>Configuration property: `polaris.event-listener.webhook.secret` |
 | `polaris.event-listener.webhook.headers.`_`<name>`_ |  | `string` | Extra headers on every request (for example `Authorization`). Reserved headers (`Content-Type`, `Polaris-Signature-256`, `Polaris-Event`, `Host`, `Content-Length`) cannot be overridden. Header values may be secrets; protect them accordingly. <br><br>Configuration property: `polaris.event-listener.webhook.headers."<header-name>"` |
-| `polaris.event-listener.webhook.timeout` | `10s` | `duration` | Timeout for a single HTTP attempt. Timed-out attempts count as transient failures. <br><br>Configuration property: `polaris.event-listener.webhook.timeout` |
 | `polaris.event-listener.webhook.require-https` | `true` | `boolean` | When `true`, only `https` endpoints are allowed (recommended for production). Set `false` only for local testing with plain HTTP. <br><br>Configuration property: `polaris.event-listener.webhook.require-https` |
