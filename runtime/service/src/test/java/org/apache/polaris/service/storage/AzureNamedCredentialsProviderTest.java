@@ -249,7 +249,7 @@ class AzureNamedCredentialsProviderTest {
         defaultCredentialBuilds(() ->
             assertThatThrownBy(
                     () -> provider.getStorageIntegration(entityPath(type, "unknown", TENANT)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("unknown")
                 .hasMessageContaining("not configured"));
 
@@ -266,7 +266,7 @@ class AzureNamedCredentialsProviderTest {
             assertThatThrownBy(() ->
                     provider.getStorageIntegration(
                         entityPath(PolarisEntityType.CATALOG, "team-a", catalogTenant)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("team-a")
                 .hasMessageContaining("tenant")
                 .hasMessageNotContaining(TENANT));
@@ -354,7 +354,7 @@ class AzureNamedCredentialsProviderTest {
             assertThatThrownBy(() ->
                     provider.getStorageIntegration(
                         entityPath(PolarisEntityType.CATALOG, null, catalogTenant)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("polaris.storage.azure.tenant-id")
                 .hasMessageNotContaining(TENANT));
 

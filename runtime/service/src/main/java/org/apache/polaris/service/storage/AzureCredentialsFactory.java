@@ -43,8 +43,8 @@ import org.apache.polaris.service.storage.StorageConfiguration.AzureStorageConfi
  * vended credentials are cached by the caller.
  *
  * <p>The unnamed properties are checked at startup: Polaris does not start when only some of them
- * are set. The messages at vend time can reach API clients, so they never include a configured
- * value.
+ * are set. The error messages at vend time can reach API clients, so they never include a
+ * configured value.
  */
 @ApplicationScoped
 @Startup
@@ -107,7 +107,7 @@ class AzureCredentialsFactory {
         && realmConfig.getConfig(FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME)) {
       AzureNamedStorageConfig named = azure.storages().get(storageName);
       if (named == null) {
-        throw new IllegalArgumentException(
+        throw new IllegalStateException(
             "Storage name '" + storageName + "' is not configured on the server");
       }
       checkTenant(
@@ -136,7 +136,7 @@ class AzureCredentialsFactory {
   /** A client secret credential only obtains tokens for its own tenant. */
   private static void checkTenant(String configured, String requested, String what) {
     if (!configured.equalsIgnoreCase(requested)) {
-      throw new IllegalArgumentException(
+      throw new IllegalStateException(
           "The tenantId of this storage configuration does not match " + what);
     }
   }
