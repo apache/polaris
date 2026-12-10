@@ -1,3 +1,9 @@
+### Upgrade notes
+
+- `GET /v1/config` now returns `overrides.prefix` percent-encoded. Clients must use it in request
+  paths as given, without encoding it again. Custom `CatalogPrefixParser` implementations must
+  return the unencoded prefix from `catalogNameToPrefix`, since the server now encodes it.
+
 ### Fixes
 
 - Iceberg REST `GET /v1/config` now returns `overrides.prefix` percent-encoded as a path
