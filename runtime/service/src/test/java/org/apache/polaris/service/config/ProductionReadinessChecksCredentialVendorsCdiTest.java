@@ -21,30 +21,23 @@ package org.apache.polaris.service.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.quarkus.test.junit.QuarkusTest;
-import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
-import java.util.Map;
 import org.apache.polaris.core.credentials.connection.ConnectionCredentialVendor;
+import org.apache.polaris.service.Profiles;
 import org.junit.jupiter.api.Test;
 
 /**
  * Runs the connection credential vendor readiness check against the vendors the server ships, with
  * catalog federation enabled and {@code SUPPORTED_EXTERNAL_CATALOG_AUTHENTICATION_TYPES} left at
- * its default.
+ * its default. The profile is shared with the authorization tests, which enable federation too, so
+ * this test does not need a Quarkus restart of its own.
  */
 @QuarkusTest
-@TestProfile(ProductionReadinessChecksCredentialVendorsCdiTest.Profile.class)
+@TestProfile(Profiles.PolarisAuthzBaseProfile.class)
 class ProductionReadinessChecksCredentialVendorsCdiTest {
-
-  public static class Profile implements QuarkusTestProfile {
-    @Override
-    public Map<String, String> getConfigOverrides() {
-      return Map.of("polaris.features.\"ENABLE_CATALOG_FEDERATION\"", "true");
-    }
-  }
 
   @Inject ProductionReadinessChecks checks;
 
@@ -52,8 +45,7 @@ class ProductionReadinessChecksCredentialVendorsCdiTest {
 
   @Test
   void everyDefaultAuthenticationTypeHasACredentialVendor() {
-    // A missing vendor is a severe readiness error, which would also have stopped the application
-    // from starting for this test.
+    // The test profiles ignore severe readiness issues at startup, so the check is asserted here.
     assertThat(checks.checkConnectionCredentialVendors(credentialVendors).getErrors()).isEmpty();
   }
 }

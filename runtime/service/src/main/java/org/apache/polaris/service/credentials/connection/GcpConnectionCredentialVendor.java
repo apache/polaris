@@ -55,8 +55,8 @@ public class GcpConnectionCredentialVendor implements ConnectionCredentialVendor
         "Expected GcpAuthenticationParametersDpo, got: %s",
         connectionConfig.getAuthenticationParameters().getClass().getName());
 
-    // Return empty credentials with expiration
-    // Set expiration to Long.MAX_VALUE to indicate infinite validity
+    // The Iceberg REST client obtains Google credentials itself, so there is nothing to vend and
+    // nothing that expires.
     return ConnectionCredentials.of(
         Map.of(CatalogAccessProperty.EXPIRES_AT_MS, String.valueOf(Long.MAX_VALUE)));
   }
