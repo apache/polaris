@@ -119,6 +119,8 @@ final class DatabaseAllowlistCatalog<C extends BaseMetastoreViewCatalog & Suppor
 
   @Override
   public void createNamespace(Namespace namespace, Map<String, String> metadata) {
+    // Not-found does not fit a create, and already-exists would reveal the database: answer
+    // forbidden whether or not it exists.
     if (!isAllowed(namespace)) {
       throw new ForbiddenException(
           "Database %s is not in the allowed databases of this catalog", namespace);

@@ -202,6 +202,11 @@ When the property is set, it applies to every caller, in addition to the usual a
 Database names are matched ignoring case, as HMS does. The list must name at least one database.
 Metadata tables such as `db.orders.snapshots` belong to database `db`.
 
+The allow-list controls which databases the catalog exposes, not where table data lives. It
+does not check the location or metadata file of a table created or registered in an allowed
+database, so it can point at storage that another database uses. Use the catalog's storage
+configuration and storage permissions to keep the data of different catalogs apart.
+
 ## Limitations and operational notes
 
 - **Single identity:** Because only `IMPLICIT` authentication is permitted, Polaris cannot mix

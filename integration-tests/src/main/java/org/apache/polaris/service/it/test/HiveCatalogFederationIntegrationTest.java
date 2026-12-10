@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.polaris.core.admin.model.AuthenticationParameters;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
@@ -141,6 +142,7 @@ public abstract class HiveCatalogFederationIntegrationTest {
 
   private String federatedCatalogName;
   private String federatedCatalogRoleName;
+  private String sparkToken;
 
   @BeforeAll
   void setup(PolarisApiEndpoints apiEndpoints, ClientCredentials credentials) {
@@ -187,44 +189,9 @@ public abstract class HiveCatalogFederationIntegrationTest {
     PrincipalWithCredentials newUserCredentials =
         managementApi.createPrincipalWithRole(PRINCIPAL_NAME, PRINCIPAL_ROLE_NAME);
 
-    AwsStorageConfigInfo storageConfig =
-        AwsStorageConfigInfo.builder()
-            .setStorageType(StorageConfigInfo.StorageTypeEnum.S3)
-            .setPathStyleAccess(true)
-            .setEndpoint(s3endpoint)
-            .setAllowedLocations(List.of(warehouseLocation.toString()))
-            .build();
+    createFederatedCatalog(federatedCatalogName, federatedCatalogRoleName, Map.of());
 
-    ConnectionConfigInfo connectionConfig =
-        HiveConnectionConfigInfo.builder()
-            .setConnectionType(ConnectionConfigInfo.ConnectionTypeEnum.HIVE)
-            .setUri(hmsThriftUri)
-            .setWarehouse(warehouseLocation.toString())
-            .setAuthenticationParameters(
-                ImplicitAuthenticationParameters.builder()
-                    .setAuthenticationType(AuthenticationParameters.AuthenticationTypeEnum.IMPLICIT)
-                    .build())
-            .build();
-
-    CatalogProperties catalogProperties = new CatalogProperties(warehouseLocation.toString());
-
-    ExternalCatalog externalCatalog =
-        ExternalCatalog.builder()
-            .setType(Catalog.TypeEnum.EXTERNAL)
-            .setName(federatedCatalogName)
-            .setConnectionConfigInfo(connectionConfig)
-            .setProperties(catalogProperties)
-            .setStorageConfigInfo(storageConfig)
-            .build();
-    managementApi.createCatalog(externalCatalog);
-    managementApi.createCatalogRole(federatedCatalogName, federatedCatalogRoleName);
-    managementApi.addGrant(federatedCatalogName, federatedCatalogRoleName, CATALOG_ADMIN_GRANT);
-    managementApi.addGrant(
-        federatedCatalogName, federatedCatalogRoleName, CATALOG_READ_CONFIG_GRANT);
-    CatalogRole role = managementApi.getCatalogRole(federatedCatalogName, federatedCatalogRoleName);
-    managementApi.grantCatalogRoleToPrincipalRole(PRINCIPAL_ROLE_NAME, federatedCatalogName, role);
-
-    String sparkToken = client.obtainToken(newUserCredentials);
+    sparkToken = client.obtainToken(newUserCredentials);
     spark =
         SparkSessionBuilder.buildWithTestDefaults()
             .withWarehouse(warehouseDir.toUri())
@@ -286,6 +253,59 @@ public abstract class HiveCatalogFederationIntegrationTest {
     managementApi.dropCatalog(federatedCatalogName);
     managementApi.deletePrincipalRole(PRINCIPAL_ROLE_NAME);
     managementApi.deletePrincipal(PRINCIPAL_NAME);
+  }
+
+  private void createFederatedCatalog(
+      String catalogName, String catalogRoleName, Map<String, String> connectionProperties) {
+    AwsStorageConfigInfo storageConfig =
+        AwsStorageConfigInfo.builder()
+            .setStorageType(StorageConfigInfo.StorageTypeEnum.S3)
+            .setPathStyleAccess(true)
+            .setEndpoint(s3endpoint)
+            .setAllowedLocations(List.of(warehouseLocation.toString()))
+            .build();
+
+    ConnectionConfigInfo connectionConfig =
+        HiveConnectionConfigInfo.builder()
+            .setConnectionType(ConnectionConfigInfo.ConnectionTypeEnum.HIVE)
+            .setUri(hmsThriftUri)
+            .setWarehouse(warehouseLocation.toString())
+            .setAuthenticationParameters(
+                ImplicitAuthenticationParameters.builder()
+                    .setAuthenticationType(AuthenticationParameters.AuthenticationTypeEnum.IMPLICIT)
+                    .build())
+            .setProperties(connectionProperties)
+            .build();
+
+    CatalogProperties catalogProperties = new CatalogProperties(warehouseLocation.toString());
+
+    ExternalCatalog externalCatalog =
+        ExternalCatalog.builder()
+            .setType(Catalog.TypeEnum.EXTERNAL)
+            .setName(catalogName)
+            .setConnectionConfigInfo(connectionConfig)
+            .setProperties(catalogProperties)
+            .setStorageConfigInfo(storageConfig)
+            .build();
+    managementApi.createCatalog(externalCatalog);
+    managementApi.createCatalogRole(catalogName, catalogRoleName);
+    managementApi.addGrant(catalogName, catalogRoleName, CATALOG_ADMIN_GRANT);
+    managementApi.addGrant(catalogName, catalogRoleName, CATALOG_READ_CONFIG_GRANT);
+    CatalogRole role = managementApi.getCatalogRole(catalogName, catalogRoleName);
+    managementApi.grantCatalogRoleToPrincipalRole(PRINCIPAL_ROLE_NAME, catalogName, role);
+  }
+
+  /** Registers a Polaris catalog in the Spark session after it was created. */
+  private void addSparkCatalog(String catalogName) {
+    String prefix = "spark.sql.catalog." + catalogName;
+    spark.conf().set(prefix, "org.apache.iceberg.spark.SparkCatalog");
+    spark.conf().set(prefix + ".type", "rest");
+    spark.conf().set(prefix + ".uri", endpoints.catalogApiEndpoint().toString());
+    spark.conf().set(prefix + ".warehouse", catalogName);
+    spark.conf().set(prefix + ".scope", "PRINCIPAL_ROLE:ALL");
+    spark.conf().set(prefix + ".token", sparkToken);
+    spark.conf().set(prefix + ".cache-enabled", "false");
+    spark.conf().set(prefix + ".header.X-Iceberg-Access-Delegation", "vended-credentials");
   }
 
   private void seedHmsTables() {
@@ -355,5 +375,30 @@ public abstract class HiveCatalogFederationIntegrationTest {
     // No grant on ns2: Polaris must reject the federated read.
     assertThatThrownBy(() -> spark.sql("SELECT * FROM ns2.test_table").collectAsList())
         .isInstanceOf(ForbiddenException.class);
+  }
+
+  @Test
+  void testCatalogWithAllowedDatabasesExposesOnlyThem() {
+    String scopedCatalogName = "test_catalog_hive_scoped_" + System.nanoTime();
+    createFederatedCatalog(
+        scopedCatalogName,
+        "test-catalog-role-scoped_" + System.nanoTime(),
+        Map.of("allowed-databases", "ns1"));
+    try {
+      addSparkCatalog(scopedCatalogName);
+      spark.sql("USE " + scopedCatalogName);
+
+      List<Row> namespaces = spark.sql("SHOW NAMESPACES").collectAsList();
+      assertThat(namespaces).extracting(r -> r.getString(0)).contains("ns1").doesNotContain("ns2");
+      assertThat(spark.sql("SELECT * FROM ns1.test_table").collectAsList()).hasSize(2);
+
+      // ns2 exists in HMS, but this catalog does not expose it.
+      assertThatThrownBy(() -> spark.sql("SELECT * FROM ns2.test_table").collectAsList())
+          .hasMessageContaining("TABLE_OR_VIEW_NOT_FOUND");
+      assertThatThrownBy(() -> spark.sql("CREATE NAMESPACE ns3"))
+          .isInstanceOf(ForbiddenException.class);
+    } finally {
+      managementApi.dropCatalog(scopedCatalogName);
+    }
   }
 }

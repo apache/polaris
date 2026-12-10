@@ -58,16 +58,29 @@ class HiveFederatedCatalogFactoryTest {
     }
   }
 
+  @Test
+  void allowedDatabasesIsNotPassedToHiveCatalog() {
+    HiveConnectionConfigInfoDpo connection = connection(Map.of("allowed-databases", "team_a_db"));
+    assertThat(connection.asIcebergCatalogProperties(credentialManager()))
+        .doesNotContainKey("allowed-databases");
+  }
+
   private Catalog createCatalog(Map<String, String> connectionProperties) {
+    return factory.createCatalog(connection(connectionProperties), credentialManager(), Map.of());
+  }
+
+  private static HiveConnectionConfigInfoDpo connection(Map<String, String> connectionProperties) {
+    return new HiveConnectionConfigInfoDpo(
+        "thrift://hms:9083",
+        new ImplicitAuthenticationParametersDpo(),
+        "file:///tmp/warehouse",
+        null,
+        connectionProperties);
+  }
+
+  private static PolarisCredentialManager credentialManager() {
     PolarisCredentialManager credentialManager = mock(PolarisCredentialManager.class);
     when(credentialManager.getConnectionCredentials(any())).thenReturn(ConnectionCredentials.EMPTY);
-    HiveConnectionConfigInfoDpo connection =
-        new HiveConnectionConfigInfoDpo(
-            "thrift://hms:9083",
-            new ImplicitAuthenticationParametersDpo(),
-            "file:///tmp/warehouse",
-            null,
-            connectionProperties);
-    return factory.createCatalog(connection, credentialManager, Map.of());
+    return credentialManager;
   }
 }
