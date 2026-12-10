@@ -88,6 +88,7 @@ import software.amazon.awssdk.services.dynamodb.model.KeyType;
 import software.amazon.awssdk.services.dynamodb.model.KeysAndAttributes;
 import software.amazon.awssdk.services.dynamodb.model.PutRequest;
 import software.amazon.awssdk.services.dynamodb.model.ResourceNotFoundException;
+import software.amazon.awssdk.services.dynamodb.model.ReturnValuesOnConditionCheckFailure;
 import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
 import software.amazon.awssdk.services.dynamodb.model.TableDescription;
 import software.amazon.awssdk.services.dynamodb.model.WriteRequest;
@@ -287,6 +288,7 @@ public class DynamoDbBackend implements Backend {
             b.tableName(tableRefs)
                 .conditionExpression("(" + COL_REF_POINTER + " = :pointer)")
                 .expressionAttributeValues(Map.of(":pointer", pointerSdkBytes(expectedPointer)))
+                .returnValuesOnConditionCheckFailure(ReturnValuesOnConditionCheckFailure.ALL_OLD)
                 .item(referenceAttributeValues(realmId, updatedRef)));
       } catch (RuntimeException e) {
         throw unhandledException(e);
@@ -295,7 +297,10 @@ public class DynamoDbBackend implements Backend {
       return true;
     } catch (ConditionalCheckFailedException e) {
       throwIfAmbiguousConditionalCheckFailure(e);
-      fetchReference(realmId, updatedRef.name());
+      // A missing reference fails the condition without returning an item.
+      if (!e.hasItem()) {
+        throw new ReferenceNotFoundException(updatedRef.name());
+      }
       return false;
     }
   }
@@ -305,7 +310,9 @@ public class DynamoDbBackend implements Backend {
   public Reference fetchReference(@Nonnull String realmId, @Nonnull String name) {
     GetItemResponse item;
     try {
-      item = client.getItem(b -> b.tableName(tableRefs).key(referenceKeyMap(realmId, name)));
+      item =
+          client.getItem(
+              b -> b.tableName(tableRefs).key(referenceKeyMap(realmId, name)).consistentRead(true));
     } catch (RuntimeException e) {
       throw unhandledException(e);
     }
@@ -342,7 +349,8 @@ public class DynamoDbBackend implements Backend {
   private void doFetchObjs(
       ArrayList<Map<String, AttributeValue>> keys, HashMap<PersistId, FetchedObj> result) {
     batchGetItemWithRetry(
-        Map.of(tableObjs, KeysAndAttributes.builder().keys(keys).build()), result);
+        Map.of(tableObjs, KeysAndAttributes.builder().keys(keys).consistentRead(true).build()),
+        result);
   }
 
   /**
