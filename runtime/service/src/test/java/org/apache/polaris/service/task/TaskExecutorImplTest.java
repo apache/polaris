@@ -707,6 +707,80 @@ public class TaskExecutorImplTest {
 
   @Test
   @SuppressWarnings("unchecked")
+  void errorHandlerRethrowingTheFailureStillCompletesTheResult() throws Exception {
+    String realm = "myrealm";
+    RealmContext realmContext = () -> realm;
+
+    TestServices testServices = TestServices.builder().realmContext(realmContext).build();
+
+    PolarisMetaStoreManager metaStoreManager = testServices.metaStoreManager();
+    PolarisCallContext polarisCallCtx = testServices.newCallContext();
+
+    TaskEntity taskEntity =
+        new TaskEntity.Builder()
+            .setName("rethrowing-handler-task")
+            .setId(metaStoreManager.generateNewEntityId(polarisCallCtx).getId())
+            .setCreateTimestamp(testServices.clock().millis())
+            .build();
+    metaStoreManager.createEntityIfNotExists(polarisCallCtx, null, taskEntity);
+
+    // An error handler that rethrows the very exception it was given.
+    TriConsumer<Long, Boolean, Throwable> errorHandler =
+        (taskId, started, error) -> {
+          if (error != null) {
+            throw (RuntimeException) error;
+          }
+        };
+    Instance<TriConsumer<Long, Boolean, Throwable>> errorHandlerInstance =
+        Mockito.mock(Instance.class);
+    Mockito.when(errorHandlerInstance.isResolvable()).thenReturn(true);
+    Mockito.when(errorHandlerInstance.get()).thenReturn(errorHandler);
+
+    TaskExecutorImpl executor =
+        new TaskExecutorImpl(
+            Runnable::run,
+            errorHandlerInstance,
+            testServices.clock(),
+            testServices.metaStoreManagerFactory(),
+            new TaskFileIOSupplier(
+                testServices.fileIOFactory(), testServices.storageAccessConfigProvider()),
+            new RealmContextHolder(),
+            testServices.polarisEventDispatcher(),
+            testServices.eventMetadataFactory(),
+            null,
+            new PolarisPrincipalHolder(),
+            testServices.principal(),
+            taskHandlerConfiguration());
+
+    executor.addTaskHandler(
+        new TaskHandler() {
+          @Override
+          public boolean canHandleTask(TaskEntity task) {
+            return true;
+          }
+
+          @Override
+          public void handleTask(TaskEntity task, CallContext callContext) {
+            throw new RuntimeException("transient failure");
+          }
+        });
+
+    CompletableFuture<Void> result =
+        executor.tryHandleTask(
+            taskEntity.getId(),
+            polarisCallCtx.copy(),
+            testServices.principal(),
+            testServices.eventMetadataFactory().create());
+
+    // Adding an exception as suppressed to itself is not allowed, so a handler that rethrows the
+    // failure must not leave the result incomplete.
+    Throwable failure = result.handle((ignored, error) -> error).get(5, TimeUnit.SECONDS);
+    assertThat(failure).isNotNull();
+    assertThat(ExceptionUtils.getRootCause(failure)).hasMessage("transient failure");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
   void failedAttemptsAreHandledOnTheTaskExecutorNotOnTheSharedDelayScheduler() throws Exception {
     String realm = "myrealm";
     RealmContext realmContext = () -> realm;

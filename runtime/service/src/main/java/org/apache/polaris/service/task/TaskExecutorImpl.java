@@ -266,7 +266,10 @@ public class TaskExecutorImpl implements TaskExecutor {
                 attempt + 1,
                 retryExecutor);
           } catch (Throwable e) {
-            e.addSuppressed(t);
+            // An exception cannot suppress itself, e.g. when the error handler rethrows 't'.
+            if (e != t) {
+              e.addSuppressed(t);
+            }
             result.completeExceptionally(e);
           }
         });
