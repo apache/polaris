@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Binds a loopback HTTP receiver before {@code @QuarkusTest} starts so {@code
- * polaris.event-listener.webhook.endpoint} points at a live port. The REST client is created when
+ * quarkus.rest-client.polaris-webhook.url} points at a live port. The REST client is created when
  * the listener starts.
  */
 public class WebhookReceiverTestResource implements QuarkusTestResourceLifecycleManager {
@@ -91,11 +91,7 @@ public class WebhookReceiverTestResource implements QuarkusTestResourceLifecycle
     }
     int port = server.getAddress().getPort();
     String url = "http://127.0.0.1:" + port + "/hook";
-    return Map.of(
-        "polaris.event-listener.webhook.endpoint",
-        url,
-        "quarkus.rest-client.polaris-webhook.url",
-        url);
+    return Map.of("quarkus.rest-client.polaris-webhook.url", url);
   }
 
   @Override

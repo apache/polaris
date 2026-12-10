@@ -51,7 +51,6 @@ public class WebhookReceiverStartupAction implements PolarisServerStartupAction 
     server.start();
     int port = server.getAddress().getPort();
     String url = "http://127.0.0.1:" + port + "/hook";
-    context.getSystemProperties().put("polaris.event-listener.webhook.endpoint", url);
     context.getSystemProperties().put("quarkus.rest-client.polaris-webhook.url", url);
   }
 

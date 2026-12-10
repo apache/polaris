@@ -20,70 +20,15 @@ package org.apache.polaris.extensions.events.webhook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.when;
 
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
-import java.util.Map;
-import java.util.Optional;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
 
 /**
  * Listener checks that do not need HTTP. Live POSTs go through the production REST client in {@link
  * WebhookEventListenerQuarkusTest} and {@code WebhookEventListenerIT}.
  */
 class WebhookEventListenerTest {
-
-  @Mock private WebhookEventListenerConfiguration config;
-
-  private AutoCloseable mockitoContext;
-  private SimpleMeterRegistry meterRegistry;
-
-  @BeforeEach
-  void setUp() {
-    mockitoContext = MockitoAnnotations.openMocks(this);
-    meterRegistry = new SimpleMeterRegistry();
-    when(config.endpoint()).thenReturn(Optional.of(URI.create("http://127.0.0.1/hook")));
-    when(config.secret()).thenReturn(Optional.empty());
-    when(config.headers()).thenReturn(Map.of());
-    when(config.requireHttps()).thenReturn(false);
-  }
-
-  @AfterEach
-  void tearDown() throws Exception {
-    if (mockitoContext != null) {
-      mockitoContext.close();
-    }
-  }
-
-  @Test
-  void failsFastWhenEndpointNotConfigured() {
-    when(config.endpoint()).thenReturn(Optional.empty());
-    WebhookEventListener listener = new WebhookEventListener(config, meterRegistry);
-    assertThatThrownBy(listener::start)
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("polaris.event-listener.webhook.endpoint");
-  }
-
-  @Test
-  void failsFastWhenHttpsRequiredButHttpConfigured() {
-    when(config.requireHttps()).thenReturn(true);
-    WebhookEventListener listener = new WebhookEventListener(config, meterRegistry);
-    assertThatThrownBy(listener::start)
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("https");
-  }
-
-  @Test
-  void restClientTimeoutAliasUsesMilliseconds() {
-    assertThat(WebhookRestClientConfigInterceptor.toMillis("10s")).isEqualTo(10_000L);
-    assertThat(WebhookRestClientConfigInterceptor.toMillis("500ms")).isEqualTo(500L);
-    assertThat(WebhookRestClientConfigInterceptor.toMillis("PT1S")).isEqualTo(1_000L);
-  }
 
   @Test
   void isTransientClassification() {

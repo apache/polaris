@@ -30,8 +30,8 @@ import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
 
 /**
  * Declarative REST client for the webhook endpoint. The URL, timeouts, and redirect policy come
- * from {@code quarkus.rest-client.polaris-webhook.*}, which the runtime aliases from {@code
- * polaris.event-listener.webhook.*}. A {@code null} signature omits {@code Polaris-Signature-256}.
+ * from {@code quarkus.rest-client.polaris-webhook.*}. A {@code null} signature omits {@code
+ * Polaris-Signature-256}.
  */
 @RegisterRestClient(configKey = "polaris-webhook")
 @RegisterClientHeaders(WebhookCustomHeadersFactory.class)

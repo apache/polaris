@@ -23,13 +23,21 @@ import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
 import io.smallrye.config.WithName;
 import jakarta.enterprise.context.ApplicationScoped;
-import java.net.URI;
-import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 
 /**
  * Configuration for the webhook event listener.
+ *
+ * <p>The URL and HTTP timeouts are Quarkus REST client keys: {@code
+ * quarkus.rest-client.polaris-webhook.url}, {@code
+ * quarkus.rest-client.polaris-webhook.connect-timeout}, and {@code
+ * quarkus.rest-client.polaris-webhook.read-timeout} (timeouts are milliseconds). A 2xx response
+ * marks success. Transient failures (network errors, 408/425/429/5xx) retry immediately on the
+ * shared event-listener executor; permanent client errors (other 4xx) are not retried. Retries use
+ * Fault Tolerance backoff (1 second plus jitter, exponential up to 60 seconds). {@code Retry-After}
+ * is not honored. Retry counts are SmallRye Fault Tolerance meters {@code ft.retry.retries.total}
+ * and {@code ft.invocations.total}.
  *
  * <p>Delivery is <strong>best-effort and in-process only</strong>: {@code onEvent} POSTs on the
  * shared event-listener executor. Transient failures retry immediately in that call; events that
@@ -44,21 +52,6 @@ import java.util.Optional;
 @ConfigMapping(prefix = "polaris.event-listener.webhook")
 @ApplicationScoped
 public interface WebhookEventListenerConfiguration {
-
-  /**
-   * HTTP(S) endpoint that receives webhook POSTs with a JSON body.
-   *
-   * <p>A 2xx response marks success. Transient failures (network errors, 408/425/429/5xx) are
-   * retried immediately on the shared event-listener executor; permanent client errors (other 4xx)
-   * are not retried. Retries use Fault Tolerance backoff (1 second plus jitter, exponential up to
-   * 60 seconds). {@code Retry-After} is not honored.
-   *
-   * <p>Required when the {@code webhook} event listener is enabled.
-   *
-   * <p>Configuration property: {@code polaris.event-listener.webhook.endpoint}
-   */
-  @WithName("endpoint")
-  Optional<URI> endpoint();
 
   /**
    * Shared secret for HMAC-SHA256 signing. When set, each request includes {@code
@@ -79,15 +72,6 @@ public interface WebhookEventListenerConfiguration {
    */
   @WithName("headers")
   Map<String, String> headers();
-
-  /**
-   * Timeout for a single HTTP attempt. Timed-out attempts count as transient failures.
-   *
-   * <p>Configuration property: {@code polaris.event-listener.webhook.timeout}
-   */
-  @WithName("timeout")
-  @WithDefault("10s")
-  Duration timeout();
 
   /**
    * When {@code true}, only {@code https} endpoints are allowed (recommended for production). Set

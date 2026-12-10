@@ -23,18 +23,16 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.smallrye.common.annotation.Identifier;
-import io.smallrye.faulttolerance.api.BeforeRetry;
-import io.smallrye.faulttolerance.api.BeforeRetryHandler;
 import io.smallrye.faulttolerance.api.ExponentialBackoff;
 import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.enterprise.context.Dependent;
 import jakarta.inject.Inject;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
@@ -42,7 +40,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.apache.polaris.service.events.CloudEventsEventJsonMapper;
 import org.apache.polaris.service.events.PolarisEvent;
 import org.apache.polaris.service.events.listeners.PolarisEventListener;
-import org.eclipse.microprofile.faulttolerance.ExecutionContext;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.faulttolerance.Fallback;
 import org.eclipse.microprofile.faulttolerance.Retry;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
@@ -60,6 +58,9 @@ import tools.jackson.core.JacksonException;
  * errors, 408/425/429/5xx) retry immediately in that call via SmallRye Fault Tolerance; permanent
  * 4xx responses are not retried. {@code Retry-After} is not honored. Ordering of events for this
  * listener follows the shared executor. Delivery is best-effort and not durable across restarts.
+ *
+ * <p>Retry counts use SmallRye Fault Tolerance meters ({@code ft.retry.retries.total} and {@code
+ * ft.invocations.total}) rather than a webhook-specific retry counter.
  */
 @ApplicationScoped
 @Identifier("webhook")
@@ -68,11 +69,10 @@ public class WebhookEventListener implements PolarisEventListener {
 
   static final String SIGNATURE_HEADER = "Polaris-Signature-256";
   static final String EVENT_TYPE_HEADER = "Polaris-Event";
+  static final String REST_CLIENT_URL = "quarkus.rest-client.polaris-webhook.url";
 
   private static final CloudEventsEventJsonMapper EVENT_JSON_MAPPER =
       new CloudEventsEventJsonMapper();
-
-  static final String RETRY_METER = "polaris.event.webhook.retries";
 
   private static final Set<String> RESERVED_HEADERS =
       Set.of(
@@ -97,30 +97,23 @@ public class WebhookEventListener implements PolarisEventListener {
   public WebhookEventListener(
       WebhookEventListenerConfiguration config,
       MeterRegistry meterRegistry,
-      @RestClient WebhookHttpClient client) {
-    this.endpoint = config.endpoint().orElse(null);
+      @RestClient WebhookHttpClient client,
+      @ConfigProperty(name = REST_CLIENT_URL) Optional<URI> restClientUrl) {
+    this.endpoint = restClientUrl.orElse(null);
     this.secret = config.secret().orElse(null);
     this.requireHttps = config.requireHttps();
     this.meterRegistry = meterRegistry;
     this.client = client;
   }
 
-  @VisibleForTesting
-  WebhookEventListener(WebhookEventListenerConfiguration config, MeterRegistry meterRegistry) {
-    this(config, meterRegistry, null);
-  }
-
   @PostConstruct
   void start() {
     if (endpoint == null) {
       throw new IllegalStateException(
-          "The webhook event listener is enabled but polaris.event-listener.webhook.endpoint is"
-              + " not set");
+          "The webhook event listener is enabled but " + REST_CLIENT_URL + " is not set");
     }
     validateEndpoint(endpoint, requireHttps);
-    if (successCounter == null) {
-      registerMetrics();
-    }
+    registerMetrics();
   }
 
   private void registerMetrics() {
@@ -134,9 +127,6 @@ public class WebhookEventListener implements PolarisEventListener {
             .tag("result", "failure")
             .description("Failed webhook deliveries after retries exhausted or permanent errors")
             .register(meterRegistry);
-    Counter.builder(RETRY_METER)
-        .description("Transient webhook delivery failures that will be retried")
-        .register(meterRegistry);
     dropCounter =
         Counter.builder("polaris.event.webhook.drops")
             .description("Events dropped because the payload could not be encoded")
@@ -151,22 +141,20 @@ public class WebhookEventListener implements PolarisEventListener {
   static void validateEndpoint(URI endpoint, boolean requireHttps) {
     String scheme = endpoint.getScheme();
     if (scheme == null) {
-      throw new IllegalStateException(
-          "polaris.event-listener.webhook.endpoint must include a scheme (https://...)");
+      throw new IllegalStateException(REST_CLIENT_URL + " must include a scheme (https://...)");
     }
     String lower = scheme.toLowerCase(Locale.ROOT);
     if (requireHttps && !"https".equals(lower)) {
       throw new IllegalStateException(
-          "polaris.event-listener.webhook.endpoint must use https when require-https is true"
-              + " (got scheme '"
+          REST_CLIENT_URL
+              + " must use https when polaris.event-listener.webhook.require-https is true (got"
+              + " scheme '"
               + scheme
               + "')");
     }
     if (!"https".equals(lower) && !"http".equals(lower)) {
       throw new IllegalStateException(
-          "polaris.event-listener.webhook.endpoint must use http or https (got scheme '"
-              + scheme
-              + "')");
+          REST_CLIENT_URL + " must use http or https (got scheme '" + scheme + "')");
     }
   }
 
@@ -177,11 +165,7 @@ public class WebhookEventListener implements PolarisEventListener {
       dropCounter.increment();
       return;
     }
-    try {
-      deliver(event.type().name(), payload);
-    } catch (WebhookDeliveryException e) {
-      onDeliveryError(event.type().name(), payload, e);
-    }
+    deliver(event.type().name(), payload);
   }
 
   /**
@@ -196,9 +180,6 @@ public class WebhookEventListener implements PolarisEventListener {
       retryOn = TransientWebhookDeliveryException.class,
       abortOn = PermanentWebhookDeliveryException.class)
   @ExponentialBackoff(maxDelay = 60_000)
-  // A no-arg @BeforeRetry method is not called: SmallRye forwards this method's arguments, logs
-  // the mismatch, and still retries. The handler runs only when another attempt is about to start.
-  @BeforeRetry(CountScheduledRetry.class)
   @Fallback(fallbackMethod = "onDeliveryError")
   protected void deliver(String eventType, String payload) {
     long startNanos = System.nanoTime();
@@ -218,26 +199,6 @@ public class WebhookEventListener implements PolarisEventListener {
       deliveryTimer.record(System.nanoTime() - startNanos, TimeUnit.NANOSECONDS);
       LOGGER.debug("Webhook delivery to {} failed; retrying if attempts remain", endpoint, e);
       throw new TransientWebhookDeliveryException("Webhook delivery failed", e);
-    }
-  }
-
-  /**
-   * Counts a scheduled retry. Fault Tolerance calls this only when another attempt will run, so the
-   * final failed attempt is not included.
-   */
-  @Dependent
-  static final class CountScheduledRetry implements BeforeRetryHandler {
-    private final MeterRegistry meterRegistry;
-
-    @Inject
-    CountScheduledRetry(MeterRegistry meterRegistry) {
-      this.meterRegistry = meterRegistry;
-    }
-
-    @Override
-    public void handle(ExecutionContext context) {
-      meterRegistry.counter(RETRY_METER).increment();
-      LOGGER.debug("Retrying webhook delivery");
     }
   }
 
@@ -291,11 +252,6 @@ public class WebhookEventListener implements PolarisEventListener {
     } catch (NoSuchAlgorithmException | InvalidKeyException e) {
       throw new IllegalStateException("Failed to sign webhook payload", e);
     }
-  }
-
-  @VisibleForTesting
-  MeterRegistry meterRegistry() {
-    return meterRegistry;
   }
 
   static class WebhookDeliveryException extends RuntimeException {
