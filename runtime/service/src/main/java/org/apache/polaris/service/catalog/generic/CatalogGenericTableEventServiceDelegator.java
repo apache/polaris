@@ -134,7 +134,6 @@ public class CatalogGenericTableEventServiceDelegator
                   .put(EventAttributes.NAMESPACE_NAME, namespace)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
                   .put(EventAttributes.TABLE_NAME, genericTable)
-                  .put(EventAttributes.GENERIC_TABLE_NAME, genericTable)
                   .build()));
     }
     Response resp =
@@ -149,7 +148,6 @@ public class CatalogGenericTableEventServiceDelegator
                   .put(EventAttributes.NAMESPACE_NAME, namespace)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
                   .put(EventAttributes.TABLE_NAME, genericTable)
-                  .put(EventAttributes.GENERIC_TABLE_NAME, genericTable)
                   .build()));
     }
     return resp;
@@ -213,7 +211,6 @@ public class CatalogGenericTableEventServiceDelegator
                   .put(EventAttributes.NAMESPACE_NAME, namespace)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
                   .put(EventAttributes.TABLE_NAME, genericTable)
-                  .put(EventAttributes.GENERIC_TABLE_NAME, genericTable)
                   .build()));
     }
     Response resp =
