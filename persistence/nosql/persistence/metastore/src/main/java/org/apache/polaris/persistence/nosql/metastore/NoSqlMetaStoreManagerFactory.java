@@ -18,8 +18,8 @@
  */
 package org.apache.polaris.persistence.nosql.metastore;
 
-import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
+import static java.lang.String.format;
 import static org.apache.polaris.core.auth.AuthBootstrapUtil.createPolarisPrincipalForRealm;
 import static org.apache.polaris.persistence.nosql.coretypes.refs.References.realmReferenceNames;
 import static org.apache.polaris.persistence.nosql.realms.api.RealmDefinition.RealmStatus.ACTIVE;
@@ -31,9 +31,15 @@ import static org.apache.polaris.persistence.nosql.realms.api.RealmDefinition.Re
 
 import io.smallrye.common.annotation.Identifier;
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.context.BeforeDestroyed;
+import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.event.Reception;
 import jakarta.inject.Inject;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -49,6 +55,8 @@ import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
 import org.apache.polaris.core.persistence.cache.EntityCache;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
 import org.apache.polaris.core.persistence.dao.entity.PrincipalSecretsResult;
+import org.apache.polaris.nosql.async.AsyncExec;
+import org.apache.polaris.nosql.async.Cancelable;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.RealmPersistenceFactory;
 import org.apache.polaris.persistence.nosql.authz.api.Privileges;
@@ -62,11 +70,20 @@ import org.slf4j.LoggerFactory;
 class NoSqlMetaStoreManagerFactory implements MetaStoreManagerFactory {
   private static final Logger LOGGER = LoggerFactory.getLogger(NoSqlMetaStoreManagerFactory.class);
 
+  /**
+   * Interval to re-check the status of the realms served by this instance. Realm status transitions
+   * are expected to be rare and slow, so a realm that is no longer active is still served for up to
+   * this duration.
+   */
+  static final Duration REALMS_RECHECK_INTERVAL = Duration.ofSeconds(60);
+
   private final Map<String, Persistence> realmPersistenceMap = new ConcurrentHashMap<>();
   private final RealmManagement realmManagement;
   private final RealmPersistenceFactory realmPersistenceFactory;
   private final Privileges privileges;
   private final Clock clock;
+  private final AsyncExec scheduler;
+  private Cancelable<Void> realmsRecheck;
 
   @SuppressWarnings("CdiInjectionPointsInspection")
   @Inject
@@ -74,17 +91,61 @@ class NoSqlMetaStoreManagerFactory implements MetaStoreManagerFactory {
       RealmManagement realmManagement,
       RealmPersistenceFactory realmPersistenceFactory,
       Privileges privileges,
-      Clock clock) {
+      Clock clock,
+      AsyncExec scheduler) {
     this.realmManagement = realmManagement;
     this.realmPersistenceFactory = realmPersistenceFactory;
     this.privileges = privileges;
     this.clock = clock;
+    this.scheduler = scheduler;
   }
 
   @PostConstruct
-  void logRegisteredRealms() {
+  void init() {
     try (var realms = realmManagement.list()) {
       realms.forEach(realmDefinition -> LOGGER.info("Realm registered: {}", realmDefinition));
+    }
+    realmsRecheck = scheduler.schedulePeriodic(this::recheckRealms, REALMS_RECHECK_INTERVAL);
+  }
+
+  /**
+   * Stops the realms re-check before the persistence backend is closed, see {@code
+   * NodeManagementImpl}.
+   */
+  void stopRealmsRecheckBeforeApplicationShutdown(
+      @Observes(notifyObserver = Reception.IF_EXISTS)
+          @Priority(2900)
+          @BeforeDestroyed(ApplicationScoped.class)
+          Object ignored) {
+    stopRealmsRecheck();
+  }
+
+  @PreDestroy
+  void stopRealmsRecheck() {
+    if (realmsRecheck != null) {
+      realmsRecheck.cancel();
+    }
+  }
+
+  /**
+   * Stops serving realms that no longer exist or are no longer {@linkplain
+   * RealmDefinition.RealmStatus#ACTIVE active}. The status of such a realm is checked again on its
+   * next use.
+   */
+  void recheckRealms() {
+    if (realmPersistenceMap.isEmpty()) {
+      return;
+    }
+    try (var realms = realmManagement.list()) {
+      realms
+          .filter(realm -> realm.status() != ACTIVE && realmPersistenceMap.containsKey(realm.id()))
+          .forEach(realm -> {
+            var realmId = realm.id();
+            LOGGER.info("Realm '{}' is {}, no longer serving it", realmId, realm.status());
+            realmPersistenceMap.remove(realmId);
+          });
+    } catch (Exception e) {
+      LOGGER.warn("Failed to re-check the status of served realms", e);
     }
   }
 
@@ -161,6 +222,10 @@ class NoSqlMetaStoreManagerFactory implements MetaStoreManagerFactory {
     if (persistence != null) {
       return persistence;
     }
+
+    // Check the realm before synchronizing.
+    checkRealmBeforeUse(realmId);
+
     // This synchronization is there to prevent the CHM from locking and causing "strange" side
     // effects. A naive "computeIfAbsent" with 'initializeIfNecessary' called from the mapping
     // function could cause the CHM to lock for quite a long while.
@@ -170,21 +235,35 @@ class NoSqlMetaStoreManagerFactory implements MetaStoreManagerFactory {
         return persistence;
       }
 
-      LOGGER.info("Checking realm '{}' on first use", realmId);
-
-      var realmDesc = realmManagement.get(realmId);
-      checkArgument(realmDesc.isPresent(), "Realm '%s' does not exist", realmId);
-      checkArgument(
-          !realmDesc.get().needsBootstrap(),
-          "Realm '%s' has not been fully bootstrapped. Re-run the bootstrap admin command.",
-          realmId);
+      LOGGER.info("Initializing realm '{}' on first use", realmId);
 
       persistence = buildRealmPersistence(realmId);
       var ms = newPersistenceMetaStore(persistence);
       ms.initializeCatalogsIfNecessary();
       realmPersistenceMap.put(realmId, persistence);
-      LOGGER.info("Done checking realm '{}'", realmId);
+      LOGGER.info("Done initializing realm '{}'", realmId);
       return persistence;
+    }
+  }
+
+  /**
+   * Rejects realms that must not be served. The reason is only logged: the exception message can
+   * reach unauthenticated clients.
+   */
+  private void checkRealmBeforeUse(String realmId) {
+    LOGGER.debug("Checking realm '{}' on first use", realmId);
+    var realmDesc = realmManagement.get(realmId);
+    String reason = null;
+    if (realmDesc.isEmpty()) {
+      reason = "it does not exist";
+    } else if (realmDesc.get().needsBootstrap()) {
+      reason = "it has not been fully bootstrapped, re-run the bootstrap admin command";
+    } else if (realmDesc.get().status() != ACTIVE) {
+      reason = "its status is " + realmDesc.get().status();
+    }
+    if (reason != null) {
+      LOGGER.info("Not serving realm '{}': {}", realmId, reason);
+      throw new IllegalArgumentException(format("Realm '%s' is not available", realmId));
     }
   }
 
