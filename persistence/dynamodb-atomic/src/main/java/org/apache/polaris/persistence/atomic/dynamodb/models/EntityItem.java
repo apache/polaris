@@ -37,6 +37,7 @@ import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.PK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_ENTITY;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.entityPk;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.putRealmId;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -75,6 +76,7 @@ public final class EntityItem {
     item.put(A_LAST_UPDATE_TIMESTAMP, numberAttr(e.getLastUpdateTimestamp()));
     item.put(A_PROPERTIES, mapAttr(e.getPropertiesAsMap()));
     item.put(A_INTERNAL_PROPERTIES, mapAttr(e.getInternalPropertiesAsMap()));
+    putRealmId(item, realmId);
     return Map.copyOf(item);
   }
 

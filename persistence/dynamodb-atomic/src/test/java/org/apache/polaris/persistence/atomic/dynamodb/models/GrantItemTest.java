@@ -36,6 +36,7 @@ class GrantItemTest {
 
     assertThat(item.get(DynamoDbLayout.PK).s()).isEqualTo("realm1#428371");
     assertThat(item.get(DynamoDbLayout.SK).s()).isEqualTo("GRANT#ON#0000000000000000055#9");
+    assertThat(item.get(DynamoDbLayout.A_REALM_ID).s()).isEqualTo("realm1");
   }
 
   @Test
