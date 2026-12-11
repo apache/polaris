@@ -59,6 +59,7 @@ import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.io.OutputFile;
 import org.apache.iceberg.io.PositionOutputStream;
 import org.apache.iceberg.rest.RESTCatalog;
+import org.apache.iceberg.rest.RESTUtil;
 import org.apache.iceberg.rest.auth.OAuth2Properties;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.iceberg.types.Types;
@@ -293,6 +294,22 @@ public class RestCatalogRustFSSpecialIT {
         .containsEntry(
             REFRESH_CREDENTIALS_ENDPOINT,
             "v1/" + catalogName + "/namespaces/test-ns/tables/t1/credentials");
+    assertThat(response.credentials()).hasSize(1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void testCreateTableVendedCredentialsInCatalogWithSpaceInName(boolean pathStyle)
+      throws IOException {
+    catalogName = client.newEntityName("catalog with space");
+    LoadTableResponse response =
+        doTestCreateTable(pathStyle, Optional.of(VENDED_CREDENTIALS), true);
+    assertThat(response.config())
+        .containsEntry(
+            REFRESH_CREDENTIALS_ENDPOINT,
+            "v1/"
+                + RESTUtil.encodePathSegment(catalogName)
+                + "/namespaces/test-ns/tables/t1/credentials");
     assertThat(response.credentials()).hasSize(1);
   }
 

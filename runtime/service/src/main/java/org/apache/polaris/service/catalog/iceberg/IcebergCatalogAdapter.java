@@ -35,6 +35,7 @@ import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.BadRequestException;
+import org.apache.iceberg.rest.RESTUtil;
 import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
@@ -372,7 +373,8 @@ public class IcebergCatalogAdapter
    */
   private static String getRefreshCredentialsEndpoint(
       String prefix, TableIdentifier tableIdentifier) {
-    return new PolarisResourcePaths(prefix, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR_ENCODED)
+    return new PolarisResourcePaths(
+            RESTUtil.encodePathSegment(prefix), NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR_ENCODED)
         .credentialsPath(tableIdentifier);
   }
 
