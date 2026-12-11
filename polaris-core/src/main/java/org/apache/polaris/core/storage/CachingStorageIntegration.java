@@ -73,7 +73,7 @@ public abstract class CachingStorageIntegration<T extends PolarisStorageConfigur
       @NonNull Optional<String> refreshEndpoint,
       @NonNull CredentialVendingContext context) {
     if (!grants.isEmpty() && grants.stream().allMatch(grant -> grant.actions().isEmpty())) {
-      return addExtraProperties(StorageAccessConfig.builder().build(), Optional.empty());
+      return addExtraProperties(staticClientProperties(), Optional.empty());
     }
 
     StorageCredentialCacheKey key = buildCacheKey(grants, context);
@@ -93,6 +93,10 @@ public abstract class CachingStorageIntegration<T extends PolarisStorageConfigur
 
   protected abstract StorageAccessConfig addExtraProperties(
       @NonNull StorageAccessConfig accessConfig, @NonNull Optional<String> refreshEndpoint);
+
+  protected StorageAccessConfig staticClientProperties() {
+    return StorageAccessConfig.builder().build();
+  }
 
   /**
    * Build a backend-specific cache key for the given vending request. The key must carry whatever

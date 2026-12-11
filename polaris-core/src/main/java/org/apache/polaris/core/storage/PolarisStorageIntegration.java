@@ -44,6 +44,10 @@ public interface PolarisStorageIntegration {
    * because a SAS token is monolithic at the container (or, for hierarchical ADLS, single-path)
    * level; its action flags reflect the union of requested actions across all grants.
    *
+   * <p>If a nonempty list of grants requests no actions, implementations must not mint credentials.
+   * They may still return non-credential properties needed by clients to access the configured
+   * storage backend. An empty grant list retains implementation-specific behavior.
+   *
    * @param grants per-location action requests; each grant pairs a set of storage location URIs
    *     with the operations (READ, WRITE, LIST, DELETE, ALL) the credentials should permit on those
    *     locations
@@ -54,10 +58,6 @@ public interface PolarisStorageIntegration {
    *     enforces this for its subclasses; direct implementations have to do the same
    * @param context metadata (catalog, principal, roles, trace id, etc.) attached to the vending
    *     call — used for audit tagging and cache keying
-   *     <p>If one or more grants are supplied and each requests no actions, implementations must
-   *     not mint credentials. They may still return non-credential properties needed by clients to
-   *     access the configured storage backend. An empty grant list retains implementation-specific
-   *     behavior.
    */
   StorageAccessConfig getStorageAccessConfig(
       @NonNull List<LocationGrant> grants,

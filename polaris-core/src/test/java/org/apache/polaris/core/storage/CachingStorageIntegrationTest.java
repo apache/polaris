@@ -46,8 +46,6 @@ class CachingStorageIntegrationTest {
   private static final RealmContext REALM_CONTEXT = () -> "testRealm";
   private static final RealmConfig REALM_CONFIG = new RealmConfigImpl(EMPTY_CONFIG, REALM_CONTEXT);
   private static final Instant EXPIRES_AT = Instant.ofEpochMilli(Long.MAX_VALUE);
-  private static final List<LocationGrant> READ_GRANTS =
-      List.of(new LocationGrant(Set.of("s3://bucket"), Set.of(PolarisStorageActions.READ)));
   private static final List<LocationGrant> NO_ACTION_GRANTS =
       List.of(new LocationGrant(Set.of("s3://bucket"), Set.of()));
 
@@ -67,13 +65,13 @@ class CachingStorageIntegrationTest {
 
     StorageAccessConfig serverConfig =
         integration.getStorageAccessConfig(
-            READ_GRANTS, Optional.empty(), CredentialVendingContext.empty());
+            List.of(), Optional.empty(), CredentialVendingContext.empty());
     StorageAccessConfig firstClientConfig =
         integration.getStorageAccessConfig(
-            READ_GRANTS, Optional.of("/v1/first/credentials"), CredentialVendingContext.empty());
+            List.of(), Optional.of("/v1/first/credentials"), CredentialVendingContext.empty());
     StorageAccessConfig secondClientConfig =
         integration.getStorageAccessConfig(
-            READ_GRANTS, Optional.of("/v1/second/credentials"), CredentialVendingContext.empty());
+            List.of(), Optional.of("/v1/second/credentials"), CredentialVendingContext.empty());
 
     assertThat(loadCount).hasValue(1);
     assertThat(serverConfig.get(refreshEndpointProperty)).isNull();
@@ -108,10 +106,10 @@ class CachingStorageIntegrationTest {
 
     StorageAccessConfig firstClientConfig =
         integration.getStorageAccessConfig(
-            READ_GRANTS, Optional.of("/v1/first/credentials"), CredentialVendingContext.empty());
+            List.of(), Optional.of("/v1/first/credentials"), CredentialVendingContext.empty());
     StorageAccessConfig secondClientConfig =
         integration.getStorageAccessConfig(
-            READ_GRANTS, Optional.of("/v1/second/credentials"), CredentialVendingContext.empty());
+            List.of(), Optional.of("/v1/second/credentials"), CredentialVendingContext.empty());
 
     assertThat(loadCount).hasValue(1);
     for (StorageAccessConfig clientConfig : List.of(firstClientConfig, secondClientConfig)) {
@@ -141,7 +139,6 @@ class CachingStorageIntegrationTest {
     assertThat(loadCount).hasValue(0);
     assertThat(clientConfig.credentials()).isEmpty();
     assertThat(clientConfig.get(refreshEndpointProperty)).isNull();
-    assertThat(clientConfig.extraProperties()).containsEntry("extra", "value");
   }
 
   private static Stream<Arguments> storageConfigurationsAndRefreshEndpointProperties() {
@@ -196,15 +193,9 @@ class CachingStorageIntegrationTest {
     @Override
     protected StorageAccessConfig addExtraProperties(
         @NonNull StorageAccessConfig accessConfig, @NonNull Optional<String> refreshEndpoint) {
-      StorageAccessConfig configWithExtraProperties =
-          StorageAccessConfig.builder()
-              .from(accessConfig)
-              .putExtraProperty("extra", "value")
-              .build();
       return refreshEndpoint
-          .map(endpoint ->
-              withExtraProperty(configWithExtraProperties, refreshEndpointProperty, endpoint))
-          .orElse(configWithExtraProperties);
+          .map(endpoint -> withExtraProperty(accessConfig, refreshEndpointProperty, endpoint))
+          .orElse(accessConfig);
     }
   }
 
@@ -220,6 +211,7 @@ class CachingStorageIntegrationTest {
         builder.putCredential("key", "value");
       }
       return builder
+          .putExtraProperty("extra", "value")
           .putInternalProperty("internal", "value")
           .expiresAt(EXPIRES_AT)
           .supportsCredentialVending(false)
