@@ -226,14 +226,23 @@ public class AtomicOperationMetaStoreManagerTest {
   /**
    * The grant record change and the grant records version increments of the grantee and the
    * securable are submitted together. When the securable was concurrently modified, both entities
-   * are re-read and the whole change is submitted again.
+   * are re-read and the whole change is submitted again, incrementing the grant records versions
+   * that were re-read.
+   *
+   * @param concurrentGrantChange whether the concurrent modification is a grant change, which
+   *     increments the grant records version of the securable, rather than an update of the
+   *     securable, which increments its entity version
    */
   @ParameterizedTest
-  @ValueSource(booleans = {true, false})
-  public void testGrantRecordChangeIsRetriedOnConcurrentModification(boolean grant) {
+  @CsvSource({"true, false", "false, false", "true, true", "false, true"})
+  public void testGrantRecordChangeIsRetriedOnConcurrentModification(
+      boolean grant, boolean concurrentGrantChange) {
     PolarisBaseEntity role = buildRole(1, 3);
     PolarisBaseEntity table = buildTable(5, 3);
-    PolarisBaseEntity updatedTable = new PolarisBaseEntity.Builder(table).entityVersion(6).build();
+    PolarisBaseEntity updatedTable =
+        concurrentGrantChange
+            ? table.withGrantRecordsVersion(4)
+            : new PolarisBaseEntity.Builder(table).entityVersion(6).build();
 
     when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(ROLE_ID), anyInt())).thenReturn(role);
     when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(TABLE_ID), anyInt()))
@@ -251,7 +260,9 @@ public class AtomicOperationMetaStoreManagerTest {
     verifyGrantRecordChange(
         grant,
         times(1),
-        List.of(role.withGrantRecordsVersion(4), updatedTable.withGrantRecordsVersion(4)),
+        List.of(
+            role.withGrantRecordsVersion(4),
+            updatedTable.withGrantRecordsVersion(updatedTable.getGrantRecordsVersion() + 1)),
         List.of(role, updatedTable));
     verify(metaStore, never()).writeEntity(any(), any(), anyBoolean(), any());
   }
