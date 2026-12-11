@@ -58,7 +58,6 @@ import org.apache.polaris.service.catalog.AccessDelegationMode;
 import org.apache.polaris.service.catalog.CatalogPrefixParser;
 import org.apache.polaris.service.catalog.api.IcebergRestCatalogApiService;
 import org.apache.polaris.service.catalog.api.IcebergRestConfigurationApiService;
-import org.apache.polaris.service.catalog.api.PolarisCatalogStagedCredentialsApiService;
 import org.apache.polaris.service.catalog.common.CatalogAdapter;
 import org.apache.polaris.service.catalog.config.CatalogConfigHandler;
 import org.apache.polaris.service.catalog.validation.EntityNameValidator;
@@ -78,10 +77,7 @@ import org.slf4j.LoggerFactory;
  */
 @RequestScoped
 public class IcebergCatalogAdapter
-    implements IcebergRestCatalogApiService,
-        IcebergRestConfigurationApiService,
-        PolarisCatalogStagedCredentialsApiService,
-        CatalogAdapter {
+    implements IcebergRestCatalogApiService, IcebergRestConfigurationApiService, CatalogAdapter {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(IcebergCatalogAdapter.class);
 
@@ -304,10 +300,7 @@ public class IcebergCatalogAdapter
                       prefix, TableIdentifier.of(namespace, createTableRequest.name())));
           if (createTableRequest.stageCreate()) {
             if (!optIn.isEmpty()) {
-              String endpoint =
-                  new PolarisResourcePaths(
-                          prefix, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR_ENCODED)
-                      .stagedCredentialsPath(identifier);
+              String endpoint = getRefreshCredentialsEndpoint(prefix, identifier);
               return Response.ok(
                       catalog.createTableStagedWithRefresh(
                           ns,
@@ -591,30 +584,6 @@ public class IcebergCatalogAdapter
         catalog -> Response.ok(catalog.listViews(ns, pageToken, pageSize)).build());
   }
 
-  @Override
-  public Response refreshStagedCredentials(
-      String token,
-      String prefix,
-      String namespace,
-      String table,
-      RealmContext realmContext,
-      SecurityContext securityContext) {
-    if (token == null || requestHeaderValues(StagedCredentialTokens.TOKEN_HEADER).size() > 1) {
-      throw new BadRequestException("Supply exactly one staged location token");
-    }
-    Namespace ns =
-        NamespaceUtils.splitNamespace(namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR);
-    TableIdentifier identifier = TableIdentifier.of(ns, table);
-    EntityNameValidator.validateIdentifier(identifier);
-    return withCatalog(
-        securityContext,
-        prefix,
-        catalog ->
-            Response.ok(catalog.refreshStagedCredentials(identifier, token, stagedCredentialTokens))
-                .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .build());
-  }
-
   private static List<String> requestHeaderValues(String name) {
     var context = CurrentRequestManager.get();
     if (context == null) {
@@ -638,10 +607,25 @@ public class IcebergCatalogAdapter
     TableIdentifier tableIdentifier = TableIdentifier.of(ns, table);
     Optional<String> refreshEndpoint =
         Optional.of(getRefreshCredentialsEndpoint(prefix, tableIdentifier));
+    var context = CurrentRequestManager.get();
+    List<String> stagedTokens =
+        context == null
+            ? List.of()
+            : context
+                .getContainerRequestContext()
+                .getUriInfo()
+                .getQueryParameters()
+                .getOrDefault(StagedCredentialTokens.TOKEN_QUERY_PARAMETER, List.of());
     return withCatalog(
         securityContext,
         prefix,
-        catalog -> Response.ok(catalog.loadCredentials(tableIdentifier, refreshEndpoint)).build());
+        catalog ->
+            Response.ok(
+                    stagedTokens.isEmpty()
+                        ? catalog.loadCredentials(tableIdentifier, refreshEndpoint)
+                        : catalog.loadCredentials(
+                            tableIdentifier, refreshEndpoint, stagedTokens, stagedCredentialTokens))
+                .build());
   }
 
   @Override

@@ -20,18 +20,19 @@
 package org.apache.polaris.service.catalog.iceberg;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerResponseContext;
-import jakarta.ws.rs.container.ResourceInfo;
 import jakarta.ws.rs.core.HttpHeaders;
-import org.apache.polaris.service.catalog.api.PolarisCatalogStagedCredentialsApi;
 import org.jboss.resteasy.reactive.server.ServerResponseFilter;
 
 @ApplicationScoped
 public class StagedCredentialResponseFilter {
   @ServerResponseFilter
-  public void preventCaching(ResourceInfo resource, ContainerResponseContext response) {
-    if (resource != null
-        && resource.getResourceClass() == PolarisCatalogStagedCredentialsApi.class) {
+  public void preventCaching(ContainerRequestContext request, ContainerResponseContext response) {
+    if (request
+        .getUriInfo()
+        .getQueryParameters()
+        .containsKey(StagedCredentialTokens.TOKEN_QUERY_PARAMETER)) {
       response.getHeaders().putSingle(HttpHeaders.CACHE_CONTROL, "no-store");
     }
   }

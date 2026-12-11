@@ -65,7 +65,10 @@ public interface PolarisStorageIntegration {
 
   /** Vend credentials for a single staged path with a hard provider expiration bound. */
   default StorageAccessConfig getStagedStorageAccessConfig(
-      LocationGrant grant, CredentialVendingContext context, StagedCredentialRequest request) {
+      LocationGrant grant,
+      CredentialVendingContext context,
+      StagedCredentialRequest request,
+      Optional<String> refreshEndpoint) {
     throw new UnsupportedOperationException(
         "Storage integration does not support staged credentials");
   }

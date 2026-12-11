@@ -510,7 +510,8 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
               new StagedCredentialRequest(
                   UUID.randomUUID(),
                   List.of("principal", "1"),
-                  Instant.now().plusSeconds(expectedSeconds)));
+                  Instant.now().plusSeconds(expectedSeconds)),
+              Optional.empty());
     } else {
       accessConfig =
           integration.getStorageAccessConfig(

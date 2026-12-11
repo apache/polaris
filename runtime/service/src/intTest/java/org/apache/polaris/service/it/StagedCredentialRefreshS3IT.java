@@ -19,6 +19,7 @@
 package org.apache.polaris.service.it;
 
 import static org.apache.polaris.containerspec.ContainerSpecHelper.containerSpecHelper;
+import static org.apache.polaris.core.storage.StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT;
 import static org.apache.polaris.core.storage.StorageAccessProperty.AWS_SESSION_TOKEN_EXPIRES_AT_MS;
 import static org.apache.polaris.core.storage.StorageAccessProperty.AWS_TOKEN;
 import static org.apache.polaris.service.it.env.PolarisClient.polarisClient;
@@ -63,6 +64,8 @@ import org.apache.iceberg.aws.s3.S3FileIO;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.io.LocationProvider;
+import org.apache.iceberg.rest.auth.AuthProperties;
+import org.apache.iceberg.rest.auth.OAuth2Properties;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.UpdateTableRequest;
 import org.apache.iceberg.rest.responses.LoadCredentialsResponse;
@@ -94,9 +97,6 @@ class StagedCredentialRefreshS3IT {
   private static final String TABLE_PATH = TABLES + "/orders";
   private static final String DELEGATION_HEADER = "X-Iceberg-Access-Delegation";
   private static final String OPT_IN_HEADER = "Polaris-Staged-Credential-Refresh";
-  private static final String TOKEN_HEADER = "Polaris-Staged-Location-Token";
-  private static final String TOKEN_PROPERTY = "polaris.staged-location-token";
-  private static final String ENDPOINT_PROPERTY = "polaris.staged-credentials-endpoint";
   private static final ClientCredentials ADMIN = new ClientCredentials("test-admin", "test-secret");
   private static final Schema SCHEMA =
       new Schema(Types.NestedField.required(1, "id", Types.IntegerType.get()));
@@ -148,15 +148,22 @@ class StagedCredentialRefreshS3IT {
             var secondClient = polarisClient(second.endpoints())) {
           assertThat(second.endpoints().catalogApiEndpoint())
               .isNotEqualTo(first.endpoints().catalogApiEndpoint());
-          var secondApi = secondClient.catalogApi(secondClient.obtainToken(writer));
-          testRenewal(firstApi, secondApi, s3.bucket(), waitForExpiry);
+          String secondToken = secondClient.obtainToken(writer);
+          var secondApi = secondClient.catalogApi(secondToken);
+          testRenewal(
+              firstApi, secondApi, second.endpoints(), secondToken, s3.bucket(), waitForExpiry);
         }
       }
     }
   }
 
   private static void testRenewal(
-      CatalogApi firstApi, CatalogApi secondApi, String bucket, boolean waitForExpiry)
+      CatalogApi firstApi,
+      CatalogApi secondApi,
+      PolarisApiEndpoints secondEndpoints,
+      String secondToken,
+      String bucket,
+      boolean waitForExpiry)
       throws IOException {
     var create =
         CreateTableRequest.builder()
@@ -176,11 +183,14 @@ class StagedCredentialRefreshS3IT {
     }
     var metadata = staged.tableMetadata();
     String location = metadata.location();
-    String refreshEndpoint = staged.config().get(ENDPOINT_PROPERTY);
-    String token = staged.config().get(TOKEN_PROPERTY);
+    String refreshEndpoint =
+        staged.config().get(AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName());
     assertThat(location).startsWith("s3://" + bucket + "/warehouse/db/orders-");
-    assertThat(refreshEndpoint).isNotBlank();
-    assertThat(token).isNotBlank();
+    assertThat(refreshEndpoint).startsWith(TABLE_PATH + "/credentials?polaris.staging.token=");
+    var refreshUri = URI.create(refreshEndpoint);
+    var query = refreshUri.getQuery().split("=", 2);
+    assertThat(query[1]).isNotBlank();
+    var refreshQuery = Map.of(query[0], query[1]);
     try (var response = secondApi.request(TABLE_PATH + "/credentials").get()) {
       assertStatus(response, 404);
     }
@@ -190,7 +200,9 @@ class StagedCredentialRefreshS3IT {
             Long.parseLong(staged.config().get(AWS_SESSION_TOKEN_EXPIRES_AT_MS.getPropertyName())));
     assertThat(expiration).isAfter(Instant.now());
     DataFile firstFile;
-    try (var firstWorker = fileIO(staged.config())) {
+    var firstWorkerProperties = new HashMap<>(staged.config());
+    firstWorkerProperties.remove(AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName());
+    try (var firstWorker = fileIO(firstWorkerProperties)) {
       firstFile = writeRow(firstWorker, metadata, 1);
       if (waitForExpiry) {
         await()
@@ -205,23 +217,28 @@ class StagedCredentialRefreshS3IT {
       }
     }
 
-    Map<String, String> refreshed;
-    try (var response = secondApi.request(refreshEndpoint).header(TOKEN_HEADER, token).post(null)) {
-      assertStatus(response, 200);
-      assertThat(response.getHeaderString("Cache-Control")).isEqualTo("no-store");
-      var credentials = response.readEntity(LoadCredentialsResponse.class).credentials();
-      assertThat(credentials)
-          .singleElement()
-          .satisfies(credential -> assertThat(credential.prefix()).isEqualTo(location));
-      refreshed = credentials.getFirst().config();
-    }
-    assertThat(refreshed.get(AWS_TOKEN.getPropertyName()))
-        .isNotEqualTo(staged.config().get(AWS_TOKEN.getPropertyName()));
-
     var workerProperties = new HashMap<>(staged.config());
-    workerProperties.putAll(refreshed);
+    workerProperties.put("uri", secondEndpoints.catalogApiEndpoint().toString());
+    workerProperties.put(OAuth2Properties.TOKEN, secondToken);
+    workerProperties.put(AuthProperties.AUTH_TYPE, AuthProperties.AUTH_TYPE_OAUTH2);
+    workerProperties.putAll(secondEndpoints.extraHeaders("header."));
+    if (!waitForExpiry) {
+      // Exercise the initial credentials fetch without waiting for the staged session to expire.
+      workerProperties.remove(AWS_SESSION_TOKEN_EXPIRES_AT_MS.getPropertyName());
+    }
     try (var secondWorker = fileIO(workerProperties)) {
       DataFile secondFile = writeRow(secondWorker, metadata, 2);
+      try (var response = secondApi.request(refreshUri.getPath(), Map.of(), refreshQuery).get()) {
+        assertStatus(response, 200);
+        assertThat(response.getHeaderString("Cache-Control")).isEqualTo("no-store");
+        assertThat(response.readEntity(LoadCredentialsResponse.class).credentials())
+            .singleElement()
+            .satisfies(credential -> {
+              assertThat(credential.prefix()).isEqualTo(location);
+              assertThat(credential.config().get(AWS_TOKEN.getPropertyName()))
+                  .isNotEqualTo(staged.config().get(AWS_TOKEN.getPropertyName()));
+            });
+      }
       var operations = new StagedTableOperations(metadata, secondWorker);
       new BaseTable(operations, TABLE.name())
           .newFastAppend()
@@ -258,8 +275,17 @@ class StagedCredentialRefreshS3IT {
       }
     }
 
-    try (var response = secondApi.request(refreshEndpoint).header(TOKEN_HEADER, token).post(null)) {
-      assertStatus(response, 409);
+    try (var response = secondApi.request(refreshUri.getPath(), Map.of(), refreshQuery).get()) {
+      assertStatus(response, 200);
+      assertThat(response.getHeaderString("Cache-Control")).isEqualTo("no-store");
+      assertThat(response.readEntity(LoadCredentialsResponse.class).credentials())
+          .singleElement()
+          .satisfies(credential -> assertThat(credential.prefix()).isEqualTo(location));
+    }
+    // A worker still using the staged URL can fetch committed-table credentials through FileIO.
+    workerProperties.remove(AWS_SESSION_TOKEN_EXPIRES_AT_MS.getPropertyName());
+    try (var worker = fileIO(workerProperties)) {
+      assertThat(worker.newInputFile(firstFile.location()).getLength()).isPositive();
     }
     try (var response = firstApi.request(TABLE_PATH + "/credentials").get()) {
       assertStatus(response, 200);

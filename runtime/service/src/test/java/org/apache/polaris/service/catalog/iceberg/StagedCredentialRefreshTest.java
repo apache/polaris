@@ -34,6 +34,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPairGenerator;
@@ -54,7 +55,6 @@ import org.apache.iceberg.TableProperties;
 import org.apache.iceberg.UpdateRequirement;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
-import org.apache.iceberg.exceptions.AlreadyExistsException;
 import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
@@ -62,7 +62,6 @@ import org.apache.iceberg.inmemory.InMemoryFileIO;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.UpdateTableRequest;
-import org.apache.iceberg.rest.responses.LoadCredentialsResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
 import org.apache.polaris.core.admin.model.Catalog;
@@ -156,7 +155,8 @@ class StagedCredentialRefreshTest {
       assertThat(staged.tableMetadata().location()).isEqualTo(location);
       assertThat(staged.config())
           .containsKey(StorageAccessProperty.AWS_TOKEN.getPropertyName())
-          .doesNotContainKey(StagedCredentialTokens.TOKEN_PROPERTY);
+          .doesNotContainKey(
+              StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName());
     }
   }
 
@@ -194,8 +194,7 @@ class StagedCredentialRefreshTest {
     }
     services.storageCredentialCache().invalidateAll();
     try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      handler.refreshStagedCredentials(
-          identifier, staged.config().get(StagedCredentialTokens.TOKEN_PROPERTY), tokens);
+      handler.loadCredentials(identifier, Optional.empty(), List.of(stagedToken(staged)), tokens);
     }
 
     var requests = ArgumentCaptor.forClass(AssumeRoleRequest.class);
@@ -251,17 +250,18 @@ class StagedCredentialRefreshTest {
               NAMESPACE, create, modes, "renewal-path", firstReplica);
     }
     String location = staged.tableMetadata().location();
-    String token = staged.config().get(StagedCredentialTokens.TOKEN_PROPERTY);
+    String token = stagedToken(staged);
     try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
       var otherAttempt =
           handler.createTableStagedWithRefresh(
               NAMESPACE, create, modes, "renewal-path", firstReplica);
       assertThat(otherAttempt.tableMetadata().location()).isNotEqualTo(location);
     }
-    assertThat(staged.config())
-        .containsEntry(StagedCredentialTokens.ENDPOINT_PROPERTY, "renewal-path")
-        .doesNotContainKey(
-            StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName());
+    assertThat(
+            staged
+                .config()
+                .get(StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName()))
+        .startsWith("renewal-path?polaris.staging.token=");
     assertThatThrownBy(() ->
             adapter.loadCredentials(
                 CATALOG,
@@ -274,13 +274,11 @@ class StagedCredentialRefreshTest {
         .isInstanceOf(NoSuchTableException.class);
 
     services.storageCredentialCache().invalidateAll();
-    var secondAdapter = services.catalogAdapter();
-    secondAdapter.stagedCredentialTokens = secondReplica;
-    try (var response =
-        secondAdapter.refreshStagedCredentials(
-            token, CATALOG, "db", "table", services.realmContext(), services.securityContext())) {
-      assertThat(response.getHeaderString("Cache-Control")).isEqualTo("no-store");
-      assertThat(response.readEntity(LoadCredentialsResponse.class).credentials())
+    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
+      assertThat(
+              handler
+                  .loadCredentials(identifier, Optional.empty(), List.of(token), secondReplica)
+                  .credentials())
           .singleElement()
           .satisfies(credential -> {
             assertThat(credential.prefix()).isEqualTo(location);
@@ -289,15 +287,21 @@ class StagedCredentialRefreshTest {
                     staged.config().get(StorageAccessProperty.AWS_TOKEN.getPropertyName()));
           });
     }
-    assertThatThrownBy(() ->
-            secondAdapter.refreshStagedCredentials(
-                token,
-                CATALOG,
-                "db",
-                "different",
-                services.realmContext(),
-                services.securityContext()))
-        .isInstanceOf(ForbiddenException.class);
+    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
+      assertThatThrownBy(() ->
+              handler.loadCredentials(
+                  TableIdentifier.of(NAMESPACE, "different"),
+                  Optional.empty(),
+                  List.of(token),
+                  secondReplica))
+          .isInstanceOf(ForbiddenException.class);
+    }
+    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
+      assertThatThrownBy(() ->
+              handler.loadCredentials(
+                  identifier, Optional.empty(), List.of(token, token), secondReplica))
+          .isInstanceOf(BadRequestException.class);
+    }
 
     var updates = new ArrayList<>(staged.tableMetadata().changes());
     updates.addFirst(new MetadataUpdate.AssignUUID(staged.tableMetadata().uuid()));
@@ -309,20 +313,14 @@ class StagedCredentialRefreshTest {
       assertThat(committed.location()).isEqualTo(location);
       assertThat(committed.uuid()).isEqualTo(staged.tableMetadata().uuid());
     }
-    assertThatThrownBy(() ->
-            secondAdapter.refreshStagedCredentials(
-                token, CATALOG, "db", "table", services.realmContext(), services.securityContext()))
-        .isInstanceOf(AlreadyExistsException.class);
-    try (var response =
-        adapter.loadCredentials(
-            CATALOG,
-            "db",
-            "table",
-            null,
-            null,
-            services.realmContext(),
-            services.securityContext())) {
-      assertThat(response.readEntity(LoadCredentialsResponse.class).credentials()).isNotEmpty();
+    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
+      assertThat(
+              handler
+                  .loadCredentials(
+                      identifier, Optional.empty(), List.of("invalid-token"), secondReplica)
+                  .credentials())
+          .singleElement()
+          .satisfies(credential -> assertThat(credential.prefix()).isEqualTo(location));
     }
   }
 
@@ -383,16 +381,24 @@ class StagedCredentialRefreshTest {
     }
     services.storageCredentialCache().invalidateAll();
     clearInvocations(sts);
-    assertThatThrownBy(() ->
-            adapter.refreshStagedCredentials(
-                staged.config().get(StagedCredentialTokens.TOKEN_PROPERTY),
-                CATALOG,
-                "db",
-                "table",
-                services.realmContext(),
-                services.securityContext()))
-        .isInstanceOf(ForbiddenException.class);
+    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
+      assertThatThrownBy(() ->
+              handler.loadCredentials(
+                  TableIdentifier.of(NAMESPACE, "table"),
+                  Optional.empty(),
+                  List.of(stagedToken(staged)),
+                  adapter.stagedCredentialTokens))
+          .isInstanceOf(ForbiddenException.class);
+    }
     verifyNoInteractions(sts);
+  }
+
+  private static String stagedToken(LoadTableResponse staged) {
+    String url =
+        staged
+            .config()
+            .get(StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName());
+    return URI.create(url).getQuery().split("=", 2)[1];
   }
 
   private enum EligibilityChange {

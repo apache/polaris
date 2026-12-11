@@ -109,7 +109,8 @@ public class StorageAccessConfigProvider {
       TableIdentifier identifier,
       String location,
       PolarisResolvedPathWrapper resolvedPath,
-      StagedCredentialRequest request) {
+      StagedCredentialRequest request,
+      Optional<String> refreshEndpoint) {
     if (callContext
         .getRealmConfig()
         .getConfig(FeatureConfiguration.SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION)) {
@@ -128,7 +129,8 @@ public class StorageAccessConfigProvider {
                 .namespace(Optional.of(identifier.namespace().toString()))
                 .tableName(Optional.of(identifier.name()))
                 .build(),
-            request);
+            request,
+            refreshEndpoint);
     if (!request.hasUsableGrant(access)) {
       throw new UnsupportedOperationException(
           "Provider did not issue scoped credentials within the staged deadline");

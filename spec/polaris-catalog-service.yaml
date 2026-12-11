@@ -106,8 +106,6 @@ paths:
   # /v1/{prefix}/namespaces/{namespace}/tables/{table}/unregister:
   # Not implemented in Polaris
 
-  /polaris/v1/{prefix}/namespaces/{namespace}/staged-creates/{table}/credentials:
-    $ref: './polaris-catalog-apis/staged-credentials-api.yaml#/paths/~1polaris~1v1~1{prefix}~1namespaces~1{namespace}~1staged-creates~1{table}~1credentials'
 
   /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials:
     $ref: './iceberg-rest-catalog-open-api.yaml#/paths/~1v1~1{prefix}~1namespaces~1{namespace}~1tables~1{table}~1credentials'

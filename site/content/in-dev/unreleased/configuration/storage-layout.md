@@ -142,13 +142,18 @@ service account impersonation and the additional realm flag
 actual downscoped token expiry with your provider configuration. Each provider grant must expire
 by the staged token's fixed deadline.
 
-The engine reads `polaris.staged-credentials-endpoint` and `polaris.staged-location-token` from the
-staged-create response configuration. To renew, it sends an authenticated POST to that endpoint with
-the token in `Polaris-Staged-Location-Token`. To identify its own commit after a lost response,
-the engine explicitly assigns the staged table UUID in the commit and compares the loaded table's
-UUID and location. After confirming the staged commit, the engine uses the standard Iceberg
-credentials endpoint. Disabling the extension stops renewals. Storage credentials
-already issued follow their storage provider's expiration and revocation rules.
+The staged-create response sets the provider's FileIO refresh endpoint property, such as
+`client.refresh-credentials-endpoint`, to the standard Iceberg credentials URL with a
+`polaris.staging.token` query parameter. A client that preserves the query string can use its
+normal authenticated refresh request. Before commit, a request without the token returns
+`404`. After commit, Polaris ignores the token and applies normal table authorization to the
+persisted table's locations. To identify its own commit after a lost response, the engine
+explicitly assigns the staged table UUID in the commit and compares the loaded table's UUID
+and location.
+
+Keep the query parameter out of proxy and ingress access logs, tracing, and client diagnostics.
+Use path-only access logs or redact the parameter. Disabling the extension stops staged renewals.
+Storage credentials already issued follow their provider's expiration and revocation rules.
 
 ## Custom namespace locations
 

@@ -84,13 +84,16 @@ public abstract class CachingStorageIntegration<T extends PolarisStorageConfigur
 
   @Override
   public StorageAccessConfig getStagedStorageAccessConfig(
-      LocationGrant grant, CredentialVendingContext context, StagedCredentialRequest request) {
+      LocationGrant grant,
+      CredentialVendingContext context,
+      StagedCredentialRequest request,
+      Optional<String> refreshEndpoint) {
     StagedCacheKey key = new StagedCacheKey(buildCacheKey(List.of(grant), context), request);
     StorageAccessConfig config = cache == null ? key.load() : cache.getOrLoad(key);
     if (!request.hasUsableGrant(config)) {
       config = key.load();
     }
-    return addExtraProperties(config, Optional.empty());
+    return addExtraProperties(config, refreshEndpoint);
   }
 
   private record StagedCacheKey(StorageCredentialCacheKey delegate, StagedCredentialRequest request)

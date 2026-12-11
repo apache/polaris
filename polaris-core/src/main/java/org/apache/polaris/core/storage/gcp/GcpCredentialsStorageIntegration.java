@@ -219,11 +219,14 @@ public class GcpCredentialsStorageIntegration
 
   @Override
   public StorageAccessConfig getStagedStorageAccessConfig(
-      LocationGrant grant, CredentialVendingContext context, StagedCredentialRequest request) {
+      LocationGrant grant,
+      CredentialVendingContext context,
+      StagedCredentialRequest request,
+      Optional<String> refreshEndpoint) {
     if (!realmConfig().getConfig(FeatureConfiguration.ENABLE_STAGED_GCS_CREDENTIAL_REFRESH)) {
       throw new UnsupportedOperationException("Staged GCS credential refresh is disabled");
     }
-    return super.getStagedStorageAccessConfig(grant, context, request);
+    return super.getStagedStorageAccessConfig(grant, context, request, refreshEndpoint);
   }
 
   @Override

@@ -101,7 +101,7 @@ openApiGenerate {
   ignoreFileOverride = rootDir.file(".openapi-generator-ignore")
   removeOperationIdPrefix.set(true)
   templateDir = templatesDir
-  globalProperties.put("apis", "GenericTableApi,PolicyApi,StagedCredentialsApi")
+  globalProperties.put("apis", "GenericTableApi,PolicyApi")
   globalProperties.put("models", models)
   globalProperties.put("apiDocs", "false")
   globalProperties.put("modelTests", "false")

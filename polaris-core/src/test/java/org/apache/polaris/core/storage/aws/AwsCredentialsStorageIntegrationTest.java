@@ -88,13 +88,14 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     if (compliant) {
       assertThat(
               integration
-                  .getStagedStorageAccessConfig(grant, CredentialVendingContext.empty(), request)
+                  .getStagedStorageAccessConfig(
+                      grant, CredentialVendingContext.empty(), request, Optional.empty())
                   .expiresAt())
           .hasValueSatisfying(expiration -> assertThat(expiration).isBefore(deadline));
     } else {
       assertThatThrownBy(() ->
               integration.getStagedStorageAccessConfig(
-                  grant, CredentialVendingContext.empty(), request))
+                  grant, CredentialVendingContext.empty(), request, Optional.empty()))
           .isInstanceOf(UnsupportedOperationException.class)
           .hasMessageContaining("staged deadline");
     }

@@ -50,9 +50,7 @@ import org.jspecify.annotations.Nullable;
 @ApplicationScoped
 public class StagedCredentialTokens {
   static final String OPT_IN_HEADER = "Polaris-Staged-Credential-Refresh";
-  static final String TOKEN_HEADER = "Polaris-Staged-Location-Token";
-  static final String TOKEN_PROPERTY = "polaris.staged-location-token";
-  static final String ENDPOINT_PROPERTY = "polaris.staged-credentials-endpoint";
+  static final String TOKEN_QUERY_PARAMETER = "polaris.staging.token";
   private static final String TOKEN_TYPE = "polaris-staged-location+jwt";
   private static final int MAX_TOKEN_LENGTH = 8192;
 

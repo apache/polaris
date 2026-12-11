@@ -94,18 +94,6 @@ public class PolarisResourcePaths {
         "credentials");
   }
 
-  public String stagedCredentialsPath(TableIdentifier ident) {
-    return SLASH.join(
-        "polaris",
-        "v1",
-        prefix,
-        "namespaces",
-        RESTUtil.encodeNamespaceAsPathSegment(ident.namespace(), namespaceSeparatorEncoded),
-        "staged-creates",
-        RESTUtil.encodePathSegment(ident.name()),
-        "credentials");
-  }
-
   public String genericTable(TableIdentifier ident) {
     return SLASH.join(
         "polaris",
