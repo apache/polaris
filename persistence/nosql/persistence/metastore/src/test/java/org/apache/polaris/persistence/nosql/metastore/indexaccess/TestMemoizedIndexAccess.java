@@ -49,6 +49,9 @@ import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
 import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.RealmPersistenceFactory;
+import org.apache.polaris.persistence.nosql.api.cache.CacheBackend;
+import org.apache.polaris.persistence.nosql.api.obj.Obj;
+import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.assertj.core.api.SoftAssertions;
 import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
 import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
@@ -56,6 +59,7 @@ import org.jboss.weld.junit5.EnableWeld;
 import org.jboss.weld.junit5.WeldInitiator;
 import org.jboss.weld.junit5.WeldSetup;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -71,6 +75,7 @@ public class TestMemoizedIndexAccess {
   @WeldSetup WeldInitiator weld = WeldInitiator.performDefaultDiscovery();
 
   @Inject RealmPersistenceFactory realmPersistenceFactory;
+  @Inject CacheBackend cacheBackend;
 
   @Inject
   @Identifier("nosql")
@@ -159,10 +164,8 @@ public class TestMemoizedIndexAccess {
     soft.assertThat(ia.byNameOnRoot(entityName)).isNotEmpty();
     soft.assertThat(ia.byNameOnRoot(entityName2)).isEmpty();
 
-    var ia2 = memoized.indexedAccess(catalogId, entityType.getCode());
-    // Memoized index detects reference-pointer bump.
-    soft.assertThat(ia2).isNotSameAs(ia);
-    soft.assertThat(memoized.indexedAccess(catalogId, entityType.getCode())).isSameAs(ia2);
+    // The memoized snapshot does not pick up changes committed elsewhere until invalidated.
+    soft.assertThat(memoized.indexedAccess(catalogId, entityType.getCode())).isSameAs(ia);
 
     memoized.invalidateIndexedAccess(catalogId, entityType.getCode());
 
@@ -173,13 +176,47 @@ public class TestMemoizedIndexAccess {
     // reference head changed
     soft.assertThat(persistence.fetchReferenceHead(refName, mapping.containerObjTypeClass()))
         .isNotEqualTo(referenceHead);
-    // memoized value should have refreshed
+    // memoized value is unchanged until invalidated
     soft.assertThat(memoized.referenceHead(refName, mapping.containerObjTypeClass()))
-        .isNotEqualTo(referenceHead);
+        .isEqualTo(referenceHead);
     memoized.invalidateReferenceHead(refName);
     soft.assertThat(memoized.referenceHead(refName, mapping.containerObjTypeClass()))
         .get()
         .isNotEqualTo(referenceHead);
+  }
+
+  @Test
+  public void snapshotBypassesStaleCachedReference() {
+    var catalogId = persistence.generateId();
+    var catalogEntity =
+        new PolarisBaseEntity(
+            getNullId(), catalogId, CATALOG, NULL_SUBTYPE, getRootEntityId(), "my-catalog");
+    metaStoreManager.createCatalog(callContext, catalogEntity, List.of());
+
+    var mapping = byEntityType(TABLE_LIKE);
+    var refName = mapping.refNameForCatalog(catalogId);
+    var staleRef = persistence.fetchReference(refName);
+
+    var table =
+        new PolarisBaseEntity(
+            catalogId,
+            persistence.generateId(),
+            TABLE_LIKE,
+            PolarisEntitySubType.ICEBERG_TABLE,
+            getRootEntityId(),
+            "my-table");
+    metaStoreManager.createEntityIfNotExists(callContext, List.of(catalogEntity), table);
+
+    // Simulate a missed cache invalidation: the reference cache still holds the old pointer.
+    cacheBackend.putReferenceLocal(persistence.realmId(), staleRef);
+    soft.assertThat(persistence.fetchReference(refName)).isEqualTo(staleRef);
+
+    var snapshot = MemoizedIndexedAccess.newMemoizedIndexedAccess(persistence);
+    soft.assertThat(
+            snapshot.indexedAccess(catalogId, TABLE_LIKE.getCode()).byNameOnRoot("my-table"))
+        .isNotEmpty();
+    soft.assertThat(snapshot.referenceHead(refName, mapping.containerObjTypeClass()).map(Obj::id))
+        .isNotEqualTo(staleRef.pointer().map(ObjRef::id));
   }
 
   static Stream<Arguments> realmScopedEntityTypes() {

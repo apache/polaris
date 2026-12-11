@@ -198,6 +198,10 @@ public record GrantsMutation(
 
                 private boolean entityReferenceExists(PolarisEntityCore entity) {
                   try {
+                    // Check against the current state, not the request's snapshot, also on commit
+                    // retries.
+                    memoizedIndexedAccess.invalidateIndexedAccess(
+                        entity.getCatalogId(), entity.getTypeCode());
                     return memoizedIndexedAccess
                         .indexedAccess(entity.getCatalogId(), entity.getTypeCode())
                         .nameKeyById(entity.getId())

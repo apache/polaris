@@ -18,11 +18,14 @@
  */
 package org.apache.polaris.persistence.nosql.metastore.indexaccess;
 
+import static com.google.common.base.Preconditions.checkState;
+
 import java.util.Optional;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.index.Index;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
+import org.apache.polaris.persistence.nosql.api.obj.Obj;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.apache.polaris.persistence.nosql.coretypes.ContainerObj;
 import org.apache.polaris.persistence.nosql.coretypes.ObjBase;
@@ -52,8 +55,21 @@ public abstract class IndexedContainerAccess<C extends ContainerObj> {
     }
   }
 
-  /** Checks whether the known reference head is stale. */
-  public abstract boolean isStale();
+  /**
+   * Fetches the current head of the given reference, bypassing any cached reference state, unlike
+   * {@link Persistence#fetchReferenceHead(String, Class)}.
+   */
+  static <T extends Obj> Optional<T> fetchCurrentReferenceHead(
+      Persistence persistence, String name, Class<T> clazz) {
+    return persistence
+        .fetchReferenceForUpdate(name)
+        .pointer()
+        .map(id -> {
+          var head = persistence.fetch(id, clazz);
+          checkState(head != null, "%s referenced by '%s' does not exist", id, name);
+          return head;
+        });
+  }
 
   public abstract Optional<C> refObj();
 
