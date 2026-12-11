@@ -17,22 +17,21 @@
 # specific language governing permissions and limitations
 # under the License.
 #
-title: "The NoSQL Metastore Internals, Visually Explained"
-date: 2026-12-10
-author: Alexandre Dutra
+title: NoSQL Metastore Internals
+type: docs
+weight: 500
 ---
 
-> **TL;DR** — The Polaris NoSQL metastore stores a whole data-lakehouse catalog in a database
+> **In short:** the Polaris NoSQL metastore stores a whole data-lakehouse catalog in a database
 > that only needs to offer one thing: an atomic compare-and-swap on a single row. Everything
 > else (atomic multi-table commits, history, change feeds, caching, garbage collection) is
 > built on top of two very simple tables. If you know how Git works, you already know most of
-> it. This post explains it with pictures rather than words.
+> it. This page explains it with pictures rather than words.
 
----
-
-Apache Polaris can persist its metadata in [MongoDB, Apache Cassandra or Amazon DynamoDB](/in-dev/unreleased/metastores/)
-using its [_NoSQL metastore_]. The code behind it is not trivial, and its design choices are not
-always obvious at first glance. This post is a guided tour of the internals for newcomers,
+Apache Polaris can persist its metadata in [MongoDB]({{% relref "nosql-mongodb" %}}),
+[Apache Cassandra]({{% relref "nosql-cassandra" %}}) or [Amazon DynamoDB]({{% relref "nosql-dynamodb" %}})
+using its _NoSQL metastore_. The code behind it is not trivial, and its design choices are not
+always obvious at first glance. This page is a guided tour of the internals for newcomers,
 developers and operators alike.
 
 The NoSQL metastore is first and foremost the work of [Robert Stupp](https://github.com/snazy), who
@@ -42,7 +41,7 @@ designed it and wrote by far the largest part of its code.
 
 ## The big picture
 
-![Architecture of the NoSQL metastore](/img/blog/2026/12/10/fig01-big-picture.svg)
+![Architecture of the NoSQL metastore](/img/nosql-metastore-internals/fig01-big-picture.svg)
 
 Polaris talks to the database through a very narrow _Backend SPI_. Above it, everything is
 database-agnostic. And the database itself only holds two tables:
@@ -56,7 +55,7 @@ updated _conditionally_ ("set the pointer to X, but only if it is still Y").
 
 ## What the rows look like
 
-![The refs and objs tables](/img/blog/2026/12/10/fig02-rows.svg)
+![The refs and objs tables](/img/nosql-metastore-internals/fig02-rows.svg)
 
 A few things worth noticing:
 
@@ -71,7 +70,7 @@ A few things worth noticing:
   history is retained.
 * Most ref names are self-explanatory (`catalogs`, `principals`). Names like
   `cat/7/heads/main` follow a Git-like pattern: "catalog 7, branch `main`". This ref holds the
-  content of the catalog whose ID is 7. We'll use it as an example throughout this post. More on
+  content of the catalog whose ID is 7. We'll use it as an example throughout this page. More on
   ref names [later](#how-polaris-concepts-map-to-refs).
 
 ## Thinking in Git
@@ -94,7 +93,7 @@ stored only once. Objs are not content-addressed: each one gets a unique ID when
 And just like in Git, catalog content is **never modified in place**. A change creates new objs,
 then moves a pointer:
 
-{{< animated-figure src="/img/blog/2026/12/10/fig03-copy-on-write.svg" alt="Copy-on-write commits" >}}
+{{< animated-figure src="/img/nosql-metastore-internals/fig03-copy-on-write.svg" alt="Copy-on-write commits" >}}
 
 This simple idea has big consequences:
 
@@ -110,7 +109,7 @@ What if two Polaris servers commit to the same catalog at the same time? Both pr
 change, but only one compare-and-swap can win. The other one simply tries again on top of the
 winner:
 
-{{< animated-figure src="/img/blog/2026/12/10/fig04-concurrent-commits.svg" alt="Concurrent commits" >}}
+{{< animated-figure src="/img/nosql-metastore-internals/fig04-concurrent-commits.svg" alt="Concurrent commits" >}}
 
 Some details about the retry loop:
 
@@ -134,12 +133,12 @@ Some details about the retry loop:
 Every new obj needs a unique ID, and Polaris servers don't coordinate to get one. The trick is
 the well-known [Snowflake ID](https://en.wikipedia.org/wiki/Snowflake_ID) scheme:
 
-![Snowflake ID layout](/img/blog/2026/12/10/fig05-snowflake-ids.svg)
+![Snowflake ID layout](/img/nosql-metastore-internals/fig05-snowflake-ids.svg)
 
 The only shared resource is the _node ID_. Each running server leases one, using, you guessed
 it, a compare-and-swap:
 
-{{< animated-figure src="/img/blog/2026/12/10/fig05b-node-leases.svg" alt="Node ID leases" >}}
+{{< animated-figure src="/img/nosql-metastore-internals/fig05b-node-leases.svg" alt="Node ID leases" >}}
 
 The golden rule: a server only generates IDs while it holds a valid lease. Even a server that is
 cut off from the database stops generating IDs before anybody else can take over its node ID.
@@ -151,7 +150,7 @@ names. This is the job of the **index**: a sorted map from a key (e.g. a table n
 reference. But a single row cannot hold an index of that size: most databases limit row sizes
 (DynamoDB, for instance, caps items at 400 KB). So the index lives in two places:
 
-{{< animated-figure src="/img/blog/2026/12/10/fig06-index.svg" alt="How indexes grow" >}}
+{{< animated-figure src="/img/nosql-metastore-internals/fig06-index.svg" alt="How indexes grow" >}}
 
 * The **embedded index** lives inside the commit obj (up to 32 KB by default). Recent changes
   always land there first.
@@ -176,7 +175,7 @@ common beginnings of names are not repeated.
 What about a single obj that is larger than the row limit? It is split into several rows, which
 are put back together when reading:
 
-![Multipart objects](/img/blog/2026/12/10/fig07-multipart.svg)
+![Multipart objects](/img/nosql-metastore-internals/fig07-multipart.svg)
 
 Regular writes (entities, commits, index stripes) can use this path. Objs that need a
 compare-and-swap, like node leases, must fit in a single row.
@@ -188,7 +187,7 @@ objs never change, so caching them is easy and safe. Refs are another story: the
 time. So each request reads the refs it needs straight from the database, once, and then sticks
 to what it read:
 
-{{< animated-figure src="/img/blog/2026/12/10/fig08-cache.svg" alt="Caching" >}}
+{{< animated-figure src="/img/nosql-metastore-internals/fig08-cache.svg" alt="Caching" >}}
 
 * A request never works on a stale ref: a change committed by any server is visible to the very
   next request, on every server.
@@ -207,13 +206,13 @@ to what it read:
 So far, everything was generic. Here is how Polaris uses it. Each realm has a fixed set of refs,
 plus two refs per catalog. A special `::system::` realm holds cluster-wide information:
 
-![Named pointers in a realm](/img/blog/2026/12/10/fig09-realm-map.svg)
+![Named pointers in a realm](/img/nosql-metastore-internals/fig09-realm-map.svg)
 
 The most important ref is `cat/<id>/heads/main`. It points to the _catalog state_: everything
 that lives in a catalog (namespaces, tables, views, policies, generic tables) is reachable from
 it. Let's zoom in:
 
-![Anatomy of a catalog commit](/img/blog/2026/12/10/fig10-catalog-commit.svg)
+![Anatomy of a catalog commit](/img/nosql-metastore-internals/fig10-catalog-commit.svg)
 
 A Polaris entity therefore has two kinds of IDs:
 
@@ -229,14 +228,14 @@ ordered feed of everything that happened in it.
 The other refs of a realm follow the same recipe. Principals, principal roles and catalog roles
 each have their own ref, pointing to a commit obj with a "by name" and a "by ID" index:
 
-![Principals and roles](/img/blog/2026/12/10/fig11-principals-roles.svg)
+![Principals and roles](/img/nosql-metastore-internals/fig11-principals-roles.svg)
 
 Notice what is _not_ there: role memberships. In Polaris, "alice has the principal role
 `data_eng`" is a grant, just like "`analyst` can read table `ns1.orders`". So all of them are
 stored in one place, the `grants` ref, as one access-control list (ACL) per entity. Each grant is
 recorded twice, once in each direction:
 
-{{< animated-figure src="/img/blog/2026/12/10/fig12-grants.svg" alt="Grants" >}}
+{{< animated-figure src="/img/nosql-metastore-internals/fig12-grants.svg" alt="Grants" >}}
 
 Writing each grant twice makes both common questions cheap. Authorizing a request needs "what
 can this principal do?": follow the `r/` entries from the principal's ACL. Listing the grants
@@ -247,7 +246,7 @@ Policies use the same two-way trick. The policy itself is catalog content, store
 and views. Its _attachments_ to catalogs, namespaces or tables live in the realm-wide
 `policy-mappings` ref, with two index keys per attachment:
 
-![Policies](/img/blog/2026/12/10/fig13-policies.svg)
+![Policies](/img/nosql-metastore-internals/fig13-policies.svg)
 
 Because keys are sorted, "all policies attached to this table" and "all tables this policy is
 attached to" are both simple prefix scans.
@@ -258,7 +257,7 @@ Realms have a lifecycle of their own, tracked in the `::system::` realm. This ma
 disable a tenant before actually deleting its data, and to delete that data safely, even on
 databases that cannot delete millions of rows in one go:
 
-![Realm lifecycle: CREATED, then INITIALIZING or LOADING, then ACTIVE; ACTIVE and INACTIVE switch back and forth; INACTIVE, then PURGING, then PURGED](/img/blog/2026/12/10/fig14-realm-lifecycle.svg)
+![Realm lifecycle: CREATED, then INITIALIZING or LOADING, then ACTIVE; ACTIVE and INACTIVE switch back and forth; INACTIVE, then PURGING, then PURGED](/img/nosql-metastore-internals/fig14-realm-lifecycle.svg)
 
 * A new realm starts as `CREATED`. It becomes `ACTIVE` after being either initialized from scratch
   (`INITIALIZING`, the bootstrap) or loaded with data exported from another Polaris (`LOADING`).
@@ -274,7 +273,7 @@ Copy-on-write has a cost: old commits, old entity versions and dropped tables ac
 `objs` table. Like `git gc`, the maintenance service removes what is no longer reachable, using a
 classic _mark and sweep_:
 
-{{< animated-figure src="/img/blog/2026/12/10/fig15-maintenance.svg" alt="Maintenance: mark and sweep" >}}
+{{< animated-figure src="/img/nosql-metastore-internals/fig15-maintenance.svg" alt="Maintenance: mark and sweep" >}}
 
 * **Mark** walks from every ref of every realm and records every reachable obj in a
   [Bloom filter](https://en.wikipedia.org/wiki/Bloom_filter). If the filter turns out to be less
@@ -287,13 +286,13 @@ classic _mark and sweep_:
   latest commit is kept.
 * Realms in the `PURGING` state are deleted during the same scan.
 
-Maintenance is run with the [admin tool](/in-dev/unreleased/admin-tool/), ideally once a day:
+Maintenance is run with the [admin tool]({{% ref "../admin-tool" %}}), ideally once a day:
 
 ```shell
 java -jar polaris-bin-<version>/admin/quarkus-run.jar nosql maintenance-run
 ```
 
-## Wrapping up
+## Summary
 
 Here is the whole design in five sentences:
 
@@ -303,8 +302,7 @@ Here is the whole design in five sentences:
 4. Indexes start small inside the commit, and spill into stripes when they grow.
 5. Objs are cached, refs are read once per request, and a mark-and-sweep cleans up the rest.
 
-Want to try it? Head to the [metastores documentation](/in-dev/unreleased/metastores/) to set up
-Polaris with MongoDB, Cassandra or DynamoDB. Want to dig into the code? Start with the
+To set up Polaris with MongoDB, Cassandra or DynamoDB, see the
+[metastores documentation]({{% relref "_index.md" %}}). To dig into the code, start with the
 [persistence module README](https://github.com/apache/polaris/tree/main/persistence/nosql/persistence)
-and the `Persistence` interface. And if you have questions or ideas, join us on the
-[dev mailing list](https://polaris.apache.org/community/) or on Slack!
+and the `Persistence` interface.
