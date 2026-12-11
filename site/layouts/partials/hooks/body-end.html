@@ -49,7 +49,11 @@ under the License.
 
         var toggle = controls.querySelector('[data-action="toggle"]');
         var label = controls.querySelector('.animated-figure-step');
+        // Until the reader uses the controls, the animations follow the SVG's CSS, including its
+        // reduced-motion rule. Calling play() or pause() would stop that, so only do it on clicks.
+        var controlled = false;
         var paused = doc.getAnimations()[0].playState === 'paused';
+        var timer = null;
 
         // Animations can have a (negative) delay, for example when frozen for reduced motion,
         // so convert between the animation's current time and the position in the cycle.
@@ -77,14 +81,25 @@ under the License.
         function update() {
           label.textContent = 'Step ' + (stepAt(position()) + 1) + ' / ' + steps.length;
         }
-        function setPaused(p) {
-          paused = p;
-          doc.getAnimations().forEach(function (a) { if (p) { a.pause(); } else { a.play(); } });
-          var text = p ? 'Play' : 'Pause';
+        // Shows the play state, and only keeps the step label up to date while playing.
+        function render() {
+          var text = paused ? 'Play' : 'Pause';
           toggle.setAttribute('aria-label', text);
           toggle.setAttribute('title', text);
-          toggle.querySelector('i').className = 'fa-solid fa-fw ' + (p ? 'fa-play' : 'fa-pause');
+          toggle.querySelector('i').className = 'fa-solid fa-fw ' + (paused ? 'fa-play' : 'fa-pause');
+          if (!paused && timer === null) {
+            timer = setInterval(update, 250);
+          } else if (paused && timer !== null) {
+            clearInterval(timer);
+            timer = null;
+          }
           update();
+        }
+        function setPaused(p) {
+          controlled = true;
+          paused = p;
+          doc.getAnimations().forEach(function (a) { if (p) { a.pause(); } else { a.play(); } });
+          render();
         }
         function goTo(step) {
           var n = steps.length;
@@ -107,8 +122,15 @@ under the License.
           }
         });
 
-        setPaused(paused);
-        setInterval(update, 250);
+        // The reduced-motion preference can change while the page is open.
+        window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', function () {
+          if (!controlled) {
+            paused = doc.getAnimations()[0].playState === 'paused';
+            render();
+          }
+        });
+
+        render();
         controls.hidden = false;
       }
 

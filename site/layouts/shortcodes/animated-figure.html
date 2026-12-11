@@ -32,7 +32,11 @@ The script and styles of the controls are added by `partials/hooks/body-end.html
 {{- if not (fileExists $file) -}}
   {{- errorf "animated-figure: %q not found (in %s)" $file .Position -}}
 {{- end -}}
-{{- $viewBox := index (findRESubmatch `viewBox="0 0 ([0-9.]+) ([0-9.]+)"` (readFile $file) 1) 0 -}}
+{{- $viewBoxes := findRESubmatch `viewBox="0 0 ([0-9.]+) ([0-9.]+)"` (readFile $file) 1 -}}
+{{- if not $viewBoxes -}}
+  {{- errorf "animated-figure: %q must have a viewBox of the form \"0 0 <width> <height>\" (in %s)" $file .Position -}}
+{{- end -}}
+{{- $viewBox := index $viewBoxes 0 -}}
 {{- $width := index $viewBox 1 -}}
 {{- $height := index $viewBox 2 -}}
 {{- /* Cap the whole figure, not just the image, so that the controls are centered below the image. */}}

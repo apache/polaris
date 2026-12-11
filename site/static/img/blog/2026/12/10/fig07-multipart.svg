@@ -23,7 +23,47 @@
 <desc>Large objects are split into several rows of at most 350 KB each.</desc>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;fill:#0b333d}
 .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}</style>
-<defs><marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker><marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker><marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker><marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker><marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker><marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker><marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker><marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker><marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker></defs>
+<defs>
+<marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker>
+<marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker>
+<marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker>
+<marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker>
+<marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker>
+<marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker>
+<marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker>
+<marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker>
+<marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker>
+</defs>
 <rect x="1" y="1" width="958" height="328" rx="14" fill="#fbfcfc" stroke="#dde5e7" stroke-width="1.5"/>
-<text x="40" y="48" font-size="18" font-weight="700">Objs larger than 350 KB are split into parts</text><rect x="40" y="80" width="300" height="90" rx="10" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/><text x="190" y="112" font-size="15" text-anchor="middle" font-weight="700" fill="#1d7f7a">one big obj</text><text x="190" y="134" font-size="13" text-anchor="middle" fill="#1d7f7a" class="m">900 KB serialized</text><text x="190" y="154" font-size="12" text-anchor="middle" fill="#1d7f7a" class="m">ref: type · id · numParts=3</text><line x1="340" y1="125" x2="420" y2="125" stroke="#0b333d" stroke-width="2" marker-end="url(#ah-ink)"/><rect x="430" y="80" width="150" height="90" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/><text x="505" y="110" font-size="14" text-anchor="middle" font-weight="700" fill="#1d7f7a" class="m">part 0</text><text x="505" y="132" font-size="12" text-anchor="middle" fill="#1d7f7a" class="m">row (realm, id, 0)</text><text x="505" y="152" font-size="12" text-anchor="middle" fill="#5b7078" class="m">350 KB</text><rect x="595" y="80" width="150" height="90" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/><text x="670" y="110" font-size="14" text-anchor="middle" font-weight="700" fill="#1d7f7a" class="m">part 1</text><text x="670" y="132" font-size="12" text-anchor="middle" fill="#1d7f7a" class="m">row (realm, id, 1)</text><text x="670" y="152" font-size="12" text-anchor="middle" fill="#5b7078" class="m">350 KB</text><rect x="760" y="80" width="150" height="90" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/><text x="835" y="110" font-size="14" text-anchor="middle" font-weight="700" fill="#1d7f7a" class="m">part 2</text><text x="835" y="132" font-size="12" text-anchor="middle" fill="#1d7f7a" class="m">row (realm, id, 2)</text><text x="835" y="152" font-size="12" text-anchor="middle" fill="#5b7078" class="m">200 KB</text><rect x="40" y="200" width="880" height="100" rx="10" fill="#fff" stroke="#dde5e7" stroke-width="1.5"/><text x="60" y="230" font-size="14">• Why? Databases have row limits (e.g. DynamoDB: 400 KB per item). 350 KB is a safe common limit.</text><text x="60" y="256" font-size="14">• Reading: fetch all parts, check they agree, concatenate, deserialize.</text><text x="60" y="282" font-size="14">• Only for normal writes. Conditional (CAS) writes must fit in a single row, and so must refs.</text>
+<text x="40" y="48" font-size="18" font-weight="700">Objs larger than 350 KB are split into parts</text>
+<rect x="40" y="80" width="300" height="90" rx="10" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="190" y="112" font-size="15" text-anchor="middle" font-weight="700" fill="#1d7f7a">one big obj</text>
+<text x="190" y="134" font-size="13" text-anchor="middle" fill="#1d7f7a" class="m">900 KB serialized</text>
+<text x="190" y="154" font-size="12" text-anchor="middle" fill="#1d7f7a" class="m">ref: type · id · numParts=3</text>
+<line x1="340" y1="125" x2="420" y2="125" stroke="#0b333d" stroke-width="2" marker-end="url(#ah-ink)"/>
+<rect x="430" y="80" width="150" height="90" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="505" y="110" font-size="14" text-anchor="middle" font-weight="700" fill="#1d7f7a" class="m">part 0</text>
+<text x="505" y="132" font-size="12" text-anchor="middle" fill="#1d7f7a" class="m">row (realm, id, 0)</text>
+<text x="505" y="152" font-size="12" text-anchor="middle" fill="#5b7078" class="m">350 KB</text>
+<rect x="595" y="80" width="150" height="90" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="670" y="110" font-size="14" text-anchor="middle" font-weight="700" fill="#1d7f7a" class="m">part 1</text>
+<text x="670" y="132" font-size="12" text-anchor="middle" fill="#1d7f7a" class="m">row (realm, id, 1)</text>
+<text x="670" y="152" font-size="12" text-anchor="middle" fill="#5b7078" class="m">350 KB</text>
+<rect x="760" y="80" width="150" height="90" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="835" y="110" font-size="14" text-anchor="middle" font-weight="700" fill="#1d7f7a" class="m">part 2</text>
+<text x="835" y="132" font-size="12" text-anchor="middle" fill="#1d7f7a" class="m">row (realm, id, 2)</text>
+<text x="835" y="152" font-size="12" text-anchor="middle" fill="#5b7078" class="m">200 KB</text>
+<rect x="40" y="200" width="880" height="100" rx="10" fill="#fff" stroke="#dde5e7" stroke-width="1.5"/>
+<text x="60" y="230" font-size="14">• Why? Databases have row limits (e.g. DynamoDB: 400 KB per item). 350 KB is a safe common limit.</text>
+<text x="60" y="256" font-size="14">• Reading: fetch all parts, check they agree, concatenate, deserialize.</text>
+<text x="60" y="282" font-size="14">• Only for normal writes. Conditional (CAS) writes must fit in a single row, and so must refs.</text>
 </svg>

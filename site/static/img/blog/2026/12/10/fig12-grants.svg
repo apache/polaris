@@ -40,7 +40,138 @@
 @keyframes kv4_4{0.000%{opacity:0} 78.395%{opacity:0} 79.475%{opacity:1} 98.920%{opacity:1} 100.000%{opacity:0}}
 .v4_4{opacity:0;animation:kv4_4 32.4s linear infinite}
 @media (prefers-reduced-motion: reduce){*{animation-play-state:paused!important;animation-delay:-31.4s!important}}</style>
-<defs><marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker><marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker><marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker><marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker><marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker><marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker><marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker><marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker><marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker></defs>
+<defs>
+<marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker>
+<marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker>
+<marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker>
+<marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker>
+<marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker>
+<marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker>
+<marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker>
+<marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker>
+<marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker>
+</defs>
 <rect x="1" y="1" width="958" height="588" rx="14" fill="#fbfcfc" stroke="#dde5e7" stroke-width="1.5"/>
-<g><rect x="30" y="26" width="120" height="34" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="90.0" y="47.86" font-size="13.5" text-anchor="middle" font-weight="700" fill="#30638e" class="m">grants</text></g><line x1="150" y1="43" x2="176" y2="43" stroke="#30638e" stroke-width="2" marker-end="url(#ah-ref)"/><rect x="180" y="22" width="750" height="42" rx="10" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/><text x="196" y="48" font-size="13.5" font-weight="700" fill="#1d7f7a">grants obj (a commit)</text><text x="360" y="48" font-size="12.5" fill="#1d7f7a" class="m">acls index:  ACL name → acl obj  (one ACL per entity)</text><rect x="30" y="150" width="195" height="190" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/><text x="42" y="172" font-size="14" font-weight="700" fill="#1d7f7a">alice</text><text x="213" y="172" font-size="11" text-anchor="end" fill="#5b7078">principal</text><text x="42" y="192" font-size="12" fill="#1d7f7a" class="m">ACL r/0/12/2</text><line x1="40" y1="202" x2="215" y2="202" stroke="#1d7f7a" stroke-width="1"/><rect x="265" y="150" width="195" height="190" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/><text x="277" y="172" font-size="14" font-weight="700" fill="#1d7f7a">data_eng</text><text x="448" y="172" font-size="11" text-anchor="end" fill="#5b7078">principal role</text><text x="277" y="192" font-size="12" fill="#1d7f7a" class="m">ACL r/0/31/3</text><line x1="275" y1="202" x2="450" y2="202" stroke="#1d7f7a" stroke-width="1"/><rect x="500" y="150" width="195" height="190" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/><text x="512" y="172" font-size="14" font-weight="700" fill="#1d7f7a">analyst</text><text x="683" y="172" font-size="11" text-anchor="end" fill="#5b7078">catalog role</text><text x="512" y="192" font-size="12" fill="#1d7f7a" class="m">ACL r/7/55/5</text><line x1="510" y1="202" x2="685" y2="202" stroke="#1d7f7a" stroke-width="1"/><rect x="735" y="150" width="195" height="190" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/><text x="747" y="172" font-size="14" font-weight="700" fill="#1d7f7a">ns1.orders</text><text x="918" y="172" font-size="11" text-anchor="end" fill="#5b7078">table</text><text x="747" y="192" font-size="12" fill="#1d7f7a" class="m">ACL r/7/42/7</text><line x1="745" y1="202" x2="920" y2="202" stroke="#1d7f7a" stroke-width="1"/><g class="v1_4"><rect x="745" y="210" width="175" height="54" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="755" y="231" font-size="12.5" font-weight="700" fill="#30638e" class="m">d/7/55/5</text><text x="755" y="251" font-size="11" fill="#30638e" class="m">→ TABLE_READ_DATA</text></g><g class="v1_4"><rect x="510" y="210" width="175" height="54" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/><text x="520" y="231" font-size="12.5" font-weight="700" fill="#6b4fa0" class="m">r/7/42/7</text><text x="520" y="251" font-size="11" fill="#6b4fa0" class="m">→ TABLE_READ_DATA</text></g><g class="v2_4"><rect x="510" y="272" width="175" height="54" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="520" y="293" font-size="12.5" font-weight="700" fill="#30638e" class="m">d/0/31/3</text><text x="520" y="313" font-size="11" fill="#30638e" class="m">→ CATALOG_ROLE_USAGE</text></g><g class="v2_4"><rect x="275" y="210" width="175" height="54" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/><text x="285" y="231" font-size="12.5" font-weight="700" fill="#6b4fa0" class="m">r/7/55/5</text><text x="285" y="251" font-size="11" fill="#6b4fa0" class="m">→ CATALOG_ROLE_USAGE</text></g><g class="v3_4"><rect x="275" y="272" width="175" height="54" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="285" y="293" font-size="12.5" font-weight="700" fill="#30638e" class="m">d/0/12/2</text><text x="285" y="313" font-size="11" fill="#30638e" class="m">→ PRINCIPAL_ROLE_USAGE</text></g><g class="v3_4"><rect x="40" y="210" width="175" height="54" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/><text x="50" y="231" font-size="12.5" font-weight="700" fill="#6b4fa0" class="m">r/0/31/3</text><text x="50" y="251" font-size="11" fill="#6b4fa0" class="m">→ PRINCIPAL_ROLE_USAGE</text></g><g class="v1_1"><g><rect x="130" y="90" width="700" height="34" rx="8" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/><text x="480.0" y="111.68" font-size="13" text-anchor="middle" font-weight="700" fill="#b7790c" class="m">GRANT TABLE_READ_DATA ON TABLE ns1.orders TO CATALOG ROLE analyst</text></g></g><g class="v2_2"><g><rect x="130" y="90" width="700" height="34" rx="8" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/><text x="480.0" y="111.68" font-size="13" text-anchor="middle" font-weight="700" fill="#b7790c" class="m">GRANT CATALOG ROLE analyst TO PRINCIPAL ROLE data_eng</text></g></g><g class="v3_3"><g><rect x="130" y="90" width="700" height="34" rx="8" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/><text x="480.0" y="111.68" font-size="13" text-anchor="middle" font-weight="700" fill="#b7790c" class="m">GRANT PRINCIPAL ROLE data_eng TO PRINCIPAL alice</text></g></g><g class="v0_0"><g><rect x="130" y="90" width="700" height="34" rx="8" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/><text x="480.0" y="111.68" font-size="13" text-anchor="middle" fill="#1d7f7a" class="m">ACL name = r / catalog id / entity id / entity type code</text></g></g><g class="v4_4"><path d="M215,237 L271,237" fill="none" stroke="#6b4fa0" stroke-width="2.4" marker-end="url(#ah-idx)"/><path d="M450,237 L506,237" fill="none" stroke="#6b4fa0" stroke-width="2.4" marker-end="url(#ah-idx)"/><path d="M685,237 L741,237" fill="none" stroke="#6b4fa0" stroke-width="2.4" marker-end="url(#ah-idx)"/><g><rect x="130" y="90" width="700" height="34" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/><text x="480.0" y="111.68" font-size="13" text-anchor="middle" font-weight="700" fill="#6b4fa0" class="m">What can alice do?  Follow the r/ entries, starting from alice&#x27;s ACL.</text></g></g><rect x="30" y="362" width="900" height="70" rx="10" fill="#fff" stroke="#dde5e7" stroke-width="1.5"/><rect x="48" y="378" width="16" height="16" rx="3" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="74" y="391" font-size="13">d/… entry in the ACL of X: “that entity was granted these privileges ON X”</text><rect x="48" y="404" width="16" height="16" rx="3" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/><text x="74" y="417" font-size="13">r/… entry in the ACL of X: “X holds these privileges on that entity”</text><rect x="30" y="450" width="900" height="120" rx="10" fill="#fff" stroke="#dde5e7" stroke-width="1.5"/><text x="480" y="488" font-size="14.5" text-anchor="middle" class="v0_0">All grants of a realm live behind one ref. Each entity involved in a grant gets its own ACL obj.</text><text x="480" y="488" font-size="14.5" text-anchor="middle" class="v1_1">One grant = two ACL entries: one in the securable's ACL, one in the grantee's ACL. Both are written in the same commit.</text><text x="480" y="488" font-size="14.5" text-anchor="middle" class="v2_2">Assigning a catalog role to a principal role is a grant too, with the CATALOG_ROLE_USAGE privilege.</text><text x="480" y="488" font-size="14.5" text-anchor="middle" class="v3_3">…and so is assigning a principal role to a principal (PRINCIPAL_ROLE_USAGE).</text><text x="480" y="488" font-size="14.5" text-anchor="middle" class="v4_4">Both directions are indexed: “what can alice do?” and “who can read ns1.orders?” need no scans.</text><text x="480" y="524" font-size="13" text-anchor="middle" fill="#5b7078">Privileges are stored as compact bitsets. ACL objs are immutable: every change writes a new one.</text><circle cx="444.0" cy="552" r="5" fill="#dde5e7"/><circle cx="444.0" cy="552" r="5" fill="#30638e" class="v0_0"/><circle cx="462.0" cy="552" r="5" fill="#dde5e7"/><circle cx="462.0" cy="552" r="5" fill="#30638e" class="v1_1"/><circle cx="480.0" cy="552" r="5" fill="#dde5e7"/><circle cx="480.0" cy="552" r="5" fill="#30638e" class="v2_2"/><circle cx="498.0" cy="552" r="5" fill="#dde5e7"/><circle cx="498.0" cy="552" r="5" fill="#30638e" class="v3_3"/><circle cx="516.0" cy="552" r="5" fill="#dde5e7"/><circle cx="516.0" cy="552" r="5" fill="#30638e" class="v4_4"/>
+<g>
+<rect x="30" y="26" width="120" height="34" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="90.0" y="47.86" font-size="13.5" text-anchor="middle" font-weight="700" fill="#30638e" class="m">grants</text>
+</g>
+<line x1="150" y1="43" x2="176" y2="43" stroke="#30638e" stroke-width="2" marker-end="url(#ah-ref)"/>
+<rect x="180" y="22" width="750" height="42" rx="10" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="196" y="48" font-size="13.5" font-weight="700" fill="#1d7f7a">grants obj (a commit)</text>
+<text x="360" y="48" font-size="12.5" fill="#1d7f7a" class="m">acls index:  ACL name → acl obj  (one ACL per entity)</text>
+<rect x="30" y="150" width="195" height="190" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="42" y="172" font-size="14" font-weight="700" fill="#1d7f7a">alice</text>
+<text x="213" y="172" font-size="11" text-anchor="end" fill="#5b7078">principal</text>
+<text x="42" y="192" font-size="12" fill="#1d7f7a" class="m">ACL r/0/12/2</text>
+<line x1="40" y1="202" x2="215" y2="202" stroke="#1d7f7a" stroke-width="1"/>
+<rect x="265" y="150" width="195" height="190" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="277" y="172" font-size="14" font-weight="700" fill="#1d7f7a">data_eng</text>
+<text x="448" y="172" font-size="11" text-anchor="end" fill="#5b7078">principal role</text>
+<text x="277" y="192" font-size="12" fill="#1d7f7a" class="m">ACL r/0/31/3</text>
+<line x1="275" y1="202" x2="450" y2="202" stroke="#1d7f7a" stroke-width="1"/>
+<rect x="500" y="150" width="195" height="190" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="512" y="172" font-size="14" font-weight="700" fill="#1d7f7a">analyst</text>
+<text x="683" y="172" font-size="11" text-anchor="end" fill="#5b7078">catalog role</text>
+<text x="512" y="192" font-size="12" fill="#1d7f7a" class="m">ACL r/7/55/5</text>
+<line x1="510" y1="202" x2="685" y2="202" stroke="#1d7f7a" stroke-width="1"/>
+<rect x="735" y="150" width="195" height="190" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="747" y="172" font-size="14" font-weight="700" fill="#1d7f7a">ns1.orders</text>
+<text x="918" y="172" font-size="11" text-anchor="end" fill="#5b7078">table</text>
+<text x="747" y="192" font-size="12" fill="#1d7f7a" class="m">ACL r/7/42/7</text>
+<line x1="745" y1="202" x2="920" y2="202" stroke="#1d7f7a" stroke-width="1"/>
+<g class="v1_4">
+<rect x="745" y="210" width="175" height="54" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="755" y="231" font-size="12.5" font-weight="700" fill="#30638e" class="m">d/7/55/5</text>
+<text x="755" y="251" font-size="11" fill="#30638e" class="m">→ TABLE_READ_DATA</text>
+</g>
+<g class="v1_4">
+<rect x="510" y="210" width="175" height="54" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/>
+<text x="520" y="231" font-size="12.5" font-weight="700" fill="#6b4fa0" class="m">r/7/42/7</text>
+<text x="520" y="251" font-size="11" fill="#6b4fa0" class="m">→ TABLE_READ_DATA</text>
+</g>
+<g class="v2_4">
+<rect x="510" y="272" width="175" height="54" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="520" y="293" font-size="12.5" font-weight="700" fill="#30638e" class="m">d/0/31/3</text>
+<text x="520" y="313" font-size="11" fill="#30638e" class="m">→ CATALOG_ROLE_USAGE</text>
+</g>
+<g class="v2_4">
+<rect x="275" y="210" width="175" height="54" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/>
+<text x="285" y="231" font-size="12.5" font-weight="700" fill="#6b4fa0" class="m">r/7/55/5</text>
+<text x="285" y="251" font-size="11" fill="#6b4fa0" class="m">→ CATALOG_ROLE_USAGE</text>
+</g>
+<g class="v3_4">
+<rect x="275" y="272" width="175" height="54" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="285" y="293" font-size="12.5" font-weight="700" fill="#30638e" class="m">d/0/12/2</text>
+<text x="285" y="313" font-size="11" fill="#30638e" class="m">→ PRINCIPAL_ROLE_USAGE</text>
+</g>
+<g class="v3_4">
+<rect x="40" y="210" width="175" height="54" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/>
+<text x="50" y="231" font-size="12.5" font-weight="700" fill="#6b4fa0" class="m">r/0/31/3</text>
+<text x="50" y="251" font-size="11" fill="#6b4fa0" class="m">→ PRINCIPAL_ROLE_USAGE</text>
+</g>
+<g class="v1_1">
+<g>
+<rect x="130" y="90" width="700" height="34" rx="8" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/>
+<text x="480.0" y="111.68" font-size="13" text-anchor="middle" font-weight="700" fill="#b7790c" class="m">GRANT TABLE_READ_DATA ON TABLE ns1.orders TO CATALOG ROLE analyst</text>
+</g>
+</g>
+<g class="v2_2">
+<g>
+<rect x="130" y="90" width="700" height="34" rx="8" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/>
+<text x="480.0" y="111.68" font-size="13" text-anchor="middle" font-weight="700" fill="#b7790c" class="m">GRANT CATALOG ROLE analyst TO PRINCIPAL ROLE data_eng</text>
+</g>
+</g>
+<g class="v3_3">
+<g>
+<rect x="130" y="90" width="700" height="34" rx="8" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/>
+<text x="480.0" y="111.68" font-size="13" text-anchor="middle" font-weight="700" fill="#b7790c" class="m">GRANT PRINCIPAL ROLE data_eng TO PRINCIPAL alice</text>
+</g>
+</g>
+<g class="v0_0">
+<g>
+<rect x="130" y="90" width="700" height="34" rx="8" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="480.0" y="111.68" font-size="13" text-anchor="middle" fill="#1d7f7a" class="m">ACL name = r / catalog id / entity id / entity type code</text>
+</g>
+</g>
+<g class="v4_4">
+<path d="M215,237 L271,237" fill="none" stroke="#6b4fa0" stroke-width="2.4" marker-end="url(#ah-idx)"/>
+<path d="M450,237 L506,237" fill="none" stroke="#6b4fa0" stroke-width="2.4" marker-end="url(#ah-idx)"/>
+<path d="M685,237 L741,237" fill="none" stroke="#6b4fa0" stroke-width="2.4" marker-end="url(#ah-idx)"/>
+<g>
+<rect x="130" y="90" width="700" height="34" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/>
+<text x="480.0" y="111.68" font-size="13" text-anchor="middle" font-weight="700" fill="#6b4fa0" class="m">What can alice do?  Follow the r/ entries, starting from alice&#x27;s ACL.</text>
+</g>
+</g>
+<rect x="30" y="362" width="900" height="70" rx="10" fill="#fff" stroke="#dde5e7" stroke-width="1.5"/>
+<rect x="48" y="378" width="16" height="16" rx="3" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="74" y="391" font-size="13">d/… entry in the ACL of X: “that entity was granted these privileges ON X”</text>
+<rect x="48" y="404" width="16" height="16" rx="3" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/>
+<text x="74" y="417" font-size="13">r/… entry in the ACL of X: “X holds these privileges on that entity”</text>
+<rect x="30" y="450" width="900" height="120" rx="10" fill="#fff" stroke="#dde5e7" stroke-width="1.5"/>
+<text x="480" y="488" font-size="14.5" text-anchor="middle" class="v0_0">All grants of a realm live behind one ref. Each entity involved in a grant gets its own ACL obj.</text>
+<text x="480" y="488" font-size="14.5" text-anchor="middle" class="v1_1">One grant = two ACL entries: one in the securable's ACL, one in the grantee's ACL. Both are written in the same commit.</text>
+<text x="480" y="488" font-size="14.5" text-anchor="middle" class="v2_2">Assigning a catalog role to a principal role is a grant too, with the CATALOG_ROLE_USAGE privilege.</text>
+<text x="480" y="488" font-size="14.5" text-anchor="middle" class="v3_3">…and so is assigning a principal role to a principal (PRINCIPAL_ROLE_USAGE).</text>
+<text x="480" y="488" font-size="14.5" text-anchor="middle" class="v4_4">Both directions are indexed: “what can alice do?” and “who can read ns1.orders?” need no scans.</text>
+<text x="480" y="524" font-size="13" text-anchor="middle" fill="#5b7078">Privileges are stored as compact bitsets. ACL objs are immutable: every change writes a new one.</text>
+<circle cx="444.0" cy="552" r="5" fill="#dde5e7"/>
+<circle cx="444.0" cy="552" r="5" fill="#30638e" class="v0_0"/>
+<circle cx="462.0" cy="552" r="5" fill="#dde5e7"/>
+<circle cx="462.0" cy="552" r="5" fill="#30638e" class="v1_1"/>
+<circle cx="480.0" cy="552" r="5" fill="#dde5e7"/>
+<circle cx="480.0" cy="552" r="5" fill="#30638e" class="v2_2"/>
+<circle cx="498.0" cy="552" r="5" fill="#dde5e7"/>
+<circle cx="498.0" cy="552" r="5" fill="#30638e" class="v3_3"/>
+<circle cx="516.0" cy="552" r="5" fill="#dde5e7"/>
+<circle cx="516.0" cy="552" r="5" fill="#30638e" class="v4_4"/>
 </svg>

@@ -23,7 +23,105 @@
 <desc>Rows in the refs table are named pointers; rows in the objs table are immutable serialized objects.</desc>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;fill:#0b333d}
 .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}</style>
-<defs><marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker><marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker><marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker><marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker><marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker><marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker><marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker><marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker><marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker></defs>
+<defs>
+<marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker>
+<marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker>
+<marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker>
+<marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker>
+<marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker>
+<marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker>
+<marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker>
+<marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker>
+<marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker>
+</defs>
 <rect x="1" y="1" width="958" height="428" rx="14" fill="#fbfcfc" stroke="#dde5e7" stroke-width="1.5"/>
-<text x="40" y="48" font-size="16" font-weight="700" fill="#30638e" class="m">refs</text><rect x="40" y="60" width="680" height="34" rx="6" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="50" y="76" font-size="14" font-weight="700" fill="#30638e" class="m">r</text><text x="50" y="89" font-size="10" fill="#30638e">realm</text><text x="120" y="76" font-size="14" font-weight="700" fill="#30638e" class="m">n</text><text x="120" y="89" font-size="10" fill="#30638e">name</text><text x="290" y="76" font-size="14" font-weight="700" fill="#30638e" class="m">p</text><text x="290" y="89" font-size="10" fill="#30638e">pointer → obj</text><text x="460" y="76" font-size="14" font-weight="700" fill="#30638e" class="m">c</text><text x="460" y="89" font-size="10" fill="#30638e">created</text><text x="530" y="76" font-size="14" font-weight="700" fill="#30638e" class="m">t</text><text x="530" y="89" font-size="10" fill="#30638e">previous pointers</text><rect x="40" y="94" width="680" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/><text x="50" y="114" font-size="12.5" class="m">acme</text><text x="120" y="114" font-size="12.5" class="m">catalogs</text><text x="290" y="114" font-size="12.5" class="m">cats:2Kx91…</text><text x="460" y="114" font-size="12.5" class="m">…</text><text x="530" y="114" font-size="12.5" class="m">[2Kx8z…, …]</text><rect x="40" y="124" width="680" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/><text x="50" y="144" font-size="12.5" class="m">acme</text><text x="120" y="144" font-size="12.5" class="m">cat/7/heads/main</text><text x="290" y="144" font-size="12.5" class="m">cat-st:2Kxa4…</text><text x="460" y="144" font-size="12.5" class="m">…</text><text x="530" y="144" font-size="12.5" class="m">[2Kxa1…, 2Kx9w…, …]</text><rect x="40" y="154" width="680" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/><text x="50" y="174" font-size="12.5" class="m">acme</text><text x="120" y="174" font-size="12.5" class="m">principals</text><text x="290" y="174" font-size="12.5" class="m">princs:2Kx77…</text><text x="460" y="174" font-size="12.5" class="m">…</text><text x="530" y="174" font-size="12.5" class="m">[…]</text><text x="730" y="110" font-size="13" fill="#30638e">← mutable, but only</text><text x="730" y="128" font-size="13" fill="#30638e">ever changed with an</text><text x="730" y="146" font-size="13" font-weight="700" fill="#30638e">atomic compare-and-swap</text><text x="730" y="170" font-size="12" fill="#5b7078">(up to 20 previous pointers</text><text x="730" y="186" font-size="12" fill="#5b7078"> kept for disaster recovery)</text><text x="40" y="238" font-size="16" font-weight="700" fill="#1d7f7a" class="m">objs</text><rect x="40" y="250" width="610" height="34" rx="6" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/><text x="50" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">r</text><text x="50" y="279" font-size="10" fill="#1d7f7a">realm</text><text x="120" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">i</text><text x="120" y="279" font-size="10" fill="#1d7f7a">id</text><text x="230" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">p</text><text x="230" y="279" font-size="10" fill="#1d7f7a">part</text><text x="280" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">t</text><text x="280" y="279" font-size="10" fill="#1d7f7a">type</text><text x="360" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">d</text><text x="360" y="279" font-size="10" fill="#1d7f7a">data (Smile)</text><text x="510" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">v</text><text x="510" y="279" font-size="10" fill="#1d7f7a">version</text><text x="590" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">q</text><text x="590" y="279" font-size="10" fill="#1d7f7a">parts</text><rect x="40" y="284" width="610" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/><text x="50" y="304" font-size="12.5" class="m">acme</text><text x="120" y="304" font-size="12.5" class="m">2Kxa4…</text><text x="230" y="304" font-size="12.5" class="m">0</text><text x="280" y="304" font-size="12.5" class="m">cat-st</text><text x="360" y="304" font-size="12.5" class="m">‹binary›</text><text x="510" y="304" font-size="12.5" class="m"></text><text x="590" y="304" font-size="12.5" class="m">1</text><rect x="40" y="314" width="610" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/><text x="50" y="334" font-size="12.5" class="m">acme</text><text x="120" y="334" font-size="12.5" class="m">2Kx9z…</text><text x="230" y="334" font-size="12.5" class="m">0</text><text x="280" y="334" font-size="12.5" class="m">ix</text><text x="360" y="334" font-size="12.5" class="m">‹binary›</text><text x="510" y="334" font-size="12.5" class="m"></text><text x="590" y="334" font-size="12.5" class="m">2</text><rect x="40" y="344" width="610" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/><text x="50" y="364" font-size="12.5" class="m">acme</text><text x="120" y="364" font-size="12.5" class="m">2Kx9z…</text><text x="230" y="364" font-size="12.5" class="m">1</text><text x="280" y="364" font-size="12.5" class="m">ix</text><text x="360" y="364" font-size="12.5" class="m">‹binary›</text><text x="510" y="364" font-size="12.5" class="m"></text><text x="590" y="364" font-size="12.5" class="m">2</text><text x="668" y="300" font-size="13" fill="#1d7f7a">← primary key:</text><text x="668" y="318" font-size="13" font-weight="700" fill="#1d7f7a">  realm + id + part</text><text x="668" y="342" font-size="12" fill="#5b7078">Column names are one letter</text><text x="668" y="358" font-size="12" fill="#5b7078">on purpose: saves bytes in every</text><text x="668" y="374" font-size="12" fill="#5b7078">row of DynamoDB, MongoDB, …</text>
+<text x="40" y="48" font-size="16" font-weight="700" fill="#30638e" class="m">refs</text>
+<rect x="40" y="60" width="680" height="34" rx="6" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="50" y="76" font-size="14" font-weight="700" fill="#30638e" class="m">r</text>
+<text x="50" y="89" font-size="10" fill="#30638e">realm</text>
+<text x="120" y="76" font-size="14" font-weight="700" fill="#30638e" class="m">n</text>
+<text x="120" y="89" font-size="10" fill="#30638e">name</text>
+<text x="290" y="76" font-size="14" font-weight="700" fill="#30638e" class="m">p</text>
+<text x="290" y="89" font-size="10" fill="#30638e">pointer → obj</text>
+<text x="460" y="76" font-size="14" font-weight="700" fill="#30638e" class="m">c</text>
+<text x="460" y="89" font-size="10" fill="#30638e">created</text>
+<text x="530" y="76" font-size="14" font-weight="700" fill="#30638e" class="m">t</text>
+<text x="530" y="89" font-size="10" fill="#30638e">previous pointers</text>
+<rect x="40" y="94" width="680" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/>
+<text x="50" y="114" font-size="12.5" class="m">acme</text>
+<text x="120" y="114" font-size="12.5" class="m">catalogs</text>
+<text x="290" y="114" font-size="12.5" class="m">cats:2Kx91…</text>
+<text x="460" y="114" font-size="12.5" class="m">…</text>
+<text x="530" y="114" font-size="12.5" class="m">[2Kx8z…, …]</text>
+<rect x="40" y="124" width="680" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/>
+<text x="50" y="144" font-size="12.5" class="m">acme</text>
+<text x="120" y="144" font-size="12.5" class="m">cat/7/heads/main</text>
+<text x="290" y="144" font-size="12.5" class="m">cat-st:2Kxa4…</text>
+<text x="460" y="144" font-size="12.5" class="m">…</text>
+<text x="530" y="144" font-size="12.5" class="m">[2Kxa1…, 2Kx9w…, …]</text>
+<rect x="40" y="154" width="680" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/>
+<text x="50" y="174" font-size="12.5" class="m">acme</text>
+<text x="120" y="174" font-size="12.5" class="m">principals</text>
+<text x="290" y="174" font-size="12.5" class="m">princs:2Kx77…</text>
+<text x="460" y="174" font-size="12.5" class="m">…</text>
+<text x="530" y="174" font-size="12.5" class="m">[…]</text>
+<text x="730" y="110" font-size="13" fill="#30638e">← mutable, but only</text>
+<text x="730" y="128" font-size="13" fill="#30638e">ever changed with an</text>
+<text x="730" y="146" font-size="13" font-weight="700" fill="#30638e">atomic compare-and-swap</text>
+<text x="730" y="170" font-size="12" fill="#5b7078">(up to 20 previous pointers</text>
+<text x="730" y="186" font-size="12" fill="#5b7078"> kept for disaster recovery)</text>
+<text x="40" y="238" font-size="16" font-weight="700" fill="#1d7f7a" class="m">objs</text>
+<rect x="40" y="250" width="610" height="34" rx="6" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="50" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">r</text>
+<text x="50" y="279" font-size="10" fill="#1d7f7a">realm</text>
+<text x="120" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">i</text>
+<text x="120" y="279" font-size="10" fill="#1d7f7a">id</text>
+<text x="230" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">p</text>
+<text x="230" y="279" font-size="10" fill="#1d7f7a">part</text>
+<text x="280" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">t</text>
+<text x="280" y="279" font-size="10" fill="#1d7f7a">type</text>
+<text x="360" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">d</text>
+<text x="360" y="279" font-size="10" fill="#1d7f7a">data (Smile)</text>
+<text x="510" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">v</text>
+<text x="510" y="279" font-size="10" fill="#1d7f7a">version</text>
+<text x="590" y="266" font-size="14" font-weight="700" fill="#1d7f7a" class="m">q</text>
+<text x="590" y="279" font-size="10" fill="#1d7f7a">parts</text>
+<rect x="40" y="284" width="610" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/>
+<text x="50" y="304" font-size="12.5" class="m">acme</text>
+<text x="120" y="304" font-size="12.5" class="m">2Kxa4…</text>
+<text x="230" y="304" font-size="12.5" class="m">0</text>
+<text x="280" y="304" font-size="12.5" class="m">cat-st</text>
+<text x="360" y="304" font-size="12.5" class="m">‹binary›</text>
+<text x="510" y="304" font-size="12.5" class="m"></text>
+<text x="590" y="304" font-size="12.5" class="m">1</text>
+<rect x="40" y="314" width="610" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/>
+<text x="50" y="334" font-size="12.5" class="m">acme</text>
+<text x="120" y="334" font-size="12.5" class="m">2Kx9z…</text>
+<text x="230" y="334" font-size="12.5" class="m">0</text>
+<text x="280" y="334" font-size="12.5" class="m">ix</text>
+<text x="360" y="334" font-size="12.5" class="m">‹binary›</text>
+<text x="510" y="334" font-size="12.5" class="m"></text>
+<text x="590" y="334" font-size="12.5" class="m">2</text>
+<rect x="40" y="344" width="610" height="30" rx="0" fill="#fff" stroke="#b8c7cc" stroke-width="1"/>
+<text x="50" y="364" font-size="12.5" class="m">acme</text>
+<text x="120" y="364" font-size="12.5" class="m">2Kx9z…</text>
+<text x="230" y="364" font-size="12.5" class="m">1</text>
+<text x="280" y="364" font-size="12.5" class="m">ix</text>
+<text x="360" y="364" font-size="12.5" class="m">‹binary›</text>
+<text x="510" y="364" font-size="12.5" class="m"></text>
+<text x="590" y="364" font-size="12.5" class="m">2</text>
+<text x="668" y="300" font-size="13" fill="#1d7f7a">← primary key:</text>
+<text x="668" y="318" font-size="13" font-weight="700" fill="#1d7f7a">  realm + id + part</text>
+<text x="668" y="342" font-size="12" fill="#5b7078">Column names are one letter</text>
+<text x="668" y="358" font-size="12" fill="#5b7078">on purpose: saves bytes in every</text>
+<text x="668" y="374" font-size="12" fill="#5b7078">row of DynamoDB, MongoDB, …</text>
 </svg>

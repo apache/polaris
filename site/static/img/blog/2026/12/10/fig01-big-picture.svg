@@ -23,7 +23,57 @@
 <desc>Polaris layers on top of a database that only needs two tables: refs and objs.</desc>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;fill:#0b333d}
 .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}</style>
-<defs><marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker><marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker><marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker><marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker><marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker><marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker><marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker><marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker><marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker></defs>
+<defs>
+<marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker>
+<marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker>
+<marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker>
+<marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker>
+<marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker>
+<marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker>
+<marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker>
+<marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker>
+<marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker>
+</defs>
 <rect x="1" y="1" width="958" height="518" rx="14" fill="#fbfcfc" stroke="#dde5e7" stroke-width="1.5"/>
-<text x="40" y="48" font-size="18" font-weight="700">One Polaris server</text><rect x="40" y="66" width="440" height="50" rx="8" fill="#eef2f3" stroke="#5b7078" stroke-width="1.5"/><text x="260" y="97" font-size="14" text-anchor="middle" font-weight="600" fill="#5b7078">Iceberg REST API  ·  Management API</text><rect x="40" y="126" width="440" height="50" rx="8" fill="#eef2f3" stroke="#5b7078" stroke-width="1.5"/><text x="260" y="157" font-size="14" text-anchor="middle" font-weight="600" fill="#5b7078">Polaris metastore abstraction (PolarisMetaStoreManager)</text><rect x="40" y="186" width="440" height="50" rx="8" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/><text x="260" y="217" font-size="14" text-anchor="middle" font-weight="600" fill="#1d7f7a">NoSQL metastore: maps entities, grants, policies → objs</text><rect x="40" y="246" width="440" height="50" rx="8" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/><text x="260" y="277" font-size="14" text-anchor="middle" font-weight="600" fill="#1d7f7a">Persistence API: Obj · Reference · Commits · Index</text><rect x="40" y="306" width="440" height="50" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="260" y="337" font-size="14" text-anchor="middle" font-weight="600" fill="#30638e">Cache (Caffeine) + cluster-wide invalidation</text><rect x="40" y="366" width="440" height="50" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="260" y="397" font-size="14" text-anchor="middle" font-weight="600" fill="#30638e">Backend SPI: ~15 primitive operations</text><line x1="480" y1="391" x2="560" y2="391" stroke="#0b333d" stroke-width="2" marker-end="url(#ah-ink)"/><rect x="570" y="66" width="350" height="400" rx="12" fill="#fff" stroke="#b8c7cc" stroke-width="1.5"/><text x="745" y="96" font-size="17" text-anchor="middle" font-weight="700">Your database</text><text x="745" y="118" font-size="13" text-anchor="middle" fill="#5b7078">MongoDB · DynamoDB · Cassandra · in-memory</text><rect x="595" y="140" width="300" height="120" rx="10" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="615" y="166" font-size="16" font-weight="700" fill="#30638e" class="m">refs</text><text x="675" y="166" font-size="13" fill="#30638e">named pointers</text><text x="615" y="192" font-size="13">• few rows, mutable</text><text x="615" y="214" font-size="13">• updated only with compare-and-swap</text><text x="615" y="236" font-size="13">• like Git branches</text><rect x="595" y="276" width="300" height="120" rx="10" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/><text x="615" y="302" font-size="16" font-weight="700" fill="#1d7f7a" class="m">objs</text><text x="675" y="302" font-size="13" fill="#1d7f7a">immutable objects</text><text x="615" y="328" font-size="13">• many rows, written once</text><text x="615" y="350" font-size="13">• never updated in place</text><text x="615" y="372" font-size="13">• like Git commits, trees and blobs</text><text x="745" y="440" font-size="13" text-anchor="middle" fill="#5b7078" font-style="italic">That&#x27;s all. No transactions, no secondary indexes.</text><rect x="40" y="446" width="440" height="50" rx="8" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/><text x="260" y="476" font-size="15" text-anchor="middle" font-weight="700" fill="#b7790c">The only database requirement: atomic CAS on one row</text>
+<text x="40" y="48" font-size="18" font-weight="700">One Polaris server</text>
+<rect x="40" y="66" width="440" height="50" rx="8" fill="#eef2f3" stroke="#5b7078" stroke-width="1.5"/>
+<text x="260" y="97" font-size="14" text-anchor="middle" font-weight="600" fill="#5b7078">Iceberg REST API  ·  Management API</text>
+<rect x="40" y="126" width="440" height="50" rx="8" fill="#eef2f3" stroke="#5b7078" stroke-width="1.5"/>
+<text x="260" y="157" font-size="14" text-anchor="middle" font-weight="600" fill="#5b7078">Polaris metastore abstraction (PolarisMetaStoreManager)</text>
+<rect x="40" y="186" width="440" height="50" rx="8" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="260" y="217" font-size="14" text-anchor="middle" font-weight="600" fill="#1d7f7a">NoSQL metastore: maps entities, grants, policies → objs</text>
+<rect x="40" y="246" width="440" height="50" rx="8" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="260" y="277" font-size="14" text-anchor="middle" font-weight="600" fill="#1d7f7a">Persistence API: Obj · Reference · Commits · Index</text>
+<rect x="40" y="306" width="440" height="50" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="260" y="337" font-size="14" text-anchor="middle" font-weight="600" fill="#30638e">Cache (Caffeine) + cluster-wide invalidation</text>
+<rect x="40" y="366" width="440" height="50" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="260" y="397" font-size="14" text-anchor="middle" font-weight="600" fill="#30638e">Backend SPI: ~15 primitive operations</text>
+<line x1="480" y1="391" x2="560" y2="391" stroke="#0b333d" stroke-width="2" marker-end="url(#ah-ink)"/>
+<rect x="570" y="66" width="350" height="400" rx="12" fill="#fff" stroke="#b8c7cc" stroke-width="1.5"/>
+<text x="745" y="96" font-size="17" text-anchor="middle" font-weight="700">Your database</text>
+<text x="745" y="118" font-size="13" text-anchor="middle" fill="#5b7078">MongoDB · DynamoDB · Cassandra · in-memory</text>
+<rect x="595" y="140" width="300" height="120" rx="10" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="615" y="166" font-size="16" font-weight="700" fill="#30638e" class="m">refs</text>
+<text x="675" y="166" font-size="13" fill="#30638e">named pointers</text>
+<text x="615" y="192" font-size="13">• few rows, mutable</text>
+<text x="615" y="214" font-size="13">• updated only with compare-and-swap</text>
+<text x="615" y="236" font-size="13">• like Git branches</text>
+<rect x="595" y="276" width="300" height="120" rx="10" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="615" y="302" font-size="16" font-weight="700" fill="#1d7f7a" class="m">objs</text>
+<text x="675" y="302" font-size="13" fill="#1d7f7a">immutable objects</text>
+<text x="615" y="328" font-size="13">• many rows, written once</text>
+<text x="615" y="350" font-size="13">• almost never updated in place</text>
+<text x="615" y="372" font-size="13">• like Git commits, trees and blobs</text>
+<text x="745" y="440" font-size="13" text-anchor="middle" fill="#5b7078" font-style="italic">That&#x27;s all. No transactions, no secondary indexes.</text>
+<rect x="40" y="446" width="440" height="50" rx="8" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/>
+<text x="260" y="476" font-size="15" text-anchor="middle" font-weight="700" fill="#b7790c">The only database requirement: atomic CAS on one row</text>
 </svg>

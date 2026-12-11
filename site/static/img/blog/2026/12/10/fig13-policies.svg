@@ -23,7 +23,84 @@
 <desc>Policy objs live in the catalog state; policy attachments are two keys per attachment in the policy-mappings index.</desc>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;fill:#0b333d}
 .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}</style>
-<defs><marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker><marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker><marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker><marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker><marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker><marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker><marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker><marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker><marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker></defs>
+<defs>
+<marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker>
+<marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker>
+<marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker>
+<marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker>
+<marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker>
+<marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker>
+<marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker>
+<marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker>
+<marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker>
+</defs>
 <rect x="1" y="1" width="958" height="558" rx="14" fill="#fbfcfc" stroke="#dde5e7" stroke-width="1.5"/>
-<g><rect x="30" y="30" width="200" height="34" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="130.0" y="51.86" font-size="13.5" text-anchor="middle" font-weight="700" fill="#30638e" class="m">cat/7/heads/main</text></g><line x1="130" y1="64" x2="130" y2="84" stroke="#30638e" stroke-width="2" marker-end="url(#ah-ref)"/><rect x="30" y="88" width="400" height="96" rx="10" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/><text x="42" y="108" font-size="13.5" font-weight="700" fill="#1d7f7a">catalog state obj (see above)</text><text x="42" y="126" font-size="12" font-weight="700" fill="#1d7f7a">by name</text><rect x="42" y="132" width="376" height="44" rx="6" fill="#fff" stroke="#1d7f7a" stroke-width="1"/><text x="52" y="150" font-size="11.5" class="m">&quot;ns1\0orders&quot;     → table obj</text><text x="52" y="168" font-size="11.5" class="m">&quot;ns1\0compaction&quot; → pol obj 2Kv…</text><line x1="230" y1="184" x2="230" y2="210" stroke="#1d7f7a" stroke-width="1.8" marker-end="url(#ah-obj)"/><rect x="30" y="214" width="400" height="154" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/><text x="42" y="236" font-size="13.5" font-weight="700" fill="#1d7f7a">policy obj</text><text x="418" y="236" font-size="11" text-anchor="end" fill="#1d7f7a" class="m">type &quot;pol&quot;</text><text x="42" y="258" font-size="11.5" fill="#5b7078" class="m">name</text><text x="142" y="258" font-size="11.5" class="m">compaction</text><text x="42" y="276" font-size="11.5" fill="#5b7078" class="m">entity id</text><text x="142" y="276" font-size="11.5" class="m">60</text><text x="42" y="294" font-size="11.5" fill="#5b7078" class="m">policy type</text><text x="142" y="294" font-size="11.5" class="m">system.data-compaction</text><text x="42" y="312" font-size="11.5" fill="#5b7078" class="m">content</text><text x="142" y="312" font-size="11.5" class="m">{&quot;enable&quot;: true, …}</text><text x="42" y="330" font-size="11.5" fill="#5b7078" class="m">version</text><text x="142" y="330" font-size="11.5" class="m">0</text><text x="42" y="348" font-size="11.5" fill="#5b7078" class="m">description</text><text x="142" y="348" font-size="11.5" class="m">…</text><g><rect x="470" y="30" width="200" height="34" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="570.0" y="51.86" font-size="13.5" text-anchor="middle" font-weight="700" fill="#30638e" class="m">policy-mappings</text></g><line x1="570" y1="64" x2="570" y2="84" stroke="#30638e" stroke-width="2" marker-end="url(#ah-ref)"/><rect x="470" y="88" width="460" height="172" rx="10" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/><text x="482" y="108" font-size="13.5" font-weight="700" fill="#1d7f7a">policy mappings obj (a commit)</text><text x="918" y="108" font-size="11" text-anchor="end" fill="#1d7f7a" class="m">type &quot;polmap&quot;</text><text x="482" y="130" font-size="12" fill="#5b7078">one index, values stored inline (no extra objs)</text><rect x="482" y="140" width="436" height="104" rx="6" fill="#fff" stroke="#1d7f7a" stroke-width="1"/><text x="494" y="160" font-size="11.5" fill="#5b7078">attach policy 60 to table 42 (both in catalog 7):</text><text x="494" y="184" font-size="13" font-weight="700" fill="#30638e" class="m">E/7/42/0/7/60</text><text x="640" y="184" font-size="12.5" fill="#30638e" class="m">→ {parameters}</text><text x="494" y="208" font-size="13" font-weight="700" fill="#6b4fa0" class="m">P/7/60/0/7/42</text><text x="640" y="208" font-size="12.5" fill="#6b4fa0" class="m">→ (empty)</text><text x="494" y="232" font-size="11" fill="#5b7078">E = by entity, P = by policy · 0 = policy type code</text><g><rect x="470" y="276" width="460" height="32" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="700.0" y="296.5" font-size="12.5" text-anchor="middle" fill="#30638e" class="m">policies on table 42?  → prefix scan  E/7/42/…</text></g><g><rect x="470" y="316" width="460" height="32" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="700.0" y="336.5" font-size="12.5" text-anchor="middle" fill="#30638e" class="m">policies of type 0 on table 42?  → prefix scan  E/7/42/0/…</text></g><g><rect x="470" y="356" width="460" height="32" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/><text x="700.0" y="376.5" font-size="12.5" text-anchor="middle" fill="#6b4fa0" class="m">where is policy 60 attached?  → prefix scan  P/7/60/…</text></g><rect x="30" y="440" width="900" height="96" rx="10" fill="#fff" stroke="#dde5e7" stroke-width="1.5"/><text x="50" y="468" font-size="13.5">Policies are catalog content, like tables: the policy obj is reachable from the catalog's state.</text><text x="50" y="494" font-size="13.5">Attachments (policy ↔ target) are stored realm-wide, as <tspan font-weight='700'>two</tspan> index keys per attachment, so both directions are cheap.</text><text x="50" y="520" font-size="13.5">Keys are compact binary (variable-length integers); they're shown as text here for readability.</text>
+<g>
+<rect x="30" y="30" width="200" height="34" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="130.0" y="51.86" font-size="13.5" text-anchor="middle" font-weight="700" fill="#30638e" class="m">cat/7/heads/main</text>
+</g>
+<line x1="130" y1="64" x2="130" y2="84" stroke="#30638e" stroke-width="2" marker-end="url(#ah-ref)"/>
+<rect x="30" y="88" width="400" height="96" rx="10" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="42" y="108" font-size="13.5" font-weight="700" fill="#1d7f7a">catalog state obj (see above)</text>
+<text x="42" y="126" font-size="12" font-weight="700" fill="#1d7f7a">by name</text>
+<rect x="42" y="132" width="376" height="44" rx="6" fill="#fff" stroke="#1d7f7a" stroke-width="1"/>
+<text x="52" y="150" font-size="11.5" class="m">&quot;ns1\0orders&quot;     → table obj</text>
+<text x="52" y="168" font-size="11.5" class="m">&quot;ns1\0compaction&quot; → pol obj 2Kv…</text>
+<line x1="230" y1="184" x2="230" y2="210" stroke="#1d7f7a" stroke-width="1.8" marker-end="url(#ah-obj)"/>
+<rect x="30" y="214" width="400" height="154" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="42" y="236" font-size="13.5" font-weight="700" fill="#1d7f7a">policy obj</text>
+<text x="418" y="236" font-size="11" text-anchor="end" fill="#1d7f7a" class="m">type &quot;pol&quot;</text>
+<text x="42" y="258" font-size="11.5" fill="#5b7078" class="m">name</text>
+<text x="142" y="258" font-size="11.5" class="m">compaction</text>
+<text x="42" y="276" font-size="11.5" fill="#5b7078" class="m">entity id</text>
+<text x="142" y="276" font-size="11.5" class="m">60</text>
+<text x="42" y="294" font-size="11.5" fill="#5b7078" class="m">policy type</text>
+<text x="142" y="294" font-size="11.5" class="m">system.data-compaction</text>
+<text x="42" y="312" font-size="11.5" fill="#5b7078" class="m">content</text>
+<text x="142" y="312" font-size="11.5" class="m">{&quot;enable&quot;: true, …}</text>
+<text x="42" y="330" font-size="11.5" fill="#5b7078" class="m">version</text>
+<text x="142" y="330" font-size="11.5" class="m">0</text>
+<text x="42" y="348" font-size="11.5" fill="#5b7078" class="m">description</text>
+<text x="142" y="348" font-size="11.5" class="m">…</text>
+<g>
+<rect x="470" y="30" width="200" height="34" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="570.0" y="51.86" font-size="13.5" text-anchor="middle" font-weight="700" fill="#30638e" class="m">policy-mappings</text>
+</g>
+<line x1="570" y1="64" x2="570" y2="84" stroke="#30638e" stroke-width="2" marker-end="url(#ah-ref)"/>
+<rect x="470" y="88" width="460" height="172" rx="10" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="482" y="108" font-size="13.5" font-weight="700" fill="#1d7f7a">policy mappings obj (a commit)</text>
+<text x="918" y="108" font-size="11" text-anchor="end" fill="#1d7f7a" class="m">type &quot;polmap&quot;</text>
+<text x="482" y="130" font-size="12" fill="#5b7078">one index, values stored inline (no extra objs)</text>
+<rect x="482" y="140" width="436" height="104" rx="6" fill="#fff" stroke="#1d7f7a" stroke-width="1"/>
+<text x="494" y="160" font-size="11.5" fill="#5b7078">attach policy 60 to table 42 (both in catalog 7):</text>
+<text x="494" y="184" font-size="13" font-weight="700" fill="#30638e" class="m">E/7/42/0/7/60</text>
+<text x="640" y="184" font-size="12.5" fill="#30638e" class="m">→ {parameters}</text>
+<text x="494" y="208" font-size="13" font-weight="700" fill="#6b4fa0" class="m">P/7/60/0/7/42</text>
+<text x="640" y="208" font-size="12.5" fill="#6b4fa0" class="m">→ (empty)</text>
+<text x="494" y="232" font-size="11" fill="#5b7078">E = by entity, P = by policy · 0 = policy type code</text>
+<g>
+<rect x="470" y="276" width="460" height="32" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="700.0" y="296.5" font-size="12.5" text-anchor="middle" fill="#30638e" class="m">policies on table 42?  → prefix scan  E/7/42/…</text>
+</g>
+<g>
+<rect x="470" y="316" width="460" height="32" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="700.0" y="336.5" font-size="12.5" text-anchor="middle" fill="#30638e" class="m">policies of type 0 on table 42?  → prefix scan  E/7/42/0/…</text>
+</g>
+<g>
+<rect x="470" y="356" width="460" height="32" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/>
+<text x="700.0" y="376.5" font-size="12.5" text-anchor="middle" fill="#6b4fa0" class="m">where is policy 60 attached?  → prefix scan  P/7/60/…</text>
+</g>
+<rect x="30" y="440" width="900" height="96" rx="10" fill="#fff" stroke="#dde5e7" stroke-width="1.5"/>
+<text x="50" y="468" font-size="13.5">Policies are catalog content, like tables: the policy obj is reachable from the catalog's state.</text>
+<text x="50" y="494" font-size="13.5">Attachments (policy ↔ target) are stored realm-wide, as <tspan font-weight='700'>two</tspan> index keys per attachment, so both directions are cheap.</text>
+<text x="50" y="520" font-size="13.5">Keys are compact binary (variable-length integers); they're shown as text here for readability.</text>
 </svg>

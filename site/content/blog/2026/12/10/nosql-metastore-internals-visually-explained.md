@@ -31,9 +31,14 @@ author: Alexandre Dutra
 ---
 
 Apache Polaris can persist its metadata in [MongoDB, Apache Cassandra or Amazon DynamoDB](/in-dev/unreleased/metastores/)
-using its _NoSQL metastore_. The code behind it is not trivial, and its design choices are not
+using its [_NoSQL metastore_]. The code behind it is not trivial, and its design choices are not
 always obvious at first glance. This post is a guided tour of the internals for newcomers,
 developers and operators alike.
+
+The NoSQL metastore is first and foremost the work of [Robert Stupp](https://github.com/snazy), who
+designed it and wrote by far the largest part of its code.
+
+[_NoSQL metastore_]: https://polaris.apache.org/releases/1.9.1/metastores/
 
 ## The big picture
 
@@ -42,8 +47,8 @@ developers and operators alike.
 Polaris talks to the database through a very narrow _Backend SPI_. Above it, everything is
 database-agnostic. And the database itself only holds two tables:
 
-* **`refs`**: a handful of _named pointers_, the only rows that are meant to change.
-* **`objs`**: lots of _immutable objects_ ("objs"), written once and never updated.
+* **`refs`**: a handful of _named pointers_, the rows that are meant to change.
+* **`objs`**: lots of _objects_ ("objs"), almost all of them written once and never updated.
 
 That's it. No multi-row transactions, no secondary indexes, no joins. This is what makes the
 metastore portable to almost any database: the only requirement is that a single row can be
@@ -60,8 +65,10 @@ A few things worth noticing:
 * An obj is identified by a 64-bit **ID**. The ID format is explained
   [below](#ids-that-never-collide). Its content is serialized with Jackson, using the compact 
   binary [Smile](https://github.com/FasterXML/smile-format-specification) format.
-* A ref is identified by a **name**, and simply points to an obj. It also remembers its last 20
-  previous values, which helps for disaster recovery.
+* A ref is identified by a **name**, and simply points to an obj. It also keeps a short list of
+  its last 20 previous values, which helps for disaster recovery. That list is not the history:
+  the full history is the commit log, which follows the parents of each commit, as far back as
+  history is retained.
 * Most ref names are self-explanatory (`catalogs`, `principals`). Names like
   `cat/7/heads/main` follow a Git-like pattern: "catalog 7, branch `main`". This ref holds the
   content of the catalog whose ID is 7. We'll use it as an example throughout this post. More on
@@ -80,8 +87,12 @@ If you are familiar with Git, the mapping is straightforward:
 | `git log`               | the commit log, also usable as a change feed       |
 | `git gc`                | the maintenance service                            |
 
-And just like in Git, **nothing is ever modified in place**. A change creates new objs, then moves
-a pointer:
+One difference, though: Git identifies objects by a hash of their content, so identical content is
+stored only once. Objs are not content-addressed: each one gets a unique ID when it is written
+(more on that [below](#ids-that-never-collide)), so two identical objs are two different rows.
+
+And just like in Git, catalog content is **never modified in place**. A change creates new objs,
+then moves a pointer:
 
 {{< animated-figure src="/img/blog/2026/12/10/fig03-copy-on-write.svg" alt="Copy-on-write commits" >}}
 
@@ -91,7 +102,7 @@ This simple idea has big consequences:
   single step, the pointer swap. Before that, nobody can see the new objs.
 * **Consistent reads for free.** A reader holding commit C1 keeps seeing C1, no matter what
   happens concurrently.
-* **Caching for free.** An obj never changes, so a cached obj can never be stale.
+* **Caching for free.** Catalog content objs never change, so a cached copy can never be stale.
 
 ## Concurrent commits (optimistic concurrency control)
 
@@ -106,9 +117,11 @@ Some details about the retry loop:
 * The current value of the ref is **always read from the database** when committing, never from
   the cache.
 * The backoff is randomized and grows exponentially (10–20 ms, then 20–40 ms, … up to 250 ms).
-* Objs already written by a failed attempt are reused by the next attempt when possible. The
-  losing commit obj is deleted right away.
+* Objs already written by a failed attempt are reused by the next attempt when possible. Losing
+  commit objs are deleted once the commit is done.
 * A commit gives up only after 15 seconds of unsuccessful attempts.
+* Retrying does not hide real conflicts: if both servers create the same table, for example, the
+  retry notices it and fails with the usual error.
 * Within a single server, commits to the same ref are queued locally first, so in practice only
   commits from _different_ servers race against each other.
 
@@ -140,11 +153,11 @@ reference. But a single row cannot hold an index of that size: most databases li
 
 {{< animated-figure src="/img/blog/2026/12/10/fig06-index.svg" alt="How indexes grow" >}}
 
-* The **embedded index** lives inside the commit obj (up to 32 KB). Recent changes always land
-  there first.
-* When it gets too big, it **spills** into _index stripes_: separate objs of up to 128 KB, each
-  covering a contiguous range of keys. A stripe that grows too big is split in two; a stripe that
-  becomes empty is dropped.
+* The **embedded index** lives inside the commit obj (up to 32 KB by default). Recent changes
+  always land there first.
+* When it gets too big, it **spills** into _index stripes_: separate objs of up to 128 KB by
+  default, each covering a contiguous range of keys. A stripe that grows too big is split into
+  stripes of up to 128 KB; a stripe that becomes empty is dropped.
 * A lookup checks the embedded index, then (if needed) loads exactly **one** stripe, found with a
   binary search on the stripes' first and last keys.
 * Untouched stripes are shared by many commits, so a commit only writes what it changed.
@@ -153,9 +166,10 @@ The serialized format is compact, too: keys are stored sorted and prefix-compres
 common beginnings of names are not repeated.
 
 > [!NOTE]
-> **What's next?** A second index format (V2) is in the works. It splits each index into small
-> blocks with a directory, so finding one entry in a large catalog no longer requires scanning a
-> whole stripe.
+> **What's next?** A second index format (V2) is in the works
+> ([#6399](https://github.com/apache/polaris/pull/6399)). It splits each index into small blocks
+> with a directory, so finding one entry in a large catalog no longer requires scanning a whole
+> stripe.
 
 ## Big objects
 
@@ -167,27 +181,26 @@ are put back together when reading:
 Regular writes (entities, commits, index stripes) can use this path. Objs that need a
 compare-and-swap, like node leases, must fit in a single row.
 
-## Caching and invalidation
+## Caching
 
-Each Polaris server keeps a large in-memory cache (by default, 60% of the heap). Caching
-immutable objs is easy. The only cached values that can become stale are the _refs_. When a server
-moves a ref, it tells its peers to forget their cached copy:
+Each Polaris server keeps a large in-memory cache (by default, 60% of the heap). Catalog content
+objs never change, so caching them is easy and safe. Refs are another story: they change all the
+time. So each request reads the refs it needs straight from the database, once, and then sticks
+to what it read:
 
-{{< animated-figure src="/img/blog/2026/12/10/fig08-cache.svg" alt="Caching and invalidation" >}}
+{{< animated-figure src="/img/blog/2026/12/10/fig08-cache.svg" alt="Caching" >}}
 
-* Only "evict" messages are sent, never values. A peer that needs the ref simply reads it again.
-* Peers are found via DNS, which works well with a Kubernetes headless service.
-* Messages go to the Quarkus _management_ port, and are authenticated with a shared token.
-* Invalidation needs **both** peer discovery
-  (`polaris.persistence.distributed-cache-invalidations.service-names`) and a shared token
-  (`polaris.persistence.distributed-cache-invalidations.valid-tokens`). Without them, cached refs
-  simply expire after 15 minutes.
-
-> [!WARNING]
-> Without invalidation, a single server is fine, but in a cluster, the other servers can use an
-> outdated ref for up to 15 minutes. This applies to catalog content, and also to **grants**: a
-> revoked privilege or role membership can still be honored by other servers for that long. Always
-> configure invalidation when running more than one server.
+* A request never works on a stale ref: a change committed by any server is visible to the very
+  next request, on every server.
+* Within a request, each ref is read only once, so the request sees one consistent snapshot.
+  The price is one database read per ref the request uses, typically a handful.
+* A few cached values can still change: the few objs updated in place, and refs that are still read
+  through the cache, for example by maintenance. When a server changes one of them, it can tell its
+  peers to evict their copy. These "evict" messages (never values) are sent over HTTP to the Quarkus
+  _management_ port of each peer. They need both peer discovery
+  (`polaris.persistence.distributed-cache-invalidations.service-names`, for example a Kubernetes
+  headless service) and a shared token
+  (`polaris.persistence.distributed-cache-invalidations.valid-tokens`).
 
 ## How Polaris concepts map to refs
 
@@ -284,11 +297,11 @@ java -jar polaris-bin-<version>/admin/quarkus-run.jar nosql maintenance-run
 
 Here is the whole design in five sentences:
 
-1. Two tables: mutable **refs**, immutable **objs**.
+1. Two tables: mutable **refs**, (almost always) immutable **objs**.
 2. A change writes new objs, then moves **one** ref with a compare-and-swap.
-3. Concurrent changes retry on top of each other, so nobody fails.
+3. Concurrent changes retry on top of each other, so they don't fail unless they really conflict.
 4. Indexes start small inside the commit, and spill into stripes when they grow.
-5. Caches only need to worry about refs, and a mark-and-sweep cleans up the rest.
+5. Objs are cached, refs are read once per request, and a mark-and-sweep cleans up the rest.
 
 Want to try it? Head to the [metastores documentation](/in-dev/unreleased/metastores/) to set up
 Polaris with MongoDB, Cassandra or DynamoDB. Want to dig into the code? Start with the

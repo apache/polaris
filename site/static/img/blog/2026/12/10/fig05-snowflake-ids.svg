@@ -23,7 +23,42 @@
 <desc>64-bit ID: sign bit, 41-bit timestamp, 10-bit node id, 12-bit sequence.</desc>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;fill:#0b333d}
 .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}</style>
-<defs><marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker><marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker><marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker><marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker><marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker><marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker><marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker><marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker><marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker></defs>
+<defs>
+<marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker>
+<marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker>
+<marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker>
+<marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker>
+<marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker>
+<marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker>
+<marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker>
+<marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker>
+<marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker>
+</defs>
 <rect x="1" y="1" width="958" height="238" rx="14" fill="#fbfcfc" stroke="#dde5e7" stroke-width="1.5"/>
-<text x="40" y="48" font-size="18" font-weight="700">Every obj ID is a 64-bit “Snowflake” ID</text><rect x="40" y="80" width="13.75" height="56" rx="4" fill="#eef2f3" stroke="#5b7078" stroke-width="1.5"/><text x="46.875" y="156" font-size="12" text-anchor="middle" fill="#5b7078">1 bit</text><rect x="53.75" y="80" width="563.75" height="56" rx="4" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/><text x="335.625" y="105" font-size="15" text-anchor="middle" font-weight="700" fill="#1d7f7a">timestamp</text><text x="335.625" y="124" font-size="12" text-anchor="middle" fill="#1d7f7a">ms since 2025-03-01 · ~69 years</text><text x="335.625" y="156" font-size="12" text-anchor="middle" fill="#5b7078">41 bits</text><rect x="617.5" y="80" width="137.5" height="56" rx="4" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/><text x="686.25" y="105" font-size="15" text-anchor="middle" font-weight="700" fill="#30638e">node</text><text x="686.25" y="124" font-size="12" text-anchor="middle" fill="#30638e">0 … 1023</text><text x="686.25" y="156" font-size="12" text-anchor="middle" fill="#5b7078">10 bits</text><rect x="755.0" y="80" width="165.0" height="56" rx="4" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/><text x="837.5" y="105" font-size="15" text-anchor="middle" font-weight="700" fill="#b7790c">sequence</text><text x="837.5" y="124" font-size="12" text-anchor="middle" fill="#b7790c">0 … 4095 per ms</text><text x="837.5" y="156" font-size="12" text-anchor="middle" fill="#5b7078">12 bits</text><text x="40" y="190" font-size="14">→ IDs are unique across the cluster without coordination, and roughly sorted by creation time.</text><text x="40" y="212" font-size="14">→ 1024 nodes × 4096 IDs per millisecond. A monotonic clock guarantees time never goes backwards.</text>
+<text x="40" y="48" font-size="18" font-weight="700">Every obj ID is a 64-bit “Snowflake” ID</text>
+<rect x="40" y="80" width="13.75" height="56" rx="4" fill="#eef2f3" stroke="#5b7078" stroke-width="1.5"/>
+<text x="46.875" y="156" font-size="12" text-anchor="middle" fill="#5b7078">1 bit</text>
+<rect x="53.75" y="80" width="563.75" height="56" rx="4" fill="#e0f2ef" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="335.625" y="105" font-size="15" text-anchor="middle" font-weight="700" fill="#1d7f7a">timestamp</text>
+<text x="335.625" y="124" font-size="12" text-anchor="middle" fill="#1d7f7a">ms since 2025-03-01 · ~69 years</text>
+<text x="335.625" y="156" font-size="12" text-anchor="middle" fill="#5b7078">41 bits</text>
+<rect x="617.5" y="80" width="137.5" height="56" rx="4" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="686.25" y="105" font-size="15" text-anchor="middle" font-weight="700" fill="#30638e">node</text>
+<text x="686.25" y="124" font-size="12" text-anchor="middle" fill="#30638e">0 … 1023</text>
+<text x="686.25" y="156" font-size="12" text-anchor="middle" fill="#5b7078">10 bits</text>
+<rect x="755.0" y="80" width="165.0" height="56" rx="4" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/>
+<text x="837.5" y="105" font-size="15" text-anchor="middle" font-weight="700" fill="#b7790c">sequence</text>
+<text x="837.5" y="124" font-size="12" text-anchor="middle" fill="#b7790c">0 … 4095 per ms</text>
+<text x="837.5" y="156" font-size="12" text-anchor="middle" fill="#5b7078">12 bits</text>
+<text x="40" y="190" font-size="14">→ IDs are unique across the cluster without coordination, and roughly sorted by creation time.</text>
+<text x="40" y="212" font-size="14">→ 1024 nodes × 4096 IDs per millisecond. A monotonic clock guarantees time never goes backwards.</text>
 </svg>
