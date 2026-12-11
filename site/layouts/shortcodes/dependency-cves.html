@@ -32,7 +32,7 @@ under the License.
 {{ $entry := partial "vex-entry.html" $page -}}
 <tr>
 <td>{{ range $entry.ids }}<a href="{{ $page.RelPermalink }}">{{ . }}</a><br>{{ end }}</td>
-<td>{{ $entry.versions }}</td>
+<td>{{ delimit $entry.versions ", " }}</td>
 <td>{{ range $entry.components }}<code>{{ strings.TrimPrefix "pkg:maven/" . }}</code><br>{{ end }}</td>
 <td>{{ replace $entry.analysis.state "_" " " }}</td>
 <td>{{ $page.Title }}</td>

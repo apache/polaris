@@ -38,9 +38,17 @@ We publish our assessment of dependency CVEs as machine-readable
 [VEX (Vulnerability Exploitability eXchange)](https://cyclonedx.org/capabilities/vex/) documents.
 VEX lets a project state whether a CVE applies to its product, and why. The assessment is available
 in both [CycloneDX 1.6](https://cyclonedx.org/) and [OpenVEX](https://openvex.dev/) JSON formats
-(download links below). It covers the binary distributions and container images published by the
-Polaris project. Custom builds, for example with optional extensions such as Hive federation, can
-include other dependencies.
+(download links below). Each assessment applies to the Polaris releases listed for it, and covers
+the binary distribution and the container images of these releases. Custom builds, for example with
+optional extensions such as Hive federation, can include other dependencies.
+
+The VEX documents identify an assessed release by the URL of its documentation, for example
+`https://polaris.apache.org/releases/1.8.0/`, and by its container images, for example
+`pkg:docker/apache/polaris@1.8.0` and `pkg:docker/apache/polaris-admin-tool@1.8.0`. The flagged
+dependencies, when known, are listed as subcomponents.
+
+The documents only contain the CVEs and the Polaris releases listed below. A CVE or a release that is
+not listed has not been assessed: its absence does not mean that Polaris is not affected.
 
 If your scanner supports VEX, point it at one of these files to suppress the findings that do not
 apply to Polaris. If it does not, use the table below to triage flagged CVEs manually.
@@ -50,13 +58,13 @@ the Polaris container image:
 
 ```bash
 curl -sO https://polaris.apache.org/community/dependency-cves/polaris.openvex.json
-docker scout cves apache/polaris:1.8.0 --vex-location polaris.openvex.json --vex-author '.*'
+docker scout cves apache/polaris:1.8.0 --vex-location polaris.openvex.json --vex-author 'Apache Polaris Project.*'
 ```
 
-CVEs marked `not_affected` are dropped from the results, while the others remain. The Polaris VEX
-documents are authored by the Apache Polaris project, so `--vex-author '.*'` is required: by default,
-Docker Scout only trusts VEX statements authored by `*@docker.com`.
+CVEs marked `not_affected` are dropped from the results, while the others remain. By default, Docker
+Scout only trusts VEX statements authored by `*@docker.com`, so `--vex-author` must match the author
+of the Polaris VEX documents, `Apache Polaris Project (security@apache.org)`.
 
-To report a vulnerability in Polaris itself, follow the [security reporting procedure](../security-report/).
+To report a vulnerability in Polaris itself, follow the [security reporting procedure](../security-advisories/).
 
 {{< dependency-cves >}}
