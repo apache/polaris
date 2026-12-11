@@ -1190,7 +1190,11 @@ components:
               description: an optional external id used to establish a trust relationship with AWS in the trust policy
             userArn:
               type: string
-              description: the aws user arn used to assume the aws role
+              deprecated: true
+              description: >-
+                Deprecated. Informational only: Apache Polaris itself does not populate or use this
+                field, does not use it to assume roles or to vend credentials, and ignores a value
+                sent in a request. It is kept so that existing clients and deployments keep working.
               examples:
                 - "arn:aws:iam::123456789001:user/abc1-b-self1234"
             currentKmsKey:
