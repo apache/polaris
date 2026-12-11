@@ -593,13 +593,7 @@ public class DynamoDbBasePersistence implements BasePersistence {
     // authorization reads can never see half a grant. Every field is part of the key, so re-writing
     // the same grant is a no-op overwrite, matching the single-backend "existing record is a
     // no-op".
-    List<TransactWriteItem> items =
-        grantItems(grantRec).stream()
-            .map(item ->
-                TransactWriteItem.builder()
-                    .put(Put.builder().tableName(tableName).item(item).build())
-                    .build())
-            .toList();
+    List<TransactWriteItem> items = grantPuts(grantRec);
     try {
       client.transactWriteItems(b -> b.transactItems(items));
     } catch (TransactionCanceledException e) {
@@ -622,13 +616,7 @@ public class DynamoDbBasePersistence implements BasePersistence {
       @NonNull PolarisCallContext callCtx, @NonNull PolarisGrantRecord grantRec) {
     // Remove both the securable-side item and the grantee-side mirror in one transaction. Deleting
     // an absent item is a no-op, so a repeated delete is idempotent.
-    List<TransactWriteItem> items =
-        grantKeys(grantRec).stream()
-            .map(keyItem ->
-                TransactWriteItem.builder()
-                    .delete(Delete.builder().tableName(tableName).key(keyItem).build())
-                    .build())
-            .toList();
+    List<TransactWriteItem> items = grantDeletes(grantRec);
     try {
       client.transactWriteItems(b -> b.transactItems(items));
     } catch (TransactionCanceledException e) {
@@ -639,6 +627,76 @@ public class DynamoDbBasePersistence implements BasePersistence {
       throw new RetryOnConcurrencyException(
           e, "Delete of a grant record conflicted with a concurrent write");
     }
+  }
+
+  /** Writes both grant items and updates the entities in one transaction. */
+  @Override
+  public void writeToGrantRecords(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull PolarisGrantRecord grantRec,
+      @NonNull List<PolarisBaseEntity> entities,
+      @NonNull List<PolarisBaseEntity> originalEntities) {
+    writeGrantRecordChange(grantPuts(grantRec), entities, originalEntities);
+  }
+
+  /** Deletes both grant items and updates the entities in one transaction. */
+  @Override
+  public void deleteFromGrantRecords(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull PolarisGrantRecord grantRec,
+      @NonNull List<PolarisBaseEntity> entities,
+      @NonNull List<PolarisBaseEntity> originalEntities) {
+    writeGrantRecordChange(grantDeletes(grantRec), entities, originalEntities);
+  }
+
+  /**
+   * Applies the grant item changes and the compare-and-set entity updates in one {@code
+   * TransactWriteItems}, so either all of them land or none does.
+   */
+  private void writeGrantRecordChange(
+      List<TransactWriteItem> grantChanges,
+      List<PolarisBaseEntity> entities,
+      List<PolarisBaseEntity> originalEntities) {
+    List<TransactWriteItem> items = new ArrayList<>(grantChanges);
+    for (int i = 0; i < entities.size(); i++) {
+      items.add(
+          putIfVersionsMatch(EntityItem.toItem(realmId, entities.get(i)), originalEntities.get(i)));
+    }
+    try {
+      client.transactWriteItems(b -> b.transactItems(items));
+    } catch (TransactionCanceledException e) {
+      if (!onlyConflicts(e)) {
+        throw e;
+      }
+      // Name the entity whose compare-and-set failed, like the single update does.
+      for (int i = 0; i < entities.size(); i++) {
+        if (conditionFailedAt(e, grantChanges.size() + i)) {
+          throw concurrentModification(e, originalEntities.get(i));
+        }
+      }
+      throw new RetryOnConcurrencyException(
+          e, "Change of a grant record conflicted with a concurrent write");
+    }
+  }
+
+  /** Unconditional puts of a grant's two items. */
+  private List<TransactWriteItem> grantPuts(PolarisGrantRecord grantRec) {
+    return grantItems(grantRec).stream()
+        .map(item ->
+            TransactWriteItem.builder()
+                .put(Put.builder().tableName(tableName).item(item).build())
+                .build())
+        .toList();
+  }
+
+  /** Unconditional deletes of a grant's two items. */
+  private List<TransactWriteItem> grantDeletes(PolarisGrantRecord grantRec) {
+    return grantKeys(grantRec).stream()
+        .map(keyItem ->
+            TransactWriteItem.builder()
+                .delete(Delete.builder().tableName(tableName).key(keyItem).build())
+                .build())
+        .toList();
   }
 
   @Override

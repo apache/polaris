@@ -37,6 +37,8 @@ import org.apache.polaris.core.persistence.RetryOnConcurrencyException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
 class DynamoDbBasePersistenceIT extends AbstractDynamoDbTest {
@@ -622,6 +624,60 @@ class DynamoDbBasePersistenceIT extends AbstractDynamoDbTest {
 
     assertThat(persistence.loadAllGrantRecordsOnSecurable(callCtx, CATALOG, 30L)).isEmpty();
     assertThat(persistence.loadAllGrantRecordsOnGrantee(callCtx, CATALOG, 30L)).isEmpty();
+  }
+
+  /**
+   * A grant record change and the grant records version increments are applied together; when an
+   * entity was concurrently modified, none of them is applied.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void grantRecordChangeIsAtomic(boolean delete) {
+    PolarisBaseEntity grantee = entity(20L, PARENT, "role20", 1);
+    PolarisBaseEntity securable = entity(10L, PARENT, "table10", 1);
+    persistence.writeEntity(callCtx, grantee, false, null);
+    persistence.writeEntity(callCtx, securable, false, null);
+    PolarisGrantRecord g = grant(10L, 20L, 5);
+    if (delete) {
+      persistence.writeToGrantRecords(callCtx, g);
+    }
+
+    // a concurrent update of the securable makes its compare-and-set fail
+    PolarisBaseEntity updatedSecurable = withVersion(securable, 2, 1, Map.of("k", "v"));
+    persistence.writeEntity(callCtx, updatedSecurable, false, securable);
+
+    assertThatThrownBy(() -> changeGrantRecord(delete, g, grantee, securable))
+        .isInstanceOf(RetryOnConcurrencyException.class);
+    assertThat(persistence.lookupGrantRecord(callCtx, CATALOG, 10L, CATALOG, 20L, 5) != null)
+        .isEqualTo(delete);
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 20L, TYPE)).isEqualTo(grantee);
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 10L, TYPE)).isEqualTo(updatedSecurable);
+
+    // with the current state of the securable, the change goes through
+    changeGrantRecord(delete, g, grantee, updatedSecurable);
+    assertThat(persistence.lookupGrantRecord(callCtx, CATALOG, 10L, CATALOG, 20L, 5) != null)
+        .isEqualTo(!delete);
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 20L, TYPE).getGrantRecordsVersion())
+        .isEqualTo(2);
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 10L, TYPE))
+        .isEqualTo(updatedSecurable.withGrantRecordsVersion(2));
+  }
+
+  private void changeGrantRecord(
+      boolean delete,
+      PolarisGrantRecord g,
+      PolarisBaseEntity grantee,
+      PolarisBaseEntity securable) {
+    List<PolarisBaseEntity> originalEntities = List.of(grantee, securable);
+    List<PolarisBaseEntity> entities =
+        originalEntities.stream()
+            .map(e -> e.withGrantRecordsVersion(e.getGrantRecordsVersion() + 1))
+            .toList();
+    if (delete) {
+      persistence.deleteFromGrantRecords(callCtx, g, entities, originalEntities);
+    } else {
+      persistence.writeToGrantRecords(callCtx, g, entities, originalEntities);
+    }
   }
 
   private static PolarisGrantRecord grant(long securableId, long granteeId, int privilegeCode) {
