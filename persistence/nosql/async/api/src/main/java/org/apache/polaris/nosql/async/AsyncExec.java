@@ -23,6 +23,9 @@ import static java.util.concurrent.Executors.callable;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.time.Duration;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 
 /**
  * Abstraction for platform/environment-specific scheduler implementations for delayed and
@@ -34,6 +37,34 @@ import java.util.concurrent.Callable;
  * ApplicationScoped @ApplicationScoped} in CDI environments.
  */
 public interface AsyncExec {
+
+  /**
+   * Returns a new stage that completes with the result of the given stage and whose dependent
+   * actions use the context of the caller registering each action, when context propagation is
+   * supported by the environment.
+   *
+   * <p>Call this separately for each caller of a shared result, outside any task deduplication. The
+   * returned stage is isolated from the given stage: it cannot be completed or canceled, its
+   * completion methods throw {@link UnsupportedOperationException}, and {@link
+   * CompletionStage#toCompletableFuture()} returns an independent copy. Dependent actions may
+   * observe a failure of the given stage wrapped in a {@link CompletionException}. Asynchronous
+   * dependent actions should specify an executor, because the returned stage may not provide a
+   * default one. Propagating context does not extend the lifetime of a request or other captured
+   * scope.
+   *
+   * <p>The default implementation does not propagate context.
+   */
+  default <T> CompletionStage<T> contextualize(CompletionStage<T> stage) {
+    var result = new CompletableFuture<T>();
+    stage.whenComplete((value, failure) -> {
+      if (failure != null) {
+        result.completeExceptionally(failure);
+      } else {
+        result.complete(value);
+      }
+    });
+    return result.minimalCompletionStage();
+  }
 
   default <R> Cancelable<R> submit(Callable<R> callable) {
     return schedule(callable, Duration.ZERO);
