@@ -24,7 +24,8 @@ date: 2026-11-06
 cve:
   - CVE-2024-13009
   - CVE-2026-6790
-versions: "1.8.0"
+versions:
+  - "1.8.0"
 components:
   - pkg:maven/org.eclipse.jetty/jetty-client@9.4.56.v20240826
   - pkg:maven/org.eclipse.jetty/jetty-http@9.4.56.v20240826

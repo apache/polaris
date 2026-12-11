@@ -19,11 +19,21 @@ under the License.
 {{- /*
 CycloneDX 1.6 VEX document (see https://cyclonedx.org/capabilities/vex/) generated from the pages
 in content/community/dependency-cves/, the only section with the `cyclonedx` output format.
+Each assessed Polaris release is a component of the Apache Polaris metadata component, and each
+vulnerability only affects the releases listed on its page. The serial number identifies the
+document across its versions.
 */ -}}
-{{- $ref := "apache-polaris" -}}
+{{- $metadata := partial "vex-metadata.html" . -}}
+{{- $versions := slice -}}
 {{- $vulnerabilities := slice -}}
 {{- range .Pages.ByDate.Reverse -}}
   {{- $entry := partial "vex-entry.html" . -}}
+  {{- $versions = $versions | append $entry.versions -}}
+  {{- $affects := slice -}}
+  {{- range $entry.versions -}}
+    {{- $affects = $affects | append (dict "ref" (printf "polaris-%s" .)) -}}
+  {{- end -}}
+  {{- $analysis := merge $entry.analysis (dict "firstIssued" $entry.firstIssued "lastUpdated" $entry.lastUpdated) -}}
   {{- range $entry.ids -}}
     {{- $source := dict -}}
     {{- if hasPrefix . "CVE-" -}}
@@ -34,16 +44,24 @@ in content/community/dependency-cves/, the only section with the `cyclonedx` out
     {{- $vulnerabilities = $vulnerabilities | append (dict
       "id" .
       "source" $source
-      "analysis" $entry.analysis
-      "affects" (slice (dict "ref" $ref))
+      "analysis" $analysis
+      "affects" $affects
     ) -}}
   {{- end -}}
+{{- end -}}
+{{- $releases := slice -}}
+{{- range sort (uniq $versions) -}}
+  {{- $releases = $releases | append (dict "type" "application" "name" "Apache Polaris" "version" . "bom-ref" (printf "polaris-%s" .)) -}}
 {{- end -}}
 {{- dict
   "bomFormat" "CycloneDX"
   "specVersion" "1.6"
-  "version" 1
-  "metadata" (dict "component" (dict "type" "application" "name" "Apache Polaris" "bom-ref" $ref))
+  "serialNumber" "urn:uuid:d4a18537-8abf-4cdd-a23a-49e398badbdf"
+  "version" $metadata.version
+  "metadata" (dict
+    "timestamp" $metadata.lastUpdated
+    "component" (dict "type" "application" "name" "Apache Polaris" "bom-ref" "apache-polaris" "components" $releases)
+  )
   "vulnerabilities" $vulnerabilities
   | jsonify (dict "indent" "  " "noHTMLEscape" true)
 -}}

@@ -19,10 +19,12 @@ under the License.
 {{- /*
 OpenVEX document (see https://openvex.dev/) generated from the pages in
 content/community/dependency-cves/, the only section with the `openvex` output format.
-The vulnerable components are the statement products, because scanners match VEX statements on the
-package URL of the flagged package.
+The products of a statement are the assessed Polaris releases, identified by the URL of their
+documentation, and the container images of these releases, which is how container scanners such as
+Docker Scout identify the scanned image. The flagged components are the subcomponents of each
+product.
 */ -}}
-{{- $timestampFormat := "2006-01-02T15:04:05Z" -}}
+{{- $metadata := partial "vex-metadata.html" . -}}
 {{- $statuses := dict
   "not_affected" "not_affected"
   "false_positive" "not_affected"
@@ -36,24 +38,34 @@ package URL of the flagged package.
   "code_not_present" "vulnerable_code_not_present"
   "code_not_reachable" "vulnerable_code_not_in_execute_path"
 -}}
-{{- $pages := .Pages.ByDate.Reverse -}}
 {{- $statements := slice -}}
-{{- range $pages -}}
+{{- range .Pages.ByDate.Reverse -}}
   {{- $entry := partial "vex-entry.html" . -}}
   {{- $status := index $statuses $entry.analysis.state -}}
   {{- $detail := $entry.analysis.detail -}}
-  {{- $notes := "" -}}
-  {{- with $entry.versions -}}
-    {{- $notes = printf "Affected Apache Polaris versions: %s." . -}}
+  {{- $subcomponents := slice -}}
+  {{- range $entry.components -}}
+    {{- $subcomponents = $subcomponents | append (dict "@id" .) -}}
   {{- end -}}
   {{- $products := slice -}}
-  {{- range $entry.components -}}
-    {{- $products = $products | append (dict "@id" .) -}}
+  {{- range $entry.versions -}}
+    {{- range slice
+      (printf "https://polaris.apache.org/releases/%s/" .)
+      (printf "pkg:docker/apache/polaris@%s" .)
+      (printf "pkg:docker/apache/polaris-admin-tool@%s" .)
+    -}}
+      {{- $product := dict "@id" . -}}
+      {{- with $subcomponents -}}
+        {{- $product = merge $product (dict "subcomponents" .) -}}
+      {{- end -}}
+      {{- $products = $products | append $product -}}
+    {{- end -}}
   {{- end -}}
   {{- $statement := dict
     "products" $products
     "status" $status
-    "timestamp" ($entry.date.UTC.Format $timestampFormat)
+    "timestamp" $entry.firstIssued
+    "last_updated" $entry.lastUpdated
   -}}
   {{- if eq $status "not_affected" -}}
     {{- with index $justifications ($entry.analysis.justification | default "") -}}
@@ -64,27 +76,21 @@ package URL of the flagged package.
   {{- else if eq $status "affected" -}}
     {{- /* OpenVEX requires an action statement for affected. */ -}}
     {{- $statement = merge $statement (dict "action_statement" ($detail | default "Update to a fixed release of Apache Polaris.")) -}}
-  {{- else -}}
-    {{- $notes = delimit (slice $notes $detail) " " | strings.TrimSpace -}}
-  {{- end -}}
-  {{- with $notes -}}
-    {{- $statement = merge $statement (dict "status_notes" .) -}}
+  {{- else if $detail -}}
+    {{- $statement = merge $statement (dict "status_notes" $detail) -}}
   {{- end -}}
   {{- /* One statement per ID: scanners match on vulnerability.name, not on aliases. */ -}}
   {{- range $entry.ids -}}
     {{- $statements = $statements | append (merge $statement (dict "vulnerability" (dict "name" .))) -}}
   {{- end -}}
 {{- end -}}
-{{- $timestamp := "" -}}
-{{- with index $pages 0 -}}
-  {{- $timestamp = .Date.UTC.Format $timestampFormat -}}
-{{- end -}}
 {{- dict
   "@context" "https://openvex.dev/ns/v0.2.0"
   "@id" (.OutputFormats.Get "openvex").Permalink
   "author" "Apache Polaris Project (security@apache.org)"
-  "timestamp" $timestamp
-  "version" 1
+  "timestamp" $metadata.issued
+  "last_updated" $metadata.lastUpdated
+  "version" $metadata.version
   "statements" $statements
   | jsonify (dict "indent" "  " "noHTMLEscape" true)
 -}}

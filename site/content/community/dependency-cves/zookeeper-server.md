@@ -32,7 +32,8 @@ cve:
   - CVE-2026-79993
   - CVE-2026-59969
   - CVE-2026-59739
-versions: "1.8.0"
+versions:
+  - "1.8.0"
 components:
   - pkg:maven/org.apache.zookeeper/zookeeper@3.8.6
   - pkg:maven/org.apache.zookeeper/zookeeper-jute@3.8.6

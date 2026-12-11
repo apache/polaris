@@ -72,6 +72,18 @@ Run
 site/bin/create-static-site.sh
 ```
 
+## Dependency CVE assessments (VEX)
+
+Each page in `content/community/dependency-cves/` is the assessment of one or more CVEs in a
+dependency, for the Polaris releases listed in its `versions`. The site build generates the CycloneDX
+and OpenVEX documents from these pages. Their version and timestamps live in `data/vex.yaml`.
+
+After adding, changing or removing an assessment, or changing the VEX templates, run
+```bash
+site/bin/update-vex-metadata.sh
+```
+and commit `data/vex.yaml`. The site build fails while it is out of date.
+
 ## Versioned docs
 
 (See [`/releases/` page](content/releases/_index.adoc) as well.)
