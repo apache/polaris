@@ -120,6 +120,20 @@ public abstract class AbstractPersistenceTests {
   }
 
   @Test
+  public void referenceUpdateWithStalePointer(TestInfo testInfo) {
+    var refName = testInfo.getTestMethod().orElseThrow().getName();
+    var id1 = objRef(SimpleTestObj.TYPE, persistence().generateId(), 1);
+    var id2 = objRef(SimpleTestObj.TYPE, persistence().generateId(), 1);
+    var id3 = objRef(SimpleTestObj.TYPE, persistence().generateId(), 1);
+
+    var ref1 = persistence().createReference(refName, Optional.of(id1));
+    var ref2 = persistence().updateReferencePointer(ref1, id2).orElseThrow();
+
+    soft.assertThat(persistence().updateReferencePointer(ref1, id3)).isEmpty();
+    soft.assertThat(persistence().fetchReferenceForUpdate(refName)).isEqualTo(ref2);
+  }
+
+  @Test
   public void referenceWithoutInitialPointer(TestInfo testInfo) {
     var refName = testInfo.getTestMethod().orElseThrow().getName();
     var id1 = objRef(SimpleTestObj.TYPE, persistence().generateId(), 1);

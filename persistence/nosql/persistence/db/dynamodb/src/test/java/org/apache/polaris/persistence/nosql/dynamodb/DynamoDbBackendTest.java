@@ -42,12 +42,19 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.apache.polaris.persistence.nosql.api.backend.FetchedObj;
 import org.apache.polaris.persistence.nosql.api.backend.PersistId;
+import org.apache.polaris.persistence.nosql.api.exceptions.ReferenceNotFoundException;
 import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
+import org.apache.polaris.persistence.nosql.api.ref.Reference;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
@@ -56,8 +63,12 @@ import software.amazon.awssdk.services.dynamodb.model.BatchGetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
+import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.KeysAndAttributes;
+import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.PutRequest;
+import software.amazon.awssdk.services.dynamodb.model.ReturnValuesOnConditionCheckFailure;
 import software.amazon.awssdk.services.dynamodb.model.WriteRequest;
 
 class DynamoDbBackendTest {
@@ -121,6 +132,76 @@ class DynamoDbBackendTest {
         .batchWriteItem(any(BatchWriteItemRequest.class));
     verify(backend, times(DynamoDbBackend.MAX_BATCH_WRITE_ATTEMPTS - 1))
         .sleepBeforeBatchWriteRetry(anyInt());
+  }
+
+  @Test
+  void fetchReferenceUsesConsistentRead() {
+    var client = mock(DynamoDbClient.class);
+    var backend = new DynamoDbBackend(new DynamoDbBackendConfig(false, client, Optional.empty()));
+    when(client.getItem(anyGetItemRequestConsumer())).thenCallRealMethod();
+    when(client.getItem(any(GetItemRequest.class))).thenReturn(GetItemResponse.builder().build());
+
+    assertThatThrownBy(() -> backend.fetchReference("realm", "ref"))
+        .isInstanceOf(ReferenceNotFoundException.class);
+
+    var request = ArgumentCaptor.forClass(GetItemRequest.class);
+    verify(client).getItem(request.capture());
+    assertThat(request.getValue().consistentRead()).isTrue();
+  }
+
+  @Test
+  void fetchUsesConsistentRead() {
+    var client = mock(DynamoDbClient.class);
+    var backend = new DynamoDbBackend(new DynamoDbBackendConfig(false, client, Optional.empty()));
+    var id = PersistId.persistId(1L, 0);
+    when(client.batchGetItem(any(BatchGetItemRequest.class)))
+        .thenReturn(
+            BatchGetItemResponse.builder()
+                .responses(singletonMap(backend.tableObjs, List.of(sampleObjItem(id))))
+                .build());
+
+    assertThat(backend.fetch("realm", Set.of(id))).containsOnlyKeys(id);
+
+    var request = ArgumentCaptor.forClass(BatchGetItemRequest.class);
+    verify(client).batchGetItem(request.capture());
+    assertThat(request.getValue().requestItems().get(backend.tableObjs).consistentRead()).isTrue();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"true, 1", "false, 1", "true, 2", "false, 2"})
+  void updateReferenceConditionFailure(boolean referenceExists, int numAttempts) {
+    var client = mock(DynamoDbClient.class);
+    var backend = new DynamoDbBackend(new DynamoDbBackendConfig(false, client, Optional.empty()));
+    var failure = ConditionalCheckFailedException.builder().numAttempts(numAttempts);
+    if (referenceExists) {
+      failure.item(Map.of("k", AttributeValue.builder().s("ref").build()));
+    }
+    when(client.putItem(anyPutItemRequestConsumer())).thenCallRealMethod();
+    when(client.putItem(any(PutItemRequest.class))).thenThrow(failure.build());
+
+    var ref =
+        Reference.builder()
+            .name("ref")
+            .createdAtMicros(1L)
+            .previousPointers(new long[0])
+            .pointer(Optional.empty())
+            .build();
+    if (numAttempts > 1) {
+      // A retried attempt may have applied the update, whether the reference exists or not.
+      assertThatThrownBy(() -> backend.updateReference("realm", ref, Optional.empty()))
+          .isInstanceOf(UnknownOperationResultException.class);
+    } else if (referenceExists) {
+      assertThat(backend.updateReference("realm", ref, Optional.empty())).isFalse();
+    } else {
+      assertThatThrownBy(() -> backend.updateReference("realm", ref, Optional.empty()))
+          .isInstanceOf(ReferenceNotFoundException.class);
+    }
+
+    var request = ArgumentCaptor.forClass(PutItemRequest.class);
+    verify(client).putItem(request.capture());
+    assertThat(request.getValue().returnValuesOnConditionCheckFailure())
+        .isEqualTo(ReturnValuesOnConditionCheckFailure.ALL_OLD);
+    verify(client, never()).getItem(any(GetItemRequest.class));
   }
 
   @Test
@@ -230,6 +311,16 @@ class DynamoDbBackendTest {
     verify(client, times(2)).batchGetItem(any(BatchGetItemRequest.class));
     verify(backend, never()).sleepBeforeBatchGetRetry(anyInt());
     assertThat(result).containsOnlyKeys(id1, id2);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Consumer<GetItemRequest.Builder> anyGetItemRequestConsumer() {
+    return any(Consumer.class);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Consumer<PutItemRequest.Builder> anyPutItemRequestConsumer() {
+    return any(Consumer.class);
   }
 
   private static Map<String, AttributeValue> sampleObjItem(PersistId persistId) {
