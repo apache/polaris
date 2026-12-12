@@ -3311,6 +3311,10 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         case BaseResult.ReturnStatus.CATALOG_PATH_CANNOT_BE_RESOLVED:
           throw new NotFoundException("Parent path does not exist for %s", identifier);
 
+        // The entity was concurrently dropped.
+        case BaseResult.ReturnStatus.ENTITY_NOT_FOUND:
+          throw notFoundExceptionForTableLikeEntity(identifier, entity.getSubType());
+
         case BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED:
           throw new CommitConflictException(
               "Failed to commit Table or View %s because it was concurrently modified", identifier);

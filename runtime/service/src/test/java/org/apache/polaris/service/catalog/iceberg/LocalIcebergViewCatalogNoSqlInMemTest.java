@@ -22,6 +22,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import jakarta.inject.Inject;
 import java.util.List;
+import org.apache.iceberg.exceptions.NoSuchViewException;
 import org.apache.polaris.core.persistence.MetaStoreManagerFactory;
 import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
 import org.apache.polaris.service.Profiles;
@@ -39,5 +40,10 @@ public class LocalIcebergViewCatalogNoSqlInMemTest extends AbstractLocalIcebergC
             List.of(realmName),
             RootCredentialsSet.fromList(List.of(realmName + ",aClientId,aSecret")))
         .get(realmName);
+  }
+
+  @Override
+  protected Class<? extends RuntimeException> concurrentDropOnCommitException() {
+    return NoSuchViewException.class;
   }
 }
