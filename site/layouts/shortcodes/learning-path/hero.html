@@ -1,0 +1,69 @@
+{{/*
+Licensed to the Apache Software Foundation (ASF) under one
+or more contributor license agreements.  See the NOTICE file
+distributed with this work for additional information
+regarding copyright ownership.  The ASF licenses this file
+to you under the Apache License, Version 2.0 (the
+"License"); you may not use this file except in compliance
+with the License.  You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+*/}}
+{{- /*
+  Intro panel for a guide or learning path: description, facts and actions.
+  Reads `description`, `params.facts` and `params.parts` from the page front matter.
+  The chapter count is derived from `params.parts` and shown as the first fact.
+  For a standalone guide, pass the primary action target and label.
+  For a learning path, pass `fallbackTarget` to set the start link before chapters are published.
+*/ -}}
+{{- $page := .Page -}}
+{{- $actionTarget := .Get "actionTarget" -}}
+{{- $start := $actionTarget -}}
+{{- $chapterCount := 0 -}}
+{{- range $page.Params.parts -}}
+  {{- range .chapters -}}
+    {{- $chapterCount = add $chapterCount 1 -}}
+    {{- if not $start -}}
+      {{- with $page.GetPage .page -}}{{- $start = .RelPermalink -}}{{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $start = $start | default (.Get "fallbackTarget" | default "#the-chapters") -}}
+<section class="learning-hero" aria-label="Guide overview">
+  {{- if not $actionTarget }}
+  <p class="learning-hero__eyebrow">
+    <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i>
+    Learning path
+  </p>
+  {{- end }}
+  {{- with $page.Description }}
+  <p class="learning-hero__lead">{{ . }}</p>
+  {{- end }}
+  <ul class="learning-hero__facts">
+    {{- if not $actionTarget }}
+    <li><i class="fa-solid fa-book-open" aria-hidden="true"></i>{{ $chapterCount }} chapters</li>
+    {{- end }}
+    {{- range $page.Params.facts }}
+    <li><i class="{{ .icon }}" aria-hidden="true"></i>{{ .label }}</li>
+    {{- end }}
+  </ul>
+  <div class="learning-hero__actions">
+    <a class="learning-button learning-button--primary" href="{{ $start }}">
+      <i class="fa-solid fa-play" aria-hidden="true"></i>
+      {{ .Get "actionLabel" | default "Start learning" }}
+    </a>
+    {{- if not $actionTarget }}
+    <a class="learning-button" href="#the-chapters">
+      <i class="fa-solid fa-list-ol" aria-hidden="true"></i>
+      Browse {{ $chapterCount }} chapters
+    </a>
+    {{- end }}
+  </div>
+</section>

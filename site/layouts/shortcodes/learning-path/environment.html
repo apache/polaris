@@ -1,0 +1,70 @@
+{{/*
+Licensed to the Apache Software Foundation (ASF) under one
+or more contributor license agreements.  See the NOTICE file
+distributed with this work for additional information
+regarding copyright ownership.  The ASF licenses this file
+to you under the Apache License, Version 2.0 (the
+"License"); you may not use this file except in compliance
+with the License.  You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+*/}}
+{{- /*
+  Diagram of the shared Polaris 101 environment, built with HTML and CSS so it
+  follows the site theme and stays readable on small screens.
+*/ -}}
+<figure class="learning-env">
+  <div class="learning-env__diagram">
+    <div class="learning-env__column">
+      <p class="learning-env__label">Clients</p>
+      <ul class="learning-env__nodes">
+        <li class="learning-env__node"><i class="fa-solid fa-bolt" aria-hidden="true"></i>Apache Spark™</li>
+        <li class="learning-env__node"><i class="fa-solid fa-magnifying-glass-chart" aria-hidden="true"></i>Trino</li>
+        <li class="learning-env__node"><i class="fa-solid fa-terminal" aria-hidden="true"></i>Polaris CLI</li>
+        <li class="learning-env__node"><i class="fa-solid fa-display" aria-hidden="true"></i>Polaris Console</li>
+      </ul>
+    </div>
+
+    <div class="learning-env__link" aria-hidden="true">
+      <span>REST APIs</span>
+      <i class="fa-solid fa-arrow-right-long"></i>
+    </div>
+
+    <div class="learning-env__column">
+      <p class="learning-env__label">Catalog</p>
+      <div class="learning-env__node learning-env__node--polaris">
+        <img src="/img/logos/polaris-brandmark-white.svg" alt="" width="40" height="40">
+        <strong>Apache Polaris™</strong>
+        <span>Catalogs, namespaces and tables</span>
+        <span>Principals, roles and grants</span>
+        <span>Credential vending</span>
+      </div>
+    </div>
+
+    <div class="learning-env__link" aria-hidden="true">
+      <span>Table metadata</span>
+      <i class="fa-solid fa-arrow-right-long"></i>
+    </div>
+
+    <div class="learning-env__column">
+      <p class="learning-env__label">Storage</p>
+      <div class="learning-env__node learning-env__node--storage">
+        <i class="fa-solid fa-database" aria-hidden="true"></i>
+        <strong>RustFS</strong>
+        <span>S3-compatible object storage</span>
+        <span>Iceberg data and metadata files</span>
+      </div>
+    </div>
+  </div>
+  <figcaption>
+    Clients talk to Polaris through its REST APIs. Engines then read and write the data files
+    in object storage directly, using short-lived credentials vended by Polaris.
+  </figcaption>
+</figure>
