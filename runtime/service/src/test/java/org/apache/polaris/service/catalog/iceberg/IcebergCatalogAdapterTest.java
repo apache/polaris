@@ -19,6 +19,10 @@
 
 package org.apache.polaris.service.catalog.iceberg;
 
+import static org.apache.iceberg.CatalogProperties.FILE_IO_IMPL;
+import static org.apache.iceberg.CatalogProperties.URI;
+import static org.apache.iceberg.CatalogProperties.WAREHOUSE_LOCATION;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Strings;
 import jakarta.ws.rs.core.Response;
@@ -28,17 +32,29 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.apache.iceberg.MetadataUpdate;
+import org.apache.iceberg.PartitionSpec;
 import org.apache.iceberg.Schema;
+import org.apache.iceberg.SortOrder;
+import org.apache.iceberg.Table;
+import org.apache.iceberg.TableMetadata;
+import org.apache.iceberg.UpdateRequirement;
 import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.catalog.SessionCatalog;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.iceberg.inmemory.InMemoryCatalog;
+import org.apache.iceberg.rest.RESTCatalog;
+import org.apache.iceberg.rest.RESTCatalogAdapter;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.RenameTableRequest;
+import org.apache.iceberg.rest.requests.UpdateTableRequest;
 import org.apache.iceberg.rest.responses.ListNamespacesResponse;
 import org.apache.iceberg.rest.responses.ListTablesResponse;
+import org.apache.iceberg.rest.responses.LoadTableResponse;
+import org.apache.iceberg.types.Types;
 import org.apache.polaris.core.admin.model.AuthenticationParameters;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
 import org.apache.polaris.core.admin.model.BearerAuthenticationParameters;
@@ -539,6 +555,77 @@ public class IcebergCatalogAdapterTest {
                 testServices.securityContext()))
         .isInstanceOf(ValidationException.class)
         .hasMessageContaining("io-impl");
+  }
+
+  @ParameterizedTest(name = "partitioned={0}")
+  @ValueSource(booleans = {false, true})
+  void testStagedCreateOnFederatedRestCatalog(boolean partitioned) throws IOException {
+    try (InMemoryCatalog remoteBackend = new InMemoryCatalog();
+        RESTCatalog remoteCatalog =
+            new RESTCatalog(
+                SessionCatalog.SessionContext.createEmpty(),
+                config -> new RESTCatalogAdapter(remoteBackend))) {
+      remoteBackend.initialize("remote", Map.of(WAREHOUSE_LOCATION, "s3://my-bucket/path/to/data"));
+      remoteCatalog.initialize(
+          "remote",
+          Map.of(
+              URI, "http://localhost", FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+      mockCatalogAdapter(remoteCatalog);
+
+      Namespace namespace = Namespace.of("ns");
+      remoteBackend.createNamespace(namespace);
+      TableIdentifier identifier = TableIdentifier.of(namespace, "ctas");
+
+      // A staged create, completed by committing the staged metadata as the Iceberg REST client
+      // does, e.g. for CREATE TABLE AS SELECT.
+      Schema schema = new Schema(Types.NestedField.required(1, "id", Types.LongType.get()));
+      TableMetadata staged;
+      try (Response response =
+          catalogAdapter.createTable(
+              FEDERATED_CATALOG_NAME,
+              namespace.toString(),
+              CreateTableRequest.builder()
+                  .withName(identifier.name())
+                  .withSchema(schema)
+                  .withPartitionSpec(
+                      partitioned
+                          ? PartitionSpec.builderFor(schema).identity("id").build()
+                          : PartitionSpec.unpartitioned())
+                  .stageCreate()
+                  .build(),
+              null,
+              UUID.randomUUID(),
+              testServices.realmContext(),
+              testServices.securityContext())) {
+        staged = response.readEntity(LoadTableResponse.class).tableMetadata();
+      }
+      UpdateTableRequest commitCreate =
+          UpdateTableRequest.create(
+              identifier,
+              List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+              List.of(
+                  new MetadataUpdate.AssignUUID(staged.uuid()),
+                  new MetadataUpdate.UpgradeFormatVersion(staged.formatVersion()),
+                  new MetadataUpdate.AddSchema(staged.schema()),
+                  new MetadataUpdate.SetCurrentSchema(-1),
+                  new MetadataUpdate.AddPartitionSpec(staged.spec()),
+                  new MetadataUpdate.SetDefaultPartitionSpec(-1),
+                  new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                  new MetadataUpdate.SetDefaultSortOrder(-1),
+                  new MetadataUpdate.SetLocation(staged.location()),
+                  new MetadataUpdate.SetProperties(staged.properties())));
+      LoadTableResponse created =
+          catalogAdapter
+              .newHandler(testServices.securityContext(), FEDERATED_CATALOG_NAME)
+              .updateTableForStagedCreate(identifier, commitCreate);
+
+      Table remoteTable = remoteBackend.loadTable(identifier);
+      Assertions.assertThat(remoteTable.uuid().toString()).isEqualTo(staged.uuid());
+      Assertions.assertThat(remoteTable.schema().asStruct()).isEqualTo(staged.schema().asStruct());
+      Assertions.assertThat(remoteTable.spec().isPartitioned()).isEqualTo(partitioned);
+      Assertions.assertThat(created.tableMetadata().schema().asStruct())
+          .isEqualTo(staged.schema().asStruct());
+    }
   }
 
   /** Deserializes a commit-view request the same way the server does. */
