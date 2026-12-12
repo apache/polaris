@@ -95,6 +95,22 @@ class ReservedPropertiesTest {
   }
 
   @Test
+  void testRemoveReservedPropertiesListWithDuplicates() {
+    ReservedProperties reservedProperties =
+        new ReservedProperties() {
+          @Override
+          public boolean shouldThrow() {
+            return false;
+          }
+        };
+
+    assertThat(
+            reservedProperties.removeReservedProperties(
+                List.of("polaris.test", "polaris.test", "user.test", "user.test")))
+        .containsExactly("user.test");
+  }
+
+  @Test
   @SuppressWarnings({"deprecation", "removal"}) // exercises the deprecated flag's compat contract
   void testDeprecatedAddTrailingSlashConfigStaysAcceptedButIgnored() {
     // Regression for the accepted-but-ignored compatibility contract of the deprecated
