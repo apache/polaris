@@ -22,11 +22,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import org.apache.iceberg.aws.AwsClientProperties;
 import org.apache.iceberg.aws.s3.S3FileIOProperties;
 import org.apache.iceberg.inmemory.InMemoryFileIO;
 import org.apache.iceberg.io.FileIO;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageAccessProperty;
+import org.apache.polaris.core.storage.aws.SharedDefaultCredentialsProvider;
 import org.apache.polaris.service.storage.aws.S3AccessConfig;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
@@ -72,7 +74,8 @@ public class DefaultFileIOFactoryAccessConfigTest {
         .containsEntry(StorageAccessProperty.AWS_ENDPOINT.getPropertyName(), catalogEndpoint)
         .containsEntry(S3FileIOProperties.ACCESS_KEY_ID, "ak")
         .containsEntry(S3FileIOProperties.SECRET_ACCESS_KEY, "sk")
-        .containsEntry(S3FileIOProperties.SESSION_TOKEN, "token");
+        .containsEntry(S3FileIOProperties.SESSION_TOKEN, "token")
+        .doesNotContainKey(AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER);
   }
 
   @Test
@@ -112,5 +115,63 @@ public class DefaultFileIOFactoryAccessConfigTest {
         .containsEntry(StorageAccessProperty.AWS_PATH_STYLE_ACCESS.getPropertyName(), "true")
         .containsEntry(S3FileIOProperties.ACCESS_KEY_ID, "polaris-access")
         .containsEntry(S3FileIOProperties.SECRET_ACCESS_KEY, "polaris-secret");
+  }
+
+  @Test
+  void sharedCredentialsProviderUsedWhenNothingConfigured() {
+    assertThat(loadWithSharedProvider(Map.of()))
+        .containsEntry(
+            AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER,
+            SharedDefaultCredentialsProvider.class.getName());
+  }
+
+  @Test
+  void contextualCredentialsProviderWinsOverSharedProvider() {
+    Map<String, String> properties =
+        loadWithSharedProvider(
+            Map.of(
+                AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER, "com.example.OperatorProvider"));
+
+    assertThat(properties)
+        .containsEntry(
+            AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER, "com.example.OperatorProvider");
+  }
+
+  @Test
+  void contextualStaticKeysSkipSharedProvider() {
+    Map<String, String> properties =
+        loadWithSharedProvider(
+            Map.of(
+                S3FileIOProperties.ACCESS_KEY_ID,
+                "polaris-access",
+                S3FileIOProperties.SECRET_ACCESS_KEY,
+                "polaris-secret"));
+
+    // Iceberg prefers an explicit provider over static keys, so none may be injected.
+    assertThat(properties)
+        .doesNotContainKey(AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER)
+        .containsEntry(S3FileIOProperties.ACCESS_KEY_ID, "polaris-access")
+        .containsEntry(S3FileIOProperties.SECRET_ACCESS_KEY, "polaris-secret");
+  }
+
+  /** Loads a FileIO with no vended credentials (e.g. {@code stsUnavailable: true}). */
+  private static Map<String, String> loadWithSharedProvider(
+      Map<String, String> contextualProperties) {
+    StorageAccessConfig accessConfig =
+        StorageAccessConfig.builder().supportsCredentialVending(false).build();
+
+    AtomicReference<Map<String, String>> captured = new AtomicReference<>();
+    DefaultFileIOFactory factory =
+        new DefaultFileIOFactory(S3AccessConfig.empty()) {
+          @Override
+          FileIO loadFileIOInternal(
+              @NonNull String ioImplClassName, @NonNull Map<String, String> properties) {
+            captured.set(Map.copyOf(properties));
+            return new InMemoryFileIO();
+          }
+        };
+
+    factory.loadFileIO(accessConfig, InMemoryFileIO.class.getName(), contextualProperties);
+    return captured.get();
   }
 }
