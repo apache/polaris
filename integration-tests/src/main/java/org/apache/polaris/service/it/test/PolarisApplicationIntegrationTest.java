@@ -331,6 +331,18 @@ public class PolarisApplicationIntegrationTest {
   }
 
   @Test
+  public void testIcebergCreateNamespaceInCatalogWithSpaceInName() throws IOException {
+    String catalogName = client.newEntityName("catalog with space");
+    createCatalog(catalogName, Catalog.TypeEnum.INTERNAL, principalRoleName);
+    try (RESTSessionCatalog sessionCatalog = newSessionCatalog(catalogName)) {
+      SessionCatalog.SessionContext sessionContext = SessionCatalog.SessionContext.createEmpty();
+      Namespace namespace = Namespace.of("ns");
+      sessionCatalog.createNamespace(sessionContext, namespace);
+      assertThat(sessionCatalog.listNamespaces(sessionContext)).containsExactly(namespace);
+    }
+  }
+
+  @Test
   public void testIcebergCreateNamespaceInExternalCatalog() throws IOException {
     String catalogName =
         client.newEntityName("testIcebergCreateNamespaceInExternalCatalogExternal");
