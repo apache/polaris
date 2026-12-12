@@ -35,6 +35,8 @@ import com.azure.storage.blob.models.BlobStorageException;
 import com.azure.storage.blob.models.UserDelegationKey;
 import com.azure.storage.blob.sas.BlobSasPermission;
 import com.azure.storage.blob.sas.BlobServiceSasSignatureValues;
+import com.azure.storage.common.StorageSharedKeyCredential;
+import com.azure.storage.file.datalake.DataLakeFileSystemClient;
 import com.azure.storage.file.datalake.DataLakeFileSystemClientBuilder;
 import com.azure.storage.file.datalake.DataLakePathClientBuilder;
 import com.azure.storage.file.datalake.DataLakeServiceClient;
@@ -56,6 +58,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.storage.CachingStorageIntegration;
@@ -67,6 +70,7 @@ import org.apache.polaris.core.storage.StorageAccessProperty;
 import org.apache.polaris.core.storage.cache.StorageCredentialCache;
 import org.apache.polaris.core.storage.cache.StorageCredentialCacheKey;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
@@ -85,6 +89,7 @@ public class AzureCredentialsStorageIntegration
   private static final long SAS_CLOCK_SKEW_BUFFER_SECONDS = Duration.ofMinutes(5).toSeconds();
 
   final TokenCredential credential;
+  @Nullable final StorageSharedKeyCredential sharedKeyCredential;
 
   public AzureCredentialsStorageIntegration(
       AzureStorageConfigurationInfo storageConfig, RealmConfig realmConfig) {
@@ -105,8 +110,23 @@ public class AzureCredentialsStorageIntegration
       StorageCredentialCache cache,
       AzureStorageConfigurationInfo storageConfig,
       RealmConfig realmConfig) {
+    this(credential, null, cache, storageConfig, realmConfig);
+  }
+
+  /**
+   * @param sharedKeyCredential optional storage account key credential. If set, SAS tokens are
+   *     signed with the account key instead of a user delegation key obtained with {@code
+   *     credential}; locations in any other storage account are rejected.
+   */
+  public AzureCredentialsStorageIntegration(
+      TokenCredential credential,
+      @Nullable StorageSharedKeyCredential sharedKeyCredential,
+      StorageCredentialCache cache,
+      AzureStorageConfigurationInfo storageConfig,
+      RealmConfig realmConfig) {
     super(cache, realmConfig, storageConfig);
     this.credential = credential;
+    this.sharedKeyCredential = sharedKeyCredential;
   }
 
   @Override
@@ -157,7 +177,8 @@ public class AzureCredentialsStorageIntegration
         locations,
         writeLocations,
         credential,
-        realmConfig());
+        realmConfig(),
+        sharedKeyCredential);
   }
 
   /** Mint a fresh {@link StorageAccessConfig} for the given Azure cache key. */
@@ -165,6 +186,7 @@ public class AzureCredentialsStorageIntegration
     RealmConfig realmConfig = key.realmConfig();
     AzureStorageConfigurationInfo azureStorageConfig = key.storageConfig();
     TokenCredential credential = key.credential();
+    StorageSharedKeyCredential sharedKey = key.sharedKeyCredential();
     boolean allowList = key.allowedListAction();
     Set<String> locations = key.allowedReadLocations();
     Set<String> writeLocations = key.allowedWriteLocations();
@@ -175,6 +197,25 @@ public class AzureCredentialsStorageIntegration
           locations.size() <= 1, "Allowed read locations must not have more that one entry");
       Preconditions.checkArgument(
           writeLocations.size() <= 1, "Allowed write locations must not have more that one entry");
+    }
+
+    if (sharedKey != null) {
+      // The account key can only sign SAS tokens for its own storage account. Never fall back to
+      // user-delegation SAS for a different account.
+      Stream.concat(locations.stream(), writeLocations.stream())
+          .forEach(l -> {
+            String account = new AzureLocation(l).getStorageAccount();
+            if (!sharedKey.getAccountName().equalsIgnoreCase(account)) {
+              LOGGER.warn(
+                  "Configured Azure shared key credential is for storage account {}, but location uses {}",
+                  sharedKey.getAccountName(),
+                  account);
+              throw new IllegalArgumentException(
+                  "Requested location uses a storage account that the server "
+                      + "has not been configured to support: "
+                      + account);
+            }
+          });
     }
 
     String loc =
@@ -220,8 +261,6 @@ public class AzureCredentialsStorageIntegration
 
     Instant start = Instant.now();
 
-    AccessToken accessToken =
-        getAccessToken(credential, realmConfig, azureStorageConfig.getTenantId());
     // Backdate the user delegation key start time by five minutes, following Microsoft's Java
     // user-delegation SAS example, to prevent authorization failures caused by clock skew.
     // Microsoft's general SAS guidance recommends a 15-minute backdate for an explicit SAS start
@@ -252,29 +291,46 @@ public class AzureCredentialsStorageIntegration
     String sasToken;
     if (location.isBlob() && !hierarchical) {
       sasToken =
-          getBlobUserDelegationSas(
-              startTime,
-              sanitizedEndTime,
-              sanitizedEndTime,
-              storageDnsName,
-              location.getContainer(),
-              blobSasPermission,
-              Mono.just(accessToken));
+          sharedKey != null
+              ? getBlobSharedKeySas(
+                  sanitizedEndTime,
+                  storageDnsName,
+                  location.getContainer(),
+                  blobSasPermission,
+                  sharedKey)
+              : getBlobUserDelegationSas(
+                  startTime,
+                  sanitizedEndTime,
+                  sanitizedEndTime,
+                  storageDnsName,
+                  location.getContainer(),
+                  blobSasPermission,
+                  Mono.just(
+                      getAccessToken(credential, realmConfig, azureStorageConfig.getTenantId())));
     } else {
       // Directory-scoped SAS tokens are valid for both the BLOB and ADLS endpoints of a
       // hierarchical namespace account.
       String path = hierarchical ? location.getFilePath() : null;
 
       sasToken =
-          getAdlsUserDelegationSas(
-              startTime,
-              sanitizedEndTime,
-              sanitizedEndTime,
-              storageDnsName,
-              location.getContainer(),
-              pathSasPermission,
-              path,
-              Mono.just(accessToken));
+          sharedKey != null
+              ? getAdlsSharedKeySas(
+                  sanitizedEndTime,
+                  storageDnsName,
+                  location.getContainer(),
+                  pathSasPermission,
+                  path,
+                  sharedKey)
+              : getAdlsUserDelegationSas(
+                  startTime,
+                  sanitizedEndTime,
+                  sanitizedEndTime,
+                  storageDnsName,
+                  location.getContainer(),
+                  pathSasPermission,
+                  path,
+                  Mono.just(
+                      getAccessToken(credential, realmConfig, azureStorageConfig.getTenantId())));
     }
 
     return toAccessConfig(sasToken, location, sanitizedEndTime.toInstant());
@@ -331,6 +387,48 @@ public class AzureCredentialsStorageIntegration
     // See https://github.com/apache/polaris/issues/418
     config.putCredential(StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName(), sasToken);
     config.putCredential(StorageAccessProperty.AZURE_ACCOUNT_NAME.getPropertyName(), accountName);
+  }
+
+  /**
+   * Locally generates a SAS token signing it with the provided {@link StorageSharedKeyCredential}.
+   */
+  private static String getBlobSharedKeySas(
+      OffsetDateTime sasExpiry,
+      String storageDnsName,
+      String container,
+      BlobSasPermission blobSasPermission,
+      StorageSharedKeyCredential sharedKey) {
+    // This client is used only to access Azure SDK utilities that produce generate SAS token.
+    // No remote calls are made in this case.
+    BlobServiceClient serviceClient =
+        new BlobServiceClientBuilder()
+            .endpoint("https://" + storageDnsName)
+            .credential(sharedKey)
+            .buildClient();
+    // scoped to the container
+    return serviceClient
+        .getBlobContainerClient(container)
+        .generateSas(new BlobServiceSasSignatureValues(sasExpiry, blobSasPermission));
+  }
+
+  private static String getAdlsSharedKeySas(
+      OffsetDateTime sasExpiry,
+      String storageDnsName,
+      String fileSystemNameOrContainer,
+      PathSasPermission pathSasPermission,
+      String path,
+      StorageSharedKeyCredential sharedKey) {
+    DataLakeFileSystemClient fileSystemClient =
+        new DataLakeServiceClientBuilder()
+            .endpoint("https://" + storageDnsName)
+            .credential(sharedKey)
+            .buildClient()
+            .getFileSystemClient(fileSystemNameOrContainer);
+    DataLakeServiceSasSignatureValues signatureValues =
+        new DataLakeServiceSasSignatureValues(sasExpiry, pathSasPermission);
+    return path != null
+        ? fileSystemClient.getDirectoryClient(path).generateSas(signatureValues)
+        : fileSystemClient.generateSas(signatureValues);
   }
 
   private static String getBlobUserDelegationSas(

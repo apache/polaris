@@ -37,6 +37,7 @@ import com.azure.storage.blob.BlobServiceClientBuilder;
 import com.azure.storage.blob.models.UserDelegationKey;
 import com.azure.storage.blob.sas.BlobSasPermission;
 import com.azure.storage.blob.sas.BlobServiceSasSignatureValues;
+import com.azure.storage.common.StorageSharedKeyCredential;
 import com.azure.storage.file.datalake.DataLakeDirectoryClient;
 import com.azure.storage.file.datalake.DataLakeFileSystemClient;
 import com.azure.storage.file.datalake.DataLakeFileSystemClientBuilder;
@@ -571,6 +572,170 @@ public class AzureCredentialsStorageIntegrationTest {
         Assertions.assertThat(pathBuilders).isEmpty();
       }
     }
+  }
+
+  @Test
+  void computeSignsWithSharedKeyForItsStorageAccount() {
+    TokenCredential credential = credentialWithToken("credential-token");
+    StorageSharedKeyCredential sharedKey = new StorageSharedKeyCredential("account", "test-key");
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            namedConfig(null),
+            false,
+            Set.of(NAMED_LOCATION),
+            Set.of(),
+            credential,
+            realmConfigWithDuration(3600),
+            sharedKey);
+
+    BlobServiceClient serviceClient = Mockito.mock(BlobServiceClient.class);
+    Mockito.when(serviceClient.getUserDelegationKey(Mockito.any(), Mockito.any()))
+        .thenReturn(Mockito.mock(UserDelegationKey.class));
+    BlobContainerClient containerClient = Mockito.mock(BlobContainerClient.class);
+    Mockito.when(serviceClient.getBlobContainerClient("container")).thenReturn(containerClient);
+    Mockito.when(containerClient.generateSas(Mockito.any(BlobServiceSasSignatureValues.class)))
+        .thenReturn("shared-key-sas");
+    Mockito.when(
+            containerClient.generateUserDelegationSas(
+                Mockito.any(BlobServiceSasSignatureValues.class),
+                Mockito.any(UserDelegationKey.class)))
+        .thenReturn("delegation-sas");
+    List<StorageSharedKeyCredential> usedKeys = new ArrayList<>();
+
+    try (MockedConstruction<BlobServiceClientBuilder> ignored =
+            Mockito.mockConstruction(
+                BlobServiceClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) -> {
+                  Mockito.when(builder.credential(Mockito.any(StorageSharedKeyCredential.class)))
+                      .thenAnswer(invocation -> {
+                        usedKeys.add(invocation.getArgument(0));
+                        return builder;
+                      });
+                  Mockito.when(builder.buildClient()).thenReturn(serviceClient);
+                });
+        MockedConstruction<BlobContainerClientBuilder> ignoredContainerBuilder =
+            Mockito.mockConstruction(
+                BlobContainerClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(containerClient))) {
+      Assertions.assertThat(AzureCredentialsStorageIntegration.compute(key).credentials())
+          .containsEntry(
+              StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName(), "shared-key-sas");
+    }
+
+    Assertions.assertThat(usedKeys).hasSize(1);
+    Mockito.verify(credential, Mockito.never()).getToken(Mockito.any(TokenRequestContext.class));
+  }
+
+  @Test
+  void computeRejectsLocationInDifferentAccountThanSharedKey() {
+    TokenCredential credential = credentialWithToken("credential-token");
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            namedConfig(null),
+            false,
+            Set.of("wasbs://container@otheraccount.blob.core.windows.net/path", NAMED_LOCATION),
+            Set.of(),
+            credential,
+            realmConfigWithDuration(3600),
+            new StorageSharedKeyCredential("otheraccount", "a2V5"));
+
+    Assertions.assertThatThrownBy(() -> AzureCredentialsStorageIntegration.compute(key))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageNotContaining("otheraccount") // Do not expose server config to clients
+        .hasMessageContaining("account");
+    Mockito.verify(credential, Mockito.never()).getToken(Mockito.any(TokenRequestContext.class));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"true,directory-sas", "false,file-system-sas"})
+  void computeSignsAdlsWithSharedKey(boolean hierarchical, String expectedSas) {
+    String adlsLocation = "abfss://container@account.dfs.core.windows.net/path";
+    TokenCredential credential = credentialWithToken("credential-token");
+    StorageSharedKeyCredential sharedKey = new StorageSharedKeyCredential("account", "test-key");
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            AzureStorageConfigurationInfo.builder()
+                .addAllowedLocation(adlsLocation)
+                .tenantId("tenant-id")
+                .hierarchical(hierarchical)
+                .build(),
+            false,
+            Set.of(adlsLocation),
+            Set.of(),
+            credential,
+            realmConfigWithDuration(3600),
+            sharedKey);
+
+    DataLakeServiceClient serviceClient = Mockito.mock(DataLakeServiceClient.class);
+    DataLakeFileSystemClient fileSystemClient = Mockito.mock(DataLakeFileSystemClient.class);
+    DataLakeDirectoryClient directoryClient = Mockito.mock(DataLakeDirectoryClient.class);
+    Mockito.when(serviceClient.getFileSystemClient("container")).thenReturn(fileSystemClient);
+    Mockito.when(fileSystemClient.getDirectoryClient("path")).thenReturn(directoryClient);
+    Mockito.when(directoryClient.generateSas(Mockito.any(DataLakeServiceSasSignatureValues.class)))
+        .thenReturn("directory-sas");
+    Mockito.when(fileSystemClient.generateSas(Mockito.any(DataLakeServiceSasSignatureValues.class)))
+        .thenReturn("file-system-sas");
+    List<StorageSharedKeyCredential> usedKeys = new ArrayList<>();
+
+    try (MockedConstruction<DataLakeServiceClientBuilder> ignored =
+        Mockito.mockConstruction(
+            DataLakeServiceClientBuilder.class,
+            Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+            (builder, context) -> {
+              Mockito.when(builder.credential(Mockito.any(StorageSharedKeyCredential.class)))
+                  .thenAnswer(invocation -> {
+                    usedKeys.add(invocation.getArgument(0));
+                    return builder;
+                  });
+              Mockito.when(builder.buildClient()).thenReturn(serviceClient);
+            })) {
+      Assertions.assertThat(AzureCredentialsStorageIntegration.compute(key).credentials())
+          .containsEntry(StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName(), expectedSas);
+    }
+
+    Assertions.assertThat(usedKeys).containsExactly(sharedKey);
+    Mockito.verify(credential, Mockito.never()).getToken(Mockito.any(TokenRequestContext.class));
+  }
+
+  @Test
+  void integrationPassesSharedKeyCredentialToCacheKey() {
+    StorageSharedKeyCredential sharedKey = new StorageSharedKeyCredential("account", "test-key");
+    StorageCredentialCache cache = new StorageCredentialCache(() -> 10_000);
+    TokenCredential credential = credentialWithToken("credential-token");
+    List<LocationGrant> grants =
+        List.of(new LocationGrant(Set.of(NAMED_LOCATION), Set.of(PolarisStorageActions.READ)));
+    BlobServiceClient serviceClient = Mockito.mock(BlobServiceClient.class);
+    BlobContainerClient containerClient = Mockito.mock(BlobContainerClient.class);
+    Mockito.when(serviceClient.getBlobContainerClient("container")).thenReturn(containerClient);
+    Mockito.when(containerClient.generateSas(Mockito.any(BlobServiceSasSignatureValues.class)))
+        .thenReturn("shared-key-sas");
+
+    try (MockedConstruction<BlobServiceClientBuilder> ignored =
+        Mockito.mockConstruction(
+            BlobServiceClientBuilder.class,
+            Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+            (builder, context) -> Mockito.when(builder.buildClient()).thenReturn(serviceClient))) {
+      StorageAccessConfig accessConfig =
+          new AzureCredentialsStorageIntegration(
+                  credential,
+                  sharedKey,
+                  cache,
+                  namedConfig(null),
+                  new RealmConfigImpl((realm, name) -> null, () -> "realm"))
+              .getStorageAccessConfig(grants, Optional.empty(), CredentialVendingContext.empty());
+
+      Assertions.assertThat(accessConfig.credentials())
+          .containsEntry(
+              StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName(), "shared-key-sas");
+    }
+
+    Mockito.verify(credential, Mockito.never()).getToken(Mockito.any(TokenRequestContext.class));
   }
 
   private static VendedCredentials vendCredentials(int configuredDurationSeconds) {
