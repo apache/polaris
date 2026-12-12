@@ -222,7 +222,9 @@ main .td-content .highlight:has(> pre > code[data-lang]) {
   border-radius: 1rem;
 
   > pre {
-    padding-top: 2.75rem;
+    &:has(> .click-to-copy) {
+      padding-inline-end: 5.5rem;
+    }
 
     > code {
       display: block;
@@ -230,6 +232,7 @@ main .td-content .highlight:has(> pre > code[data-lang]) {
     }
 
     button.td-click-to-copy {
+      position: absolute;
       top: 0.5rem;
       inset-inline-end: 0.5rem;
       color: $polaris-deep;
@@ -242,7 +245,7 @@ main .td-content .highlight:has(> pre > code[data-lang]) {
 
       &:hover,
       &:active {
-        background-color: #a1f5ed;
+        background-color: $polaris-accent-hover;
       }
 
       &:focus-visible {
@@ -253,11 +256,10 @@ main .td-content .highlight:has(> pre > code[data-lang]) {
   }
 }
 
-// Guide headers carry the workshop treatment used in Quickstart.
-.polaris-guide main .td-content > h1,
+// Quickstart keeps a distinct header for its setup action.
 .quickstart-hero {
   margin: 1.25rem 0 1.75rem;
-  padding: clamp(1.5rem, 5vw, 3.75rem);
+  padding: clamp(1.25rem, 3vw, 2rem);
   border: 0;
   border-top: 4px solid $polaris-accent;
   border-radius: 0 0 1rem 1rem;
@@ -265,17 +267,11 @@ main .td-content .highlight:has(> pre > code[data-lang]) {
   background:
     radial-gradient(ellipse at 100% 0, rgba($polaris-accent, 0.2), transparent 65%),
     linear-gradient(135deg, $polaris-deep, $polaris-teal);
-}
 
-.polaris-guide main .td-content > h1 {
-  font-size: clamp(2rem, 5vw, 3.75rem);
-}
-
-.quickstart-hero {
   h1 {
     margin: 0;
     color: inherit;
-    font-size: clamp(2.6rem, 7vw, 5rem);
+    font-size: clamp(1.85rem, 4vw, 2.75rem);
     font-weight: 700;
     letter-spacing: -0.045em;
   }
@@ -291,11 +287,11 @@ main .td-content .highlight:has(> pre > code[data-lang]) {
     --bs-btn-bg: #{$polaris-accent};
     --bs-btn-border-color: #{$polaris-accent};
     --bs-btn-hover-color: #{$polaris-deep};
-    --bs-btn-hover-bg: #a1f5ed;
-    --bs-btn-hover-border-color: #a1f5ed;
+    --bs-btn-hover-bg: #{$polaris-accent-hover};
+    --bs-btn-hover-border-color: #{$polaris-accent-hover};
     --bs-btn-active-color: #{$polaris-deep};
-    --bs-btn-active-bg: #a1f5ed;
-    --bs-btn-active-border-color: #a1f5ed;
+    --bs-btn-active-bg: #{$polaris-accent-hover};
+    --bs-btn-active-border-color: #{$polaris-accent-hover};
     margin-top: 1.5rem;
     padding: 0.7rem 1rem;
     font-weight: 700;
@@ -312,16 +308,12 @@ main .td-content .highlight:has(> pre > code[data-lang]) {
   }
 }
 
-.polaris-guide .td-content {
-  > .alert-info {
-    --bs-alert-color: #{$polaris-ink};
-    --bs-alert-bg: #{$polaris-surface};
-    --bs-alert-border-color: #{$polaris-accent-strong};
-  }
-
-  > .highlight {
-    margin: 1rem 0 1.5rem;
-  }
+.alert-info {
+  --bs-alert-color: #{$polaris-ink};
+  --bs-alert-bg: #{$polaris-surface};
+  --bs-alert-border-color: #{$polaris-accent-strong};
+  --bs-alert-link-color: #{$polaris-accent-strong};
+  border-color: var(--bs-alert-border-color);
 }
 
 .td-blog-posts-list__item {
@@ -475,14 +467,14 @@ main .td-content .highlight:has(> pre > code[data-lang]) {
 }
 
 .polaris-landing-button--primary {
-  color: #052f39;
+  color: $polaris-on-accent;
   border-color: $polaris-accent;
   background: $polaris-accent;
 
   &:hover {
-    color: #052f39;
-    border-color: #a1f5ed;
-    background: #a1f5ed;
+    color: $polaris-on-accent;
+    border-color: $polaris-accent-hover;
+    background: $polaris-accent-hover;
   }
 }
 

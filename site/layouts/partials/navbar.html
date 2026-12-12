@@ -3,7 +3,10 @@
     (not .Site.Params.ui.navbar_translucent_over_cover_disable)
 -}}
 {{ $baseURL := urls.Parse $.Site.Params.Baseurl -}}
-{{/* Versioned documentation and release downloads have separate menu entries. */}}
+{{/*
+  Keep section mappings in sync with menu.main identifiers in site/hugo.yaml.
+  Versioned documentation and release downloads have separate menu entries.
+*/}}
 {{ $sectionMenu := dict "docs" "doc" "in-dev" "doc" "releases" "doc" "guides" "Guides" "tools" "tools" "downloads" "releases" "community" "community" "blog" "community" -}}
 {{ $currentSection := index $sectionMenu .Section -}}
 {{ $currentPath := strings.TrimSuffix "/" .RelPermalink -}}
