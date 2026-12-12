@@ -111,6 +111,7 @@ public class IcebergRestCatalogEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
+                  .put(EventAttributes.NAMESPACE, createNamespaceRequest.namespace())
                   .put(EventAttributes.CREATE_NAMESPACE_REQUEST, createNamespaceRequest)
                   .build()));
     }
@@ -334,6 +335,7 @@ public class IcebergRestCatalogEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.TABLE_NAME, createTableRequest.name())
                   .put(EventAttributes.CREATE_TABLE_REQUEST, createTableRequest)
                   .put(EventAttributes.ACCESS_DELEGATION_MODES, accessDelegationModes)
                   .build()));
@@ -563,6 +565,7 @@ public class IcebergRestCatalogEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.TABLE_NAME, registerTableRequest.name())
                   .put(EventAttributes.REGISTER_TABLE_REQUEST, registerTableRequest)
                   .build()));
     }
@@ -693,6 +696,7 @@ public class IcebergRestCatalogEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.VIEW_NAME, createViewRequest.name())
                   .put(EventAttributes.CREATE_VIEW_REQUEST, createViewRequest)
                   .build()));
     }
@@ -732,6 +736,7 @@ public class IcebergRestCatalogEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.VIEW_NAME, registerViewRequest.name())
                   .put(EventAttributes.REGISTER_VIEW_REQUEST, registerViewRequest)
                   .build()));
     }

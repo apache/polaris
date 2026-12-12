@@ -358,6 +358,76 @@ class PolarisPersistenceEventListenerTest {
         .isEqualTo(TableIdentifier.of(NAMESPACE, "generic_tbl").toString());
   }
 
+  @Test
+  void shouldResolveIdentifierFromStandardBeforeCreateAttributes() {
+    CapturingPersistenceListener listener = new CapturingPersistenceListener();
+
+    listener.onEvent(
+        new PolarisEvent(
+            PolarisEventType.BEFORE_CREATE_NAMESPACE,
+            metadata(),
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.CATALOG_NAME, CATALOG_NAME)
+                .put(EventAttributes.NAMESPACE, NAMESPACE)
+                .build()));
+    listener.onEvent(
+        new PolarisEvent(
+            PolarisEventType.BEFORE_CREATE_VIEW,
+            metadata(),
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.CATALOG_NAME, CATALOG_NAME)
+                .put(EventAttributes.NAMESPACE, NAMESPACE)
+                .put(EventAttributes.VIEW_NAME, "created_view")
+                .build()));
+    listener.onEvent(
+        new PolarisEvent(
+            PolarisEventType.BEFORE_REGISTER_VIEW,
+            metadata(),
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.CATALOG_NAME, CATALOG_NAME)
+                .put(EventAttributes.NAMESPACE, NAMESPACE)
+                .put(EventAttributes.VIEW_NAME, "registered_view")
+                .build()));
+    listener.onEvent(
+        new PolarisEvent(
+            PolarisEventType.BEFORE_CREATE_GENERIC_TABLE,
+            metadata(),
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.CATALOG_NAME, CATALOG_NAME)
+                .put(EventAttributes.NAMESPACE, NAMESPACE)
+                .put(EventAttributes.TABLE_NAME, "generic_tbl")
+                .build()));
+    listener.onEvent(
+        new PolarisEvent(
+            PolarisEventType.BEFORE_LIST_GENERIC_TABLES,
+            metadata(),
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.CATALOG_NAME, CATALOG_NAME)
+                .put(EventAttributes.NAMESPACE, NAMESPACE)
+                .build()));
+
+    assertThat(
+            listener
+                .persistedEvent(PolarisEventType.BEFORE_CREATE_NAMESPACE)
+                .getResourceIdentifier())
+        .isEqualTo(NAMESPACE.toString());
+    assertThat(listener.persistedEvent(PolarisEventType.BEFORE_CREATE_VIEW).getResourceIdentifier())
+        .isEqualTo(TableIdentifier.of(NAMESPACE, "created_view").toString());
+    assertThat(
+            listener.persistedEvent(PolarisEventType.BEFORE_REGISTER_VIEW).getResourceIdentifier())
+        .isEqualTo(TableIdentifier.of(NAMESPACE, "registered_view").toString());
+    assertThat(
+            listener
+                .persistedEvent(PolarisEventType.BEFORE_CREATE_GENERIC_TABLE)
+                .getResourceIdentifier())
+        .isEqualTo(TableIdentifier.of(NAMESPACE, "generic_tbl").toString());
+    assertThat(
+            listener
+                .persistedEvent(PolarisEventType.BEFORE_LIST_GENERIC_TABLES)
+                .getResourceIdentifier())
+        .isEqualTo(NAMESPACE.toString());
+  }
+
   private static PolarisEvent tableEvent(PolarisEventType eventType) {
     ImmutableAttributeMap.Builder attributes =
         ImmutableAttributeMap.builder().put(EventAttributes.CATALOG_NAME, CATALOG_NAME);
@@ -366,6 +436,7 @@ class PolarisPersistenceEventListenerTest {
       case BEFORE_CREATE_TABLE ->
           attributes
               .put(EventAttributes.NAMESPACE, NAMESPACE)
+              .put(EventAttributes.TABLE_NAME, CREATE_TABLE_NAME)
               .put(EventAttributes.CREATE_TABLE_REQUEST, createTableRequest());
       case AFTER_CREATE_TABLE,
           BEFORE_LOAD_TABLE,
@@ -387,6 +458,7 @@ class PolarisPersistenceEventListenerTest {
       case BEFORE_REGISTER_TABLE ->
           attributes
               .put(EventAttributes.NAMESPACE, NAMESPACE)
+              .put(EventAttributes.TABLE_NAME, REGISTER_TABLE_NAME)
               .put(EventAttributes.REGISTER_TABLE_REQUEST, registerTableRequest());
       case AFTER_REGISTER_TABLE ->
           attributes
