@@ -236,8 +236,44 @@ guides for [Apache Ozone][ozone-guide] and [Ceph][ceph-guide] show this pattern 
 }
 ```
 
+Cloudflare R2 has no STS. Polaris uses `R2_LOCAL_SIGNING` to vend R2 credentials, so do not set
+`stsUnavailable: true` on an R2 catalog. See
+[Configuring Cloudflare R2 Storage]({{% relref "configuring-cloudflare-r2-storage-specific" %}}).
+
 [ozone-guide]: ../../../../guides/ozone/
 [ceph-guide]: ../../../../guides/ceph/
+
+## Credential vending mechanisms
+
+To choose how Polaris vends credentials for a catalog, set the optional `credentialVendingMechanism`
+field in the S3 storage configuration to one of these values.
+
+| Value | Mechanism |
+|-------|-----------|
+| `STS` | Polaris calls STS `AssumeRole` with the configured role. |
+| `R2_LOCAL_SIGNING` | Temporary Cloudflare R2 credentials that the server signs locally. See [Configuring Cloudflare R2 Storage]({{% relref "configuring-cloudflare-r2-storage-specific" %}}). |
+
+You can always omit the field. Polaris then uses the default, `STS`, and omits the field
+from management API responses.
+
+Set `SUPPORTED_S3_CREDENTIAL_VENDING_MECHANISMS` for the realm to control which mechanisms a
+catalog can select explicitly. Names are case-sensitive. The default list is `["STS"]`.
+
+```properties
+polaris.features."SUPPORTED_S3_CREDENTIAL_VENDING_MECHANISMS"=["STS","R2_LOCAL_SIGNING"]
+```
+
+Polaris checks the list when you create or update a catalog and each time it vends credentials for
+that catalog.
+
+- If the catalog specifies a mechanism outside the realm's list, Polaris rejects it with
+  `S3 credential vending mechanism <id> is not enabled in this realm`.
+- If the server does not provide the specified mechanism, the request fails with
+  `S3 credential vending mechanism <id> is not available in this server`.
+
+During a rolling upgrade, nodes that run a release without this field ignore it and use STS to
+vend credentials. Wait until you have upgraded every node before you change S3 storage
+configurations.
 
 ## Client configuration
 
