@@ -19,8 +19,10 @@
 package org.apache.polaris.extensions.federation.hive;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import java.util.Map;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.ConnectionConfigInfo;
+import org.apache.polaris.core.admin.model.ExternalCatalog;
 import org.apache.polaris.core.catalog.CatalogConfigValidator;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
 
@@ -28,6 +30,9 @@ import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
  * Rejects Hive federated catalogs that request an authentication type other than {@code IMPLICIT}.
  * {@link HiveFederatedCatalogFactory} refuses any other type when the catalog is first used, so
  * such a catalog could be created but never used.
+ *
+ * <p>Also rejects an {@value DatabaseAllowlistCatalog#ALLOWED_DATABASES} connection property that
+ * names no database, since such a catalog would expose nothing.
  */
 @ApplicationScoped
 public class HiveCatalogValidator implements CatalogConfigValidator {
@@ -36,5 +41,24 @@ public class HiveCatalogValidator implements CatalogConfigValidator {
   public void validate(Catalog catalog) {
     PolarisCatalogHelpers.checkImplicitAuthentication(
         catalog, ConnectionConfigInfo.ConnectionTypeEnum.HIVE);
+
+    if (!(catalog instanceof ExternalCatalog externalCatalog)) {
+      return;
+    }
+    ConnectionConfigInfo connection = externalCatalog.getConnectionConfigInfo();
+    if (connection == null
+        || connection.getConnectionType() != ConnectionConfigInfo.ConnectionTypeEnum.HIVE) {
+      return;
+    }
+    Map<String, String> properties = connection.getProperties();
+    String allowedDatabases =
+        properties == null ? null : properties.get(DatabaseAllowlistCatalog.ALLOWED_DATABASES);
+    if (allowedDatabases != null
+        && DatabaseAllowlistCatalog.parseAllowedDatabases(allowedDatabases).isEmpty()) {
+      throw new IllegalArgumentException(
+          "Connection property '"
+              + DatabaseAllowlistCatalog.ALLOWED_DATABASES
+              + "' must name at least one database");
+    }
   }
 }
