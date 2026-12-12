@@ -1406,6 +1406,33 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
     }
   }
 
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "POST|plan|{}|406|UnsupportedOperationException|not supported",
+        "GET|plan/plan-1||406|UnsupportedOperationException|not supported",
+        "DELETE|plan/plan-1||406|UnsupportedOperationException|not supported",
+        "POST|tasks|{\"plan-task\": \"task-1\"}|406|UnsupportedOperationException|not supported"
+      })
+  public void testScanPlanningEndpointsNotSupported(
+      String method, String path, String body, int status, String type, String messagePart) {
+    restCatalog.createNamespace(Namespace.of("ns1"));
+    restCatalog.buildTable(TableIdentifier.of(Namespace.of("ns1"), "tbl1"), SCHEMA).create();
+    Invocation.Builder endpoint =
+        catalogApi.request(
+            "v1/{cat}/namespaces/ns1/tables/tbl1/" + path, Map.of("cat", currentCatalogName));
+    try (Response response =
+        body == null ? endpoint.method(method) : endpoint.method(method, Entity.json(body))) {
+      assertThat(response)
+          .returns(status, Response::getStatus)
+          .extracting(r -> r.readEntity(ErrorResponse.class))
+          .returns(type, ErrorResponse::type)
+          .extracting(ErrorResponse::message, InstanceOfAssertFactories.STRING)
+          .contains(messagePart);
+    }
+  }
+
   @Test
   public void testSendNotificationInternalCatalog() {
     Map<String, String> payload =
