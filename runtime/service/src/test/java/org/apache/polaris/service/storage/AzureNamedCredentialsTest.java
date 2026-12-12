@@ -133,7 +133,7 @@ class AzureNamedCredentialsTest {
     StorageConfiguration config = configFrom(properties("team-a", SECRET_A));
 
     assertThatThrownBy(() -> credentialOf(config, "unknown"))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("unknown")
         .hasMessageContaining("not configured");
   }
@@ -144,7 +144,7 @@ class AzureNamedCredentialsTest {
     StorageConfiguration config = configFrom(properties("team-a", SECRET_A));
 
     assertThatThrownBy(() -> credentialOf(config, "team-a", requestedTenant))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("team-a")
         .hasMessageContaining("tenant")
         .hasMessageNotContaining(TENANT);

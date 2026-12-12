@@ -452,6 +452,10 @@ public class AzureCredentialsStorageIntegration
    *       0.5 = 50%%)
    * </ul>
    *
+   * <p>A failure is rethrown with a message that names only the tenant. The message of a Microsoft
+   * Entra ID error can include the client ID of the server's credentials and reaches API clients,
+   * so it is kept as the cause, for the server log.
+   *
    * @param realmConfig the realm configuration to get timeout and retry settings
    * @param tenantId the Azure tenant ID
    * @return the access token
@@ -488,14 +492,15 @@ public class AzureCredentialsStorageIntegration
                                 "Azure token fetch exhausted after %d attempts for tenant %s",
                                 retrySignal.totalRetries(), tenantId),
                             retrySignal.failure())))
+            .onErrorMap(error -> tokenFetchFailure(tenantId, error))
             .blockOptional()
-            .orElse(null);
-
-    if (accessToken == null) {
-      throw new RuntimeException(
-          String.format("Failed to fetch Azure access token for tenant %s", tenantId));
-    }
+            .orElseThrow(() -> tokenFetchFailure(tenantId, null));
     return accessToken;
+  }
+
+  private static RuntimeException tokenFetchFailure(String tenantId, Throwable cause) {
+    return new RuntimeException(
+        String.format("Failed to fetch Azure access token for tenant %s", tenantId), cause);
   }
 
   /**
