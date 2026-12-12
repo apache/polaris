@@ -1198,7 +1198,7 @@ Note that when using the `privileges` command, the user specifies the relevant c
 
 Each of these subcommands, except `list`, supports the `grant` and `revoke` actions and requires an action to be specified.
 
-Note that each subcommand's `revoke` action always accepts the same options that the corresponding `grant` action does, but with the addition of the `cascade` option. `cascade` is used to revoke all other privileges that depend on the specified privilege.
+Note that each subcommand's `revoke` action always accepts the same options that the corresponding `grant` action does, but with the addition of the `--cascade` option. `--cascade` is meant to revoke all other privileges that depend on the specified privilege, but the server does not implement it yet. Using it returns `501 Not Implemented`, so the examples below do not use it.
 
 #### list
 
@@ -1254,7 +1254,6 @@ polaris privileges \
   revoke \
   --catalog my_catalog \
   --catalog-role catalog_role \
-  --cascade \
   TABLE_CREATE
 ```
 
@@ -1329,7 +1328,6 @@ polaris privileges \
   --catalog-role catalog_role \
   --namespace a.b \
   --table t \
-  --cascade \
   TABLE_DROP
 ```
 
@@ -1368,7 +1366,6 @@ polaris privileges \
   --catalog-role catalog_role \
   --namespace a.b.c \
   --view v \
-  --cascade \
   VIEW_FULL_METADATA
 ```
 
