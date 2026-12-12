@@ -1114,6 +1114,7 @@ tests:
           awsAccessKeyId: awsAccessKeyId
           awsSecretAccessKey: awsSecretAccessKey
           gcpToken: gcpToken
+          gcpCredentials: gcpCredentials
           azureTenantId: azureTenantId
           azureClientId: azureClientId
           azureClientSecret: azureClientSecret
@@ -1142,6 +1143,14 @@ tests:
               secretKeyRef:
                 name: polaris-storage-secret
                 key: gcpToken
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: polaris.storage.gcp.credentials
+            valueFrom:
+              secretKeyRef:
+                name: polaris-storage-secret
+                key: gcpCredentials
       - contains:
           path: spec.template.spec.containers[0].env
           content:
