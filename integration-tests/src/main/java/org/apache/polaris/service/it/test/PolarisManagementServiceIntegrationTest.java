@@ -704,6 +704,29 @@ public class PolarisManagementServiceIntegrationTest {
               ErrorResponse::message);
     }
 
+    // OAUTH without a client ID: the spec leaves the fields of the authentication parameters
+    // optional
+    String withoutClientId =
+        "{\"catalog\":{\"type\":\"EXTERNAL\",\"name\":\""
+            + client.newEntityName("ext-no-client-id")
+            + "\","
+            + properties
+            + ","
+            + storage
+            + ",\"connectionConfigInfo\":{\"connectionType\":\"ICEBERG_REST\","
+            + "\"uri\":\"http://localhost:8182/api/catalog\",\"remoteCatalogName\":\"x\","
+            + "\"authenticationParameters\":{\"authenticationType\":\"OAUTH\","
+            + "\"clientSecret\":\"secret\"}}}}";
+    try (Response response =
+        managementApi.request("v1/catalogs").post(Entity.json(withoutClientId))) {
+      assertThat(response)
+          .returns(Response.Status.BAD_REQUEST.getStatusCode(), Response::getStatus);
+      ErrorResponse error = response.readEntity(ErrorResponse.class);
+      assertThat(error)
+          .isNotNull()
+          .returns("clientId is required for OAUTH authentication", ErrorResponse::message);
+    }
+
     // connection type outside SUPPORTED_CATALOG_CONNECTION_TYPES (default: ICEBERG_REST only)
     String unsupportedConnectionType =
         "{\"catalog\":{\"type\":\"EXTERNAL\",\"name\":\""

@@ -33,6 +33,7 @@ import org.apache.iceberg.rest.responses.ErrorResponse;
 import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.admin.model.AddGrantRequest;
 import org.apache.polaris.core.admin.model.AuthenticationParameters;
+import org.apache.polaris.core.admin.model.BearerAuthenticationParameters;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogGrant;
 import org.apache.polaris.core.admin.model.CatalogRole;
@@ -49,6 +50,7 @@ import org.apache.polaris.core.admin.model.GrantPrincipalRoleRequest;
 import org.apache.polaris.core.admin.model.GrantResource;
 import org.apache.polaris.core.admin.model.GrantResources;
 import org.apache.polaris.core.admin.model.NamespaceGrant;
+import org.apache.polaris.core.admin.model.OAuthClientCredentialsParameters;
 import org.apache.polaris.core.admin.model.PolicyGrant;
 import org.apache.polaris.core.admin.model.Principal;
 import org.apache.polaris.core.admin.model.PrincipalRole;
@@ -213,6 +215,26 @@ public class PolarisServiceImpl
             .toList();
     if (!supportedAuthenticationTypes.contains(authenticationType)) {
       throw new IllegalArgumentException("Unsupported authentication type: " + authenticationType);
+    }
+    // The spec leaves these fields optional, but a connection cannot be stored without them: the
+    // client secret and the bearer token are written to the secrets manager, and a stored
+    // connection configuration without a client ID cannot be read back.
+    if (authenticationParameters instanceof OAuthClientCredentialsParameters oauthParameters) {
+      requireAuthenticationField("clientId", oauthParameters.getClientId(), authenticationType);
+      requireAuthenticationField(
+          "clientSecret", oauthParameters.getClientSecret(), authenticationType);
+    } else if (authenticationParameters
+        instanceof BearerAuthenticationParameters bearerParameters) {
+      requireAuthenticationField(
+          "bearerToken", bearerParameters.getBearerToken(), authenticationType);
+    }
+  }
+
+  private static void requireAuthenticationField(
+      String field, String value, String authenticationType) {
+    if (value == null || value.isBlank()) {
+      throw new IllegalArgumentException(
+          String.format("%s is required for %s authentication", field, authenticationType));
     }
   }
 
