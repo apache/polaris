@@ -51,6 +51,8 @@ public class StagedCredentialTokens {
   private static final String TOKEN_TYPE = "polaris-staged-location+jwt";
   private static final String TOKEN_VERSION = "1";
   private static final int MAX_TOKEN_LENGTH = 8192;
+  // STS requires 15 minutes, plus the vending margin and a second for deadline truncation.
+  private static final long MIN_SIGNING_LIFETIME_SECONDS = 906;
 
   private final Clock clock;
   private final StagedCredentialConfiguration config;
@@ -104,6 +106,12 @@ public class StagedCredentialTokens {
     }
     if (config.maxTokenLifetime().toSeconds() < 1) {
       throw new IllegalArgumentException("The staged token lifetime must be at least one second");
+    }
+    if (signer != null && config.maxTokenLifetime().toSeconds() < MIN_SIGNING_LIFETIME_SECONDS) {
+      throw new IllegalArgumentException(
+          "polaris.staged-credential-refresh.max-token-lifetime must be at least "
+              + MIN_SIGNING_LIFETIME_SECONDS
+              + " seconds when signing staged S3 tokens");
     }
     if (config.allowedClockSkewSeconds() < 0) {
       throw new IllegalArgumentException("The staged token clock skew must be nonnegative");

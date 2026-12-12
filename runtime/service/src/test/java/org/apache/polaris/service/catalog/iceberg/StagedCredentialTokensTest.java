@@ -20,6 +20,7 @@
 package org.apache.polaris.service.catalog.iceberg;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -56,6 +57,19 @@ class StagedCredentialTokensTest {
     assertThatThrownBy(() -> new StagedCredentialTokens(Clock.systemUTC(), mismatched))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("signing key pair does not match");
+  }
+
+  @Test
+  void testSigningRequiresLifetimeForInitialStsSession() throws Exception {
+    var config = signingConfiguration("a", Map.of());
+    when(config.maxTokenLifetime()).thenReturn(Duration.parse("PT15M5S"));
+    assertThatThrownBy(() -> new StagedCredentialTokens(Clock.systemUTC(), config))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("max-token-lifetime must be at least 906 seconds");
+
+    when(config.maxTokenLifetime()).thenReturn(Duration.parse("PT15M6S"));
+    assertThatCode(() -> new StagedCredentialTokens(Clock.systemUTC(), config))
+        .doesNotThrowAnyException();
   }
 
   @Test

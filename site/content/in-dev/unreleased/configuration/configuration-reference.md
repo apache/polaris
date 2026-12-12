@@ -104,6 +104,10 @@ grant therefore requires at least 15 minutes and 5 seconds remaining before the 
 `STORAGE_CREDENTIAL_DURATION_SECONDS` value of at least `900`. With less time remaining, Polaris
 can still return a cached grant if it is valid and expires by the deadline.
 
+When signing staged S3 tokens, set `max-token-lifetime` to at least `PT15M6S`. The extra second
+accounts for rounding the deadline down. Allow additional time for request processing before STS
+vending and for the staged operation itself.
+
 To configure staged location token signing, set these properties on every Polaris replica.
 
 ```properties
