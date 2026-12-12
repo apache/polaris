@@ -237,6 +237,22 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
               .defaultValue(List.<String>of())
               .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Boolean> GCS_HNS_PARENT_FOLDER_CREATION_ENABLED =
+      PolarisConfiguration.<Boolean>builder()
+          .key("GCS_HNS_PARENT_FOLDER_CREATION_ENABLED")
+          .description(
+              "Enables support for GCS buckets with hierarchical namespace (HNS). When true, vended\n"
+                  + "GCS write credentials also cover the folders/ prefix of each write location, and before\n"
+                  + "vending them Polaris creates the missing parent folders of each write location, using\n"
+                  + "the identity it downscopes from, within a total time limit of 10 seconds. Polaris does\n"
+                  + "not detect HNS, so this applies to every GCS bucket in the realm; buckets without HNS\n"
+                  + "reject the folder requests, and a failure never blocks vending. The folders/ clauses\n"
+                  + "count against Google's 2,048-character limit on access boundary conditions. When\n"
+                  + "false (the default), vended credentials have no folders/ clause, and writes that\n"
+                  + "create folders on HNS buckets fail.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Boolean> GCS_PRINCIPAL_ATTRIBUTION_ENABLED =
       PolarisConfiguration.<Boolean>builder()
           .key("GCS_PRINCIPAL_ATTRIBUTION_ENABLED")

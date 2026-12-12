@@ -21,6 +21,8 @@ package org.apache.polaris.core.storage.gcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.api.client.http.javanet.NetHttpTransport;
+import com.google.api.client.util.NanoClock;
+import com.google.api.client.util.Sleeper;
 import com.google.auth.http.HttpTransportFactory;
 import com.google.auth.oauth2.GoogleCredentials;
 import java.util.Optional;
@@ -40,18 +42,34 @@ class GcpStorageCredentialCacheKeyTest {
   private static final RealmConfig REALM_CONFIG = Mockito.mock(RealmConfig.class);
 
   private static GcpStorageCredentialCacheKey key(Optional<String> principalName) {
+    return key(principalName, false);
+  }
+
+  private static GcpStorageCredentialCacheKey key(
+      Optional<String> principalName, boolean createParentFolders) {
+    return key(principalName, createParentFolders, Sleeper.DEFAULT, NanoClock.SYSTEM);
+  }
+
+  private static GcpStorageCredentialCacheKey key(
+      Optional<String> principalName,
+      boolean createParentFolders,
+      Sleeper folderRetrySleeper,
+      NanoClock folderClock) {
     return GcpStorageCredentialCacheKey.of(
         "tenant1",
         CONFIG,
         Set.of("gs://bucket/path"),
         Set.of(),
         Set.of(),
+        createParentFolders,
         principalName,
         CREDS,
         TRANSPORT,
         REALM_CONFIG,
         GcpCredentialOps.DEFAULT,
-        Optional.empty());
+        Optional.empty(),
+        folderRetrySleeper,
+        folderClock);
   }
 
   @Test
@@ -61,6 +79,21 @@ class GcpStorageCredentialCacheKeyTest {
     assertThat(key(Optional.of("alice"))).isNotEqualTo(key(Optional.of("bob")));
     assertThat(key(Optional.of("alice"))).hasSameHashCodeAs(key(Optional.of("alice")));
     assertThat(key(Optional.of("alice"))).isEqualTo(key(Optional.of("alice")));
+  }
+
+  @Test
+  void createParentFoldersIsPartOfCacheIdentity() {
+    // The flag decides whether loading the key creates parent folders, so an entry loaded without
+    // creating them must not be served to a key that asks for them.
+    assertThat(key(Optional.empty(), false)).isNotEqualTo(key(Optional.empty(), true));
+    assertThat(key(Optional.empty(), true)).isEqualTo(key(Optional.empty(), true));
+  }
+
+  @Test
+  void folderSleeperAndClockAreNotPartOfCacheIdentity() {
+    assertThat(key(Optional.empty(), true, millis -> {}, () -> 0L))
+        .isEqualTo(key(Optional.empty(), true))
+        .hasSameHashCodeAs(key(Optional.empty(), true));
   }
 
   @Test
