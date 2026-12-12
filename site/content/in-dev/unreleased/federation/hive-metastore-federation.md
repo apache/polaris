@@ -92,6 +92,31 @@ kinit -kt /etc/polaris/keytabs/polaris.keytab polaris/service@EXAMPLE.COM
 - Keep the keytab readable solely by the Polaris service user; the implicit authenticator consumes
   the TGT at startup and for periodic renewal.
 
+## Hive Metastore versions
+
+Polaris talks to HMS over Thrift with the Hive 3.1.3 metastore client
+(`org.apache.hive:hive-metastore`) and Iceberg's `HiveCatalog`. The client version is fixed when
+Polaris is built; the HMS server can run a different version.
+
+| HMS server version | Status          | Notes                                                                                                               |
+|--------------------|-----------------|---------------------------------------------------------------------------------------------------------------------|
+| 3.1.3              | Manually tested | Namespace, table, view, rename, register, commit and drop operations work.                                          |
+| 4.0.1              | Verified in CI  | Used by the Hive federation integration test (`apache/hive:4.0.1` image). See the note on database locations below. |
+| 4.2.1              | Manually tested | Same results as 3.1.3. See the note on database locations below.                                                    |
+
+Other versions are not tested. Independent of the HMS version, namespaces cannot be nested because
+HMS databases are flat, and multi-table commits (`POST /v1/{prefix}/transactions/commit`) are
+rejected, as for all federated catalogs.
+
+**Database locations on Hive 4.x:** starting with Hive 4, HMS moves any database whose location is
+under `metastore.warehouse.dir` to the matching path under `metastore.warehouse.external.dir`. This
+is done by the default `MetastoreDefaultTransformer`, and it also happens when an explicit
+`location` is passed. New Iceberg tables then default to a location under the external warehouse
+directory. If that directory is not covered by the catalog's `allowedLocations`, Polaris rejects
+the table with a `403` "has locations outside the catalog's current allowed locations" error.
+Either include the external warehouse directory in `allowedLocations`, or keep the catalog
+warehouse and namespace locations outside `metastore.warehouse.dir`.
+
 ## Warehouse access patterns
 
 When Polaris federates to HMS, the server-side `HiveCatalog` must be able to reach the warehouse
