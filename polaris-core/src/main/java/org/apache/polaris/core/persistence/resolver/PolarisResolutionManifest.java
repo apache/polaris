@@ -291,6 +291,9 @@ public class PolarisResolutionManifest implements PolarisResolutionManifestCatal
     // a callsite failed to incorporate a reference catalog into its authorization flow but is
     // still trying to perform operations on the (nonexistence) reference catalog.
     diagnostics.checkNotNull(catalogName, "null_catalog_name_for_resolved_reference_catalog");
+    if (!isResolveAllSucceeded()) {
+      return null;
+    }
     ResolvedPolarisEntity resolvedReferenceCatalog = primaryResolver.getResolvedReferenceCatalog();
     if (resolvedReferenceCatalog == null) {
       return null;
@@ -315,6 +318,9 @@ public class PolarisResolutionManifest implements PolarisResolutionManifestCatal
         key,
         pathLookup);
     int index = pathLookup.get(key);
+    if (!isResolveAllSucceeded()) {
+      return PolarisEntitySubType.NULL_SUBTYPE;
+    }
     List<ResolvedPolarisEntity> resolved = primaryResolver.getResolvedPaths().get(index);
     if (resolved.isEmpty()) {
       return PolarisEntitySubType.NULL_SUBTYPE;

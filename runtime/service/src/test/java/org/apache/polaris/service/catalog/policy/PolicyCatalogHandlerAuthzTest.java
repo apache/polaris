@@ -18,11 +18,14 @@
  */
 package org.apache.polaris.service.catalog.policy;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
@@ -38,6 +41,7 @@ import org.apache.polaris.service.types.PolicyAttachmentTarget;
 import org.apache.polaris.service.types.PolicyIdentifier;
 import org.apache.polaris.service.types.UpdatePolicyRequest;
 import org.junit.jupiter.api.DynamicNode;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /**
@@ -499,5 +503,35 @@ public class PolicyCatalogHandlerAuthzTest extends PolarisAuthzTestBase {
         .shouldFailWith(PolarisPrivilege.POLICY_READ)
         .shouldFailWith(PolarisPrivilege.NAMESPACE_READ_PROPERTIES)
         .createTests();
+  }
+
+  /**
+   * A catalog-level policy lookup against a catalog that does not exist must report the missing
+   * catalog rather than failing while reading the results of a resolution that did not succeed.
+   */
+  @Test
+  void testGetApplicablePoliciesOnMissingCatalogReportsNotFound() {
+    PolicyCatalogHandler handler =
+        ImmutablePolicyCatalogHandler.builder()
+            .catalogName("nonexistent_catalog")
+            .polarisPrincipal(
+                PolarisPrincipal.of(
+                    principalEntity.getName(),
+                    ImmutableAttributeMap.builder()
+                        .put(
+                            PolarisPrincipalAttributes.PRINCIPAL_ENTITY_ATTRIBUTE_KEY,
+                            principalEntity)
+                        .put(PolarisPrincipalAttributes.PRINCIPAL_ROLE_ALL_ATTRIBUTE_KEY, true)
+                        .build(),
+                    Set.of()))
+            .callContext(callContext)
+            .resolutionManifestFactory(resolutionManifestFactory)
+            .metaStoreManager(metaStoreManager)
+            .authorizer(polarisAuthorizer)
+            .build();
+
+    assertThatThrownBy(() -> handler.getApplicablePolicies(null, null, null))
+        .isInstanceOf(NotFoundException.class)
+        .hasMessageContaining("Catalog not found");
   }
 }

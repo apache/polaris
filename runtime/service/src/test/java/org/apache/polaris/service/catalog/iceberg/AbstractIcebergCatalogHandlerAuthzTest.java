@@ -665,6 +665,27 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         .createTests();
   }
 
+  /**
+   * A register with overwrite into a namespace that does not exist must report the missing
+   * namespace rather than failing while reading the results of a resolution that did not succeed.
+   */
+  @Test
+  public void testRegisterTableOverwriteIntoMissingNamespace() {
+    RegisterTableRequest registerRequest = Mockito.mock(RegisterTableRequest.class);
+    Mockito.when(registerRequest.name()).thenReturn("tbl");
+    Mockito.when(registerRequest.overwrite()).thenReturn(true);
+
+    Assertions.assertThatThrownBy(() ->
+            newHandler()
+                .registerTable(
+                    Namespace.of("nonexistent_ns"),
+                    registerRequest,
+                    EnumSet.noneOf(AccessDelegationMode.class),
+                    Optional.empty()))
+        .isInstanceOf(NoSuchNamespaceException.class)
+        .hasMessageContaining("Namespace does not exist: nonexistent_ns");
+  }
+
   @TestFactory
   Stream<DynamicNode> testRegisterTableOverwriteNonExistentTable() {
     // When overwrite is specified and the table does not exist, the authorization should

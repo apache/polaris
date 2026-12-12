@@ -32,6 +32,7 @@ import org.apache.polaris.core.PolarisDefaultDiagServiceImpl;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.context.RealmContext;
+import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
 import org.apache.polaris.core.persistence.resolver.Resolvable;
@@ -168,5 +169,61 @@ public class PolarisResolutionManifestLookupKeyTest {
     manifest.resolveAll();
 
     assertThat(manifest.getResolvedPath(ResolvedPathKey.of(optionalPath), false)).isNull();
+  }
+
+  /**
+   * A failed {@code resolveAll()} must not be read back as a resolved catalog: the callers that ask
+   * for the reference catalog turn a null into a catalog NOT_FOUND response.
+   */
+  @Test
+  void referenceCatalogIsNullWhenResolveAllDidNotSucceed() {
+    Resolver resolver = Mockito.mock(Resolver.class);
+    ResolverFactory resolverFactory = Mockito.mock(ResolverFactory.class);
+    RealmContext realmContext = Mockito.mock(RealmContext.class);
+    when(resolverFactory.createResolver(any(), anyString())).thenReturn(resolver);
+    when(resolver.resolveAll())
+        .thenReturn(new ResolverStatus(PolarisEntityType.CATALOG, "catalog"));
+
+    PolarisResolutionManifest manifest =
+        new PolarisResolutionManifest(
+            new PolarisDefaultDiagServiceImpl(),
+            realmContext,
+            resolverFactory,
+            PolarisPrincipal.of("p", AttributeMap.EMPTY, Set.of()),
+            "catalog");
+    manifest.resolveAll();
+
+    assertThat(manifest.getResolvedReferenceCatalogEntity(false)).isNull();
+    verify(resolver, never()).getResolvedReferenceCatalog();
+  }
+
+  /**
+   * Same for a leaf subtype: an unresolved path has no leaf, and the callers that ask for one treat
+   * {@link PolarisEntitySubType#NULL_SUBTYPE} as "nothing is in the way" and go on to report the
+   * unresolved parent.
+   */
+  @Test
+  void leafSubTypeIsNullSubTypeWhenResolveAllDidNotSucceed() {
+    Resolver resolver = Mockito.mock(Resolver.class);
+    ResolverFactory resolverFactory = Mockito.mock(ResolverFactory.class);
+    RealmContext realmContext = Mockito.mock(RealmContext.class);
+    when(resolverFactory.createResolver(any(), anyString())).thenReturn(resolver);
+
+    ResolverPath tablePath = new ResolverPath(List.of("ns1", "tbl1"), PolarisEntityType.TABLE_LIKE);
+    when(resolver.resolveAll()).thenReturn(new ResolverStatus(tablePath, 0));
+
+    PolarisResolutionManifest manifest =
+        new PolarisResolutionManifest(
+            new PolarisDefaultDiagServiceImpl(),
+            realmContext,
+            resolverFactory,
+            PolarisPrincipal.of("p", AttributeMap.EMPTY, Set.of()),
+            "catalog");
+    manifest.addPath(tablePath);
+    manifest.resolveAll();
+
+    assertThat(manifest.getLeafSubType(ResolvedPathKey.of(tablePath)))
+        .isEqualTo(PolarisEntitySubType.NULL_SUBTYPE);
+    verify(resolver, never()).getResolvedPaths();
   }
 }
