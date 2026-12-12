@@ -110,14 +110,17 @@ as given.
 
 ## Staged credential refresh
 
-Long-running staged creates can outlive their initial storage credentials. The planned Polaris
-extension will reuse the Iceberg table credentials endpoint:
+Staged credential refresh is planned for a follow-up. The credentials endpoint currently uses
+ordinary table lookup and authorization for all requests.
+
+Long-running staged creates can outlive their initial storage credentials. The planned initial S3
+rollout will reuse the Iceberg table credentials endpoint with a Polaris query parameter:
 
 ```http
 GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials?polaris.staging.token=<token>
 ```
 
-`polaris.staging.token` is a Polaris extension to this operation. Polaris will read it from the
+`polaris.staging.token` is the proposed Polaris extension. Polaris will read it from the
 request context outside the generated Iceberg API. Clients can include it alongside standard Iceberg
 query parameters such as `planId` and `referenced-by`.
 
@@ -136,9 +139,6 @@ It will vend credentials only for that location.
 Once a table exists, the same URL will use normal table authorization and the persisted table's
 locations. Polaris will ignore the staged token. Keep token-bearing URLs out of access logs,
 traces, and diagnostics.
-
-Staged refresh is currently unavailable. The credentials endpoint uses ordinary table
-authorization and lookup for all requests.
 
 ## Custom namespace locations
 

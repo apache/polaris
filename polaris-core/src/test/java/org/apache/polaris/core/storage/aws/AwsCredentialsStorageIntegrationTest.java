@@ -23,7 +23,10 @@ import static org.apache.polaris.core.config.FeatureConfiguration.SESSION_TAGS_I
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -70,19 +73,18 @@ import software.amazon.awssdk.services.sts.model.Tag;
 
 class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
 
+  private static final Instant STAGED_TEST_NOW = Instant.parse("2026-01-01T00:00:00Z");
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void testStagedCredentialChecksActualProviderExpiration(boolean compliant) {
     var sts = Mockito.mock(StsClient.class);
     String location = "s3://bucket/namespace/table";
-    var config =
-        AwsStorageConfigurationInfo.builder()
-            .addAllowedLocation(location)
-            .roleARN("arn:aws:iam::123456789012:role/polaris")
-            .build();
-    Instant deadline = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(1200);
+    Clock clock = Clock.fixed(STAGED_TEST_NOW, ZoneOffset.UTC);
+    Instant deadline = clock.instant().plusSeconds(1200);
     whenStsReturnsExpiry(sts, compliant ? deadline.minusSeconds(5) : deadline.plusNanos(1));
-    var integration = new AwsCredentialsStorageIntegration(sts, config, EMPTY_REALM_CONFIG);
+    var integration =
+        new AwsCredentialsStorageIntegration(sts, stagedS3Config(location), EMPTY_REALM_CONFIG);
     var grant = new LocationGrant(Set.of(location), Set.of(PolarisStorageActions.ALL));
     var request =
         new StagedCredentialRequest(UUID.randomUUID(), List.of("principal", "1"), deadline);
@@ -90,38 +92,77 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
       assertThat(
               integration
                   .getStagedStorageAccessConfig(
-                      grant, CredentialVendingContext.empty(), request, Optional.empty())
+                      grant, CredentialVendingContext.empty(), request, Optional.empty(), clock)
                   .expiresAt())
           .hasValueSatisfying(expiration -> assertThat(expiration).isBefore(deadline));
     } else {
       assertThatThrownBy(() ->
               integration.getStagedStorageAccessConfig(
-                  grant, CredentialVendingContext.empty(), request, Optional.empty()))
+                  grant, CredentialVendingContext.empty(), request, Optional.empty(), clock))
           .isInstanceOf(UnsupportedOperationException.class)
           .hasMessageContaining("staged deadline");
     }
     var sent = ArgumentCaptor.forClass(AssumeRoleRequest.class);
     Mockito.verify(sts).assumeRole(sent.capture());
-    assertThat(sent.getValue().durationSeconds()).isBetween(900, 1195);
+    assertThat(sent.getValue().durationSeconds()).isEqualTo(1195);
+  }
+
+  @Test
+  void testStagedCredentialRequiresEnoughTimeToAssumeRole() {
+    var sts = Mockito.mock(StsClient.class);
+    String location = "s3://bucket/namespace/table";
+    Clock clock = Clock.fixed(STAGED_TEST_NOW, ZoneOffset.UTC);
+    var integration =
+        new AwsCredentialsStorageIntegration(sts, stagedS3Config(location), EMPTY_REALM_CONFIG);
+    var grant = new LocationGrant(Set.of(location), Set.of(PolarisStorageActions.ALL));
+    var request =
+        new StagedCredentialRequest(
+            UUID.randomUUID(), List.of("principal", "1"), clock.instant().plusSeconds(904));
+
+    assertThatThrownBy(() ->
+            integration.getStagedStorageAccessConfig(
+                grant, CredentialVendingContext.empty(), request, Optional.empty(), clock))
+        .isInstanceOf(UnsupportedOperationException.class)
+        .hasMessageContaining("remaining lifetime");
+    Mockito.verifyNoInteractions(sts);
+  }
+
+  @Test
+  void testStagedCredentialCanExpireWhileStsResponds() {
+    var sts = Mockito.mock(StsClient.class);
+    String location = "s3://bucket/namespace/table";
+    var clock = Mockito.mock(Clock.class);
+    Instant deadline = STAGED_TEST_NOW.plusSeconds(1200);
+    Instant expiration = deadline.minusSeconds(5);
+    Mockito.when(clock.instant()).thenReturn(STAGED_TEST_NOW, expiration);
+    whenStsReturnsExpiry(sts, expiration);
+    var integration =
+        new AwsCredentialsStorageIntegration(sts, stagedS3Config(location), EMPTY_REALM_CONFIG);
+    var grant = new LocationGrant(Set.of(location), Set.of(PolarisStorageActions.ALL));
+    var request =
+        new StagedCredentialRequest(UUID.randomUUID(), List.of("principal", "1"), deadline);
+
+    assertThatThrownBy(() ->
+            integration.getStagedStorageAccessConfig(
+                grant, CredentialVendingContext.empty(), request, Optional.empty(), clock))
+        .isInstanceOf(UnsupportedOperationException.class)
+        .hasMessageContaining("within the staged deadline");
+    Mockito.verify(sts).assumeRole(Mockito.isA(AssumeRoleRequest.class));
   }
 
   @Test
   void testStagedCredentialCacheIsolatesAttemptActorAndDeadline() {
     var sts = Mockito.mock(StsClient.class);
     String location = "s3://bucket/namespace/table";
-    var config =
-        AwsStorageConfigurationInfo.builder()
-            .addAllowedLocation(location)
-            .roleARN("arn:aws:iam::123456789012:role/polaris")
-            .build();
-    Instant deadline = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(1200);
+    Clock clock = Clock.fixed(Instant.now().truncatedTo(ChronoUnit.SECONDS), ZoneOffset.UTC);
+    Instant deadline = clock.instant().plusSeconds(1200);
     whenStsReturnsExpiry(sts, deadline.minusSeconds(5));
     var integration =
         new AwsCredentialsStorageIntegration(
             destination -> sts,
             storage -> Optional.empty(),
             new StorageCredentialCache(() -> 100),
-            config,
+            stagedS3Config(location),
             EMPTY_REALM_CONFIG);
     var grant = new LocationGrant(Set.of(location), Set.of(PolarisStorageActions.ALL));
     var context = CredentialVendingContext.empty();
@@ -129,8 +170,9 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     var actor = List.of("principal", "1");
     var request = new StagedCredentialRequest(attempt, actor, deadline);
 
-    integration.getStagedStorageAccessConfig(grant, context, request, Optional.empty());
-    integration.getStagedStorageAccessConfig(grant, context, request, Optional.empty());
+    integration.getStagedStorageAccessConfig(grant, context, request, Optional.empty(), clock);
+    integration.getStagedStorageAccessConfig(
+        grant, context, request, Optional.empty(), Clock.offset(clock, Duration.ofSeconds(1)));
     Mockito.verify(sts).assumeRole(Mockito.isA(AssumeRoleRequest.class));
 
     var distinctRequests =
@@ -139,9 +181,17 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             new StagedCredentialRequest(attempt, List.of("principal", "2"), deadline),
             new StagedCredentialRequest(attempt, actor, deadline.plusSeconds(1)));
     for (var distinctRequest : distinctRequests) {
-      integration.getStagedStorageAccessConfig(grant, context, distinctRequest, Optional.empty());
+      integration.getStagedStorageAccessConfig(
+          grant, context, distinctRequest, Optional.empty(), clock);
     }
     Mockito.verify(sts, Mockito.times(4)).assumeRole(Mockito.isA(AssumeRoleRequest.class));
+  }
+
+  private static AwsStorageConfigurationInfo stagedS3Config(String location) {
+    return AwsStorageConfigurationInfo.builder()
+        .addAllowedLocation(location)
+        .roleARN("arn:aws:iam::123456789012:role/polaris")
+        .build();
   }
 
   private static void whenStsReturnsExpiry(StsClient sts, Instant expiration) {

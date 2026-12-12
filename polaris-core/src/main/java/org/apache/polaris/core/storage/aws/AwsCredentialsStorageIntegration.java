@@ -25,6 +25,7 @@ import static org.apache.polaris.core.storage.aws.AwsSessionTagsBuilder.buildSes
 
 import com.google.common.annotations.VisibleForTesting;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
@@ -213,16 +214,17 @@ public class AwsCredentialsStorageIntegration
 
   /** Mint a fresh {@link StorageAccessConfig} for the given AWS cache key. */
   static StorageAccessConfig compute(AwsStorageCredentialCacheKey key) {
-    return compute(key, Optional.empty());
+    return compute(key, Optional.empty(), Clock.systemUTC());
   }
 
-  static StorageAccessConfig compute(AwsStorageCredentialCacheKey key, Optional<Instant> deadline) {
+  static StorageAccessConfig compute(
+      AwsStorageCredentialCacheKey key, Optional<Instant> deadline, Clock clock) {
     RealmConfig realmConfig = key.realmConfig();
     AwsStorageConfigurationInfo awsStorageConfig = key.storageConfig();
     int storageCredentialDurationSeconds =
         realmConfig.getConfig(STORAGE_CREDENTIAL_DURATION_SECONDS);
     if (deadline.isPresent()) {
-      long remaining = Duration.between(Instant.now(), deadline.get()).toSeconds() - 5;
+      long remaining = Duration.between(clock.instant(), deadline.get()).toSeconds() - 5;
       if (!shouldUseSts(awsStorageConfig)
           || remaining < 900
           || storageCredentialDurationSeconds < 900) {

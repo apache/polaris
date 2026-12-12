@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.core.storage.aws;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -82,8 +83,8 @@ public interface AwsStorageCredentialCacheKey extends StorageCredentialCacheKey 
   }
 
   @Override
-  default StorageAccessConfig loadStaged(Instant deadline) {
-    return AwsCredentialsStorageIntegration.compute(this, Optional.of(deadline));
+  default StorageAccessConfig loadStaged(Instant deadline, Clock clock) {
+    return AwsCredentialsStorageIntegration.compute(this, Optional.of(deadline), clock);
   }
 
   static AwsStorageCredentialCacheKey of(

@@ -23,6 +23,7 @@ import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -65,17 +66,20 @@ public class StorageAccessConfigProvider {
   private final PolarisPrincipal polarisPrincipal;
   private final RealmContext realmContext;
   private final PolarisStorageIntegrationProvider storageIntegrationProvider;
+  private final Clock clock;
 
   @Inject
   public StorageAccessConfigProvider(
       CallContext callContext,
       PolarisPrincipal polarisPrincipal,
       RealmContext realmContext,
-      PolarisStorageIntegrationProvider storageIntegrationProvider) {
+      PolarisStorageIntegrationProvider storageIntegrationProvider,
+      Clock clock) {
     this.callContext = callContext;
     this.polarisPrincipal = polarisPrincipal;
     this.realmContext = realmContext;
     this.storageIntegrationProvider = storageIntegrationProvider;
+    this.clock = clock;
   }
 
   public StorageAccessConfig getStorageAccessConfig(
@@ -122,8 +126,9 @@ public class StorageAccessConfigProvider {
             buildCredentialVendingContext(
                 catalogName, identifier.namespace(), Optional.of(identifier.name())),
             request,
-            refreshEndpoint);
-    if (!request.hasUsableGrant(access)) {
+            refreshEndpoint,
+            clock);
+    if (!request.hasUsableGrant(access, clock.instant())) {
       throw new UnsupportedOperationException(
           "Provider did not issue scoped credentials within the staged deadline");
     }

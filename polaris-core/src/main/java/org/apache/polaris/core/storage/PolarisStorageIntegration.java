@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.core.storage;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -68,7 +69,8 @@ public interface PolarisStorageIntegration {
       LocationGrant grant,
       CredentialVendingContext context,
       StagedCredentialRequest request,
-      Optional<String> refreshEndpoint) {
+      Optional<String> refreshEndpoint,
+      Clock clock) {
     throw new UnsupportedOperationException(
         "Storage integration does not support staged credentials");
   }
@@ -79,8 +81,7 @@ public interface PolarisStorageIntegration {
     }
 
     /** Whether the grant can be returned within this staged request's expiration bound. */
-    public boolean hasUsableGrant(@Nullable StorageAccessConfig access) {
-      Instant now = Instant.now();
+    public boolean hasUsableGrant(@Nullable StorageAccessConfig access, Instant now) {
       return access != null
           && !access.credentials().isEmpty()
           && access

@@ -18,11 +18,14 @@
  */
 package org.apache.polaris.core.storage;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.storage.cache.StorageCredentialCache;
 import org.apache.polaris.core.storage.cache.StorageCredentialCacheKey;
+import org.apache.polaris.immutables.PolarisImmutable;
+import org.immutables.value.Value;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
@@ -87,26 +90,38 @@ public abstract class CachingStorageIntegration<T extends PolarisStorageConfigur
       LocationGrant grant,
       CredentialVendingContext context,
       StagedCredentialRequest request,
-      Optional<String> refreshEndpoint) {
-    StagedCacheKey key = new StagedCacheKey(buildCacheKey(List.of(grant), context), request);
+      Optional<String> refreshEndpoint,
+      Clock clock) {
+    StagedCacheKey key =
+        ImmutableStagedCacheKey.of(buildCacheKey(List.of(grant), context), request, clock);
     StorageAccessConfig config = cache == null ? key.load() : cache.getOrLoad(key);
-    if (!request.hasUsableGrant(config)) {
+    if (!request.hasUsableGrant(config, clock.instant())) {
       config = key.load();
     }
     return addExtraProperties(config, refreshEndpoint);
   }
 
-  private record StagedCacheKey(StorageCredentialCacheKey delegate, StagedCredentialRequest request)
-      implements StorageCredentialCacheKey {
+  @PolarisImmutable
+  interface StagedCacheKey extends StorageCredentialCacheKey {
+    @Value.Parameter(order = 1)
+    StorageCredentialCacheKey delegate();
+
+    @Value.Parameter(order = 2)
+    StagedCredentialRequest request();
+
+    @Value.Parameter(order = 3)
+    @Value.Auxiliary
+    Clock clock();
+
     @Override
-    public RealmConfig realmConfig() {
-      return delegate.realmConfig();
+    default RealmConfig realmConfig() {
+      return delegate().realmConfig();
     }
 
     @Override
-    public StorageAccessConfig load() {
-      StorageAccessConfig config = delegate.loadStaged(request.deadline());
-      if (!request.hasUsableGrant(config)) {
+    default StorageAccessConfig load() {
+      StorageAccessConfig config = delegate().loadStaged(request().deadline(), clock());
+      if (!request().hasUsableGrant(config, clock().instant())) {
         throw new UnsupportedOperationException(
             "Provider did not issue scoped credentials within the staged deadline");
       }
