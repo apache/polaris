@@ -1,0 +1,106 @@
+{{/*
+Licensed to the Apache Software Foundation (ASF) under one
+or more contributor license agreements.  See the NOTICE file
+distributed with this work for additional information
+regarding copyright ownership.  The ASF licenses this file
+to you under the Apache License, Version 2.0 (the
+"License"); you may not use this file except in compliance
+with the License.  You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+*/}}
+{{/*
+Returns the VEX data of a page in content/community/dependency-cves/ and fails the build if its
+front matter is invalid. The `analysis` values follow CycloneDX 1.6, the page body becomes the
+analysis `detail`. The time of the last change to the page comes from data/vex.yaml, which
+site/bin/update-vex-metadata.sh maintains.
+*/}}
+{{- $page := . -}}
+{{- $path := $page.File.Path -}}
+
+{{- $ids := $page.Params.cve -}}
+{{- if not $ids -}}
+  {{- errorf "%s: 'cve' must list at least one vulnerability ID" $path -}}
+{{- end -}}
+{{- if not (reflect.IsSlice $ids) -}}
+  {{- $ids = slice $ids -}}
+{{- end -}}
+
+{{- /* The assessed Polaris releases. An assessment never extends to other releases. */ -}}
+{{- $versions := $page.Params.versions -}}
+{{- if not $versions -}}
+  {{- errorf "%s: 'versions' must list at least one assessed Polaris release" $path -}}
+{{- end -}}
+{{- if not (reflect.IsSlice $versions) -}}
+  {{- $versions = slice $versions -}}
+{{- end -}}
+{{- range $versions -}}
+  {{- if not (findRE `^[0-9]+\.[0-9]+\.[0-9]+$` .) -}}
+    {{- errorf "%s: version %q is not a Polaris release version" $path . -}}
+  {{- end -}}
+{{- end -}}
+
+{{- /* Optional: the flagged components, as package URLs or other IRIs. */ -}}
+{{- $components := $page.Params.components | default slice -}}
+{{- if not (reflect.IsSlice $components) -}}
+  {{- $components = slice $components -}}
+{{- end -}}
+{{- range $components -}}
+  {{- if not (findRE `^[a-zA-Z][a-zA-Z0-9+.-]*:` .) -}}
+    {{- errorf "%s: component %q is not a package URL or IRI" $path . -}}
+  {{- end -}}
+{{- end -}}
+
+{{- if $page.Date.IsZero -}}
+  {{- errorf "%s: 'date' must be the date of the first assessment" $path -}}
+{{- end -}}
+{{- $metadata := index hugo.Data.vex.entries $page.File.LogicalName -}}
+{{- if not $metadata -}}
+  {{- errorf "%s: no entry in data/vex.yaml, run site/bin/update-vex-metadata.sh" $path -}}
+{{- end -}}
+
+{{- $analysis := $page.Params.analysis -}}
+{{- $states := slice "resolved" "resolved_with_pedigree" "exploitable" "in_triage" "false_positive" "not_affected" -}}
+{{- $justifications := slice "code_not_present" "code_not_reachable" "requires_configuration" "requires_dependency" "requires_environment" "protected_by_compiler" "protected_at_runtime" "protected_at_perimeter" "protected_by_mitigating_control" -}}
+{{- $responses := slice "can_not_fix" "will_not_fix" "update" "rollback" "workaround_available" -}}
+{{- if not (in $states $analysis.state) -}}
+  {{- errorf "%s: analysis.state %q must be one of %v" $path $analysis.state $states -}}
+{{- end -}}
+{{- with $analysis.justification -}}
+  {{- if not (in $justifications .) -}}
+    {{- errorf "%s: analysis.justification %q must be one of %v" $path . $justifications -}}
+  {{- end -}}
+{{- end -}}
+{{- $response := $analysis.response -}}
+{{- if and $response (not (reflect.IsSlice $response)) -}}
+  {{- $response = slice $response -}}
+{{- end -}}
+{{- range $response -}}
+  {{- if not (in $responses .) -}}
+    {{- errorf "%s: analysis.response %q must be one of %v" $path . $responses -}}
+  {{- end -}}
+{{- end -}}
+
+{{- $result := dict "state" $analysis.state "detail" (strings.TrimSpace $page.RawContent) -}}
+{{- with $analysis.justification -}}
+  {{- $result = merge $result (dict "justification" .) -}}
+{{- end -}}
+{{- with $response -}}
+  {{- $result = merge $result (dict "response" .) -}}
+{{- end -}}
+
+{{- return dict
+  "ids" $ids
+  "versions" $versions
+  "components" $components
+  "analysis" $result
+  "firstIssued" ($page.Date.UTC.Format "2006-01-02T15:04:05Z")
+  "lastUpdated" $metadata.lastUpdated
+-}}
