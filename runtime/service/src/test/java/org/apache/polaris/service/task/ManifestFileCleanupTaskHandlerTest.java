@@ -21,7 +21,9 @@ package org.apache.polaris.service.task;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.polaris.service.task.TaskTestUtils.TASK_LOCATION;
 import static org.apache.polaris.service.task.TaskTestUtils.addTaskLocation;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatPredicate;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusMock;
@@ -29,19 +31,25 @@ import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.StreamSupport;
 import org.apache.iceberg.ManifestFile;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.inmemory.InMemoryFileIO;
+import org.apache.iceberg.io.BulkDeletionFailureException;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.io.OutputFile;
 import org.apache.iceberg.io.PositionOutputStream;
+import org.apache.iceberg.io.SupportsBulkOperations;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.context.RealmContext;
@@ -50,6 +58,8 @@ import org.apache.polaris.core.entity.TaskEntity;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 @QuarkusTest
@@ -294,5 +304,248 @@ class ManifestFileCleanupTaskHandlerTest {
 
     assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(insideFile);
     assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).accepts(outsideFile);
+  }
+
+  @Test
+  public void testCleanupFilesWithBulkOperations() throws IOException {
+    BulkInMemoryFileIO fileIO = new BulkInMemoryFileIO();
+    TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
+    ManifestFileCleanupTaskHandler handler = newManifestFileCleanupTaskHandler(fileIO);
+
+    String dataFile1Path = TASK_LOCATION + "dataFile1.parquet";
+    String dataFile2Path = TASK_LOCATION + "dataFile2.parquet";
+    fileIO.addFile(dataFile1Path, "data1".getBytes(UTF_8));
+    fileIO.addFile(dataFile2Path, "data2".getBytes(UTF_8));
+
+    ManifestFile manifestFile =
+        TaskTestUtils.manifestFile(
+            fileIO, TASK_LOCATION + "manifest1.avro", 100L, dataFile1Path, dataFile2Path);
+
+    TaskEntity task = manifestCleanupTask(tableIdentifier, manifestFile);
+
+    assertThatPredicate(handler::canHandleTask).accepts(task);
+    handler.handleTask(task, polarisCallContext);
+
+    // Verify bulk deleteFiles was called with the content files
+    assertThat(fileIO.getBulkDeleteCalls()).hasSize(1);
+    assertThat(fileIO.getBulkDeleteCalls().get(0))
+        .containsExactlyInAnyOrder(dataFile1Path, dataFile2Path);
+
+    // Verify content files and manifest file are deleted
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(dataFile1Path);
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(dataFile2Path);
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(manifestFile.path());
+  }
+
+  @Test
+  public void testCleanupDeleteManifestWithBulkOperations() throws IOException {
+    BulkInMemoryFileIO fileIO = new BulkInMemoryFileIO();
+    TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
+    ManifestFileCleanupTaskHandler handler = newManifestFileCleanupTaskHandler(fileIO);
+
+    String deleteFile1Path = TASK_LOCATION + "deleteFile1.parquet";
+    String deleteFile2Path = TASK_LOCATION + "deleteFile2.parquet";
+    fileIO.addFile(deleteFile1Path, "delete1".getBytes(UTF_8));
+    fileIO.addFile(deleteFile2Path, "delete2".getBytes(UTF_8));
+
+    ManifestFile manifestFile =
+        TaskTestUtils.deleteManifestFile(
+            fileIO, TASK_LOCATION + "deleteManifest1.avro", 100L, deleteFile1Path, deleteFile2Path);
+
+    TaskEntity task = manifestCleanupTask(tableIdentifier, manifestFile);
+
+    assertThatPredicate(handler::canHandleTask).accepts(task);
+    handler.handleTask(task, polarisCallContext);
+
+    assertThat(fileIO.getBulkDeleteCalls()).hasSize(1);
+    assertThat(fileIO.getBulkDeleteCalls().get(0))
+        .containsExactlyInAnyOrder(deleteFile1Path, deleteFile2Path);
+
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(deleteFile1Path);
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(deleteFile2Path);
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(manifestFile.path());
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 2})
+  public void testCleanupFilesWithBulkOperationsRetries(int failures) throws IOException {
+    BulkInMemoryFileIO fileIO = new BulkInMemoryFileIO();
+    fileIO.setMaxFailures(failures);
+    TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
+    ManifestFileCleanupTaskHandler handler = newManifestFileCleanupTaskHandler(fileIO);
+
+    String dataFile1Path = TASK_LOCATION + "dataFile1.parquet";
+    String dataFile2Path = TASK_LOCATION + "dataFile2.parquet";
+    fileIO.addFile(dataFile1Path, "data1".getBytes(UTF_8));
+    fileIO.addFile(dataFile2Path, "data2".getBytes(UTF_8));
+
+    ManifestFile manifestFile =
+        TaskTestUtils.manifestFile(
+            fileIO, TASK_LOCATION + "manifest1.avro", 100L, dataFile1Path, dataFile2Path);
+
+    TaskEntity task = manifestCleanupTask(tableIdentifier, manifestFile);
+
+    handler.handleTask(task, polarisCallContext);
+
+    // Verify bulk deleteFiles was retried (failures + 1 times)
+    assertThat(fileIO.getBulkDeleteCalls()).hasSize(failures + 1);
+
+    // Verify content files and manifest file are deleted
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(dataFile1Path);
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(dataFile2Path);
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(manifestFile.path());
+  }
+
+  @Test
+  public void testCleanupFilesWithBulkOperationsExceedsRetries() throws IOException {
+    BulkInMemoryFileIO fileIO = new BulkInMemoryFileIO();
+    fileIO.setMaxFailures(FileCleanupTaskHandler.MAX_ATTEMPTS);
+    TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
+    ManifestFileCleanupTaskHandler handler = newManifestFileCleanupTaskHandler(fileIO);
+
+    String dataFile1Path = TASK_LOCATION + "dataFile1.parquet";
+    fileIO.addFile(dataFile1Path, "data1".getBytes(UTF_8));
+
+    ManifestFile manifestFile =
+        TaskTestUtils.manifestFile(fileIO, TASK_LOCATION + "manifest1.avro", 100L, dataFile1Path);
+
+    TaskEntity task = manifestCleanupTask(tableIdentifier, manifestFile);
+
+    assertThatThrownBy(() -> handler.handleTask(task, polarisCallContext))
+        .hasRootCauseInstanceOf(BulkDeletionFailureException.class);
+
+    // Manifest should NOT be deleted if content files failed to delete
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).accepts(manifestFile.path());
+  }
+
+  @Test
+  public void testCleanupManifestWithAllFilesOutsideTableLocation() throws IOException {
+    BulkInMemoryFileIO fileIO = new BulkInMemoryFileIO();
+    TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
+    ManifestFileCleanupTaskHandler handler = newManifestFileCleanupTaskHandler(fileIO);
+
+    String outsideFile1 = "file:///other-table/data/dataFile1.parquet";
+    String outsideFile2 = "file:///other-table/data/dataFile2.parquet";
+    fileIO.addFile(outsideFile1, "outside1".getBytes(UTF_8));
+    fileIO.addFile(outsideFile2, "outside2".getBytes(UTF_8));
+
+    ManifestFile manifestFile =
+        TaskTestUtils.manifestFile(
+            fileIO, TASK_LOCATION + "manifest1.avro", 100L, outsideFile1, outsideFile2);
+
+    TaskEntity task = manifestCleanupTask(tableIdentifier, manifestFile);
+
+    handler.handleTask(task, polarisCallContext);
+
+    // Bulk delete should NOT be called since no valid content files
+    assertThat(fileIO.getBulkDeleteCalls()).isEmpty();
+
+    // Outside files remain untouched
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).accepts(outsideFile1);
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).accepts(outsideFile2);
+
+    // Manifest itself is deleted
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(manifestFile.path());
+  }
+
+  @Test
+  public void testCleanupFilesWithBulkOperationsChunksLargeManifestAndDeletesManifestLast()
+      throws IOException {
+    BulkInMemoryFileIO fileIO = new BulkInMemoryFileIO();
+    TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
+    ManifestFileCleanupTaskHandler handler = newManifestFileCleanupTaskHandler(fileIO);
+
+    int totalFiles = ManifestFileCleanupTaskHandler.CONTENT_FILE_DELETE_BATCH_SIZE * 2 + 5;
+    List<String> dataFilePaths = new ArrayList<>(totalFiles);
+    for (int i = 0; i < totalFiles; i++) {
+      String path = TASK_LOCATION + "dataFile" + i + ".parquet";
+      fileIO.addFile(path, new byte[0]);
+      dataFilePaths.add(path);
+    }
+
+    ManifestFile manifestFile =
+        TaskTestUtils.manifestFile(
+            fileIO,
+            TASK_LOCATION + "manifest-large.avro",
+            100L,
+            dataFilePaths.toArray(String[]::new));
+
+    TaskEntity task = manifestCleanupTask(tableIdentifier, manifestFile);
+
+    handler.handleTask(task, polarisCallContext);
+
+    assertThat(fileIO.getBulkDeleteCalls())
+        .hasSize(3)
+        .satisfies(calls -> {
+          assertThat(calls.get(0))
+              .hasSize(ManifestFileCleanupTaskHandler.CONTENT_FILE_DELETE_BATCH_SIZE);
+          assertThat(calls.get(1))
+              .hasSize(ManifestFileCleanupTaskHandler.CONTENT_FILE_DELETE_BATCH_SIZE);
+          assertThat(calls.get(2)).hasSize(5);
+        });
+    assertThat(fileIO.getBulkDeleteCalls().stream().flatMap(List::stream))
+        .containsExactlyInAnyOrderElementsOf(dataFilePaths);
+    assertThat(fileIO.getDeleteEvents())
+        .containsExactly(
+            "bulk:" + ManifestFileCleanupTaskHandler.CONTENT_FILE_DELETE_BATCH_SIZE,
+            "bulk:" + ManifestFileCleanupTaskHandler.CONTENT_FILE_DELETE_BATCH_SIZE,
+            "bulk:5",
+            "single:" + manifestFile.path());
+
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).rejects(manifestFile.path());
+    assertThat(dataFilePaths).noneMatch(path -> TaskUtils.exists(path, fileIO));
+  }
+
+  private TaskEntity manifestCleanupTask(TableIdentifier tableId, ManifestFile manifestFile) {
+    return addTaskLocation(
+        new TaskEntity.Builder()
+            .withTaskType(AsyncTaskType.MANIFEST_FILE_CLEANUP)
+            .withData(
+                ManifestFileCleanupTaskHandler.ManifestCleanupTask.buildFrom(tableId, manifestFile))
+            .setName(UUID.randomUUID().toString())
+            .build());
+  }
+
+  private static class BulkInMemoryFileIO extends InMemoryFileIO implements SupportsBulkOperations {
+    private final List<List<String>> bulkDeleteCalls = new CopyOnWriteArrayList<>();
+    private final List<String> deleteEvents = new CopyOnWriteArrayList<>();
+    private final AtomicInteger failureCount = new AtomicInteger(0);
+    private int maxFailures = 0;
+
+    public void setMaxFailures(int maxFailures) {
+      this.maxFailures = maxFailures;
+    }
+
+    public List<List<String>> getBulkDeleteCalls() {
+      return bulkDeleteCalls;
+    }
+
+    public List<String> getDeleteEvents() {
+      return deleteEvents;
+    }
+
+    @Override
+    public void deleteFile(String location) {
+      deleteEvents.add("single:" + location);
+      super.deleteFile(location);
+    }
+
+    @Override
+    public void deleteFiles(Iterable<String> pathsToDelete) throws BulkDeletionFailureException {
+      List<String> paths = StreamSupport.stream(pathsToDelete.spliterator(), false).toList();
+      bulkDeleteCalls.add(paths);
+      deleteEvents.add("bulk:" + paths.size());
+      if (failureCount.incrementAndGet() <= maxFailures) {
+        throw new BulkDeletionFailureException(1);
+      }
+      for (String path : paths) {
+        super.deleteFile(path);
+      }
+    }
+
+    @Override
+    public void close() {
+      // no-op
+    }
   }
 }
