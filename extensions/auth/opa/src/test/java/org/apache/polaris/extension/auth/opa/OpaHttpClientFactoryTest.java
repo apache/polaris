@@ -69,7 +69,7 @@ public class OpaHttpClientFactoryTest {
   }
 
   @Test
-  void testConfiguredTimeoutBoundsConnectLeaseAndResponse() {
+  void testDefaultTimeoutBoundsConnectLeaseAndResponse() {
     OpaAuthorizationConfig.HttpConfig httpConfig =
         ImmutableHttpConfig.builder().timeout(Duration.ofSeconds(2)).verifySsl(true).build();
 
@@ -78,6 +78,43 @@ public class OpaHttpClientFactoryTest {
 
     assertThat(requestConfig.getConnectionRequestTimeout().toMilliseconds()).isEqualTo(2000L);
     assertThat(requestConfig.getResponseTimeout().toMilliseconds()).isEqualTo(2000L);
+    assertThat(connectionConfig.getConnectTimeout().toMilliseconds()).isEqualTo(2000L);
+  }
+
+  @Test
+  void testPerPhaseTimeoutsOverrideTheDefault() {
+    OpaAuthorizationConfig.HttpConfig httpConfig =
+        ImmutableHttpConfig.builder()
+            .timeout(Duration.ofSeconds(2))
+            .connectTimeout(Duration.ofMillis(500))
+            .connectionRequestTimeout(Duration.ofSeconds(1))
+            .responseTimeout(Duration.ofSeconds(5))
+            .verifySsl(true)
+            .build();
+
+    RequestConfig requestConfig = OpaHttpClientFactory.buildRequestConfig(httpConfig);
+    ConnectionConfig connectionConfig = OpaHttpClientFactory.buildConnectionConfig(httpConfig);
+
+    assertThat(connectionConfig.getConnectTimeout().toMilliseconds()).isEqualTo(500L);
+    assertThat(requestConfig.getConnectionRequestTimeout().toMilliseconds()).isEqualTo(1000L);
+    assertThat(requestConfig.getResponseTimeout().toMilliseconds()).isEqualTo(5000L);
+  }
+
+  @Test
+  void testUnsetPerPhaseTimeoutFallsBackToDefault() {
+    OpaAuthorizationConfig.HttpConfig httpConfig =
+        ImmutableHttpConfig.builder()
+            .timeout(Duration.ofSeconds(2))
+            .responseTimeout(Duration.ofSeconds(5))
+            .verifySsl(true)
+            .build();
+
+    RequestConfig requestConfig = OpaHttpClientFactory.buildRequestConfig(httpConfig);
+    ConnectionConfig connectionConfig = OpaHttpClientFactory.buildConnectionConfig(httpConfig);
+
+    // response has its own value; connect and lease fall back to the default timeout
+    assertThat(requestConfig.getResponseTimeout().toMilliseconds()).isEqualTo(5000L);
+    assertThat(requestConfig.getConnectionRequestTimeout().toMilliseconds()).isEqualTo(2000L);
     assertThat(connectionConfig.getConnectTimeout().toMilliseconds()).isEqualTo(2000L);
   }
 }
