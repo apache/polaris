@@ -36,6 +36,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.apache.commons.lang3.function.TriConsumer;
 import org.apache.polaris.core.PolarisCallContext;
@@ -74,6 +75,7 @@ import org.slf4j.LoggerFactory;
 public class TaskExecutorImpl implements TaskExecutor {
   private static final Logger LOGGER = LoggerFactory.getLogger(TaskExecutorImpl.class);
   private static final long TASK_RETRY_DELAY = 1000;
+  private static final int MAX_ATTEMPTS = 3;
 
   private final Executor executor;
   private final Clock clock;
@@ -177,54 +179,106 @@ public class TaskExecutorImpl implements TaskExecutor {
 
     // Capture the metadata now in order to capture the principal and request ID, if any.
     PolarisEventMetadata eventMetadata = eventMetadataFactory.create();
-    tryHandleTask(taskEntityId, clone, principalClone, eventMetadata, null, 1)
+    tryHandleTask(taskEntityId, clone, principalClone, eventMetadata)
         .exceptionally(t -> {
           LOGGER.error("Task entity id {} was not handled", taskEntityId, t);
           return null;
         });
   }
 
-  // A retry re-enters this method on a thread whose CDI context is cleared, so it must use only
+  // A retry re-enters this code on a thread whose CDI context is cleared, so it must use only
   // what it is passed, never polarisPrincipal or another request-scoped field.
-  private @NonNull CompletableFuture<Void> tryHandleTask(
+  @NonNull CompletableFuture<Void> tryHandleTask(
+      long taskEntityId,
+      CallContext callContext,
+      PolarisPrincipal principal,
+      PolarisEventMetadata eventMetadata) {
+    CompletableFuture<Void> result = new CompletableFuture<>();
+    runAttempt(result, taskEntityId, callContext, principal, eventMetadata, null, 1, executor);
+    return result;
+  }
+
+  @SuppressWarnings("FutureReturnValueIgnored") // 'result' is what completes, not this chain
+  private void runAttempt(
+      CompletableFuture<Void> result,
       long taskEntityId,
       CallContext callContext,
       PolarisPrincipal principal,
       PolarisEventMetadata eventMetadata,
       Throwable previousError,
-      int attempt) {
-    if (attempt > 3) {
-      return CompletableFuture.failedFuture(previousError);
-    }
+      int attempt,
+      Executor attemptExecutor) {
     String realmId = callContext.getRealmContext().getRealmIdentifier();
 
-    return CompletableFuture.runAsync(
+    CompletableFuture.runAsync(
             () -> {
               handleTaskWithTracing(
                   realmId, taskEntityId, callContext, principal, eventMetadata, attempt);
               errorHandler.ifPresent(h -> h.accept(taskEntityId, false, null));
             },
-            executor)
-        .exceptionallyComposeAsync(
-            t -> {
-              if (previousError != null) {
-                t.addSuppressed(previousError);
-              }
-              errorHandler.ifPresent(h -> h.accept(taskEntityId, false, t));
-              if (!isRetryable(t)) {
-                LOGGER.warn(
-                    "Task entity id {} failed with a terminal error; not retrying in-process. The"
-                        + " task entity stays persisted (the same end state as exhausting retries).",
-                    taskEntityId,
-                    t);
-                return CompletableFuture.<Void>failedFuture(t);
-              }
-              LOGGER.warn("Failed to handle task entity id {}", taskEntityId, t);
-              return tryHandleTask(
-                  taskEntityId, callContext, principal, eventMetadata, t, attempt + 1);
-            },
-            CompletableFuture.delayedExecutor(
-                TASK_RETRY_DELAY * (long) attempt, TimeUnit.MILLISECONDS, executor));
+            attemptExecutor)
+        .whenComplete((ignored, t) -> {
+          if (t == null) {
+            result.complete(null);
+            return;
+          }
+          try {
+            if (previousError != null) {
+              t.addSuppressed(previousError);
+            }
+            errorHandler.ifPresent(h -> h.accept(taskEntityId, false, t));
+            if (!isRetryable(t)) {
+              LOGGER.warn(
+                  "Task entity id {} failed with a terminal error; not retrying in-process."
+                      + " The task entity stays persisted (the same end state as exhausting"
+                      + " retries).",
+                  taskEntityId,
+                  t);
+              result.completeExceptionally(t);
+              return;
+            }
+            LOGGER.warn("Failed to handle task entity id {}", taskEntityId, t);
+            if (attempt >= MAX_ATTEMPTS) {
+              result.completeExceptionally(t);
+              return;
+            }
+            // The JDK's delay scheduler is one thread for the whole JVM, so it must only
+            // hand the retry over to 'executor'. A rejected hand-off is thrown on that thread
+            // and would be lost, so it is caught here.
+            Executor retryExecutor =
+                CompletableFuture.delayedExecutor(
+                    TASK_RETRY_DELAY * (long) attempt,
+                    TimeUnit.MILLISECONDS,
+                    command -> {
+                      try {
+                        executor.execute(command);
+                      } catch (RejectedExecutionException e) {
+                        t.addSuppressed(e);
+                        errorHandler.ifPresent(h -> h.accept(taskEntityId, false, e));
+                        LOGGER.warn(
+                            "The executor rejected the retry of task entity id {}",
+                            taskEntityId,
+                            e);
+                        result.completeExceptionally(t);
+                      }
+                    });
+            runAttempt(
+                result,
+                taskEntityId,
+                callContext,
+                principal,
+                eventMetadata,
+                t,
+                attempt + 1,
+                retryExecutor);
+          } catch (Throwable e) {
+            // An exception cannot suppress itself, e.g. when the error handler rethrows 't'.
+            if (e != t) {
+              e.addSuppressed(t);
+            }
+            result.completeExceptionally(e);
+          }
+        });
   }
 
   /**
