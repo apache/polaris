@@ -24,7 +24,7 @@ class TestPrivilegesCommand(CLITestBase):
     def test_privilege_commands_validation(self) -> None:
         mock_client = self.build_mock_client()
         # # Missing --catalog flag
-        for sub in ["catalog", "namespace", "table", "view", "list"]:
+        for sub in ["catalog", "namespace", "table", "view", "policy", "list"]:
             args = (
                 ["privileges", sub, "grant", "PRIV"]
                 if sub != "list"
@@ -38,7 +38,7 @@ class TestPrivilegesCommand(CLITestBase):
                     "--catalog",
                 )
         # Missing --catalog-role flag
-        for sub in ["catalog", "namespace", "table", "view", "list"]:
+        for sub in ["catalog", "namespace", "table", "view", "policy", "list"]:
             args = (
                 ["privileges", sub, "grant", "PRIV"]
                 if sub != "list"
@@ -50,7 +50,7 @@ class TestPrivilegesCommand(CLITestBase):
                     "--catalog-role",
                 )
         # Missing positional privilege
-        for sub in ["catalog", "namespace", "table", "view"]:
+        for sub in ["catalog", "namespace", "table", "view", "policy"]:
             with self.subTest(subcommand=sub, error="missing positional"):
                 with self.assertRaises(SystemExit):
                     self.mock_execute(
@@ -280,3 +280,117 @@ class TestPrivilegesCommand(CLITestBase):
         self.assertEqual(call_args[3].grant.privilege.value, "VIEW_FULL_METADATA")
         self.assertEqual(call_args[3].grant.namespace, ["a", "b", "c"])
         self.assertEqual(call_args[3].grant.view_name, "v")
+
+    def test_privilege_policy_grant(self) -> None:
+        mock_client = self.build_mock_client()
+        self.mock_execute(
+            mock_client,
+            [
+                "privileges",
+                "policy",
+                "grant",
+                "--namespace",
+                "a.b.c",
+                "--catalog",
+                "foo",
+                "--catalog-role",
+                "bar",
+                "--policy",
+                "p",
+                "POLICY_ATTACH",
+            ],
+        )
+        call_args = mock_client.add_grant_to_catalog_role.call_args[0]
+        self.assertEqual(call_args[0], "foo")
+        self.assertEqual(call_args[1], "bar")
+        self.assertEqual(call_args[2].grant.type, "policy")
+        self.assertEqual(call_args[2].grant.privilege.value, "POLICY_ATTACH")
+        self.assertEqual(call_args[2].grant.namespace, ["a", "b", "c"])
+        self.assertEqual(call_args[2].grant.policy_name, "p")
+
+    def test_privilege_policy_revoke(self) -> None:
+        mock_client = self.build_mock_client()
+        self.mock_execute(
+            mock_client,
+            [
+                "privileges",
+                "policy",
+                "revoke",
+                "--namespace",
+                "a.b.c",
+                "--catalog",
+                "foo",
+                "--catalog-role",
+                "bar",
+                "--policy",
+                "p",
+                "POLICY_READ",
+            ],
+        )
+        call_args = mock_client.revoke_grant_from_catalog_role.call_args[0]
+        self.assertEqual(call_args[0], "foo")
+        self.assertEqual(call_args[1], "bar")
+        self.assertEqual(call_args[2], False)
+        self.assertEqual(call_args[3].grant.type, "policy")
+        self.assertEqual(call_args[3].grant.privilege.value, "POLICY_READ")
+        self.assertEqual(call_args[3].grant.namespace, ["a", "b", "c"])
+        self.assertEqual(call_args[3].grant.policy_name, "p")
+
+    def test_privilege_policy_revoke_cascade(self) -> None:
+        mock_client = self.build_mock_client()
+        self.mock_execute(
+            mock_client,
+            [
+                "privileges",
+                "policy",
+                "revoke",
+                "--namespace",
+                "a.b.c",
+                "--catalog",
+                "foo",
+                "--catalog-role",
+                "bar",
+                "--policy",
+                "p",
+                "--cascade",
+                "POLICY_READ",
+            ],
+        )
+        call_args = mock_client.revoke_grant_from_catalog_role.call_args[0]
+        self.assertEqual(call_args[0], "foo")
+        self.assertEqual(call_args[1], "bar")
+        self.assertEqual(call_args[2], True)
+        self.assertEqual(call_args[3].grant.type, "policy")
+        self.assertEqual(call_args[3].grant.privilege.value, "POLICY_READ")
+
+    def test_privilege_policy_validation(self) -> None:
+        mock_client = self.build_mock_client()
+        base = [
+            "privileges",
+            "policy",
+            "grant",
+            "--catalog",
+            "foo",
+            "--catalog-role",
+            "bar",
+        ]
+        self.check_exception(
+            lambda: self.mock_execute(
+                mock_client, base + ["--policy", "p", "POLICY_ATTACH"]
+            ),
+            "--namespace",
+        )
+        self.check_exception(
+            lambda: self.mock_execute(
+                mock_client, base + ["--namespace", "a.b", "POLICY_ATTACH"]
+            ),
+            "--policy",
+        )
+        self.check_exception(
+            lambda: self.mock_execute(
+                mock_client,
+                base + ["--namespace", "a.b", "--policy", "p", "TABLE_READ_DATA"],
+            ),
+            "Invalid policy privilege: TABLE_READ_DATA",
+        )
+        mock_client.add_grant_to_catalog_role.assert_not_called()

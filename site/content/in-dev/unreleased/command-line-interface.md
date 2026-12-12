@@ -1184,7 +1184,7 @@ polaris namespaces update --catalog my_catalog --set-property k1=v1 --remove-pro
 
 ### Privileges
 
-The `privileges` command is used to grant various privileges to a catalog role, or to revoke those privileges. Privileges can be on the level of a catalog, a namespace, a table, or a view. For more information on privileges, please refer to the [docs]({{% ref "entities#privilege" %}}).
+The `privileges` command is used to grant various privileges to a catalog role, or to revoke those privileges. Privileges can be on the level of a catalog, a namespace, a table, a view, or a policy. For more information on privileges, please refer to the [docs]({{% ref "entities#privilege" %}}).
 
 Note that when using the `privileges` command, the user specifies the relevant catalog and catalog role before selecting a subcommand.
 
@@ -1195,6 +1195,7 @@ Note that when using the `privileges` command, the user specifies the relevant c
 3. namespace
 4. table
 5. view
+6. policy
 
 Each of these subcommands, except `list`, supports the `grant` and `revoke` actions and requires an action to be specified.
 
@@ -1370,6 +1371,44 @@ polaris privileges \
   --view v \
   --cascade \
   VIEW_FULL_METADATA
+```
+
+#### policy
+
+The `policy` subcommand manages privileges at the policy level.
+
+```
+usage: polaris privileges policy [-h] [options] SUBCOMMAND ...
+
+options:
+  -h, --help  show this help message and exit
+
+Subcommands:
+  SUBCOMMAND
+    grant     Grant a policy-level privilege
+    revoke    Revoke a policy-level privilege
+```
+
+##### Examples
+
+```
+polaris privileges \
+  policy \
+  grant \
+  --catalog my_catalog \
+  --catalog-role catalog_role \
+  --namespace a.b \
+  --policy p \
+  POLICY_ATTACH
+
+polaris privileges \
+  policy \
+  revoke \
+  --catalog my_catalog \
+  --catalog-role catalog_role \
+  --namespace a.b \
+  --policy p \
+  POLICY_ATTACH
 ```
 
 ### Profiles

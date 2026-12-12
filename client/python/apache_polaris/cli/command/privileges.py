@@ -33,10 +33,12 @@ from apache_polaris.sdk.management import (
     CatalogGrant,
     TableGrant,
     ViewGrant,
+    PolicyGrant,
     CatalogPrivilege,
     NamespacePrivilege,
     TablePrivilege,
     ViewPrivilege,
+    PolicyPrivilege,
 )
 
 
@@ -59,6 +61,7 @@ class PrivilegesCommand(Command):
     catalog_role_name: Optional[str] = None
     namespace: Optional[List[StrictStr]] = None
     view: Optional[str] = None
+    policy: Optional[str] = None
     table: Optional[str] = None
     privilege: Optional[str] = None
     cascade: bool = False
@@ -83,7 +86,12 @@ class PrivilegesCommand(Command):
             raise CliError("A subcommand must be provided")
         if (
             self.privileges_subcommand
-            in {Subcommands.NAMESPACE, Subcommands.TABLE, Subcommands.VIEW}
+            in {
+                Subcommands.NAMESPACE,
+                Subcommands.TABLE,
+                Subcommands.VIEW,
+                Subcommands.POLICY,
+            }
             and not self.namespace
         ):
             raise CliError(
@@ -105,6 +113,13 @@ class PrivilegesCommand(Command):
         if self.privileges_subcommand == Subcommands.VIEW:
             if self.privilege not in {i.value for i in ViewPrivilege}:
                 raise CliError(f"Invalid view privilege: {self.privilege}")
+        if self.privileges_subcommand == Subcommands.POLICY:
+            if not self.policy:
+                raise CliError(
+                    f"Missing required argument: {Argument.to_flag_name(Arguments.POLICY)}"
+                )
+            if self.privilege not in {i.value for i in PolicyPrivilege}:
+                raise CliError(f"Invalid policy privilege: {self.privilege}")
 
     def execute(self, api: PolarisDefaultApi) -> None:
         catalog_name = cast(str, self.catalog_name)
@@ -142,6 +157,13 @@ class PrivilegesCommand(Command):
                     namespace=namespace,
                     view_name=self.view,
                     privilege=ViewPrivilege(privilege_name),
+                )
+            elif self.privileges_subcommand == Subcommands.POLICY:
+                grant = PolicyGrant(
+                    type=Subcommands.POLICY,
+                    namespace=namespace,
+                    policy_name=cast(str, self.policy),
+                    privilege=PolicyPrivilege(privilege_name),
                 )
 
             if not grant:
