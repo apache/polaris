@@ -114,19 +114,23 @@ Staged credential refresh is planned for a follow-up. The credentials endpoint c
 ordinary table lookup and authorization for all requests.
 
 Long-running staged creates can outlive their initial storage credentials. The planned initial S3
-rollout will reuse the Iceberg table credentials endpoint with a Polaris query parameter:
+rollout will reuse the Iceberg table credentials endpoint.
 
 ```http
-GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials?polaris.staging.token=<token>
+GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials
 ```
 
-`polaris.staging.token` is the proposed Polaris extension. Polaris will read it from the
-request context outside the generated Iceberg API. Clients can include it alongside standard Iceberg
-query parameters such as `planId` and `referenced-by`.
+Two ways to send the staged token are under discussion.
+
+- Add the Polaris-specific `polaris.staging.token` query parameter to the refresh URL. Polaris
+  would read it from the request context outside the generated Iceberg API. It could travel alongside
+  standard Iceberg query parameters such as `planId` and `referenced-by`.
+- Set `header.X-Polaris-Staging-Token` in `LoadTableResponse.config`. The Iceberg Java client would
+  send the token in the `X-Polaris-Staging-Token` request header.
 
 A catalog setting will enable staged credential refresh and default to off. On an enabled
 catalog, staged creates that request vended credentials and receive a unique Polaris-assigned
-location will get the signed token in the provider's refresh URL. Staged creates with explicit
+location will receive a signed token in the table response configuration. Staged creates with explicit
 locations retain their ordinary behavior. Java S3 FileIO uses its existing
 `client.refresh-credentials-endpoint` property and normal catalog authentication.
 
@@ -136,8 +140,8 @@ that is free of both tables and views. On each renewal, Polaris will revalidate 
 the signed token against current storage policy and reject overlap with persisted catalog entities.
 It will vend credentials only for that location.
 
-Once a table exists, the same URL will use normal table authorization and the persisted table's
-locations. Polaris will ignore the staged token. Keep token-bearing URLs out of access logs,
+Once a table exists, the credentials endpoint will use normal table authorization and the persisted
+table's locations. Polaris will ignore the staged token. Keep staged tokens out of access logs,
 traces, and diagnostics.
 
 ## Custom namespace locations
