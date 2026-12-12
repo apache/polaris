@@ -18,6 +18,8 @@
  */
 package org.apache.polaris.core.storage.cache;
 
+import java.time.Clock;
+import java.time.Instant;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 
@@ -41,4 +43,10 @@ public interface StorageCredentialCacheKey {
 
   /** Mint a fresh {@link StorageAccessConfig} for this key. Called by the cache on miss. */
   StorageAccessConfig load();
+
+  /** Mint a staged grant with the specified maximum expiration. */
+  default StorageAccessConfig loadStaged(Instant deadline, Clock clock) {
+    throw new UnsupportedOperationException(
+        "Storage integration does not support staged credentials");
+  }
 }

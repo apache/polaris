@@ -25,6 +25,9 @@ import static org.apache.polaris.core.storage.aws.AwsSessionTagsBuilder.buildSes
 
 import com.google.common.annotations.VisibleForTesting;
 import java.net.URI;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -211,10 +214,26 @@ public class AwsCredentialsStorageIntegration
 
   /** Mint a fresh {@link StorageAccessConfig} for the given AWS cache key. */
   static StorageAccessConfig compute(AwsStorageCredentialCacheKey key) {
+    return compute(key, Optional.empty(), Clock.systemUTC());
+  }
+
+  static StorageAccessConfig compute(
+      AwsStorageCredentialCacheKey key, Optional<Instant> deadline, Clock clock) {
     RealmConfig realmConfig = key.realmConfig();
     AwsStorageConfigurationInfo awsStorageConfig = key.storageConfig();
     int storageCredentialDurationSeconds =
         realmConfig.getConfig(STORAGE_CREDENTIAL_DURATION_SECONDS);
+    if (deadline.isPresent()) {
+      long remaining = Duration.between(clock.instant(), deadline.get()).toSeconds() - 5;
+      if (!shouldUseSts(awsStorageConfig)
+          || remaining < 900
+          || storageCredentialDurationSeconds < 900) {
+        throw new UnsupportedOperationException(
+            "STS cannot issue a staged session within the remaining lifetime");
+      }
+      storageCredentialDurationSeconds =
+          (int) Math.min(storageCredentialDurationSeconds, remaining);
+    }
     String region = awsStorageConfig.getRegion();
     StorageAccessConfig.Builder accessConfig = StorageAccessConfig.builder();
     String roleSessionName = key.roleSessionName();
@@ -257,7 +276,12 @@ public class AwsCredentialsStorageIntegration
       accessConfig.put(
           StorageAccessProperty.AWS_SECRET_KEY, response.credentials().secretAccessKey());
       accessConfig.put(StorageAccessProperty.AWS_TOKEN, response.credentials().sessionToken());
-      Optional.ofNullable(response.credentials().expiration())
+      Instant expiration = response.credentials().expiration();
+      if (deadline.isPresent() && (expiration == null || expiration.isAfter(deadline.get()))) {
+        throw new UnsupportedOperationException(
+            "STS did not issue credentials within the staged deadline");
+      }
+      Optional.ofNullable(expiration)
           .ifPresent(i ->
               accessConfig.put(
                   StorageAccessProperty.AWS_SESSION_TOKEN_EXPIRES_AT_MS,

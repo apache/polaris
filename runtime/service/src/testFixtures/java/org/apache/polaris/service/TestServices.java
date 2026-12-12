@@ -432,7 +432,7 @@ public record TestServices(
 
       StorageAccessConfigProvider storageAccessConfigProvider =
           new StorageAccessConfigProvider(
-              callContext, principal, realmContext, storageIntegrationProvider);
+              callContext, principal, realmContext, storageIntegrationProvider, clock);
       FileIOFactory fileIOFactory = fileIOFactorySupplier.get();
 
       TaskExecutor taskExecutor = Mockito.mock(TaskExecutor.class);

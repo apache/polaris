@@ -94,6 +94,42 @@ set a value at a higher level.
 
 {{% include-config-section "smallrye-polaris_storage_credential_cache" %}}
 
+### `polaris.staged-credential-refresh`
+
+{{% include-config-section "smallrye-polaris_staged_credential_refresh" %}}
+
+Initial and renewed staged S3 credentials must expire by the token deadline. AWS STS requires a
+minimum session duration of 15 minutes, and Polaris reserves a five-second margin. Vending a fresh
+grant therefore requires at least 15 minutes and 5 seconds remaining before the deadline and a
+`STORAGE_CREDENTIAL_DURATION_SECONDS` value of at least `900`. With less time remaining, Polaris
+can still return a cached grant if it is valid and expires by the deadline.
+
+When signing staged S3 tokens, set `max-token-lifetime` to at least `PT15M6S`. The extra second
+accounts for rounding the deadline down. Allow additional time for request processing before STS
+vending and for the staged operation itself.
+
+To configure staged location token signing, set these properties on every Polaris replica.
+
+```properties
+polaris.staged-credential-refresh.active-key-id=key-a
+polaris.staged-credential-refresh.private-key-file=/etc/polaris/staged/key-a.pk8
+polaris.staged-credential-refresh.public-key-files.key-a=/etc/polaris/staged/key-a.pub
+```
+
+Mount the key files read-only. The active key ID must match an entry in `public-key-files`, and
+the matching RSA key pair must be at least 2048 bits.
+
+Use a rolling deployment to rotate from `key-a` to `key-b`.
+
+1. Add `public-key-files.key-b` on every replica and verify that all serving replicas have both
+   public keys before switching the signer.
+2. Roll out the new private key and set `active-key-id` to `key-b`. Keep both public keys deployed
+   so every replica can verify outstanding tokens signed with either key.
+3. Once every replica has stopped signing with `key-a`, wait for the maximum lifetime of tokens
+   signed with `key-a` plus the configured clock skew. Then remove `public-key-files.key-a` in a
+   final rollout. During a rollback, retain the public keys for every signer whose tokens can still
+   be valid.
+
 ### `polaris.credential-manager`
 
 {{% include-config-section "smallrye-polaris_credential_manager" %}}
