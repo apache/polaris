@@ -62,9 +62,6 @@
 {{ partial "schema.html" . -}}
 {{ partial "twitter_cards.html" . -}}
 {{ partialCached "head-css.html" . "head-css-cache-key" -}}
-{{ if eq .Params.body_class "polaris-quickstart" -}}
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&display=swap">
-{{ end -}}
 
 <!--
 Customization to host jQuery + Lunr JS files on ASF site

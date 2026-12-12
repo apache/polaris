@@ -21,17 +21,12 @@ linkTitle: "Quickstart"
 title: "Quickstart"
 description: "Run Apache Polaris locally with an in-memory metastore and RustFS object storage. The setup creates a catalog and principal for you."
 weight: 10
-body_class: polaris-quickstart
 cascade:
     type: guides
 menus:
     main:
         parent: Guides
         weight: 2
-params:
-  facts:
-    - icon: fa-brands fa-docker
-      label: "Runs locally with Docker"
 ---
 
 <!--
@@ -41,7 +36,7 @@ docker compose up
 ```
 -->
 
-{{< learning-path/hero actionTarget="#running-the-quickstart" actionLabel="Run the Quickstart" >}}
+Welcome to Apache Polaris! This guide helps you quickly get Polaris running locally for evaluation and development purposes.
 
 {{< alert note "Local evaluation only" >}}
 This setup is for local evaluation and development. It is not intended for production use.

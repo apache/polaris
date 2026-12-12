@@ -352,61 +352,6 @@ $learning-muted: #5b6f74;
 $learning-line: #d8e3e3;
 $learning-surface: #f6f8f7;
 
-.polaris-quickstart main .highlight:has(> pre > code[data-lang="bash"]) {
-  position: relative;
-  margin: 2rem 0;
-  padding: 0;
-  border: 1px solid $learning-line;
-  border-radius: 1rem;
-
-  > pre {
-    overflow: visible;
-    margin: 0;
-    padding: 2.75rem 1rem 1rem;
-    border: 0;
-    border-radius: inherit;
-    background-color: $learning-surface !important; // Override Chroma's inline background.
-
-    > code {
-      display: block;
-      overflow-x: auto;
-      white-space: pre;
-      font-family: "IBM Plex Mono", var(--bs-font-monospace);
-      font-size: 0.875rem;
-      line-height: 1.6;
-    }
-
-    button.td-click-to-copy {
-      position: absolute;
-      top: 0.5rem;
-      inset-inline-end: 0.5rem;
-      padding: 0.35rem 0.55rem;
-      border-radius: 0.5rem;
-      color: $learning-deep;
-      background-color: $learning-accent;
-      font-size: 0.75rem;
-
-      &::after {
-        content: "Copy";
-        margin-inline-start: 0.35rem;
-        font-family: var(--bs-body-font-family);
-        font-weight: 500;
-      }
-
-      &:hover,
-      &:active {
-        color: $learning-deep;
-        background-color: #a1f5ed;
-      }
-
-      &:focus-visible {
-        outline: 2px solid $learning-accent-strong;
-        outline-offset: 2px;
-      }
-    }
-  }
-}
-
 .learning-hero {
   position: relative;
   overflow: hidden;
