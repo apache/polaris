@@ -20,6 +20,7 @@ package org.apache.polaris.spark;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.Map;
 import org.apache.arrow.util.VisibleForTesting;
 import org.apache.iceberg.catalog.Namespace;
@@ -56,9 +57,24 @@ public class PolarisSparkCatalog implements TableCatalog, Closeable {
   private String catalogName = null;
   @VisibleForTesting PolarisCatalogUtils catalogUtils;
 
+  /**
+   * The original properties of a table creation that a delegating catalog, such as the Delta
+   * catalog, routes back to this catalog after dropping the user table properties. Empty except on
+   * the instances returned by {@link #forDelegatedCreate}.
+   */
+  private final Map<String, String> delegatedCreateProperties;
+
   public PolarisSparkCatalog(PolarisCatalog polarisCatalog, PolarisCatalogUtils catalogUtils) {
+    this(polarisCatalog, catalogUtils, Map.of());
+  }
+
+  private PolarisSparkCatalog(
+      PolarisCatalog polarisCatalog,
+      PolarisCatalogUtils catalogUtils,
+      Map<String, String> delegatedCreateProperties) {
     this.polarisCatalog = polarisCatalog;
     this.catalogUtils = catalogUtils;
+    this.delegatedCreateProperties = delegatedCreateProperties;
   }
 
   @Override
@@ -116,6 +132,26 @@ public class PolarisSparkCatalog implements TableCatalog, Closeable {
     }
   }
 
+  /**
+   * Returns a copy of this catalog to hand as the delegate to a catalog that creates the table on
+   * behalf of this one, such as the Delta catalog, which drops the user table properties before
+   * calling back {@link #createTable}. The copy restores the given original properties on that
+   * call. Write options from {@code OPTIONS (...)} are not table properties and are left out.
+   */
+  PolarisSparkCatalog forDelegatedCreate(Map<String, String> originalProperties) {
+    Map<String, String> tableProperties = new HashMap<>();
+    originalProperties.forEach(
+        (key, value) -> {
+          if (!key.startsWith(TableCatalog.OPTION_PREFIX)) {
+            tableProperties.put(key, value);
+          }
+        });
+    PolarisSparkCatalog copy =
+        new PolarisSparkCatalog(polarisCatalog, catalogUtils, Map.copyOf(tableProperties));
+    copy.catalogName = this.catalogName;
+    return copy;
+  }
+
   @Override
   @SuppressWarnings({"deprecation", "RedundantSuppression"})
   public Table createTable(
@@ -124,6 +160,13 @@ public class PolarisSparkCatalog implements TableCatalog, Closeable {
       Transform[] transforms,
       Map<String, String> properties)
       throws TableAlreadyExistsException, NoSuchNamespaceException {
+    if (!delegatedCreateProperties.isEmpty()) {
+      // Restore the user table properties dropped by the delegating catalog, keeping the values it
+      // passed (e.g. location and provider) for keys present in both.
+      Map<String, String> mergedProperties = new HashMap<>(delegatedCreateProperties);
+      mergedProperties.putAll(properties);
+      properties = mergedProperties;
+    }
     try {
       String format = properties.get(PolarisCatalogUtils.TABLE_PROVIDER_KEY);
 

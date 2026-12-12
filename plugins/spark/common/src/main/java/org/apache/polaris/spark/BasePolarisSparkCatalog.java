@@ -244,7 +244,10 @@ public abstract class BasePolarisSparkCatalog
       if (PolarisCatalogUtils.useDelta(provider)) {
         // For delta table, we load the delta catalog to help dealing with the
         // delta log creation.
-        TableCatalog deltaCatalog = deltaHelper.loadDeltaCatalog(this.polarisSparkCatalog);
+        // Delta drops the table properties before registering the table with its delegate
+        // catalog, so give this create its own delegate that carries them.
+        TableCatalog deltaCatalog =
+            deltaHelper.createDeltaCatalog(this.polarisSparkCatalog.forDelegatedCreate(properties));
         return deltaCatalog.createTable(ident, schema, transforms, properties);
       } else if (PolarisCatalogUtils.useHudi(provider)) {
         // For creating the hudi table, we load HoodieCatalog
