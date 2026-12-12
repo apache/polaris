@@ -335,10 +335,14 @@ class IcebergCatalogHandlerTest {
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newHandler();
 
-    handler.loadTable(TABLE2, null, null, modes, Optional.of(REFRESH_ENDPOINT));
+    Optional<LoadTableResponse> response =
+        handler.loadTable(TABLE2, null, null, modes, Optional.of(REFRESH_ENDPOINT));
 
+    assertThat(response).isPresent();
+    assertThat(response.orElseThrow().credentials()).isEmpty();
     verify(storageAccessConfigProvider)
-        .getStorageAccessConfig(eq(TABLE2), any(), any(), eq(Optional.empty()), eq(resolvedPath));
+        .getStorageAccessConfig(
+            eq(TABLE2), any(), eq(Set.of()), eq(Optional.empty()), eq(resolvedPath));
   }
 
   @Test

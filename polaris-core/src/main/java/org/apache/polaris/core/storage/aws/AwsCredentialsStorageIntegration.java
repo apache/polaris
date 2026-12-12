@@ -118,11 +118,46 @@ public class AwsCredentialsStorageIntegration
   @Override
   protected StorageAccessConfig addExtraProperties(
       @NonNull StorageAccessConfig accessConfig, @NonNull Optional<String> refreshEndpoint) {
-    return refreshEndpoint
-        .map(endpoint ->
-            withExtraProperty(
-                accessConfig, StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT, endpoint))
-        .orElse(accessConfig);
+    return refreshEndpoint.isPresent()
+        ? withExtraProperty(
+            accessConfig,
+            StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT,
+            refreshEndpoint.get())
+        : accessConfig;
+  }
+
+  @Override
+  protected StorageAccessConfig staticClientProperties() {
+    return staticClientProperties(storageConfig());
+  }
+
+  private static StorageAccessConfig staticClientProperties(
+      AwsStorageConfigurationInfo awsStorageConfig) {
+    String region = awsStorageConfig.getRegion();
+    if ("aws-us-gov".equals(awsStorageConfig.getAwsPartition()) && region == null) {
+      throw new IllegalArgumentException(
+          String.format(
+              "AWS region must be set when using partition %s",
+              awsStorageConfig.getAwsPartition()));
+    }
+
+    StorageAccessConfig.Builder accessConfig = StorageAccessConfig.builder();
+    if (region != null) {
+      accessConfig.put(StorageAccessProperty.CLIENT_REGION, region);
+    }
+    URI endpointUri = awsStorageConfig.getEndpointUri();
+    if (endpointUri != null) {
+      accessConfig.put(StorageAccessProperty.AWS_ENDPOINT, endpointUri.toString());
+    }
+    URI internalEndpointUri = awsStorageConfig.getInternalEndpointUri();
+    if (internalEndpointUri != null) {
+      accessConfig.putInternalProperty(
+          StorageAccessProperty.AWS_ENDPOINT.getPropertyName(), internalEndpointUri.toString());
+    }
+    if (Boolean.TRUE.equals(awsStorageConfig.getPathStyleAccess())) {
+      accessConfig.put(StorageAccessProperty.AWS_PATH_STYLE_ACCESS, Boolean.TRUE.toString());
+    }
+    return accessConfig.build();
   }
 
   private static Set<String> readLocations(List<LocationGrant> grants) {
@@ -216,7 +251,8 @@ public class AwsCredentialsStorageIntegration
     int storageCredentialDurationSeconds =
         realmConfig.getConfig(STORAGE_CREDENTIAL_DURATION_SECONDS);
     String region = awsStorageConfig.getRegion();
-    StorageAccessConfig.Builder accessConfig = StorageAccessConfig.builder();
+    StorageAccessConfig.Builder accessConfig =
+        StorageAccessConfig.builder().from(staticClientProperties(awsStorageConfig));
     String roleSessionName = key.roleSessionName();
 
     if (shouldUseSts(awsStorageConfig)) {
@@ -262,31 +298,6 @@ public class AwsCredentialsStorageIntegration
               accessConfig.put(
                   StorageAccessProperty.AWS_SESSION_TOKEN_EXPIRES_AT_MS,
                   String.valueOf(i.toEpochMilli())));
-    }
-
-    if (region != null) {
-      accessConfig.put(StorageAccessProperty.CLIENT_REGION, region);
-    }
-
-    URI endpointUri = awsStorageConfig.getEndpointUri();
-    if (endpointUri != null) {
-      accessConfig.put(StorageAccessProperty.AWS_ENDPOINT, endpointUri.toString());
-    }
-    URI internalEndpointUri = awsStorageConfig.getInternalEndpointUri();
-    if (internalEndpointUri != null) {
-      accessConfig.putInternalProperty(
-          StorageAccessProperty.AWS_ENDPOINT.getPropertyName(), internalEndpointUri.toString());
-    }
-
-    if (Boolean.TRUE.equals(awsStorageConfig.getPathStyleAccess())) {
-      accessConfig.put(StorageAccessProperty.AWS_PATH_STYLE_ACCESS, Boolean.TRUE.toString());
-    }
-
-    if ("aws-us-gov".equals(awsStorageConfig.getAwsPartition()) && region == null) {
-      throw new IllegalArgumentException(
-          String.format(
-              "AWS region must be set when using partition %s",
-              awsStorageConfig.getAwsPartition()));
     }
 
     return accessConfig.build();

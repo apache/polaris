@@ -140,15 +140,9 @@ public class StorageAccessConfigProvider {
     if (integration == null) {
       accessConfig = StorageAccessConfig.builder().supportsCredentialVending(false).build();
     } else {
-      // Non-delegated loadTable still calls in here to fetch storage extra-properties
-      // (endpoint/region/path-style) and passes no actions; treat that as a READ grant so
-      // the integration emits a well-formed inline policy rather than calling STS empty-handed.
-      Set<PolarisStorageActions> effectiveActions =
-          storageActions.isEmpty() ? Set.of(PolarisStorageActions.READ) : storageActions;
-
       accessConfig =
           integration.getStorageAccessConfig(
-              List.of(new LocationGrant(tableLocations, effectiveActions)),
+              List.of(new LocationGrant(tableLocations, storageActions)),
               refreshCredentialsEndpoint,
               credentialVendingContext);
     }

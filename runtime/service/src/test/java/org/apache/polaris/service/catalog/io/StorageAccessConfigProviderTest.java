@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -32,6 +33,7 @@ import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.AttributeMap;
+import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.config.RealmConfigImpl;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.context.RealmContext;
@@ -44,12 +46,16 @@ import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.PolarisStorageIntegration;
 import org.apache.polaris.core.storage.PolarisStorageIntegrationProvider;
 import org.apache.polaris.core.storage.StorageAccessConfig;
+import org.apache.polaris.core.storage.StorageAccessProperty;
+import org.apache.polaris.core.storage.aws.AwsCredentialsStorageIntegration;
+import org.apache.polaris.core.storage.aws.AwsStorageConfigurationInfo;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import software.amazon.awssdk.services.sts.StsClient;
 
 class StorageAccessConfigProviderTest {
 
@@ -99,6 +105,41 @@ class StorageAccessConfigProviderTest {
         .returns(Optional.of("cat"), CredentialVendingContext::catalogName)
         .returns(Optional.of("ns1.ns2"), CredentialVendingContext::namespace)
         .returns(Optional.of("tbl"), CredentialVendingContext::tableName);
+  }
+
+  @Test
+  void noActionRequestDoesNotMintAwsCredentialsThroughProvider() {
+    StsClient stsClient = mock(StsClient.class);
+    AwsStorageConfigurationInfo storageConfig =
+        AwsStorageConfigurationInfo.builder()
+            .addAllowedLocation("s3://bucket/path")
+            .region("us-east-1")
+            .endpoint("https://s3.example")
+            .pathStyleAccess(true)
+            .build();
+    RealmContext realmContext = () -> "test-realm";
+    RealmConfig realmConfig = new RealmConfigImpl((rc, name) -> null, realmContext);
+    PolarisStorageIntegration awsIntegration =
+        new AwsCredentialsStorageIntegration(stsClient, storageConfig, realmConfig);
+    when(integrationProvider.getStorageIntegration(any())).thenReturn(awsIntegration);
+
+    PolarisResolvedPathWrapper tablePath =
+        resolvedPath(
+            entity(PolarisEntityType.CATALOG, "cat"),
+            entity(PolarisEntityType.NAMESPACE, "ns1"),
+            entity(PolarisEntityType.TABLE_LIKE, "tbl"));
+    StorageAccessConfig accessConfig =
+        provider.getStorageAccessConfig(
+            TABLE, LOCATIONS, Set.of(), Optional.of("/v1/credentials"), tablePath);
+
+    assertThat(accessConfig.credentials()).isEmpty();
+    assertThat(accessConfig.extraProperties())
+        .containsEntry(StorageAccessProperty.CLIENT_REGION.getPropertyName(), "us-east-1")
+        .containsEntry(StorageAccessProperty.AWS_ENDPOINT.getPropertyName(), "https://s3.example")
+        .containsEntry(StorageAccessProperty.AWS_PATH_STYLE_ACCESS.getPropertyName(), "true")
+        .doesNotContainKey(
+            StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName());
+    verifyNoInteractions(stsClient);
   }
 
   @Test
