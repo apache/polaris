@@ -146,9 +146,11 @@ The storage account that backs the catalog should be configured with:
 
 - **Hierarchical namespace (HNS)** is not strictly required by Polaris or Iceberg for table
   operations themselves. Its main effect is on how narrowly Polaris can scope a vended SAS token:
-  with HNS enabled, Polaris can downscope a token to the directory (folder) that backs the
-  requested namespace or table; without HNS the token can only be scoped at the container level.
-  Production deployments that need per-namespace isolation should enable HNS.
+  with HNS enabled and `hierarchical` set to `true`, Polaris can downscope a token to the directory
+  (folder) that backs the requested namespace or table, for locations on both the ADLS endpoint
+  (`dfs.core.windows.net`) and the Blob endpoint (`blob.core.windows.net`). Without HNS the token
+  can only be scoped at the container level. Production deployments that need per-namespace
+  isolation should enable HNS and set `hierarchical` to `true`.
 - The `hierarchical` field in `storageConfigInfo` must match the actual state of the storage
   account. If they disagree, vended tokens are scoped against directory ACLs that do not exist
   on the storage side and runtime access errors result.
@@ -185,8 +187,15 @@ curl -X POST https://<polaris-host>/management/v1/catalogs \
       }'
 ```
 
-`default-base-location` must use the `abfss://` scheme together with the ADLS Gen2 endpoint
-(`<account>.dfs.core.windows.net`). The `wasbs://` scheme is not supported.
+For new catalogs, use the `abfss://` scheme together with the ADLS Gen2 endpoint
+(`<account>.dfs.core.windows.net`) in `default-base-location` and `allowedLocations`.
+
+Polaris also accepts `wasb://` and `wasbs://` locations, so that catalogs can use data written with
+the legacy Hadoop WASB driver. To read and write such locations, set `polaris.file-io.type=wasb`
+(`fileIo.type` in the Helm chart). Polaris then rewrites `wasb(s)://` paths to `abfs(s)://` before
+passing them to the Azure file IO. The scope of a vended SAS token does not depend on the scheme or
+the endpoint of a location, only on the `hierarchical` setting (see
+[SAS token scoping and HNS ACLs](#sas-token-scoping-and-hns-acls)).
 
 `AzureStorageConfigurationInfo` also accepts `multiTenantAppName` and `consentUrl`. Current
 Apache Polaris code does not use these fields when communicating with Azure APIs; they are
@@ -196,9 +205,10 @@ principal as described above.
 ## SAS token scoping and HNS ACLs
 
 When HNS is enabled (`hierarchical: true`), Polaris narrows each vended SAS token to the directory
-that backs the requested namespace or table. The ADLS Gen2 ACL on that directory must include the
-service principal as well as any extra principals that should read the data outside of vended
-credentials.
+that backs the requested namespace or table. This applies to locations on the ADLS endpoint
+(`dfs.core.windows.net`) and on the Blob endpoint (`blob.core.windows.net`). The ADLS Gen2 ACL on
+that directory must include the service principal as well as any extra principals that should read
+the data outside of vended credentials.
 
 A common failure mode is a token that grants object-level permissions but is denied by a
 directory-level ACL. The 403 returned by ADLS includes the path that was denied; align the ACL on
@@ -206,7 +216,11 @@ that exact prefix to recover.
 
 When HNS is disabled, set `hierarchical: false`. Polaris will then issue SAS tokens scoped at the
 container level rather than per-directory; this is acceptable for small deployments but does not
-restrict cross-namespace access.
+restrict cross-namespace access. The token carries the permissions of the grant on every object in
+the container, so a principal that may write to one table receives a token that can also add,
+overwrite and delete objects under every other table in that container. Use one container per
+trust boundary, or enable HNS and set `hierarchical: true`, when catalogs or namespaces must be
+isolated from each other.
 
 ## Client configuration
 
