@@ -89,7 +89,7 @@ class TestIndexV1Compatibility {
     var random = new Random(seed);
     var keys = keys();
     var model = new TreeMap<IndexKey, IndexKey>();
-    var index = IndexesInternal.newStoreIndex(INDEX_KEY_SERIALIZER);
+    var index = IndexesInternal.newStoreIndex(INDEX_KEY_SERIALIZER, IndexImpl.VERSION);
     var snapshots = new ArrayList<Snapshot<IndexKey>>();
     var trace = new StringBuilder("seed=" + seed);
     var dirty = false;
@@ -132,7 +132,7 @@ class TestIndexV1Compatibility {
           }
           case 5 -> {
             var parts = index.splitByTargetSize(128);
-            var combined = IndexesInternal.newStoreIndex(INDEX_KEY_SERIALIZER);
+            var combined = IndexesInternal.newStoreIndex(INDEX_KEY_SERIALIZER, IndexImpl.VERSION);
             var seen = new ArrayList<IndexKey>();
             for (var part : parts) {
               var serialized = part.serialize();
@@ -222,7 +222,7 @@ class TestIndexV1Compatibility {
   @Test
   void replacementPreservesFullObjRefState() {
     var codec = OBJ_REF_SERIALIZER;
-    var index = IndexesInternal.newStoreIndex(codec);
+    var index = IndexesInternal.newStoreIndex(codec, IndexImpl.VERSION);
     var key = key("entry");
     var original = objRef("test", 17, 1);
     index.put(key, original);
@@ -251,7 +251,7 @@ class TestIndexV1Compatibility {
   void readsAndWritesV1Goldens(Golden name) {
     var entries = goldenContents(name);
     var golden = golden(name);
-    var written = IndexesInternal.newStoreIndex(INDEX_KEY_SERIALIZER);
+    var written = IndexesInternal.newStoreIndex(INDEX_KEY_SERIALIZER, IndexImpl.VERSION);
     entries.forEach((key, value) -> written.add(indexElement(key, value)));
     assertThat(copy(written.serialize())).containsExactly(golden);
     for (var reader : Reader.values()) {
@@ -275,7 +275,7 @@ class TestIndexV1Compatibility {
     var reference = objRef("test", 17, 128);
     var expected = new TreeMap<IndexKey, ObjRef>();
     expected.put(key("entry"), reference);
-    var written = IndexesInternal.newStoreIndex(OBJ_REF_SERIALIZER);
+    var written = IndexesInternal.newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     written.put(key("entry"), reference);
     assertThat(copy(written.serialize())).containsExactly(golden(Golden.OBJREF_PARTS));
     for (var reader : Reader.values()) {

@@ -44,7 +44,7 @@ final class LazyIndexImplJCStressSupport {
   private LazyIndexImplJCStressSupport() {}
 
   static IndexSpi<ObjRef> baseIndex() {
-    var base = newStoreIndex(OBJ_REF_SERIALIZER);
+    var base = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     base.add(indexElement(FIRST_KEY, OBJ_REF));
     base.add(indexElement(LAST_KEY, OBJ_REF));
     return deserializeStoreIndex(base.serialize(), OBJ_REF_SERIALIZER, IndexAccess.MUTABLE);

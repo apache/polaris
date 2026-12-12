@@ -23,8 +23,8 @@ import static java.util.Objects.requireNonNull;
 import static org.apache.polaris.persistence.nosql.api.index.IndexStripe.indexStripe;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexStripeObj.indexStripeObj;
-import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.emptyImmutableIndex;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.indexElement;
+import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.newStoreIndex;
 
 import com.google.common.collect.AbstractIterator;
 import java.nio.ByteBuffer;
@@ -56,6 +56,7 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
   private final PersistenceParams params;
   private final LongSupplier idGenerator;
   private final IndexValueSerializer<V> serializer;
+  private final int writeVersion;
   private boolean hasOversizedEmbeddedEntry;
   private boolean finalized;
 
@@ -65,7 +66,8 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
       @NonNull IndexSpi<V> reference,
       @NonNull PersistenceParams params,
       @NonNull LongSupplier idGenerator,
-      @NonNull IndexValueSerializer<V> serializer) {
+      @NonNull IndexValueSerializer<V> serializer,
+      int writeVersion) {
     super(reference, embedded);
     checkState(embedded.isMutable(), "Embedded index must be mutable");
     checkState(reference.isMutable(), "Reference index must be mutable");
@@ -73,6 +75,7 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
     this.params = params;
     this.idGenerator = idGenerator;
     this.serializer = serializer;
+    this.writeVersion = writeVersion;
   }
 
   @Override
@@ -144,7 +147,7 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
     updateAffectedStripes(reference);
 
     // Set the new, empty embedded index
-    indexedBuilder.embedded(emptyImmutableIndex().serialize());
+    indexedBuilder.embedded(newStoreIndex(serializer, writeVersion).serialize());
 
     // Collect the surviving stripes - stripes will and must be ordered by the first/last keys over
     // all stripes.
@@ -242,9 +245,11 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
     var maxEmbeddedIndexSize = params.maxEmbeddedIndexSize().asLong();
     var maxEmbeddedEntrySizeBeforeForcedSpill =
         Math.max(1L, maxEmbeddedIndexSize / FORCE_SPILL_MAX_EMBEDDED_ENTRY_DIVISOR);
+    var valueSerializedSize = element.contentSerializedSize(serializer);
     var entrySerializedSizeUpperBound =
-        IndexImpl.singleEntrySerializedSizeUpperBound(
-            element.key(), element.contentSerializedSize(serializer));
+        writeVersion == V2IndexFormat.VERSION
+            ? V2IndexFormat.singleEntrySerializedSizeUpperBound(element.key(), valueSerializedSize)
+            : IndexImpl.singleEntrySerializedSizeUpperBound(element.key(), valueSerializedSize);
 
     hasOversizedEmbeddedEntry |=
         entrySerializedSizeUpperBound > maxEmbeddedEntrySizeBeforeForcedSpill;

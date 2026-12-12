@@ -75,13 +75,13 @@ public class TestUpdatableIndexImpl {
   @ParameterizedTest
   @ValueSource(ints = {0, 1, 2})
   public void reuseUntouchedContainerAfterReadsAndMissingKeyRemoval(int stripeCount) {
-    var embedded = newStoreIndex(OBJ_REF_SERIALIZER);
+    var embedded = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var value = randomObjId();
     embedded.put(key("embedded"), value);
     var containerBuilder = ImmutableIndexContainer.<ObjRef>builder().embedded(embedded.serialize());
     for (var i = 0; i < stripeCount; i++) {
       var stripeKey = key("stripe-" + i);
-      var stripe = newStoreIndex(OBJ_REF_SERIALIZER);
+      var stripe = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
       stripe.put(stripeKey, value);
       var stripeObj =
           persistence.write(
@@ -130,7 +130,7 @@ public class TestUpdatableIndexImpl {
 
   @Test
   public void modifiedContainerPreservesNewValue() {
-    var embedded = newStoreIndex(OBJ_REF_SERIALIZER);
+    var embedded = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var originalValue = randomObjId();
     embedded.put(key("original"), originalValue);
     var container =
@@ -152,7 +152,7 @@ public class TestUpdatableIndexImpl {
 
   @Test
   public void untouchedOversizedEmbeddedIndexStillSpills() {
-    var embedded = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var embedded = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     var entryKey = key("oversized");
     var value = objTestValueOfSize((int) persistence.params().maxEmbeddedIndexSize().asLong() + 1);
     embedded.put(entryKey, value);
@@ -355,6 +355,40 @@ public class TestUpdatableIndexImpl {
         .isNotNull()
         .extracting(InternalIndexElement::hasValue)
         .isEqualTo(false);
+  }
+
+  @Test
+  public void updatesVersion2EmbeddedIndex() {
+    var kept = key("kept");
+    var obsolete = key("obsolete");
+    var added = key("added");
+    var value = randomObjId();
+
+    var source = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
+    source.add(indexElement(kept, value));
+    source.add(indexElement(obsolete, null));
+    var container =
+        ImmutableIndexContainer.<ObjRef>builder()
+            .embedded(V2IndexWriter.write(source, OBJ_REF_SERIALIZER))
+            .build();
+
+    var updatable =
+        IndexesProvider.buildEagerWriteIndex(container, persistence, OBJ_REF_SERIALIZER);
+    soft.assertThat(updatable.embedded).isInstanceOf(MutableV2IndexImpl.class);
+    updatable.put(added, value);
+
+    var indexed = updatable.toIndexed("idx-", (name, obj) -> soft.fail("Unexpected obj persist"));
+    soft.assertThat(indexed.embedded().get(indexed.embedded().position()))
+        .isEqualTo((byte) V2IndexFormat.VERSION);
+    var embedded =
+        IndexesInternal.deserializeStoreIndex(
+            indexed.embedded(), OBJ_REF_SERIALIZER, IndexAccess.READ_ONLY);
+    soft.assertThat(embedded.asKeyList()).containsExactly(added, kept);
+
+    var read = IndexesProvider.buildReadIndex(indexed, persistence, OBJ_REF_SERIALIZER);
+    soft.assertThat(read.get(kept)).isEqualTo(value);
+    soft.assertThat(read.get(added)).isEqualTo(value);
+    soft.assertThat(read.contains(obsolete)).isFalse();
   }
 
   @Test
@@ -655,7 +689,7 @@ public class TestUpdatableIndexImpl {
         persistence.params().maxEmbeddedIndexSize().asLong()
             / UpdatableIndexImpl.FORCE_SPILL_MAX_EMBEDDED_ENTRY_DIVISOR;
     var value = objTestValueOfSize(valueSizeAroundUpperBound(key, maxEmbeddedEntrySize, 1));
-    var legacyEmbedded = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var legacyEmbedded = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     legacyEmbedded.add(indexElement(key, value));
 
     var updatable =
@@ -679,7 +713,7 @@ public class TestUpdatableIndexImpl {
         objTestValueOfSize(
             smallestValueSizeAboveActualSingleEntrySerializedSize(
                 key, persistence.params().maxIndexStripeSize().asLong()));
-    var legacyReference = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var legacyReference = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     legacyReference.add(indexElement(key, value));
 
     soft.assertThat((long) legacyReference.serialize().remaining())
@@ -691,7 +725,7 @@ public class TestUpdatableIndexImpl {
             IndexStripeObj.class);
     var legacyIndexContainer =
         ImmutableIndexContainer.<ObjTestValue>builder()
-            .embedded(newStoreIndex(OBJ_TEST_SERIALIZER).serialize())
+            .embedded(newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION).serialize())
             .addStripe(IndexStripe.indexStripe(key, key, objRef(stripeObj)))
             .build();
 
@@ -730,7 +764,7 @@ public class TestUpdatableIndexImpl {
     var targetStripeSize = persistence.params().maxIndexStripeSize().asLong();
     var sharedValue = objTestValueFromString("cafe");
     var keyPrefix = "catalog/" + "shared-prefix/".repeat(32);
-    var prefixStripe = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var prefixStripe = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     IndexKey middlePrefixKey = null;
     for (var i = 0; i < 512; i++) {
       var key = key(keyPrefix + "table-%03d".formatted(i));
@@ -756,7 +790,7 @@ public class TestUpdatableIndexImpl {
                 persistence.params().maxEmbeddedIndexSize().asLong()
                     / UpdatableIndexImpl.FORCE_SPILL_MAX_EMBEDDED_ENTRY_DIVISOR,
                 1));
-    var secondStripe = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var secondStripe = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     secondStripe.add(indexElement(secondStripeKey, secondStripeValue));
 
     var prefixStripeObj =
@@ -770,7 +804,7 @@ public class TestUpdatableIndexImpl {
 
     var legacyIndexContainer =
         ImmutableIndexContainer.<ObjTestValue>builder()
-            .embedded(newStoreIndex(OBJ_TEST_SERIALIZER).serialize())
+            .embedded(newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION).serialize())
             .addStripe(
                 IndexStripe.indexStripe(firstPrefixKey, lastPrefixKey, objRef(prefixStripeObj)))
             .addStripe(
@@ -826,7 +860,7 @@ public class TestUpdatableIndexImpl {
                     / UpdatableIndexImpl.FORCE_SPILL_MAX_EMBEDDED_ENTRY_DIVISOR,
                 1));
 
-    var legacyOversizedStripe = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var legacyOversizedStripe = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     legacyOversizedStripe.add(indexElement(firstKey, firstValue));
     legacyOversizedStripe.add(indexElement(largeKey, largeValue));
     legacyOversizedStripe.add(indexElement(lastLegacyKey, lastLegacyValue));
@@ -834,7 +868,7 @@ public class TestUpdatableIndexImpl {
     soft.assertThat((long) legacyOversizedStripe.serialize().remaining())
         .isGreaterThan(targetStripeSize);
 
-    var legacySmallStripe = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var legacySmallStripe = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     legacySmallStripe.add(indexElement(secondStripeKey, secondStripeValue));
 
     var oversizedStripeObj =
@@ -849,7 +883,7 @@ public class TestUpdatableIndexImpl {
 
     var legacyIndexContainer =
         ImmutableIndexContainer.<ObjTestValue>builder()
-            .embedded(newStoreIndex(OBJ_TEST_SERIALIZER).serialize())
+            .embedded(newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION).serialize())
             .addStripe(IndexStripe.indexStripe(firstKey, lastLegacyKey, objRef(oversizedStripeObj)))
             .addStripe(
                 IndexStripe.indexStripe(secondStripeKey, secondStripeKey, objRef(smallStripeObj)))
@@ -933,13 +967,13 @@ public class TestUpdatableIndexImpl {
       List<InternalIndexElement<V>> referenceContents,
       List<InternalIndexElement<V>> embeddedContents,
       IndexValueSerializer<V> serializer) {
-    var embedded = newStoreIndex(serializer);
+    var embedded = newStoreIndex(serializer, IndexImpl.VERSION);
     embeddedContents.forEach(embedded::add);
 
     var indexContainerBuilder = ImmutableIndexContainer.<V>builder().embedded(embedded.serialize());
 
     if (!referenceContents.isEmpty()) {
-      var reference = newStoreIndex(serializer);
+      var reference = newStoreIndex(serializer, IndexImpl.VERSION);
       referenceContents.forEach(reference::add);
       var stripeObj =
           persistence.write(
