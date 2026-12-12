@@ -538,18 +538,23 @@ public class RestCatalogRustFSSpecialIT {
     assertThat(table).isNotNull();
 
     TableOperations ops = ((HasTableOperations) table).operations();
-    URI location = URI.create(ops.current().metadataFileLocation());
-
     GetObjectResponse response =
-        s3Client
-            .getObject(
-                GetObjectRequest.builder()
-                    .bucket(location.getAuthority())
-                    .key(location.getPath().substring(1)) // drop leading slash
-                    .build())
-            .response();
+        s3Client.getObject(metadataObjectRequest(ops.current().metadataFileLocation())).response();
     assertThat(response.contentLength()).isGreaterThan(0);
     return id;
+  }
+
+  /**
+   * Splits {@code s3://bucket/key} without {@link URI}, which rejects keys that contain spaces
+   * (catalog names).
+   */
+  private static GetObjectRequest metadataObjectRequest(String metadataFileLocation) {
+    int bucketStart = metadataFileLocation.indexOf("://") + 3;
+    int keyStart = metadataFileLocation.indexOf('/', bucketStart);
+    return GetObjectRequest.builder()
+        .bucket(metadataFileLocation.substring(bucketStart, keyStart))
+        .key(metadataFileLocation.substring(keyStart + 1))
+        .build();
   }
 
   @ParameterizedTest
