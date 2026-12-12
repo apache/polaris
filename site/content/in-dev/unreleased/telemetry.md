@@ -81,6 +81,25 @@ polaris.metrics.http-server-requests.histogram-slos=10ms,50ms,100ms,1s,5s
 
 These buckets can be used by Prometheus `histogram_quantile` to estimate p95/p99; accuracy depends on the configured bucket boundaries.
 
+### Storage Credential Cache
+
+Polaris caches the storage credentials it vends (AWS STS sessions, Azure SAS tokens, GCS access
+tokens), so that identical requests do not call the cloud provider each time. The cache publishes
+the standard Micrometer Caffeine cache meters, tagged `cache=storage-credentials`:
+
+| Meter | Type | Labels | Meaning |
+| --- | --- | --- | --- |
+| `cache.gets` | Counter | `result=hit,miss` | Lookups served from the cache, or that had to mint new credentials from the cloud provider. |
+| `cache.loads` | Timer | `result=success,failure` | Count and duration of credential mints that succeeded or failed. The duration is the latency of the call to the cloud provider. |
+| `cache.evictions` | Distribution summary | `cause` | Entries removed, for example because they expired or the cache was full. The count is the number of entries removed. |
+| `max_entries` | Gauge | None | The configured maximum number of entries. |
+
+A low hit ratio means many credential requests reach the cloud provider. Credentials are cached per
+distinct credential scope: the realm, the storage configuration, the allowed read, list and write
+locations and, for AWS and GCS when configured to include it, the calling principal. Requests with a
+different scope do not share an entry, so the same location can still miss for a different
+principal.
+
 ### NoSQL Distributed Cache Invalidation
 
 The NoSQL distributed cache invalidation sender and receiver publish the following Micrometer
