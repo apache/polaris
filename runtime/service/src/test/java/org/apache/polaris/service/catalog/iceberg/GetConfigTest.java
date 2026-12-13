@@ -225,6 +225,21 @@ public class GetConfigTest {
   }
 
   @Test
+  public void testConfigPrefixEncodesSpaceAsPercentTwenty() {
+    TestServices services = TestServices.builder().config(baseConfig(Map.of())).build();
+    String catalogName = createCatalog(services, Map.of(), "catalog with space");
+
+    Response response =
+        services
+            .restConfigurationApi()
+            .getConfig(catalogName, services.realmContext(), services.securityContext());
+    assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+    ConfigResponse configResponse = response.readEntity(ConfigResponse.class);
+
+    assertThat(configResponse.overrides()).contains(Map.entry("prefix", "catalog%20with%20space"));
+  }
+
+  @Test
   public void testIcebergDefaultsEmptyWhenCatalogKeysUnset() {
     ConfigResponse configResponse = getConfig(Map.of(), Map.of("custom-property", "custom-value"));
 

@@ -330,9 +330,11 @@ public class PolarisApplicationIntegrationTest {
     }
   }
 
-  @Test
-  public void testIcebergCreateNamespaceInCatalogWithSpaceInName() throws IOException {
-    String catalogName = client.newEntityName("catalog with space");
+  @ParameterizedTest(name = "nameFragment={0}")
+  @ValueSource(strings = {" with space", "/slash", "%percent"})
+  public void testIcebergCreateNamespaceInCatalogWithReservedName(String nameFragment)
+      throws IOException {
+    String catalogName = client.newEntityName("catalog" + nameFragment);
     createCatalog(catalogName, Catalog.TypeEnum.INTERNAL, principalRoleName);
     try (RESTSessionCatalog sessionCatalog = newSessionCatalog(catalogName)) {
       SessionCatalog.SessionContext sessionContext = SessionCatalog.SessionContext.createEmpty();
