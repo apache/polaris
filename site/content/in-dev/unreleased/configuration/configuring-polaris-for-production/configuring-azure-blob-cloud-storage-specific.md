@@ -191,10 +191,9 @@ For new catalogs, use the `abfss://` scheme together with the ADLS Gen2 endpoint
 (`<account>.dfs.core.windows.net`) in `default-base-location` and `allowedLocations`.
 
 Polaris also accepts `wasb://` and `wasbs://` locations, so that catalogs can use data written with
-the legacy Hadoop WASB driver. To read and write such locations, set `polaris.file-io.type=wasb`
-(`fileIo.type` in the Helm chart). Polaris then rewrites `wasb(s)://` paths to `abfs(s)://` before
-passing them to the Azure file IO. The scope of a vended SAS token does not depend on the scheme or
-the endpoint of a location, only on the `hierarchical` setting (see
+the legacy Hadoop WASB driver. The default file IO can read and write these locations; no extra
+setting is needed. The scope of a vended SAS token does not depend on the scheme or the endpoint of
+a location, only on the `hierarchical` setting (see
 [SAS token scoping and HNS ACLs](#sas-token-scoping-and-hns-acls)).
 
 `AzureStorageConfigurationInfo` also accepts `multiTenantAppName` and `consentUrl`. Current
@@ -209,6 +208,11 @@ that backs the requested namespace or table. This applies to locations on the AD
 (`dfs.core.windows.net`) and on the Blob endpoint (`blob.core.windows.net`). The ADLS Gen2 ACL on
 that directory must include the service principal as well as any extra principals that should read
 the data outside of vended credentials.
+
+A SAS token can be scoped to only one directory, so with `hierarchical: true` each table must have
+one base location. Credential vending fails for a table that has more than one, for example when
+its data files and metadata files are in different directories. For such tables, set
+`hierarchical` to `false`.
 
 A common failure mode is a token that grants object-level permissions but is denied by a
 directory-level ACL. The 403 returned by ADLS includes the path that was denied; align the ACL on
