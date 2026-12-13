@@ -61,7 +61,7 @@ cyclonedx-core = { module = "org.cyclonedx:cyclonedx-core-java", version = "13.5
 cyclonedx-plugin = { module = "org.cyclonedx:cyclonedx-gradle-plugin", version = "3.6.1" }
 docker-java-api = { module = "com.github.docker-java:docker-java-api", version = "3.7.1" }
 errorprone = { module = "com.google.errorprone:error_prone_core", version = "2.53.0" } # required by the polaris-java plugin
-google-cloud-iamcredentials = { module = "com.google.cloud:google-cloud-iamcredentials", version = "2.103.0" }
+google-cloud-iamcredentials = { module = "com.google.cloud:google-cloud-iamcredentials", version = "2.104.0" }
 google-java-format = { module = "com.google.googlejavaformat:google-java-format", version = "2.0.0" } # required by the polaris-spotless plugin
 floci-testcontainers = { module = "io.floci:testcontainers-floci", version = "2.18.0" }
 graalvm-js-js-scriptengine = { module = "org.graalvm.js:js-scriptengine", version.ref = "ranger-graalvm" }
