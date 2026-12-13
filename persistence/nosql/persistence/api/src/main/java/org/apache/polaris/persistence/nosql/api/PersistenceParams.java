@@ -87,6 +87,7 @@ public interface PersistenceParams {
   @Value.Check
   default void check() {
     checkState(bucketizedBulkFetchSize() > 0, "bucketizedBulkFetchSize must be positive");
+    retryConfig().check();
   }
 
   @PolarisImmutable
