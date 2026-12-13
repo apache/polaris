@@ -245,7 +245,7 @@ class SemanticModelCatalogTest {
     assertThatThrownBy(() -> catalog.createSemanticModel(IDENTIFIER, doc(noSource)))
         .isInstanceOf(BadRequestException.class)
         .hasMessageContaining("/semantic_model/datasets/0/source")
-        .hasMessageContaining("must define a string 'source'");
+        .hasMessageContaining("must define a 'source'");
   }
 
   @Test
@@ -255,6 +255,84 @@ class SemanticModelCatalogTest {
         .isInstanceOf(BadRequestException.class)
         .hasMessageContaining("/semantic_model/datasets/0/source")
         .hasMessageContaining("store_sales");
+  }
+
+  @Test
+  void createAcceptsStructuredTableIdentifierWithDottedName() {
+    // Ossie kind: table identifier list. A '.' in a part is the stored Iceberg name.
+    Namespace nsA = Namespace.of("a");
+    PolarisEntity nsEntity = entity(PolarisEntityType.NAMESPACE, 20L, "a", CATALOG_ID);
+    PolarisEntity dottedTable =
+        new PolarisEntity.Builder()
+            .setType(PolarisEntityType.TABLE_LIKE)
+            .setSubType(PolarisEntitySubType.ICEBERG_TABLE)
+            .setId(21L)
+            .setCatalogId(CATALOG_ID)
+            .setParentId(20L)
+            .setName("b.c")
+            .build();
+    when(sourceManifest.getPassthroughResolvedPath(
+            eq(ResolvedPathKey.ofTableLike(TableIdentifier.of(nsA, "b.c"))),
+            eq(PolarisEntitySubType.ANY_SUBTYPE)))
+        .thenReturn(path(catalogEntity, nsEntity, dottedTable));
+    when(metaStoreManager.generateNewEntityId(any())).thenReturn(new GenerateEntityIdResult(10L));
+    when(metaStoreManager.createEntityIfNotExists(any(), any(), any()))
+        .thenAnswer(SemanticModelCatalogTest::echoPersistedEntity);
+
+    String model =
+        "{\"name\":\"m\",\"datasets\":[{\"name\":\"d\",\"source\":"
+            + "{\"kind\":\"table\",\"identifier\":[\"a\",\"b.c\"]}}]}";
+    assertThatCode(() -> catalog.createSemanticModel(IDENTIFIER, doc(model)))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void createStringSourceUsesLastSegment() {
+    // String shorthand stays last-segment; a.b.c is ns=[a, b], table=c.
+    Namespace nsAB = Namespace.of("a", "b");
+    PolarisEntity nsAEntity = entity(PolarisEntityType.NAMESPACE, 20L, "a", CATALOG_ID);
+    PolarisEntity nsBEntity = entity(PolarisEntityType.NAMESPACE, 21L, "b", CATALOG_ID);
+    PolarisEntity nestedTable =
+        new PolarisEntity.Builder()
+            .setType(PolarisEntityType.TABLE_LIKE)
+            .setSubType(PolarisEntitySubType.ICEBERG_TABLE)
+            .setId(22L)
+            .setCatalogId(CATALOG_ID)
+            .setParentId(21L)
+            .setName("c")
+            .build();
+    when(sourceManifest.getPassthroughResolvedPath(
+            eq(ResolvedPathKey.ofTableLike(TableIdentifier.of(nsAB, "c"))),
+            eq(PolarisEntitySubType.ANY_SUBTYPE)))
+        .thenReturn(path(catalogEntity, nsAEntity, nsBEntity, nestedTable));
+    when(metaStoreManager.generateNewEntityId(any())).thenReturn(new GenerateEntityIdResult(10L));
+    when(metaStoreManager.createEntityIfNotExists(any(), any(), any()))
+        .thenAnswer(SemanticModelCatalogTest::echoPersistedEntity);
+
+    String model = "{\"name\":\"m\",\"datasets\":[{\"name\":\"d\",\"source\":\"a.b.c\"}]}";
+    assertThatCode(() -> catalog.createSemanticModel(IDENTIFIER, doc(model)))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void createRejectsUnsupportedSourceKind() {
+    String model =
+        "{\"name\":\"m\",\"datasets\":[{\"name\":\"d\",\"source\":"
+            + "{\"kind\":\"query\",\"dialects\":[]}}]}";
+    assertThatThrownBy(() -> catalog.createSemanticModel(IDENTIFIER, doc(model)))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("/semantic_model/datasets/0/source")
+        .hasMessageContaining("unsupported kind 'query'");
+  }
+
+  @Test
+  void createRejectsTableSourceWithoutIdentifier() {
+    String model =
+        "{\"name\":\"m\",\"datasets\":[{\"name\":\"d\",\"source\":{\"kind\":\"table\"}}]}";
+    assertThatThrownBy(() -> catalog.createSemanticModel(IDENTIFIER, doc(model)))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("/semantic_model/datasets/0/source")
+        .hasMessageContaining("identifier");
   }
 
   @Test
