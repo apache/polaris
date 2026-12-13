@@ -31,6 +31,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -42,6 +43,7 @@ import jakarta.enterprise.inject.Instance;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -55,14 +57,18 @@ import org.apache.iceberg.PartitionStatisticsFile;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.StatisticsFile;
+import org.apache.iceberg.Table;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.TableOperations;
+import org.apache.iceberg.Transaction;
 import org.apache.iceberg.catalog.Catalog;
+import org.apache.iceberg.catalog.Catalog.TableBuilder;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.SupportsNamespaces;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.catalog.ViewCatalog;
 import org.apache.iceberg.exceptions.BadRequestException;
+import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.exceptions.NoSuchViewException;
@@ -81,17 +87,21 @@ import org.apache.polaris.core.auth.AuthorizationState;
 import org.apache.polaris.core.auth.PolarisAuthorizableOperation;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
 import org.apache.polaris.core.auth.PolarisPrincipal;
+import org.apache.polaris.core.catalog.FederatedCatalogFactory;
 import org.apache.polaris.core.catalog.LocalCatalogFactory;
 import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.collection.MutableAttributeMap;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
+import org.apache.polaris.core.connection.ConnectionConfigInfoDpo;
+import org.apache.polaris.core.connection.ConnectionType;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.credentials.PolarisCredentialManager;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisEntity;
+import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.table.IcebergTableLikeEntity;
@@ -104,6 +114,7 @@ import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactory;
 import org.apache.polaris.core.persistence.resolver.ResolvedPathKey;
 import org.apache.polaris.core.persistence.resolver.ResolverFactory;
+import org.apache.polaris.core.storage.FileStorageConfigurationInfo;
 import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.service.catalog.AccessDelegationMode;
@@ -118,6 +129,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 class IcebergCatalogHandlerTest {
@@ -143,6 +155,11 @@ class IcebergCatalogHandlerTest {
       mock(StorageAccessConfigProvider.class);
   private final PolarisAuthorizer authorizer = mock(PolarisAuthorizer.class);
   private final CatalogHandlerUtils catalogHandlerUtils = mock(CatalogHandlerUtils.class);
+
+  @SuppressWarnings("unchecked")
+  private final Instance<FederatedCatalogFactory> federatedCatalogFactories = mock(Instance.class);
+
+  private ReservedProperties reservedProperties = mock(ReservedProperties.class);
 
   @BeforeEach
   void setUp() {
@@ -198,11 +215,11 @@ class IcebergCatalogHandlerTest {
         .authorizer(authorizer)
         .diagnostics(mock(PolarisDiagnostics.class))
         .credentialManager(mock(PolarisCredentialManager.class))
-        .federatedCatalogFactories(mock(Instance.class))
+        .federatedCatalogFactories(federatedCatalogFactories)
         .prefixParser(mock(CatalogPrefixParser.class))
         .resolverFactory(mock(ResolverFactory.class))
         .localCatalogFactory(localCatalogFactory)
-        .reservedProperties(mock(ReservedProperties.class))
+        .reservedProperties(reservedProperties)
         .catalogHandlerUtils(catalogHandlerUtils)
         .storageAccessConfigProvider(storageAccessConfigProvider)
         .eventAttributeMap(mock(MutableAttributeMap.class))
@@ -1228,5 +1245,222 @@ class IcebergCatalogHandlerTest {
             Optional.empty());
 
     assertThat(response.tableMetadata().location()).isEqualTo(transformedLocation);
+  }
+
+  private static final String ALLOWED_LOCATION = "file:///warehouse/allowed";
+  private static final String ALLOWED_TABLE_LOCATION = ALLOWED_LOCATION + "/ns1/table2";
+  private static final String DISALLOWED_TABLE_LOCATION = "file:///outside/ns1/table2";
+  private Transaction remoteCreateTransaction;
+
+  private static final Schema SCHEMA =
+      new Schema(Types.NestedField.required(1, "id", Types.IntegerType.get()));
+
+  /**
+   * Returns a handler for a federated (HIVE) catalog whose only allowed location is {@link
+   * #ALLOWED_LOCATION}, backed by {@code remoteCatalog}.
+   */
+  @SuppressWarnings("unchecked")
+  private IcebergCatalogHandler newFederatedHandler(
+      Catalog remoteCatalog, boolean allowFederatedCredentialVending) {
+    reservedProperties = ReservedProperties.NONE;
+    IcebergCatalogHandler handler = newHandler();
+
+    ConnectionConfigInfoDpo connectionConfig = mock(ConnectionConfigInfoDpo.class);
+    when(connectionConfig.getConnectionTypeCode()).thenReturn(ConnectionType.HIVE.getCode());
+    when(catalogEntity.getConnectionConfigInfoDpo()).thenReturn(connectionConfig);
+    when(realmConfig.getConfig(FeatureConfiguration.ENABLE_CATALOG_FEDERATION)).thenReturn(true);
+    FederatedCatalogFactory factory = mock(FederatedCatalogFactory.class);
+    when(factory.createCatalog(any(), any(), any())).thenReturn(remoteCatalog);
+    Instance<FederatedCatalogFactory> selected = mock(Instance.class);
+    when(selected.isResolvable()).thenReturn(true);
+    when(selected.get()).thenReturn(factory);
+    when(federatedCatalogFactories.select(any())).thenReturn(selected);
+
+    when(realmConfig.getConfig(
+            FeatureConfiguration.ALLOW_FEDERATED_CATALOGS_CREDENTIAL_VENDING, catalogEntity))
+        .thenReturn(allowFederatedCredentialVending);
+    when(realmConfig.getConfig(FeatureConfiguration.ALLOW_WILDCARD_LOCATION)).thenReturn(false);
+    when(realmConfig.getConfig(
+            eq(FeatureConfiguration.ALLOW_UNSTRUCTURED_TABLE_LOCATION), any(CatalogEntity.class)))
+        .thenReturn(false);
+    CatalogEntity storageCatalog =
+        new CatalogEntity.Builder()
+            .setName(CATALOG_NAME)
+            .setCatalogType("EXTERNAL")
+            .setDefaultBaseLocation(ALLOWED_LOCATION)
+            .addInternalProperty(
+                PolarisEntityConstants.getStorageConfigInfoPropertyName(),
+                FileStorageConfigurationInfo.builder()
+                    .addAllowedLocation(ALLOWED_LOCATION)
+                    .build()
+                    .serialize())
+            .build();
+    when(resolvedPath.getRawFullPath()).thenReturn(List.of(storageCatalog));
+    return handler;
+  }
+
+  /**
+   * Stubs {@code remoteCatalog} so that building TABLE2 yields a builder whose uncommitted create
+   * transaction reports {@code defaultLocation} and whose create() returns a table at {@code
+   * createdLocation}.
+   */
+  private TableBuilder stubTableBuilder(
+      Catalog remoteCatalog, String defaultLocation, String createdLocation) {
+    TableBuilder builder = mock(TableBuilder.class, RETURNS_SELF);
+    when(remoteCatalog.buildTable(TABLE2, SCHEMA)).thenReturn(builder);
+
+    Table transactionTable = mock(Table.class);
+    when(transactionTable.location()).thenReturn(defaultLocation);
+    remoteCreateTransaction = mock(Transaction.class);
+    when(remoteCreateTransaction.table()).thenReturn(transactionTable);
+    when(builder.createTransaction()).thenReturn(remoteCreateTransaction);
+
+    TableMetadata metadata =
+        TableMetadata.newTableMetadata(
+            SCHEMA, PartitionSpec.unpartitioned(), createdLocation, Map.of());
+    TableOperations ops = mock(TableOperations.class);
+    when(ops.current()).thenReturn(metadata);
+    BaseTable table = mock(BaseTable.class);
+    when(table.operations()).thenReturn(ops);
+    when(builder.create()).thenReturn(table);
+    return builder;
+  }
+
+  private static CreateTableRequest createTableRequest(
+      String location, Map<String, String> properties) {
+    return CreateTableRequest.builder()
+        .withName(TABLE2.name())
+        .withSchema(SCHEMA)
+        .withLocation(location)
+        // the builder looks up null values, which immutable maps reject
+        .setProperties(new HashMap<>(properties))
+        .build();
+  }
+
+  private static LoadTableResponse createTableDirect(
+      IcebergCatalogHandler handler, CreateTableRequest request) {
+    return handler.createTableDirect(
+        TABLE2.namespace(), request, EnumSet.noneOf(AccessDelegationMode.class), Optional.empty());
+  }
+
+  /**
+   * A federated catalog persists the table as soon as create() is called, so a location outside the
+   * allowed locations must be rejected before that, not while building the response.
+   */
+  @Test
+  void federatedCreateTableDirectRejectsDisallowedLocationBeforeCreating() {
+    Catalog remoteCatalog = mock(Catalog.class);
+    TableBuilder builder =
+        stubTableBuilder(remoteCatalog, DISALLOWED_TABLE_LOCATION, DISALLOWED_TABLE_LOCATION);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, true);
+
+    assertThatThrownBy(() ->
+            createTableDirect(handler, createTableRequest(DISALLOWED_TABLE_LOCATION, Map.of())))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("has locations outside the catalog's current allowed locations");
+
+    verify(builder, never()).create();
+    verify(builder, never()).createTransaction();
+  }
+
+  /**
+   * Without a location in the request the remote catalog picks a default, for HMS the location of
+   * the database. It is read from a create transaction that is never committed.
+   */
+  @Test
+  void federatedCreateTableDirectRejectsDisallowedDefaultLocationBeforeCreating() {
+    Catalog remoteCatalog = mock(Catalog.class);
+    TableBuilder builder =
+        stubTableBuilder(remoteCatalog, DISALLOWED_TABLE_LOCATION, DISALLOWED_TABLE_LOCATION);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, true);
+
+    assertThatThrownBy(() -> createTableDirect(handler, createTableRequest(null, Map.of())))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("has locations outside the catalog's current allowed locations");
+
+    verify(builder, never()).create();
+    verify(remoteCreateTransaction, never()).commitTransaction();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"write.data.path", "write.metadata.path"})
+  void federatedCreateTableDirectRejectsDisallowedWritePathBeforeCreating(String property) {
+    Catalog remoteCatalog = mock(Catalog.class);
+    TableBuilder builder =
+        stubTableBuilder(remoteCatalog, ALLOWED_TABLE_LOCATION, ALLOWED_TABLE_LOCATION);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, true);
+
+    assertThatThrownBy(() ->
+            createTableDirect(
+                handler,
+                createTableRequest(
+                    ALLOWED_TABLE_LOCATION, Map.of(property, DISALLOWED_TABLE_LOCATION))))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining(DISALLOWED_TABLE_LOCATION);
+
+    verify(builder, never()).create();
+  }
+
+  @Test
+  void federatedCreateTableDirectCreatesTableAtAllowedLocation() {
+    Catalog remoteCatalog = mock(Catalog.class);
+    TableBuilder builder =
+        stubTableBuilder(remoteCatalog, ALLOWED_TABLE_LOCATION, ALLOWED_TABLE_LOCATION);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, true);
+
+    LoadTableResponse response =
+        createTableDirect(handler, createTableRequest(ALLOWED_TABLE_LOCATION, Map.of()));
+
+    assertThat(response.tableMetadata().location()).isEqualTo(ALLOWED_TABLE_LOCATION);
+    verify(builder).withLocation(ALLOWED_TABLE_LOCATION);
+    verify(builder).create();
+    verify(builder, never()).createTransaction();
+  }
+
+  @Test
+  void federatedCreateTableDirectCreatesTableAtAllowedDefaultLocation() {
+    Catalog remoteCatalog = mock(Catalog.class);
+    TableBuilder builder =
+        stubTableBuilder(remoteCatalog, ALLOWED_TABLE_LOCATION, ALLOWED_TABLE_LOCATION);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, true);
+
+    LoadTableResponse response = createTableDirect(handler, createTableRequest(null, Map.of()));
+
+    assertThat(response.tableMetadata().location()).isEqualTo(ALLOWED_TABLE_LOCATION);
+    // the remote catalog still chooses the location itself
+    verify(builder).withLocation(null);
+    verify(builder).create();
+    verify(remoteCreateTransaction, never()).commitTransaction();
+  }
+
+  /**
+   * Locations of federated tables are only checked when credential vending is allowed for federated
+   * catalogs. With it disabled, creating a table must keep working as before, without asking the
+   * remote catalog for a default location.
+   */
+  @Test
+  void federatedCreateTableDirectSkipsLocationCheckWhenCredentialVendingIsDisallowed() {
+    Catalog remoteCatalog = mock(Catalog.class);
+    TableBuilder builder =
+        stubTableBuilder(remoteCatalog, DISALLOWED_TABLE_LOCATION, DISALLOWED_TABLE_LOCATION);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, false);
+
+    LoadTableResponse response = createTableDirect(handler, createTableRequest(null, Map.of()));
+
+    assertThat(response.tableMetadata().location()).isEqualTo(DISALLOWED_TABLE_LOCATION);
+    verify(builder).create();
+    verify(builder, never()).createTransaction();
   }
 }
