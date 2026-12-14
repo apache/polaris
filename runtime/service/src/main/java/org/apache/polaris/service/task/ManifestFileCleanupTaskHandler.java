@@ -122,7 +122,8 @@ public class ManifestFileCleanupTaskHandler extends FileCleanupTaskHandler {
         manifestFile.path(),
         manifestFile.content());
     // Delete content files sequentially in fixed-size chunks before the manifest so failures
-    // cannot leave orphans, and each chunk has bounded logs, retries, and timeout scope.
+    // cannot leave orphans, with bounded logs and retry scope per chunk (the overall timeout in
+    // awaitCompletion still applies to the manifest deletion).
     // SupportsBulkOperations FileIOs (such as ResolvingFileIO and its delegates) use bulk delete;
     // non-bulk FileIOs still fan out per chunk via executorService.
     String contentTypeLabel =
