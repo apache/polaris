@@ -73,6 +73,7 @@ import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.metrics.ScanReport;
+import org.apache.iceberg.rest.RESTCatalog;
 import org.apache.iceberg.rest.credentials.ImmutableCredential;
 import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
@@ -733,12 +734,19 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
    * Validates the locations of a table about to be created in a federated catalog against the
    * catalog's allowed locations, using the same checks and gating as {@link
    * #buildLoadTableResponseWithDelegationCredentials}, which runs them again once the table exists.
+   *
+   * <p>For an Iceberg REST remote without a location in the request, nothing is checked here. Its
+   * default location could only be read through a stage-create request, which the remote may not
+   * support, so that case is left to the check on the response.
    */
   private void validateFederatedTableLocationsBeforeCreate(
       TableIdentifier ident, CreateTableRequest request, Map<String, String> properties) {
     PolarisResolvedPathWrapper resolvedStoragePath =
         CatalogUtils.findResolvedStorageEntity(resolutionManifest, ident);
     if (resolvedStoragePath == null || !federationAllowsCredentialVending()) {
+      return;
+    }
+    if (request.location() == null && baseCatalog instanceof RESTCatalog) {
       return;
     }
     String location = federatedTableLocation(ident, request, properties);

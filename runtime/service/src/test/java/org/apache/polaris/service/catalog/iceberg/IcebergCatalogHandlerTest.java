@@ -48,7 +48,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.apache.iceberg.BaseTable;
+import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.GenericStatisticsFile;
 import org.apache.iceberg.ImmutableGenericPartitionStatisticsFile;
 import org.apache.iceberg.MetadataUpdate;
@@ -64,6 +66,7 @@ import org.apache.iceberg.Transaction;
 import org.apache.iceberg.catalog.Catalog;
 import org.apache.iceberg.catalog.Catalog.TableBuilder;
 import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.catalog.SessionCatalog;
 import org.apache.iceberg.catalog.SupportsNamespaces;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.catalog.ViewCatalog;
@@ -72,11 +75,19 @@ import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.exceptions.NoSuchViewException;
+import org.apache.iceberg.inmemory.InMemoryCatalog;
+import org.apache.iceberg.inmemory.InMemoryFileIO;
+import org.apache.iceberg.rest.HTTPRequest;
+import org.apache.iceberg.rest.ParserContext;
+import org.apache.iceberg.rest.RESTCatalog;
+import org.apache.iceberg.rest.RESTCatalogAdapter;
+import org.apache.iceberg.rest.RESTResponse;
 import org.apache.iceberg.rest.credentials.Credential;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.ImmutableRegisterTableRequest;
 import org.apache.iceberg.rest.requests.RegisterTableRequest;
 import org.apache.iceberg.rest.requests.UpdateTableRequest;
+import org.apache.iceberg.rest.responses.ErrorResponse;
 import org.apache.iceberg.rest.responses.ImmutableLoadCredentialsResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.iceberg.types.Types;
@@ -140,6 +151,11 @@ class IcebergCatalogHandlerTest {
   private static final String TABLE_LOCATION = "s3://fake-bucket/tables/table2";
   private static final String REFRESH_ENDPOINT =
       "v1/" + CATALOG_NAME + "/namespaces/ns1/tables/table2/credentials";
+  private static final String ALLOWED_LOCATION = "file:///warehouse/allowed";
+  private static final String ALLOWED_TABLE_LOCATION = ALLOWED_LOCATION + "/ns1/table2";
+  private static final String DISALLOWED_TABLE_LOCATION = "file:///outside/ns1/table2";
+  private static final Schema SCHEMA =
+      new Schema(Types.NestedField.required(1, "id", Types.IntegerType.get()));
 
   private final PolarisResolutionManifest resolutionManifest =
       mock(PolarisResolutionManifest.class);
@@ -159,8 +175,6 @@ class IcebergCatalogHandlerTest {
   @SuppressWarnings("unchecked")
   private final Instance<FederatedCatalogFactory> federatedCatalogFactories = mock(Instance.class);
 
-  private ReservedProperties reservedProperties = mock(ReservedProperties.class);
-
   @BeforeEach
   void setUp() {
     StorageAccessConfig storageAccessConfig =
@@ -172,8 +186,12 @@ class IcebergCatalogHandlerTest {
         .thenReturn(storageAccessConfig);
   }
 
-  @SuppressWarnings({"unchecked"})
   private IcebergCatalogHandler newHandler() {
+    return newHandler(mock(ReservedProperties.class));
+  }
+
+  @SuppressWarnings({"unchecked"})
+  private IcebergCatalogHandler newHandler(ReservedProperties reservedProperties) {
     when(callContext.getRealmConfig()).thenReturn(realmConfig);
     when(callContext.getRealmContext()).thenReturn(mock(RealmContext.class));
     // The list methods read this flag unconditionally; an unstubbed Boolean would unbox to an NPE.
@@ -1247,26 +1265,25 @@ class IcebergCatalogHandlerTest {
     assertThat(response.tableMetadata().location()).isEqualTo(transformedLocation);
   }
 
-  private static final String ALLOWED_LOCATION = "file:///warehouse/allowed";
-  private static final String ALLOWED_TABLE_LOCATION = ALLOWED_LOCATION + "/ns1/table2";
-  private static final String DISALLOWED_TABLE_LOCATION = "file:///outside/ns1/table2";
-  private Transaction remoteCreateTransaction;
-
-  private static final Schema SCHEMA =
-      new Schema(Types.NestedField.required(1, "id", Types.IntegerType.get()));
-
   /**
    * Returns a handler for a federated (HIVE) catalog whose only allowed location is {@link
    * #ALLOWED_LOCATION}, backed by {@code remoteCatalog}.
    */
-  @SuppressWarnings("unchecked")
   private IcebergCatalogHandler newFederatedHandler(
       Catalog remoteCatalog, boolean allowFederatedCredentialVending) {
-    reservedProperties = ReservedProperties.NONE;
-    IcebergCatalogHandler handler = newHandler();
+    return newFederatedHandler(ConnectionType.HIVE, remoteCatalog, allowFederatedCredentialVending);
+  }
+
+  /** Like {@link #newFederatedHandler(Catalog, boolean)}, for the given connection type. */
+  @SuppressWarnings("unchecked")
+  private IcebergCatalogHandler newFederatedHandler(
+      ConnectionType connectionType,
+      Catalog remoteCatalog,
+      boolean allowFederatedCredentialVending) {
+    IcebergCatalogHandler handler = newHandler(ReservedProperties.NONE);
 
     ConnectionConfigInfoDpo connectionConfig = mock(ConnectionConfigInfoDpo.class);
-    when(connectionConfig.getConnectionTypeCode()).thenReturn(ConnectionType.HIVE.getCode());
+    when(connectionConfig.getConnectionTypeCode()).thenReturn(connectionType.getCode());
     when(catalogEntity.getConnectionConfigInfoDpo()).thenReturn(connectionConfig);
     when(realmConfig.getConfig(FeatureConfiguration.ENABLE_CATALOG_FEDERATION)).thenReturn(true);
     FederatedCatalogFactory factory = mock(FederatedCatalogFactory.class);
@@ -1299,21 +1316,24 @@ class IcebergCatalogHandlerTest {
     return handler;
   }
 
+  /** The builder a stubbed remote catalog returns for TABLE2, and its uncommitted transaction. */
+  private record StubbedTableBuilder(TableBuilder builder, Transaction createTransaction) {}
+
   /**
    * Stubs {@code remoteCatalog} so that building TABLE2 yields a builder whose uncommitted create
    * transaction reports {@code defaultLocation} and whose create() returns a table at {@code
    * createdLocation}.
    */
-  private TableBuilder stubTableBuilder(
+  private StubbedTableBuilder stubTableBuilder(
       Catalog remoteCatalog, String defaultLocation, String createdLocation) {
     TableBuilder builder = mock(TableBuilder.class, RETURNS_SELF);
     when(remoteCatalog.buildTable(TABLE2, SCHEMA)).thenReturn(builder);
 
     Table transactionTable = mock(Table.class);
     when(transactionTable.location()).thenReturn(defaultLocation);
-    remoteCreateTransaction = mock(Transaction.class);
-    when(remoteCreateTransaction.table()).thenReturn(transactionTable);
-    when(builder.createTransaction()).thenReturn(remoteCreateTransaction);
+    Transaction createTransaction = mock(Transaction.class);
+    when(createTransaction.table()).thenReturn(transactionTable);
+    when(builder.createTransaction()).thenReturn(createTransaction);
 
     TableMetadata metadata =
         TableMetadata.newTableMetadata(
@@ -1323,7 +1343,7 @@ class IcebergCatalogHandlerTest {
     BaseTable table = mock(BaseTable.class);
     when(table.operations()).thenReturn(ops);
     when(builder.create()).thenReturn(table);
-    return builder;
+    return new StubbedTableBuilder(builder, createTransaction);
   }
 
   private static CreateTableRequest createTableRequest(
@@ -1351,7 +1371,8 @@ class IcebergCatalogHandlerTest {
   void federatedCreateTableDirectRejectsDisallowedLocationBeforeCreating() {
     Catalog remoteCatalog = mock(Catalog.class);
     TableBuilder builder =
-        stubTableBuilder(remoteCatalog, DISALLOWED_TABLE_LOCATION, DISALLOWED_TABLE_LOCATION);
+        stubTableBuilder(remoteCatalog, DISALLOWED_TABLE_LOCATION, DISALLOWED_TABLE_LOCATION)
+            .builder();
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, true);
@@ -1372,8 +1393,9 @@ class IcebergCatalogHandlerTest {
   @Test
   void federatedCreateTableDirectRejectsDisallowedDefaultLocationBeforeCreating() {
     Catalog remoteCatalog = mock(Catalog.class);
-    TableBuilder builder =
+    StubbedTableBuilder stub =
         stubTableBuilder(remoteCatalog, DISALLOWED_TABLE_LOCATION, DISALLOWED_TABLE_LOCATION);
+    TableBuilder builder = stub.builder();
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, true);
@@ -1383,7 +1405,7 @@ class IcebergCatalogHandlerTest {
         .hasMessageContaining("has locations outside the catalog's current allowed locations");
 
     verify(builder, never()).create();
-    verify(remoteCreateTransaction, never()).commitTransaction();
+    verify(stub.createTransaction(), never()).commitTransaction();
   }
 
   @ParameterizedTest
@@ -1391,7 +1413,7 @@ class IcebergCatalogHandlerTest {
   void federatedCreateTableDirectRejectsDisallowedWritePathBeforeCreating(String property) {
     Catalog remoteCatalog = mock(Catalog.class);
     TableBuilder builder =
-        stubTableBuilder(remoteCatalog, ALLOWED_TABLE_LOCATION, ALLOWED_TABLE_LOCATION);
+        stubTableBuilder(remoteCatalog, ALLOWED_TABLE_LOCATION, ALLOWED_TABLE_LOCATION).builder();
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, true);
@@ -1411,7 +1433,7 @@ class IcebergCatalogHandlerTest {
   void federatedCreateTableDirectCreatesTableAtAllowedLocation() {
     Catalog remoteCatalog = mock(Catalog.class);
     TableBuilder builder =
-        stubTableBuilder(remoteCatalog, ALLOWED_TABLE_LOCATION, ALLOWED_TABLE_LOCATION);
+        stubTableBuilder(remoteCatalog, ALLOWED_TABLE_LOCATION, ALLOWED_TABLE_LOCATION).builder();
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, true);
@@ -1428,8 +1450,9 @@ class IcebergCatalogHandlerTest {
   @Test
   void federatedCreateTableDirectCreatesTableAtAllowedDefaultLocation() {
     Catalog remoteCatalog = mock(Catalog.class);
-    TableBuilder builder =
+    StubbedTableBuilder stub =
         stubTableBuilder(remoteCatalog, ALLOWED_TABLE_LOCATION, ALLOWED_TABLE_LOCATION);
+    TableBuilder builder = stub.builder();
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, true);
@@ -1440,7 +1463,7 @@ class IcebergCatalogHandlerTest {
     // the remote catalog still chooses the location itself
     verify(builder).withLocation(null);
     verify(builder).create();
-    verify(remoteCreateTransaction, never()).commitTransaction();
+    verify(stub.createTransaction(), never()).commitTransaction();
   }
 
   /**
@@ -1452,7 +1475,8 @@ class IcebergCatalogHandlerTest {
   void federatedCreateTableDirectSkipsLocationCheckWhenCredentialVendingIsDisallowed() {
     Catalog remoteCatalog = mock(Catalog.class);
     TableBuilder builder =
-        stubTableBuilder(remoteCatalog, DISALLOWED_TABLE_LOCATION, DISALLOWED_TABLE_LOCATION);
+        stubTableBuilder(remoteCatalog, DISALLOWED_TABLE_LOCATION, DISALLOWED_TABLE_LOCATION)
+            .builder();
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newFederatedHandler(remoteCatalog, false);
@@ -1462,5 +1486,86 @@ class IcebergCatalogHandlerTest {
     assertThat(response.tableMetadata().location()).isEqualTo(DISALLOWED_TABLE_LOCATION);
     verify(builder).create();
     verify(builder, never()).createTransaction();
+  }
+
+  /**
+   * Returns an Iceberg REST catalog backed by {@code backend}, whose default table location is
+   * under {@link #ALLOWED_LOCATION}. Like some REST servers, it rejects stage-create requests,
+   * which it records in {@code stageCreates}.
+   */
+  private static RESTCatalog restCatalogWithoutStageCreate(
+      InMemoryCatalog backend, List<CreateTableRequest> stageCreates) {
+    backend.initialize("remote", Map.of(CatalogProperties.WAREHOUSE_LOCATION, ALLOWED_LOCATION));
+    backend.createNamespace(NS1);
+    RESTCatalogAdapter adapter =
+        new RESTCatalogAdapter(backend) {
+          @Override
+          protected <T extends RESTResponse> T execute(
+              HTTPRequest request,
+              Class<T> responseType,
+              Consumer<ErrorResponse> errorHandler,
+              Consumer<Map<String, String>> responseHeaders,
+              ParserContext parserContext) {
+            if (request.body() instanceof CreateTableRequest create && create.stageCreate()) {
+              stageCreates.add(create);
+              throw new BadRequestException("Stage-create is not supported");
+            }
+            return super.execute(
+                request, responseType, errorHandler, responseHeaders, parserContext);
+          }
+        };
+    RESTCatalog restCatalog =
+        new RESTCatalog(SessionCatalog.SessionContext.createEmpty(), config -> adapter);
+    restCatalog.initialize(
+        "remote",
+        Map.of(
+            CatalogProperties.URI,
+            "ignored",
+            CatalogProperties.FILE_IO_IMPL,
+            InMemoryFileIO.class.getName()));
+    return restCatalog;
+  }
+
+  /**
+   * For an Iceberg REST remote, createTransaction() is not local: it sends a stage-create request
+   * to the remote. A create without a location must not depend on the remote supporting
+   * stage-create, so it must not send one. The location the remote picks is still checked while
+   * building the response.
+   */
+  @Test
+  void federatedRestCreateTableDirectWithoutLocationDoesNotStageCreate() {
+    InMemoryCatalog backend = new InMemoryCatalog();
+    List<CreateTableRequest> stageCreates = new ArrayList<>();
+    RESTCatalog remoteCatalog = restCatalogWithoutStageCreate(backend, stageCreates);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler =
+        newFederatedHandler(ConnectionType.ICEBERG_REST, remoteCatalog, true);
+
+    LoadTableResponse response = createTableDirect(handler, createTableRequest(null, Map.of()));
+
+    assertThat(response.tableMetadata().location()).isEqualTo(ALLOWED_TABLE_LOCATION);
+    assertThat(stageCreates).isEmpty();
+    assertThat(backend.tableExists(TABLE2)).isTrue();
+  }
+
+  /** A location given in the request is still checked before the REST remote creates the table. */
+  @Test
+  void federatedRestCreateTableDirectRejectsDisallowedLocationBeforeCreating() {
+    InMemoryCatalog backend = new InMemoryCatalog();
+    List<CreateTableRequest> stageCreates = new ArrayList<>();
+    RESTCatalog remoteCatalog = restCatalogWithoutStageCreate(backend, stageCreates);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler =
+        newFederatedHandler(ConnectionType.ICEBERG_REST, remoteCatalog, true);
+
+    assertThatThrownBy(() ->
+            createTableDirect(handler, createTableRequest(DISALLOWED_TABLE_LOCATION, Map.of())))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("has locations outside the catalog's current allowed locations");
+
+    assertThat(stageCreates).isEmpty();
+    assertThat(backend.tableExists(TABLE2)).isFalse();
   }
 }
