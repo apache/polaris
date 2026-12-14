@@ -213,7 +213,7 @@ restrict cross-namespace access.
 Engines call Polaris through the Iceberg REST API and receive SAS-token properties at table-load
 time; they do not need static Azure credentials on the client side.
 
-Spark example, matching the property names used by the existing MinIO / RustFS guides:
+Spark example, matching the property names used by the S3-compatible storage guide:
 
 ```shell
 bin/spark-sql \
