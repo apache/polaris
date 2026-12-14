@@ -20,7 +20,8 @@
 
 # Updates site/data/vex.yaml, which holds the version and the timestamps of the VEX documents
 # generated from site/content/community/dependency-cves/. Run it after adding, changing or removing
-# an assessment, or changing the VEX templates: the site build fails while it is out of date.
+# an assessment, or changing the image digests in site/data/vex_images.yaml or the VEX templates: the
+# site build fails while it is out of date.
 #
 # When the digest of these files changes, the document version is incremented and the document
 # update time is set to the current time. The update time of an assessment only changes when its
@@ -40,7 +41,8 @@ else
 fi
 
 # Keep in sync with layouts/partials/vex-metadata.html, which checks the same digest.
-inputs="layouts/docs/section.cyclonedx.json
+inputs="data/vex_images.yaml
+layouts/docs/section.cyclonedx.json
 layouts/docs/section.openvex.json
 layouts/partials/vex-entry.html
 layouts/partials/vex-metadata.html"

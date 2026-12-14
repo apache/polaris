@@ -18,14 +18,16 @@ under the License.
 */}}
 {{/*
 Returns the version and timestamps of the VEX documents from data/vex.yaml, and fails the build if
-data/vex.yaml is out of date. Its digest covers the assessment pages and the templates that
-generate the VEX documents, so that adding, changing or removing an assessment, or changing how the
-documents are generated, requires a new document version. site/bin/update-vex-metadata.sh computes
-the same digest, from the same files, and updates data/vex.yaml.
+data/vex.yaml is out of date. Its digest covers the assessment pages, the image digests in
+data/vex_images.yaml and the templates that generate the VEX documents, so that adding, changing or
+removing an assessment, or changing how the documents are generated, requires a new document
+version. site/bin/update-vex-metadata.sh computes the same digest, from the same files, and updates
+data/vex.yaml.
 */}}
 {{- $dir := "content/community/dependency-cves" -}}
 {{- /* Keep in sync with site/bin/update-vex-metadata.sh. */ -}}
 {{- $inputs := slice
+  "data/vex_images.yaml"
   "layouts/docs/section.cyclonedx.json"
   "layouts/docs/section.openvex.json"
   "layouts/partials/vex-entry.html"

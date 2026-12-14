@@ -53,11 +53,18 @@ subjects of their SBOMs, and the container images. The Spark client bundles are 
 */ -}}
 {{- $products := slice -}}
 {{- range $versions -}}
+  {{- /* Scanners identify an image by tag (Docker Scout) or by the digest of its index (Trivy). */ -}}
+  {{- $images := index hugo.Data.vex_images . -}}
+  {{- if not $images -}}
+    {{- errorf "%s: no image digests for Polaris %s in data/vex_images.yaml" $path . -}}
+  {{- end -}}
   {{- $products = $products | append
     (dict "type" "application" "group" "org.apache.polaris" "name" "polaris-bin" "version" . "purl" (printf "pkg:generic/polaris-bin@%s?variant=binary-tar" .))
     (dict "type" "application" "group" "org.apache.polaris" "name" "polaris-bin" "version" . "purl" (printf "pkg:generic/polaris-bin@%s?variant=binary-zip" .))
     (dict "type" "container" "name" "apache/polaris" "version" . "purl" (printf "pkg:docker/apache/polaris@%s" .))
+    (dict "type" "container" "name" "apache/polaris" "version" . "purl" (printf "pkg:oci/polaris@%s?repository_url=index.docker.io%%2Fapache%%2Fpolaris" $images.polaris))
     (dict "type" "container" "name" "apache/polaris-admin-tool" "version" . "purl" (printf "pkg:docker/apache/polaris-admin-tool@%s" .))
+    (dict "type" "container" "name" "apache/polaris-admin-tool" "version" . "purl" (printf "pkg:oci/polaris-admin-tool@%s?repository_url=index.docker.io%%2Fapache%%2Fpolaris-admin-tool" (index $images "polaris-admin-tool")))
   -}}
 {{- end -}}
 

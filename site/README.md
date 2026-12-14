@@ -77,8 +77,12 @@ site/bin/create-static-site.sh
 Each page in `content/community/dependency-cves/` is the assessment of one or more CVEs in a
 dependency, for the Polaris releases listed in its `versions`. The site build generates the CycloneDX
 and OpenVEX documents from these pages. Their version and timestamps live in `data/vex.yaml`.
+The VEX documents also identify the container images of each assessed release by digest: when an
+assessment lists a release for the first time, add the digests of its images to
+`data/vex_images.yaml`.
 
-After adding, changing or removing an assessment, or changing the VEX templates, run
+After adding, changing or removing an assessment, or changing the image digests or the VEX
+templates, run
 ```bash
 site/bin/update-vex-metadata.sh
 ```

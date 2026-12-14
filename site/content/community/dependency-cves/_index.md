@@ -46,16 +46,23 @@ example with optional extensions such as Hive federation, can include other depe
 The VEX documents identify the assessed artifacts of a release by their package URL. For example,
 for Polaris 1.8.0, the binary distribution archives are
 `pkg:generic/polaris-bin@1.8.0?variant=binary-tar` and
-`pkg:generic/polaris-bin@1.8.0?variant=binary-zip`, as in the subjects of their SBOMs, and the
-container images are `pkg:docker/apache/polaris@1.8.0` and
-`pkg:docker/apache/polaris-admin-tool@1.8.0`. In the OpenVEX document, the flagged dependencies,
-when known, are listed as subcomponents of these artifacts.
+`pkg:generic/polaris-bin@1.8.0?variant=binary-zip`, the same identifiers that the distribution SBOMs
+use. Scanners identify a container image either by its tag or by the digest of its multi-platform
+index, so each image is listed in both forms, for example `pkg:docker/apache/polaris@1.8.0`
+(Docker Scout) and
+`pkg:oci/polaris@sha256:347615e736cab2c9be0d8c464552ac930be4755302bb0aeb745216bbae99ba5b?repository_url=index.docker.io%2Fapache%2Fpolaris`
+(Trivy). In the OpenVEX document, the flagged dependencies, when known, are listed as subcomponents
+of these artifacts.
 
 The documents only contain the CVEs and the Polaris releases listed below. A CVE or a release that is
 not listed has not been assessed: its absence does not mean that Polaris is not affected.
 
-If your scanner supports VEX, point it at one of these files to suppress the findings that do not
-apply to Polaris. If it does not, use the table below to triage flagged CVEs manually.
+If your scanner supports OpenVEX, point it at the OpenVEX file to suppress the findings that do not
+apply to Polaris, for example with `trivy image --vex polaris.openvex.json apache/polaris:1.8.0`, or
+with Docker Scout as shown below. The CycloneDX file contains the same assessments, but scanners
+generally do not apply it to Polaris artifacts: Docker Scout and Grype do not read CycloneDX VEX, and
+Trivy only applies CycloneDX VEX that references a scanned CycloneDX SBOM through BOM-Links. If your
+scanner does not support VEX, use the table below to triage flagged CVEs manually.
 
 For example, [Docker Scout](https://docs.docker.com/scout/) can apply the OpenVEX file when scanning
 the Polaris container image:
