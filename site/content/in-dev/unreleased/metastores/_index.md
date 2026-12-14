@@ -49,3 +49,5 @@ This section explains how to configure and use Polaris with the following backen
 - [NoSQL MongoDB](nosql-mongodb)
 - [NoSQL Cassandra](nosql-cassandra)
 - [NoSQL DynamoDB](nosql-dynamodb)
+
+To learn how the NoSQL metastore works under the hood, see [NoSQL Metastore Internals](nosql-internals).

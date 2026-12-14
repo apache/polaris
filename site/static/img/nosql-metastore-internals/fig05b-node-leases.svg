@@ -1,0 +1,270 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one
+  or more contributor license agreements.  See the NOTICE file
+  distributed with this work for additional information
+  regarding copyright ownership.  The ASF licenses this file
+  to you under the Apache License, Version 2.0 (the
+  "License"); you may not use this file except in compliance
+  with the License.  You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing,
+  software distributed under the License is distributed on an
+  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+  KIND, either express or implied.  See the License for the
+  specific language governing permissions and limitations
+  under the License.
+-->
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 450" width="960" height="450" role="img" data-steps="6.6,6.6,7,6.6,6.6,8">
+<title>Node ID leases</title>
+<desc>Animation: two Polaris nodes lease node IDs with compare-and-swap, one collides and picks another ID, both renew, one releases its lease, the other loses its lease and stops generating IDs.</desc>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;fill:#0b333d}
+.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+@keyframes kv0_0{0.000%{opacity:0} 0.845%{opacity:1} 15.821%{opacity:1} 16.667%{opacity:0} 100.000%{opacity:0}}
+.v0_0{opacity:0;animation:kv0_0 41.4s linear infinite}
+@keyframes kv0_1{0.000%{opacity:0} 0.845%{opacity:1} 31.763%{opacity:1} 32.609%{opacity:0} 100.000%{opacity:0}}
+.v0_1{opacity:0;animation:kv0_1 41.4s linear infinite}
+@keyframes kv0_2{0.000%{opacity:0} 0.845%{opacity:1} 48.671%{opacity:1} 49.517%{opacity:0} 100.000%{opacity:0}}
+.v0_2{opacity:0;animation:kv0_2 41.4s linear infinite}
+@keyframes kv1_1{0.000%{opacity:0} 15.942%{opacity:0} 16.787%{opacity:1} 31.763%{opacity:1} 32.609%{opacity:0} 100.000%{opacity:0}}
+.v1_1{opacity:0;animation:kv1_1 41.4s linear infinite}
+@keyframes kv1_2{0.000%{opacity:0} 15.942%{opacity:0} 16.787%{opacity:1} 48.671%{opacity:1} 49.517%{opacity:0} 100.000%{opacity:0}}
+.v1_2{opacity:0;animation:kv1_2 41.4s linear infinite}
+@keyframes kv1_3{0.000%{opacity:0} 15.942%{opacity:0} 16.787%{opacity:1} 64.614%{opacity:1} 65.459%{opacity:0} 100.000%{opacity:0}}
+.v1_3{opacity:0;animation:kv1_3 41.4s linear infinite}
+@keyframes kv2_2{0.000%{opacity:0} 31.884%{opacity:0} 32.729%{opacity:1} 48.671%{opacity:1} 49.517%{opacity:0} 100.000%{opacity:0}}
+.v2_2{opacity:0;animation:kv2_2 41.4s linear infinite}
+@keyframes kv2_4{0.000%{opacity:0} 31.884%{opacity:0} 32.729%{opacity:1} 80.556%{opacity:1} 81.401%{opacity:0} 100.000%{opacity:0}}
+.v2_4{opacity:0;animation:kv2_4 41.4s linear infinite}
+@keyframes kv3_3{0.000%{opacity:0} 48.792%{opacity:0} 49.638%{opacity:1} 64.614%{opacity:1} 65.459%{opacity:0} 100.000%{opacity:0}}
+.v3_3{opacity:0;animation:kv3_3 41.4s linear infinite}
+@keyframes kv3_4{0.000%{opacity:0} 48.792%{opacity:0} 49.638%{opacity:1} 80.556%{opacity:1} 81.401%{opacity:0} 100.000%{opacity:0}}
+.v3_4{opacity:0;animation:kv3_4 41.4s linear infinite}
+@keyframes kv4_4{0.000%{opacity:0} 64.734%{opacity:0} 65.580%{opacity:1} 80.556%{opacity:1} 81.401%{opacity:0} 100.000%{opacity:0}}
+.v4_4{opacity:0;animation:kv4_4 41.4s linear infinite}
+@keyframes kv4_5{0.000%{opacity:0} 64.734%{opacity:0} 65.580%{opacity:1} 99.155%{opacity:1} 100.000%{opacity:0}}
+.v4_5{opacity:0;animation:kv4_5 41.4s linear infinite}
+@keyframes kv5_5{0.000%{opacity:0} 80.676%{opacity:0} 81.522%{opacity:1} 99.155%{opacity:1} 100.000%{opacity:0}}
+.v5_5{opacity:0;animation:kv5_5 41.4s linear infinite}
+@media (prefers-reduced-motion: reduce){*{animation-play-state:paused!important;animation-delay:-40.4s!important}}</style>
+<defs>
+<marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker>
+<marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker>
+<marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker>
+<marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker>
+<marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker>
+<marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker>
+<marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker>
+<marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker>
+<marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker>
+</defs>
+<rect x="1" y="1" width="958" height="448" rx="14" fill="#fbfcfc" stroke="#dde5e7" stroke-width="1.5"/>
+<rect x="30" y="40" width="250" height="120" rx="12" fill="#fff" stroke="#b8c7cc" stroke-width="1.5"/>
+<text x="155" y="66" font-size="16" text-anchor="middle" font-weight="700">Polaris node A</text>
+<g class="v0_0">
+<rect x="50" y="80" width="210" height="30" rx="15.0" fill="#eef2f3" stroke="#5b7078" stroke-width="1.5"/>
+<text x="155.0" y="99.68" font-size="13" text-anchor="middle" font-weight="700" fill="#5b7078" class="m">node ID: none</text>
+</g>
+<g class="v1_3">
+<rect x="50" y="80" width="210" height="30" rx="15.0" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="155.0" y="99.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">node ID: 3</text>
+</g>
+<g class="v4_5">
+<rect x="50" y="80" width="210" height="30" rx="15.0" fill="#eef2f3" stroke="#5b7078" stroke-width="1.5"/>
+<text x="155.0" y="99.68" font-size="13" text-anchor="middle" font-weight="700" fill="#5b7078" class="m">shut down</text>
+</g>
+<g class="v0_0">
+<rect x="50" y="118" width="210" height="30" rx="15.0" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="155.0" y="137.5" font-size="12.5" text-anchor="middle" fill="#5b7078">cannot generate IDs</text>
+</g>
+<g class="v1_3">
+<rect x="50" y="118" width="210" height="30" rx="15.0" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="155.0" y="137.5" font-size="12.5" text-anchor="middle" fill="#2e7d4f">generating IDs ✓</text>
+</g>
+<g class="v4_5">
+<rect x="50" y="118" width="210" height="30" rx="15.0" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="155.0" y="137.5" font-size="12.5" text-anchor="middle" fill="#5b7078">—</text>
+</g>
+<rect x="30" y="190" width="250" height="120" rx="12" fill="#fff" stroke="#b8c7cc" stroke-width="1.5"/>
+<text x="155" y="216" font-size="16" text-anchor="middle" font-weight="700">Polaris node B</text>
+<g class="v0_1">
+<rect x="50" y="230" width="210" height="30" rx="15.0" fill="#eef2f3" stroke="#5b7078" stroke-width="1.5"/>
+<text x="155.0" y="249.68" font-size="13" text-anchor="middle" font-weight="700" fill="#5b7078" class="m">node ID: none</text>
+</g>
+<g class="v2_4">
+<rect x="50" y="230" width="210" height="30" rx="15.0" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="155.0" y="249.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">node ID: 4</text>
+</g>
+<g class="v5_5">
+<rect x="50" y="230" width="210" height="30" rx="15.0" fill="#fbe2de" stroke="#b83a2e" stroke-width="1.5"/>
+<text x="155.0" y="249.68" font-size="13" text-anchor="middle" font-weight="700" fill="#b83a2e" class="m">node ID: 4 (expired)</text>
+</g>
+<g class="v0_1">
+<rect x="50" y="268" width="210" height="30" rx="15.0" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="155.0" y="287.5" font-size="12.5" text-anchor="middle" fill="#5b7078">cannot generate IDs</text>
+</g>
+<g class="v2_4">
+<rect x="50" y="268" width="210" height="30" rx="15.0" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="155.0" y="287.5" font-size="12.5" text-anchor="middle" fill="#2e7d4f">generating IDs ✓</text>
+</g>
+<g class="v5_5">
+<rect x="50" y="268" width="210" height="30" rx="15.0" fill="#fbe2de" stroke="#b83a2e" stroke-width="1.5"/>
+<text x="155.0" y="287.5" font-size="12.5" text-anchor="middle" fill="#b83a2e">stopped generating IDs</text>
+</g>
+<rect x="330" y="40" width="600" height="270" rx="12" fill="#fff" stroke="#b8c7cc" stroke-width="1.5"/>
+<text x="350" y="68" font-size="15" font-weight="700">Node leases, in the database</text>
+<text x="350" y="88" font-size="12.5" fill="#5b7078">one row per node ID, only changed with compare-and-swap</text>
+<g class="v0_2">
+<rect x="820" y="54" width="96" height="30" rx="15.0" fill="#eef2f3" stroke="#0b333d" stroke-width="1.5"/>
+<text x="868.0" y="73.68" font-size="13" text-anchor="middle" font-weight="700" class="m">time 12:00</text>
+</g>
+<g class="v3_3">
+<rect x="820" y="54" width="96" height="30" rx="15.0" fill="#eef2f3" stroke="#0b333d" stroke-width="1.5"/>
+<text x="868.0" y="73.68" font-size="13" text-anchor="middle" font-weight="700" class="m">time 12:45</text>
+</g>
+<g class="v4_4">
+<rect x="820" y="54" width="96" height="30" rx="15.0" fill="#eef2f3" stroke="#0b333d" stroke-width="1.5"/>
+<text x="868.0" y="73.68" font-size="13" text-anchor="middle" font-weight="700" class="m">time 13:20</text>
+</g>
+<g class="v5_5">
+<rect x="820" y="54" width="96" height="30" rx="15.0" fill="#eef2f3" stroke="#0b333d" stroke-width="1.5"/>
+<text x="868.0" y="73.68" font-size="13" text-anchor="middle" font-weight="700" class="m">time 13:45</text>
+</g>
+<g>
+<rect x="345" y="104" width="88" height="84" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="389.0" y="128" font-size="15" text-anchor="middle" font-weight="700" fill="#30638e" class="m">#0</text>
+<text x="389.0" y="152" font-size="12" text-anchor="middle" fill="#30638e">server X</text>
+<text x="389.0" y="172" font-size="11.5" text-anchor="middle" fill="#30638e" class="m">→ 12:40</text>
+</g>
+<g>
+<rect x="441" y="104" width="88" height="84" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="485.0" y="128" font-size="15" text-anchor="middle" font-weight="700" fill="#5b7078" class="m">#1</text>
+<text x="485.0" y="152" font-size="12" text-anchor="middle" fill="#5b7078">free</text>
+<text x="485.0" y="172" font-size="11.5" text-anchor="middle" fill="#5b7078" class="m"></text>
+</g>
+<g>
+<rect x="537" y="104" width="88" height="84" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="581.0" y="128" font-size="15" text-anchor="middle" font-weight="700" fill="#30638e" class="m">#2</text>
+<text x="581.0" y="152" font-size="12" text-anchor="middle" fill="#30638e">server Y</text>
+<text x="581.0" y="172" font-size="11.5" text-anchor="middle" fill="#30638e" class="m">→ 13:10</text>
+</g>
+<g class="v0_0">
+<rect x="633" y="104" width="88" height="84" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="677.0" y="128" font-size="15" text-anchor="middle" font-weight="700" fill="#5b7078" class="m">#3</text>
+<text x="677.0" y="152" font-size="12" text-anchor="middle" fill="#5b7078">free</text>
+<text x="677.0" y="172" font-size="11.5" text-anchor="middle" fill="#5b7078" class="m"></text>
+</g>
+<g class="v1_2">
+<rect x="633" y="104" width="88" height="84" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="677.0" y="128" font-size="15" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">#3</text>
+<text x="677.0" y="152" font-size="12" text-anchor="middle" fill="#2e7d4f">node A</text>
+<text x="677.0" y="172" font-size="11.5" text-anchor="middle" fill="#2e7d4f" class="m">→ 13:00</text>
+</g>
+<g class="v3_3">
+<rect x="633" y="104" width="88" height="84" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="677.0" y="128" font-size="15" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">#3</text>
+<text x="677.0" y="152" font-size="12" text-anchor="middle" fill="#2e7d4f">node A</text>
+<text x="677.0" y="172" font-size="11.5" text-anchor="middle" fill="#2e7d4f" class="m">→ 13:45</text>
+</g>
+<g class="v4_5">
+<rect x="633" y="104" width="88" height="84" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="677.0" y="128" font-size="15" text-anchor="middle" font-weight="700" fill="#5b7078" class="m">#3</text>
+<text x="677.0" y="152" font-size="12" text-anchor="middle" fill="#5b7078">free</text>
+<text x="677.0" y="172" font-size="11.5" text-anchor="middle" fill="#5b7078" class="m"></text>
+</g>
+<g class="v0_1">
+<rect x="729" y="104" width="88" height="84" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="773.0" y="128" font-size="15" text-anchor="middle" font-weight="700" fill="#5b7078" class="m">#4</text>
+<text x="773.0" y="152" font-size="12" text-anchor="middle" fill="#5b7078">free</text>
+<text x="773.0" y="172" font-size="11.5" text-anchor="middle" fill="#5b7078" class="m"></text>
+</g>
+<g class="v2_2">
+<rect x="729" y="104" width="88" height="84" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/>
+<text x="773.0" y="128" font-size="15" text-anchor="middle" font-weight="700" fill="#6b4fa0" class="m">#4</text>
+<text x="773.0" y="152" font-size="12" text-anchor="middle" fill="#6b4fa0">node B</text>
+<text x="773.0" y="172" font-size="11.5" text-anchor="middle" fill="#6b4fa0" class="m">→ 13:00</text>
+</g>
+<g class="v3_4">
+<rect x="729" y="104" width="88" height="84" rx="8" fill="#eee8f8" stroke="#6b4fa0" stroke-width="1.5"/>
+<text x="773.0" y="128" font-size="15" text-anchor="middle" font-weight="700" fill="#6b4fa0" class="m">#4</text>
+<text x="773.0" y="152" font-size="12" text-anchor="middle" fill="#6b4fa0">node B</text>
+<text x="773.0" y="172" font-size="11.5" text-anchor="middle" fill="#6b4fa0" class="m">→ 13:45</text>
+</g>
+<g class="v5_5">
+<rect x="729" y="104" width="88" height="84" rx="8" fill="#fbe2de" stroke="#b83a2e" stroke-width="1.5"/>
+<text x="773.0" y="128" font-size="15" text-anchor="middle" font-weight="700" fill="#b83a2e" class="m">#4</text>
+<text x="773.0" y="152" font-size="12" text-anchor="middle" fill="#b83a2e">node B</text>
+<text x="773.0" y="172" font-size="11.5" text-anchor="middle" fill="#b83a2e" class="m">expired</text>
+</g>
+<g>
+<rect x="825" y="104" width="88" height="84" rx="8" fill="#fff" stroke="#b8c7cc" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="869.0" y="152" font-size="13" text-anchor="middle" fill="#5b7078" class="m">… #1023</text>
+</g>
+<path d="M280,100 C320,100 320,210 360,210 L663.0,210 Q677.0,210 677.0,196 L677.0,192" fill="none" stroke="#2e7d4f" stroke-width="2" marker-end="url(#ah-ok)" class="v1_1"/>
+<g class="v1_1">
+<rect x="500" y="256" width="300" height="30" rx="15.0" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="650.0" y="275.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">A: claim #3 with CAS  ✓</text>
+</g>
+<path d="M280,250 C320,250 320,222 360,222 L663.0,222 Q677.0,222 677.0,208 L677.0,192" fill="none" stroke="#b83a2e" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#ah-bad)" class="v2_2"/>
+<path d="M280,262 C320,262 320,234 360,234 L759.0,234 Q773.0,234 773.0,220 L773.0,192" fill="none" stroke="#2e7d4f" stroke-width="2" marker-end="url(#ah-ok)" class="v2_2"/>
+<g class="v2_2">
+<g>
+<rect x="345" y="256" width="285" height="30" rx="15.0" fill="#fbe2de" stroke="#b83a2e" stroke-width="1.5"/>
+<text x="487.5" y="275.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#b83a2e" class="m">B: claim #3 with CAS  ✗ taken</text>
+</g>
+<g>
+<rect x="640" y="256" width="280" height="30" rx="15.0" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="780.0" y="275.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">B: claim #4 with CAS  ✓</text>
+</g>
+</g>
+<path d="M280,100 C320,100 320,210 360,210 L663.0,210 Q677.0,210 677.0,196 L677.0,192" fill="none" stroke="#2e7d4f" stroke-width="2" marker-end="url(#ah-ok)" class="v3_3"/>
+<path d="M280,250 C320,250 320,226 360,226 L759.0,226 Q773.0,226 773.0,212 L773.0,192" fill="none" stroke="#2e7d4f" stroke-width="2" marker-end="url(#ah-ok)" class="v3_3"/>
+<g class="v3_3">
+<rect x="450" y="256" width="360" height="30" rx="15.0" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="630.0" y="275.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">renew both leases with CAS: → 13:45  ✓</text>
+</g>
+<path d="M280,100 C320,100 320,210 360,210 L663.0,210 Q677.0,210 677.0,196 L677.0,192" fill="none" stroke="#5b7078" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#ah-muted)" class="v4_4"/>
+<g class="v4_4">
+<rect x="480" y="256" width="300" height="30" rx="15.0" fill="#eef2f3" stroke="#5b7078" stroke-width="1.5"/>
+<text x="630.0" y="275.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#5b7078" class="m">A: release #3 (lease ends now)</text>
+</g>
+<g class="v5_5">
+<path d="M280,262 L330,262" fill="none" stroke="#b83a2e" stroke-width="2" stroke-dasharray="5 3"/>
+<path d="M296,250 L314,274 M314,250 L296,274" fill="none" stroke="#b83a2e" stroke-width="2.6"/>
+<g>
+<rect x="470" y="262" width="360" height="30" rx="15.0" fill="#fbe2de" stroke="#b83a2e" stroke-width="1.5"/>
+<text x="650.0" y="281.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#b83a2e" class="m">B cannot reach the database to renew</text>
+</g>
+</g>
+<rect x="30" y="328" width="900" height="68" rx="10" fill="#fff" stroke="#dde5e7" stroke-width="1.5"/>
+<text x="480" y="356" font-size="14.5" text-anchor="middle" class="v0_0">Each running Polaris server needs its own node ID (0–1023) to build Snowflake IDs.<tspan x='480' dy='22'>Node IDs are leased: the database holds one row per node ID.</tspan></text>
+<text x="480" y="356" font-size="14.5" text-anchor="middle" class="v1_1">12:00 · Node A starts. It picks node ID 3 and claims it with a compare-and-swap.<tspan x='480' dy='22'>The lease lasts 1 hour. Node A can now generate IDs.</tspan></text>
+<text x="480" y="356" font-size="14.5" text-anchor="middle" class="v2_2">Node B starts at the same time and also tries node ID 3. Its compare-and-swap fails:<tspan x='480' dy='22'>the row was just taken. B tries another node ID, 4, and succeeds.</tspan></text>
+<text x="480" y="356" font-size="14.5" text-anchor="middle" class="v3_3">12:45 · 15 minutes before their leases end, both nodes renew them,<tspan x='480' dy='22'>again with a compare-and-swap. Their leases now end at 13:45.</tspan></text>
+<text x="480" y="356" font-size="14.5" text-anchor="middle" class="v4_4">13:20 · Node A shuts down cleanly and releases its lease.<tspan x='480' dy='22'>Node ID 3 is immediately free for the next server.</tspan></text>
+<text x="480" y="356" font-size="14.5" text-anchor="middle" class="v5_5">Node B loses its database connection and cannot renew. At 13:45, its lease ends and B stops<tspan x='480' dy='22'>generating IDs. Whoever takes node ID 4 next creates IDs with later timestamps: no duplicates.</tspan></text>
+<circle cx="435.0" cy="422" r="5" fill="#dde5e7"/>
+<circle cx="435.0" cy="422" r="5" fill="#30638e" class="v0_0"/>
+<circle cx="453.0" cy="422" r="5" fill="#dde5e7"/>
+<circle cx="453.0" cy="422" r="5" fill="#30638e" class="v1_1"/>
+<circle cx="471.0" cy="422" r="5" fill="#dde5e7"/>
+<circle cx="471.0" cy="422" r="5" fill="#30638e" class="v2_2"/>
+<circle cx="489.0" cy="422" r="5" fill="#dde5e7"/>
+<circle cx="489.0" cy="422" r="5" fill="#30638e" class="v3_3"/>
+<circle cx="507.0" cy="422" r="5" fill="#dde5e7"/>
+<circle cx="507.0" cy="422" r="5" fill="#30638e" class="v4_4"/>
+<circle cx="525.0" cy="422" r="5" fill="#dde5e7"/>
+<circle cx="525.0" cy="422" r="5" fill="#30638e" class="v5_5"/>
+</svg>

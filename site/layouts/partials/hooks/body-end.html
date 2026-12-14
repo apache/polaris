@@ -1,0 +1,142 @@
+{{/*
+Licensed to the Apache Software Foundation (ASF) under one
+or more contributor license agreements.  See the NOTICE file
+distributed with this work for additional information
+regarding copyright ownership.  The ASF licenses this file
+to you under the Apache License, Version 2.0 (the
+"License"); you may not use this file except in compliance
+with the License.  You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+*/}}
+{{- /* Playback controls of the animated-figure shortcode, only on pages that use it. */ -}}
+{{- if .Store.Get "hasAnimatedFigure" }}
+<style>
+  .animated-figure { margin: 1.5rem 0; }
+  .animated-figure-svg { display: block; width: 100%; height: auto; }
+  .animated-figure-controls { display: flex; gap: .25rem; align-items: center; justify-content: center; margin-top: .4rem; }
+  .animated-figure-controls[hidden] { display: none; }
+  .animated-figure-step { min-width: 6em; text-align: center; font-size: .85rem; color: var(--bs-secondary-color); font-variant-numeric: tabular-nums; }
+</style>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.animated-figure').forEach(function (figure) {
+      var object = figure.querySelector('.animated-figure-svg');
+      var controls = figure.querySelector('.animated-figure-controls');
+      var initialized = false;
+
+      function setup() {
+        var doc = object.contentDocument;
+        if (initialized || !doc || !doc.documentElement || doc.documentElement.localName !== 'svg' || !doc.getAnimations) {
+          return;
+        }
+        var steps = (doc.documentElement.getAttribute('data-steps') || '').split(',').map(Number).filter(function (d) { return d > 0; });
+        if (!steps.length || !doc.getAnimations().length) {
+          return;
+        }
+        initialized = true;
+
+        var starts = [];
+        var total = 0;
+        steps.forEach(function (d) { starts.push(total); total += d; });
+
+        var toggle = controls.querySelector('[data-action="toggle"]');
+        var label = controls.querySelector('.animated-figure-step');
+        // Until the reader uses the controls, the animations follow the SVG's CSS, including its
+        // reduced-motion rule. Calling play() or pause() would stop that, so only do it on clicks.
+        var controlled = false;
+        var paused = doc.getAnimations()[0].playState === 'paused';
+        var timer = null;
+
+        // Animations can have a (negative) delay, for example when frozen for reduced motion,
+        // so convert between the animation's current time and the position in the cycle.
+        function position() {
+          var a = doc.getAnimations()[0];
+          var t = (a.currentTime - a.effect.getComputedTiming().delay) / 1000;
+          return ((t % total) + total) % total;
+        }
+        function seek(seconds) {
+          // Nothing is shown before time zero, so with a negative delay, land on the same
+          // position in a later cycle: the animations repeat forever.
+          var cycle = total * 1000;
+          doc.getAnimations().forEach(function (a) {
+            var t = seconds * 1000 + a.effect.getComputedTiming().delay;
+            a.currentTime = ((t % cycle) + cycle) % cycle;
+          });
+        }
+        function stepAt(seconds) {
+          var i = 0;
+          while (i + 1 < starts.length && seconds >= starts[i + 1]) {
+            i++;
+          }
+          return i;
+        }
+        function update() {
+          label.textContent = 'Step ' + (stepAt(position()) + 1) + ' / ' + steps.length;
+        }
+        // Shows the play state, and only keeps the step label up to date while playing.
+        function render() {
+          var text = paused ? 'Play' : 'Pause';
+          toggle.setAttribute('aria-label', text);
+          toggle.setAttribute('title', text);
+          toggle.querySelector('i').className = 'fa-solid fa-fw ' + (paused ? 'fa-play' : 'fa-pause');
+          if (!paused && timer === null) {
+            timer = setInterval(update, 250);
+          } else if (paused && timer !== null) {
+            clearInterval(timer);
+            timer = null;
+          }
+          update();
+        }
+        function setPaused(p) {
+          controlled = true;
+          paused = p;
+          doc.getAnimations().forEach(function (a) { if (p) { a.pause(); } else { a.play(); } });
+          render();
+        }
+        function goTo(step) {
+          var n = steps.length;
+          step = ((step % n) + n) % n;
+          // Land slightly after the start of the step, once its elements have faded in.
+          seek(starts[step] + Math.min(0.5, steps[step] / 2));
+          setPaused(true);
+        }
+
+        controls.addEventListener('click', function (event) {
+          var button = event.target.closest('button');
+          if (!button) {
+            return;
+          }
+          switch (button.getAttribute('data-action')) {
+            case 'restart': seek(0); setPaused(false); break;
+            case 'prev': goTo(stepAt(position()) - 1); break;
+            case 'next': goTo(stepAt(position()) + 1); break;
+            case 'toggle': setPaused(!paused); break;
+          }
+        });
+
+        // The reduced-motion preference can change while the page is open.
+        window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', function () {
+          if (!controlled) {
+            paused = doc.getAnimations()[0].playState === 'paused';
+            render();
+          }
+        });
+
+        render();
+        controls.hidden = false;
+      }
+
+      object.addEventListener('load', setup);
+      setup();
+    });
+  });
+</script>
+{{- end }}
