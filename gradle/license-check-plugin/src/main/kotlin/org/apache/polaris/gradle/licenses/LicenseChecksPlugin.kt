@@ -22,6 +22,7 @@ package org.apache.polaris.gradle.licenses
 import app.cash.licensee.LicenseeExtension
 import app.cash.licensee.LicenseePlugin
 import app.cash.licensee.LicenseeTask
+import app.cash.licensee.UnusedAction
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.publish.PublishingExtension
@@ -34,12 +35,14 @@ import org.gradle.kotlin.dsl.register
 class LicenseChecksPlugin : Plugin<Project> {
   override fun apply(project: Project) {
     project.pluginManager.apply(LicenseePlugin::class.java)
+    val le = project.extensions.getByType<LicenseeExtension>()
+    le.unusedAction(UnusedAction.IGNORE)
     val extension =
       project.extensions.create(
         "licenseChecks",
         LicenseChecksExtension::class.java,
         project.providers,
-        project.extensions.getByType<LicenseeExtension>(),
+        le,
       )
     extension.dependencyConfiguration.convention("quarkusProdRuntimeClasspathConfiguration")
     extension.inventoryTask.convention("quarkusAppPartsBuild")
