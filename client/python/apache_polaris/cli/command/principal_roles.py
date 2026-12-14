@@ -82,6 +82,11 @@ class PrincipalRolesCommand(Command):
                     f"You may provide either {Argument.to_flag_name(Arguments.PRINCIPAL)} or"
                     f" {Argument.to_flag_name(Arguments.CATALOG_ROLE)}, but not both"
                 )
+            if self.catalog_role_name and not self.catalog_name:
+                raise CliError(
+                    f"When using {Argument.to_flag_name(Arguments.CATALOG_ROLE)}, "
+                    f"{Argument.to_flag_name(Arguments.CATALOG)} is required"
+                )
         if self.principal_roles_subcommand in {Subcommands.GRANT, Subcommands.REVOKE}:
             if not self.principal_name:
                 raise CliError(
@@ -105,7 +110,8 @@ class PrincipalRolesCommand(Command):
             print(api.get_principal_role(principal_role_name).to_json())
         elif self.principal_roles_subcommand == Subcommands.LIST:
             if self.catalog_role_name:
-                for principal_role in api.list_principal_roles(
+                for principal_role in api.list_assignee_principal_roles_for_catalog_role(
+                    cast(str, self.catalog_name),
                     self.catalog_role_name
                 ).roles:
                     print(principal_role.to_json())

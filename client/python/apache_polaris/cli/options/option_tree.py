@@ -596,9 +596,14 @@ class OptionTree:
                     hint="List principal roles",
                     args=[
                         Argument(
+                            Arguments.CATALOG,
+                            str,
+                            "Catalog name (required when using --catalog-role)",
+                        ),
+                        Argument(
                             Arguments.CATALOG_ROLE,
                             str,
-                            "Show only principal roles assigned to this catalog role",
+                            "Show only principal roles assigned to this catalog role (requires --catalog)",
                         ),
                         Argument(
                             Arguments.PRINCIPAL,
