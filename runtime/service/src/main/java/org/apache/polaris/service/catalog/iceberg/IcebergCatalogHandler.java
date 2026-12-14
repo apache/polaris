@@ -1434,6 +1434,9 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     if (catalog.isStaticFacade()) {
       throw new BadRequestException("Cannot update table on static-facade external catalogs.");
     }
+    // A staged-create commit must not bypass the caller-specified-location gate enforced on
+    // create, updateTable, and commitTransaction.
+    rejectClientSpecifiedLocationIfDisallowed(request);
     return catalogHandlerUtils()
         .updateTable(baseCatalog, tableIdentifier, applyUpdateFilters(request));
   }
