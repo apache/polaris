@@ -11,7 +11,10 @@
       src="https://widget.kapa.ai/kapa-widget.bundle.js"
       data-website-id="94c4cf49-5b40-44bd-9fc4-3e323689d868"
       data-project-name="Apache Polaris"
-      data-project-color="#3853da"></script>
+      data-project-color="#3853da"
+      data-consent-required="true"
+      data-consent-screen-disclaimer="By selecting &quot;I agree, let's chat&quot;, you consent to using the AI assistant under [Kapa’s Privacy Policy](https://www.kapa.ai/content/privacy-policy). The assistant uses Google reCAPTCHA. You also agree to [Google’s Privacy Policy](https://policies.google.com/privacy) and [Terms of Service](https://policies.google.com/terms)."
+      data-user-analytics-cookie-enabled="false"></script>
     {{ end }}
   </head>
   <body class="td-{{ .Kind }}{{ with .Page.Params.body_class }} {{ . }}{{ end }}">
