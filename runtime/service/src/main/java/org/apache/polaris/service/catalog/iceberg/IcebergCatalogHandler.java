@@ -615,6 +615,29 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     enforceClientSpecifiedLocationAllowed(clientSpecifiedLocationSource(request));
   }
 
+  /**
+   * Rejects a staged-create commit that specifies its own location. The Iceberg REST client echoes
+   * the location returned by stageCreate in a {@code SetLocation} update when it commits, so a
+   * {@code SetLocation} equal to the location Polaris generates for this table is not
+   * caller-specified and is allowed. Any other {@code SetLocation}, or a write-path property, is
+   * rejected unless caller-specified locations are allowed.
+   */
+  private void rejectClientSpecifiedLocationIfDisallowedForStagedCreate(
+      TableIdentifier tableIdentifier, UpdateTableRequest request) {
+    if (!isFederated) {
+      String generatedLocation =
+          ((LocalIcebergCatalog) baseCatalog).resolveTableLikeLocation(tableIdentifier, null);
+      List<MetadataUpdate> updates =
+          request.updates().stream()
+              .filter(update ->
+                  !(update instanceof MetadataUpdate.SetLocation setLocation
+                      && setLocation.location().equals(generatedLocation)))
+              .toList();
+      request = UpdateTableRequest.create(request.identifier(), request.requirements(), updates);
+    }
+    rejectClientSpecifiedLocationIfDisallowed(request);
+  }
+
   private void enforceClientSpecifiedLocationAllowed(String specifiedBy) {
     // Federated catalogs delegate location handling to the remote catalog, so this constraint
     // only applies to Polaris-managed catalogs.
@@ -1436,7 +1459,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     }
     // A staged-create commit must not bypass the caller-specified-location gate enforced on
     // create, updateTable, and commitTransaction.
-    rejectClientSpecifiedLocationIfDisallowed(request);
+    rejectClientSpecifiedLocationIfDisallowedForStagedCreate(tableIdentifier, request);
     return catalogHandlerUtils()
         .updateTable(baseCatalog, tableIdentifier, applyUpdateFilters(request));
   }

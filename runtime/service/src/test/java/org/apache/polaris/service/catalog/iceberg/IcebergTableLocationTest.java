@@ -604,11 +604,7 @@ public class IcebergTableLocationTest {
                     Map.of(
                         IcebergTableLikeEntity.USER_SPECIFIED_WRITE_METADATA_LOCATION_KEY,
                         metadataPath))));
-    ObjectMapper mapper = new ObjectMapper();
-    mapper.setVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY);
-    RESTSerializers.registerAll(mapper);
-    CommitTableRequest commit =
-        mapper.readValue(mapper.writeValueAsString(stagedCommit), CommitTableRequest.class);
+    CommitTableRequest commit = toCommitTableRequest(stagedCommit);
 
     assertThatThrownBy(() ->
             services
@@ -623,6 +619,58 @@ public class IcebergTableLocationTest {
                     services.securityContext()))
         .isInstanceOf(BadRequestException.class)
         .hasMessageContaining(IcebergTableLikeEntity.USER_SPECIFIED_WRITE_METADATA_LOCATION_KEY);
+  }
+
+  @Test
+  @DisplayName("Staged-create commit echoing the generated location is allowed when disabled")
+  void testStagedCreateCommitWithGeneratedLocationAllowedWhenDisabled(@TempDir Path tempDir)
+      throws Exception {
+    TestServices services =
+        TestServices.builder()
+            .config(serverConfig(ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "false"))
+            .build();
+    String baseLocation =
+        LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
+    createCatalogAndNamespace(services, Map.of(), baseLocation);
+
+    // The Iceberg REST client stages without a location, then echoes the server-generated
+    // location back in a SetLocation update when it commits. That echo is not caller-specified,
+    // so it must be allowed even when the location gate is disabled.
+    String tableName = getTableName();
+    String generatedLocation = stageTableWithName(services, tableName);
+    TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
+    UpdateTableRequest stagedCommit =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+            List.of(
+                new MetadataUpdate.AddSchema(SCHEMA),
+                new MetadataUpdate.SetCurrentSchema(0),
+                new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
+                new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                new MetadataUpdate.SetDefaultSortOrder(0),
+                new MetadataUpdate.SetLocation(generatedLocation)));
+    try (Response response =
+        services
+            .restApi()
+            .updateTable(
+                CATALOG,
+                NAMESPACE,
+                tableName,
+                toCommitTableRequest(stagedCommit),
+                IDEMPOTENCY_KEY,
+                services.realmContext(),
+                services.securityContext())) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+    }
+  }
+
+  private static CommitTableRequest toCommitTableRequest(UpdateTableRequest request)
+      throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    mapper.setVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY);
+    RESTSerializers.registerAll(mapper);
+    return mapper.readValue(mapper.writeValueAsString(request), CommitTableRequest.class);
   }
 
   @Test
