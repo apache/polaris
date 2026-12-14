@@ -17,7 +17,10 @@
 # under the License.
 #
 
+import io
 import unittest
+from unittest.mock import patch
+
 from apache_polaris import __version__
 from cli_test_utils import CLITestBase, INVALID_ARGS
 from apache_polaris.cli.exceptions import CliError
@@ -91,6 +94,10 @@ class TestParserBasic(CLITestBase):
             Parser.parse(["table"])  # missing subcommand
         self.assertEqual(cm.exception.code, INVALID_ARGS)
 
+        with self.assertRaises(SystemExit) as cm:
+            Parser.parse(["catalogs", "list", "--principal-role", "some_role"])
+        self.assertEqual(cm.exception.code, INVALID_ARGS)
+
         with self.assertRaises(CliError) as cm_exc:
             options = Parser.parse(
                 ["find", " ", "--catalog", "my_catalog"]
@@ -149,6 +156,19 @@ class TestParserBasic(CLITestBase):
         self.check_usage_output(
             lambda: Parser.parse(["catalogs", "create", "something", "--help"])
         )
+        self._check_catalogs_list_help_excludes_principal_role()
+
+    def _check_catalogs_list_help_excludes_principal_role(self) -> None:
+        with (
+            patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
+            patch("sys.stderr", new_callable=io.StringIO),
+        ):
+            with self.assertRaises(SystemExit) as cm:
+                Parser.parse(["catalogs", "list", "--help"])
+            self.assertEqual(cm.exception.code, 0)
+            output = mock_stdout.getvalue()
+            self.assertIn("usage:", output)
+            self.assertNotIn("--principal-role", output)
 
     def test_version(self) -> None:
         self.check_usage_output(
