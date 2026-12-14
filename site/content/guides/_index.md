@@ -50,6 +50,19 @@ Writing new Guides or updating existing ones, especially those that use Docker C
 guidelines. This ensures that the examples work as expected and that the guides pass the tests
 run in CI and locally.
 
+### Scope of Guides
+
+Guides show how to set up and use Polaris features and integrations, for example with query engines,
+identity providers or persistence backends.
+
+S3-compatible object stores are interchangeable from Polaris' point of view, so there are no guides
+for individual S3-compatible stores.
+The [S3-compatible storage guide](s3-compatible/) shows both modes, with and without STS, and the
+[Apache Ozone guide](ozone/) shows an all-ASF setup.
+Notes about specific S3-compatible stores belong in the S3 section of the documentation.
+Walkthroughs for specific stores are welcome in the documentation of those projects or as posts on the
+[Polaris blog](/blog/).
+
 ### Running guides CI tests locally
 
 Requirements: Python 3.11 or later.
@@ -63,7 +76,7 @@ cd site/it
 To run tests for one or more guides in `site/content/guides`, use the following pattern:
 ```shell
 cd site/it
-./markdown-testing.py content/guides/rustfs/index.md content/guides/telemetry/index.md
+./markdown-testing.py content/guides/s3-compatible/index.md content/guides/telemetry/index.md
 ```
 
 More information about guides-testing can be found in the `site/it/README.md` file in the

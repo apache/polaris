@@ -224,7 +224,7 @@ was requested for table ..., but no credentials are available`); see
 [When delegation cannot be satisfied]({{% relref "../../vended-credentials#when-delegation-cannot-be-satisfied" %}}).
 In Spark this means dropping `spark.sql.catalog.<name>.header.X-Iceberg-Access-Delegation` and
 supplying the S3 credentials through the usual Hadoop or Iceberg FileIO properties. The Polaris
-guides for [Apache Ozone][ozone-guide] and [Ceph][ceph-guide] show this pattern end-to-end.
+guides for [Apache Ozone][ozone-guide] and [S3-compatible storage][s3-guide] show this pattern end-to-end.
 
 ```json
 "storageConfigInfo": {
@@ -237,7 +237,7 @@ guides for [Apache Ozone][ozone-guide] and [Ceph][ceph-guide] show this pattern 
 ```
 
 [ozone-guide]: ../../../../guides/ozone/
-[ceph-guide]: ../../../../guides/ceph/
+[s3-guide]: ../../../../guides/s3-compatible/#static-credentials-without-sts
 
 ## Client configuration
 

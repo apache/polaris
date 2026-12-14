@@ -17,6 +17,9 @@
 # under the License.
 #
 
+RewriteRule ^guides/rustfs/?(.*)$ /guides/s3-compatible/$1 [R=301,L]
+RewriteRule ^guides/ceph/?.*$ /guides/s3-compatible/#static-credentials-without-sts [R=301,NE,L]
+
 # Wildcard redirect for /releases/latest/{subpath} → /releases/x.y.z/{subpath}
 # This ensures that deep links like /releases/latest/getting-started/ work correctly.
 # Note: the root /releases/latest/ redirect is also handled here (empty subpath).

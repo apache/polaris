@@ -47,7 +47,7 @@ This getting started guide provides a `docker-compose` file to set up [Apache Fl
 
     ```shell
     export S3_ENDPOINT=http://rustfs:9000
-    docker compose -f site/content/guides/rustfs/docker-compose.yml -f site/content/guides/flink/docker-compose.yml up --build
+    docker compose -f site/content/guides/s3-compatible/docker-compose.yml -f site/content/guides/flink/docker-compose.yml up --build
     ```
 
 <!-- Guide testing: do not exercise the expensive Docker compose setup.
@@ -93,7 +93,7 @@ exit 0
     SELECT * FROM table1;
     ```
 
-Note: `s3cr3t` is defined as the password for the `root` user in the `rustfs/docker-compose.yml` file.
+Note: `s3cr3t` is defined as the password for the `root` user in the `s3-compatible/docker-compose.yml` file.
       `rustfsadmin` is the RustFS access key from the same file.
       Iceberg only makes data visible after a checkpoint commits, so allow ~10s between the INSERT and the SELECT.
 

@@ -70,7 +70,7 @@ OLake Go containers join below:
 
 ```shell
 export S3_ENDPOINT=http://rustfs:9000
-docker compose -p polaris-olake -f site/content/guides/rustfs/docker-compose.yml -f site/content/guides/trino/docker-compose.yml up -d
+docker compose -p polaris-olake -f site/content/guides/s3-compatible/docker-compose.yml -f site/content/guides/trino/docker-compose.yml up -d
 ```
 
 Wait until the `trino` service is healthy before proceeding.
@@ -175,7 +175,7 @@ EOF
 | `aws_region` | `us-west-2` | Region of the catalog's storage, as configured by `polaris-setup` |
 | `rest_access_delegation` | `vended-credentials` | Storage access through credentials vended by Polaris, instead of static S3 keys |
 
-Note: `s3cr3t` is the client secret of the `root` principal, defined in the `rustfs/docker-compose.yml` file.
+Note: `s3cr3t` is the client secret of the `root` principal, defined in the `s3-compatible/docker-compose.yml` file.
       Outside a local setup, create a dedicated Polaris principal for OLake Go, granted a catalog role with
       `CATALOG_MANAGE_CONTENT` on the target catalog, instead of using `root`.
 
@@ -243,7 +243,7 @@ Remove the containers, the Docker network and the configuration directory:
 
 ```shell
 docker rm -f olake-postgres
-docker compose -p polaris-olake -f site/content/guides/rustfs/docker-compose.yml -f site/content/guides/trino/docker-compose.yml down
+docker compose -p polaris-olake -f site/content/guides/s3-compatible/docker-compose.yml -f site/content/guides/trino/docker-compose.yml down
 rm -rf olake-config
 ```
 
