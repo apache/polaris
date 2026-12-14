@@ -36,6 +36,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.PartitionSpec;
 import org.apache.iceberg.SortOrder;
@@ -67,6 +68,9 @@ import org.apache.polaris.service.types.CommitTableRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests for the unique default table location feature ({@link
@@ -574,11 +578,18 @@ public class IcebergTableLocationTest {
         .hasMessageContaining("the location field");
   }
 
-  @Test
+  private static Stream<String> writeLocationPropertyKeys() {
+    return Stream.of(
+        IcebergTableLikeEntity.USER_SPECIFIED_WRITE_DATA_LOCATION_KEY,
+        IcebergTableLikeEntity.USER_SPECIFIED_WRITE_METADATA_LOCATION_KEY);
+  }
+
+  @ParameterizedTest
+  @MethodSource("writeLocationPropertyKeys")
   @DisplayName(
-      "Caller-specified write.metadata.path is rejected on a staged-create REST commit when disabled")
-  void testClientSpecifiedWritePathRejectedForStagedCreateRestCommit(@TempDir Path tempDir)
-      throws Exception {
+      "Caller-specified write-path properties are rejected on a staged-create REST commit when disabled")
+  void testClientSpecifiedWritePathRejectedForStagedCreateRestCommit(
+      String propertyKey, @TempDir Path tempDir) throws Exception {
     TestServices services =
         TestServices.builder()
             .config(serverConfig(ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "false"))
@@ -589,7 +600,7 @@ public class IcebergTableLocationTest {
 
     String tableName = getTableName();
     TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
-    String metadataPath = String.format("%s/%s/%s/custom-meta", baseLocation, CATALOG, NAMESPACE);
+    String writePath = String.format("%s/%s/%s/custom-path", baseLocation, CATALOG, NAMESPACE);
     UpdateTableRequest stagedCommit =
         UpdateTableRequest.create(
             tableId,
@@ -600,10 +611,7 @@ public class IcebergTableLocationTest {
                 new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
                 new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
                 new MetadataUpdate.SetDefaultSortOrder(0),
-                new MetadataUpdate.SetProperties(
-                    Map.of(
-                        IcebergTableLikeEntity.USER_SPECIFIED_WRITE_METADATA_LOCATION_KEY,
-                        metadataPath))));
+                new MetadataUpdate.SetProperties(Map.of(propertyKey, writePath))));
     CommitTableRequest commit = toCommitTableRequest(stagedCommit);
 
     assertThatThrownBy(() ->
@@ -618,16 +626,22 @@ public class IcebergTableLocationTest {
                     services.realmContext(),
                     services.securityContext()))
         .isInstanceOf(BadRequestException.class)
-        .hasMessageContaining(IcebergTableLikeEntity.USER_SPECIFIED_WRITE_METADATA_LOCATION_KEY);
+        .hasMessageContaining(propertyKey);
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
   @DisplayName("Staged-create commit echoing the generated location is allowed when disabled")
-  void testStagedCreateCommitWithGeneratedLocationAllowedWhenDisabled(@TempDir Path tempDir)
-      throws Exception {
+  void testStagedCreateCommitWithGeneratedLocationAllowedWhenDisabled(
+      boolean uniqueLocations, @TempDir Path tempDir) throws Exception {
     TestServices services =
         TestServices.builder()
-            .config(serverConfig(ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "false"))
+            .config(
+                serverConfig(
+                    ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(),
+                    "false",
+                    DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED.key(),
+                    String.valueOf(uniqueLocations)))
             .build();
     String baseLocation =
         LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
