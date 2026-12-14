@@ -1296,7 +1296,7 @@ polaris privileges \
 
 #### table
 
-The `table` subcommand manages privileges at the table level.
+The `table` subcommand manages privileges at the table level. The `--table` option is required.
 
 ```
 usage: polaris privileges table [-h] [options] SUBCOMMAND ...
@@ -1335,7 +1335,7 @@ polaris privileges \
 
 #### view
 
-The `view` subcommand manages privileges at the view level.
+The `view` subcommand manages privileges at the view level. The `--view` option is required.
 
 ```
 usage: polaris privileges view [-h] [options] SUBCOMMAND ...
