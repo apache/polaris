@@ -5,12 +5,14 @@
     class="no-js">
   <head>
     {{ partial "head.html" . }}
+    {{ if and hugo.IsProduction (eq .Site.BaseURL "https://polaris.apache.org/") }}
     <script
       async
       src="https://widget.kapa.ai/kapa-widget.bundle.js"
       data-website-id="94c4cf49-5b40-44bd-9fc4-3e323689d868"
       data-project-name="Apache Polaris"
       data-project-color="#3853da"></script>
+    {{ end }}
   </head>
   <body class="td-{{ .Kind }}{{ with .Page.Params.body_class }} {{ . }}{{ end }}">
     <header>
