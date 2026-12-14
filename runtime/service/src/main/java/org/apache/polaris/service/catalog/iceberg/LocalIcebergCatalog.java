@@ -3057,9 +3057,10 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         // Surface as 503 so clients can retry. We avoid 409 because the rename endpoint reserves
         // 409 for "target already exists" (handled by the ENTITY_ALREADY_EXISTS case above).
         case BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED:
-          // TODO: make the value of 'Retry-After' header configurable
+          // Polaris cannot tell when the concurrent writer finishes, so send 0 and let clients back
+          // off with their own exponential delay instead of all retrying after a fixed interval.
           throw new PolarisServiceUnavailableException(
-              3,
+              0,
               "Cannot rename %s to %s because it was concurrently modified; please retry",
               from,
               to);
