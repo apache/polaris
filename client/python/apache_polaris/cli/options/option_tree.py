@@ -388,13 +388,7 @@ class OptionTree:
                 Option(
                     Subcommands.LIST,
                     hint="List catalogs",
-                    args=[
-                        Argument(
-                            Arguments.PRINCIPAL_ROLE,
-                            str,
-                            "List only catalogs reachable by this principal role",
-                        )
-                    ],
+                    args=[],
                 ),
                 Option(
                     Subcommands.UPDATE,
