@@ -739,7 +739,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
@@ -819,7 +820,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
@@ -904,7 +906,8 @@ public class TaskExecutorImplTest {
               null,
               new PolarisPrincipalHolder(),
               testServices.principal(),
-              taskHandlerConfiguration());
+              taskHandlerConfiguration(),
+              testServices.configurationSource());
 
       // The first attempt waits until tryHandleTask has returned. Otherwise it could fail before
       // the failure callback is attached, and that callback would then run on the calling thread.
