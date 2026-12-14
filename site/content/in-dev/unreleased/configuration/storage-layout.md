@@ -113,8 +113,9 @@ as given.
 Staged credential refresh is planned for a follow-up. The credentials endpoint currently uses
 ordinary table lookup and authorization for all requests.
 
-Long-running staged creates can outlive their initial storage credentials. The planned initial S3
-rollout will reuse the Iceberg table credentials endpoint.
+Long-running staged creates can outlive their initial storage credentials. The planned initial
+rollout will reuse the Iceberg table credentials endpoint for S3 catalogs that vend credentials
+through AWS STS.
 
 ```http
 GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials
