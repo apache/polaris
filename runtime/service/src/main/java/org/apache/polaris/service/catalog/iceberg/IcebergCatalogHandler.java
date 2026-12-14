@@ -73,6 +73,7 @@ import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.metrics.ScanReport;
+import org.apache.iceberg.rest.RESTCatalog;
 import org.apache.iceberg.rest.credentials.ImmutableCredential;
 import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
@@ -522,6 +523,13 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     properties.put("created-at", OffsetDateTime.now(ZoneOffset.UTC).toString());
     properties.putAll(reservedProperties().removeReservedProperties(request.properties()));
 
+    if (isFederated) {
+      // The remote catalog persists the table as soon as create() is called, so the locations
+      // have to be checked before that. If they were only checked while building the response, a
+      // rejected table would be left behind in the remote catalog.
+      validateFederatedTableLocationsBeforeCreate(tableIdentifier, request, properties);
+    }
+
     Table table;
     try {
       table =
@@ -686,17 +694,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
     String location;
     if (isFederated) {
-      location =
-          request.location() != null
-              ? request.location()
-              : baseCatalog
-                  .buildTable(ident, request.schema())
-                  .withPartitionSpec(request.spec())
-                  .withSortOrder(request.writeOrder())
-                  .withProperties(properties)
-                  .createTransaction()
-                  .table()
-                  .location();
+      location = federatedTableLocation(ident, request, properties);
     } else {
       location =
           ((LocalIcebergCatalog) baseCatalog).resolveTableLikeLocation(ident, request.location());
@@ -710,6 +708,50 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
             location,
             properties);
     return metadata;
+  }
+
+  /**
+   * Returns the location the federated catalog will use for a new table. A location given in the
+   * request is used as is. Otherwise the remote catalog picks its default, which is read from a
+   * create transaction that is never committed, so nothing is written to the remote catalog.
+   */
+  private String federatedTableLocation(
+      TableIdentifier ident, CreateTableRequest request, Map<String, String> properties) {
+    if (request.location() != null) {
+      return request.location();
+    }
+    return baseCatalog
+        .buildTable(ident, request.schema())
+        .withPartitionSpec(request.spec())
+        .withSortOrder(request.writeOrder())
+        .withProperties(properties)
+        .createTransaction()
+        .table()
+        .location();
+  }
+
+  /**
+   * Validates the locations of a table about to be created in a federated catalog against the
+   * catalog's allowed locations, using the same checks and gating as {@link
+   * #buildLoadTableResponseWithDelegationCredentials}, which runs them again once the table exists.
+   *
+   * <p>For an Iceberg REST remote without a location in the request, nothing is checked here. Its
+   * default location could only be read through a stage-create request, which the remote may not
+   * support, so that case is left to the check on the response.
+   */
+  private void validateFederatedTableLocationsBeforeCreate(
+      TableIdentifier ident, CreateTableRequest request, Map<String, String> properties) {
+    PolarisResolvedPathWrapper resolvedStoragePath =
+        CatalogUtils.findResolvedStorageEntity(resolutionManifest, ident);
+    if (resolvedStoragePath == null || !federationAllowsCredentialVending()) {
+      return;
+    }
+    if (request.location() == null && baseCatalog instanceof RESTCatalog) {
+      return;
+    }
+    String location = federatedTableLocation(ident, request, properties);
+    validateTableLocations(
+        ident, StorageUtil.getLocationsUsedByTable(location, properties), resolvedStoragePath);
   }
 
   private void authorizeCreateTableStaged(
@@ -1247,9 +1289,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       return responseBuilder;
     }
 
-    if (!isFederated
-        || realmConfig()
-            .getConfig(ALLOW_FEDERATED_CATALOGS_CREDENTIAL_VENDING, getResolvedCatalogEntity())) {
+    if (federationAllowsCredentialVending()) {
 
       Set<String> tableLocations = StorageUtil.getLocationsUsedByTable(tableMetadata);
 
@@ -1296,6 +1336,16 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     }
 
     return responseBuilder;
+  }
+
+  /**
+   * Whether credentials may be vended for tables of this catalog. Table locations are validated
+   * against the catalog's allowed locations only when this is true.
+   */
+  private boolean federationAllowsCredentialVending() {
+    return !isFederated
+        || realmConfig()
+            .getConfig(ALLOW_FEDERATED_CATALOGS_CREDENTIAL_VENDING, getResolvedCatalogEntity());
   }
 
   private void validateTableLocations(
