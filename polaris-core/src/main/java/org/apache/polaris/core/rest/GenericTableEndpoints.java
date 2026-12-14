@@ -22,6 +22,13 @@ import com.google.common.collect.ImmutableSet;
 import java.util.Set;
 import org.apache.iceberg.rest.Endpoint;
 
+/**
+ * The Generic Table endpoints.
+ *
+ * <p>The Spark plugin keeps its own copy of this class, {@code
+ * org.apache.polaris.spark.rest.GenericTableEndpoints}, so that it does not depend on this module.
+ * Keep both copies in sync.
+ */
 public class GenericTableEndpoints {
   private GenericTableEndpoints() {}
 

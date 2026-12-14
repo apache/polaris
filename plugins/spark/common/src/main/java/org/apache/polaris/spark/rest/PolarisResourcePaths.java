@@ -31,8 +31,10 @@ import org.slf4j.LoggerFactory;
  * Builds the URL paths of the Generic Table REST endpoints that the Spark client calls.
  *
  * <p>This deliberately does not depend on {@code polaris-core}, so that the Spark plugin does not
- * need to bundle it. Keep the path templates in sync with the server; this is verified by the
- * integration tests.
+ * need to bundle it. This is a copy of the Generic Table subset of {@code
+ * org.apache.polaris.core.rest.PolarisResourcePaths} in {@code polaris-core}: keep the two copies
+ * in sync, and keep the path templates in sync with the server; this is verified by the integration
+ * tests.
  */
 public class PolarisResourcePaths {
 

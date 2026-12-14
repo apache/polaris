@@ -27,6 +27,13 @@ import org.apache.iceberg.rest.RESTUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/**
+ * Builds the URL paths of the Polaris REST endpoints.
+ *
+ * <p>The Spark plugin keeps its own copy of the Generic Table subset of this class, {@code
+ * org.apache.polaris.spark.rest.PolarisResourcePaths}, so that it does not depend on this module.
+ * Whenever the Generic Table paths change here, update that copy too.
+ */
 public class PolarisResourcePaths {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(PolarisResourcePaths.class);

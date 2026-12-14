@@ -22,7 +22,12 @@ import com.google.common.collect.ImmutableSet;
 import java.util.Set;
 import org.apache.iceberg.rest.Endpoint;
 
-/** The Generic Table endpoints that the Spark client may call, if the server supports them. */
+/**
+ * The Generic Table endpoints that the Spark client may call, if the server supports them.
+ *
+ * <p>This is a copy of {@code org.apache.polaris.core.rest.GenericTableEndpoints} in {@code
+ * polaris-core}, which the Spark plugin deliberately does not depend on. Keep both copies in sync.
+ */
 public class GenericTableEndpoints {
   private GenericTableEndpoints() {}
 
