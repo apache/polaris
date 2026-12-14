@@ -8781,7 +8781,18 @@ and then grants access to resources to principals by assigning catalog roles to 
 &lt;h2 id="securable-object" id="securable-object"&gt;Securable object&lt;a class="heading-anchor" href="#securable-object" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
 &lt;p&gt;A securable object is an object to which access can be granted. Polaris
-has the following securable objects:&lt;/p&gt;</description></item><item><title>Polaris Benchmarks</title><link>https://polaris.apache.org/tools/polaris-benchmarks/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/tools/polaris-benchmarks/</guid><description>&lt;p&gt;Polaris Benchmarks is a tool to measure the performance of Polaris.
+has the following securable objects:&lt;/p&gt;</description></item><item><title>NoSQL Metastore Internals</title><link>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-internals/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-internals/</guid><description>&lt;blockquote&gt;
+&lt;p&gt;&lt;strong&gt;In short:&lt;/strong&gt; the Polaris NoSQL metastore stores a whole data-lakehouse catalog in a database
+that only needs to offer one thing: an atomic compare-and-swap on a single row. Everything
+else (atomic multi-table commits, history, change feeds, caching, garbage collection) is
+built on top of two very simple tables. If you know how Git works, you already know most of
+it. This page explains it with pictures rather than words.&lt;/p&gt;
+&lt;/blockquote&gt;
+&lt;p&gt;Apache Polaris can persist its metadata in &lt;a href="https://polaris.apache.org/in-dev/unreleased/metastores/nosql-mongodb/"&gt;MongoDB&lt;/a&gt;,
+&lt;a href="https://polaris.apache.org/in-dev/unreleased/metastores/nosql-cassandra/"&gt;Apache Cassandra&lt;/a&gt; or &lt;a href="https://polaris.apache.org/in-dev/unreleased/metastores/nosql-dynamodb/"&gt;Amazon DynamoDB&lt;/a&gt;
+using its &lt;em&gt;NoSQL metastore&lt;/em&gt;. The code behind it is not trivial, and its design choices are not
+always obvious at first glance. This page is a guided tour of the internals for newcomers,
+developers and operators alike.&lt;/p&gt;</description></item><item><title>Polaris Benchmarks</title><link>https://polaris.apache.org/tools/polaris-benchmarks/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/tools/polaris-benchmarks/</guid><description>&lt;p&gt;Polaris Benchmarks is a tool to measure the performance of Polaris.
 It can be used for comparing the performance of different Polaris instances or for monitoring the performance of a Polaris instance over time.&lt;/p&gt;
 &lt;p&gt;To use this tool, please see this &lt;a href="https://github.com/apache/polaris-tools/blob/main/benchmarks/README.md"&gt;guide&lt;/a&gt;.&lt;/p&gt;</description></item><item><title>Services &amp; Networking</title><link>https://polaris.apache.org/in-dev/unreleased/helm-chart/networking/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/helm-chart/networking/</guid><description>&lt;p&gt;This guide describes the Kubernetes services created by the Polaris Helm chart and how to configure external access using the Gateway API or Ingress.&lt;/p&gt;
 &lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;

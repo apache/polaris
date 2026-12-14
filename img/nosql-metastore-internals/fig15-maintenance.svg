@@ -1,0 +1,407 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one
+  or more contributor license agreements.  See the NOTICE file
+  distributed with this work for additional information
+  regarding copyright ownership.  The ASF licenses this file
+  to you under the Apache License, Version 2.0 (the
+  "License"); you may not use this file except in compliance
+  with the License.  You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing,
+  software distributed under the License is distributed on an
+  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+  KIND, either express or implied.  See the License for the
+  specific language governing permissions and limitations
+  under the License.
+-->
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" data-steps="5.6,5.8,5.8,6.4,6.2">
+<title>Maintenance: mark and sweep</title>
+<desc>Animation: maintenance marks reachable objects into a Bloom filter, keeps recent rows, then scans and deletes unreferenced rows.</desc>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;fill:#0b333d}
+.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+@keyframes kv0_0{0.000%{opacity:0} 1.174%{opacity:1} 18.624%{opacity:1} 19.799%{opacity:0} 100.000%{opacity:0}}
+.v0_0{opacity:0;animation:kv0_0 29.8s linear infinite}
+@keyframes kv0_3{0.000%{opacity:0} 1.174%{opacity:1} 79.027%{opacity:1} 80.201%{opacity:0} 100.000%{opacity:0}}
+.v0_3{opacity:0;animation:kv0_3 29.8s linear infinite}
+@keyframes kv1_1{0.000%{opacity:0} 18.792%{opacity:0} 19.966%{opacity:1} 38.087%{opacity:1} 39.262%{opacity:0} 100.000%{opacity:0}}
+.v1_1{opacity:0;animation:kv1_1 29.8s linear infinite}
+@keyframes kv1_4{0.000%{opacity:0} 18.792%{opacity:0} 19.966%{opacity:1} 98.826%{opacity:1} 100.000%{opacity:0}}
+.v1_4{opacity:0;animation:kv1_4 29.8s linear infinite}
+@keyframes kv2_2{0.000%{opacity:0} 38.255%{opacity:0} 39.430%{opacity:1} 57.550%{opacity:1} 58.725%{opacity:0} 100.000%{opacity:0}}
+.v2_2{opacity:0;animation:kv2_2 29.8s linear infinite}
+@keyframes kv2_4{0.000%{opacity:0} 38.255%{opacity:0} 39.430%{opacity:1} 98.826%{opacity:1} 100.000%{opacity:0}}
+.v2_4{opacity:0;animation:kv2_4 29.8s linear infinite}
+@keyframes kv3_3{0.000%{opacity:0} 57.718%{opacity:0} 58.893%{opacity:1} 79.027%{opacity:1} 80.201%{opacity:0} 100.000%{opacity:0}}
+.v3_3{opacity:0;animation:kv3_3 29.8s linear infinite}
+@keyframes kv4_4{0.000%{opacity:0} 79.195%{opacity:0} 80.369%{opacity:1} 98.826%{opacity:1} 100.000%{opacity:0}}
+.v4_4{opacity:0;animation:kv4_4 29.8s linear infinite}
+@media (prefers-reduced-motion: reduce){*{animation-play-state:paused!important;animation-delay:-28.8s!important}}
+@keyframes kscan{0%{transform:translateX(0);opacity:0}57.718%{transform:translateX(0);opacity:0}58.389%{opacity:1}77.852%{transform:translateX(600px);opacity:1}79.195%{transform:translateX(600px);opacity:0}100%{transform:translateX(600px);opacity:0}}.scan{animation:kscan 29.8s linear infinite;opacity:0}</style>
+<defs>
+<marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker>
+<marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker>
+<marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker>
+<marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker>
+<marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker>
+<marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker>
+<marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker>
+<marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker>
+<marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker>
+</defs>
+<rect x="1" y="1" width="958" height="558" rx="14" fill="#fbfcfc" stroke="#dde5e7" stroke-width="1.5"/>
+<g>
+<rect x="30" y="69" width="170" height="34" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="115.0" y="90.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#30638e" class="m">cat/7/heads/main</text>
+</g>
+<g>
+<rect x="30" y="269" width="170" height="34" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="115.0" y="290.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#30638e" class="m">principals</text>
+</g>
+<g>
+<rect x="30" y="369" width="170" height="34" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="115.0" y="390.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#30638e" class="m">grants</text>
+</g>
+<g>
+<rect x="240" y="56" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="286.0" y="87.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">C9</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="240" y="56" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="286.0" y="87.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">C9</text>
+</g>
+</g>
+<g class="v0_3">
+<g>
+<rect x="340" y="56" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="386.0" y="87.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">C8</text>
+</g>
+</g>
+<g class="v3_3">
+<path d="M350,66 L422,100 M422,66 L350,100" fill="none" stroke="#b83a2e" stroke-width="2.2"/>
+</g>
+<g class="v4_4">
+<rect x="340" y="56" width="92" height="54" rx="8" fill="none" stroke="#b8c7cc" stroke-width="1.5" stroke-dasharray="4 4"/>
+</g>
+<g class="v0_3">
+<g>
+<rect x="440" y="56" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="486.0" y="87.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">C7</text>
+</g>
+</g>
+<g class="v3_3">
+<path d="M450,66 L522,100 M522,66 L450,100" fill="none" stroke="#b83a2e" stroke-width="2.2"/>
+</g>
+<g class="v4_4">
+<rect x="440" y="56" width="92" height="54" rx="8" fill="none" stroke="#b8c7cc" stroke-width="1.5" stroke-dasharray="4 4"/>
+</g>
+<g>
+<rect x="540" y="56" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="586.0" y="87.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">ns1</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="540" y="56" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="586.0" y="87.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">ns1</text>
+</g>
+</g>
+<g>
+<rect x="640" y="56" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="686.0" y="87.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">t1 v3</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="640" y="56" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="686.0" y="87.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">t1 v3</text>
+</g>
+</g>
+<g class="v0_3">
+<g>
+<rect x="740" y="56" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="786.0" y="87.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">t1 v2</text>
+</g>
+</g>
+<g class="v3_3">
+<path d="M750,66 L822,100 M822,66 L750,100" fill="none" stroke="#b83a2e" stroke-width="2.2"/>
+</g>
+<g class="v4_4">
+<rect x="740" y="56" width="92" height="54" rx="8" fill="none" stroke="#b8c7cc" stroke-width="1.5" stroke-dasharray="4 4"/>
+</g>
+<g>
+<rect x="240" y="156" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="286.0" y="187.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">ix</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="240" y="156" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="286.0" y="187.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">ix</text>
+</g>
+</g>
+<g class="v0_3">
+<g>
+<rect x="340" y="156" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="386.0" y="187.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">ix</text>
+</g>
+</g>
+<g class="v3_3">
+<path d="M350,166 L422,200 M422,166 L350,200" fill="none" stroke="#b83a2e" stroke-width="2.2"/>
+</g>
+<g class="v4_4">
+<rect x="340" y="156" width="92" height="54" rx="8" fill="none" stroke="#b8c7cc" stroke-width="1.5" stroke-dasharray="4 4"/>
+</g>
+<g>
+<rect x="440" y="156" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="486.0" y="187.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">t2 v1</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="440" y="156" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="486.0" y="187.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">t2 v1</text>
+</g>
+</g>
+<g class="v0_3">
+<g>
+<rect x="540" y="156" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="586.0" y="187.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">t3 v1</text>
+</g>
+</g>
+<g class="v3_3">
+<path d="M550,166 L622,200 M622,166 L550,200" fill="none" stroke="#b83a2e" stroke-width="2.2"/>
+</g>
+<g class="v4_4">
+<rect x="540" y="156" width="92" height="54" rx="8" fill="none" stroke="#b8c7cc" stroke-width="1.5" stroke-dasharray="4 4"/>
+</g>
+<g>
+<rect x="640" y="156" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="686.0" y="187.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">in-flight</text>
+</g>
+<g class="v2_4">
+<g>
+<rect x="640" y="156" width="92" height="54" rx="8" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/>
+<text x="686.0" y="187.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#b7790c" class="m">in-flight</text>
+</g>
+</g>
+<g>
+<rect x="740" y="156" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="786.0" y="187.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">t4 v1</text>
+</g>
+<g class="v2_4">
+<g>
+<rect x="740" y="156" width="92" height="54" rx="8" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/>
+<text x="786.0" y="187.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#b7790c" class="m">t4 v1</text>
+</g>
+</g>
+<g>
+<rect x="240" y="256" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="286.0" y="287.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">P4</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="240" y="256" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="286.0" y="287.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">P4</text>
+</g>
+</g>
+<g class="v0_3">
+<g>
+<rect x="340" y="256" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="386.0" y="287.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">P3</text>
+</g>
+</g>
+<g class="v3_3">
+<path d="M350,266 L422,300 M422,266 L350,300" fill="none" stroke="#b83a2e" stroke-width="2.2"/>
+</g>
+<g class="v4_4">
+<rect x="340" y="256" width="92" height="54" rx="8" fill="none" stroke="#b8c7cc" stroke-width="1.5" stroke-dasharray="4 4"/>
+</g>
+<g>
+<rect x="440" y="256" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="486.0" y="287.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">alice</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="440" y="256" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="486.0" y="287.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">alice</text>
+</g>
+</g>
+<g class="v0_3">
+<g>
+<rect x="540" y="256" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="586.0" y="287.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">bob v1</text>
+</g>
+</g>
+<g class="v3_3">
+<path d="M550,266 L622,300 M622,266 L550,300" fill="none" stroke="#b83a2e" stroke-width="2.2"/>
+</g>
+<g class="v4_4">
+<rect x="540" y="256" width="92" height="54" rx="8" fill="none" stroke="#b8c7cc" stroke-width="1.5" stroke-dasharray="4 4"/>
+</g>
+<g>
+<rect x="640" y="256" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="686.0" y="287.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">bob v2</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="640" y="256" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="686.0" y="287.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">bob v2</text>
+</g>
+</g>
+<g>
+<rect x="740" y="256" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="786.0" y="287.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">role</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="740" y="256" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="786.0" y="287.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">role</text>
+</g>
+</g>
+<g>
+<rect x="240" y="356" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="286.0" y="387.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">G6</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="240" y="356" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="286.0" y="387.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">G6</text>
+</g>
+</g>
+<g class="v0_3">
+<g>
+<rect x="340" y="356" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="386.0" y="387.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">G5</text>
+</g>
+</g>
+<g class="v3_3">
+<path d="M350,366 L422,400 M422,366 L350,400" fill="none" stroke="#b83a2e" stroke-width="2.2"/>
+</g>
+<g class="v4_4">
+<rect x="340" y="356" width="92" height="54" rx="8" fill="none" stroke="#b8c7cc" stroke-width="1.5" stroke-dasharray="4 4"/>
+</g>
+<g>
+<rect x="440" y="356" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="486.0" y="387.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">acl 41</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="440" y="356" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="486.0" y="387.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">acl 41</text>
+</g>
+</g>
+<g>
+<rect x="540" y="356" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="586.0" y="387.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">acl 42</text>
+</g>
+<g class="v1_4">
+<g>
+<rect x="540" y="356" width="92" height="54" rx="8" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="586.0" y="387.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">acl 42</text>
+</g>
+</g>
+<g class="v0_3">
+<g>
+<rect x="640" y="356" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="686.0" y="387.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">acl 43</text>
+</g>
+</g>
+<g class="v3_3">
+<path d="M650,366 L722,400 M722,366 L650,400" fill="none" stroke="#b83a2e" stroke-width="2.2"/>
+</g>
+<g class="v4_4">
+<rect x="640" y="356" width="92" height="54" rx="8" fill="none" stroke="#b8c7cc" stroke-width="1.5" stroke-dasharray="4 4"/>
+</g>
+<g>
+<rect x="740" y="356" width="92" height="54" rx="8" fill="#fff" stroke="#5b7078" stroke-width="1.5"/>
+<text x="786.0" y="387.5" font-size="12.5" text-anchor="middle" fill="#5b7078" class="m">acl 44</text>
+</g>
+<g class="v2_4">
+<g>
+<rect x="740" y="356" width="92" height="54" rx="8" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/>
+<text x="786.0" y="387.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#b7790c" class="m">acl 44</text>
+</g>
+</g>
+<g class="v1_1">
+<line x1="200" y1="86" x2="236" y2="86" stroke="#2e7d4f" stroke-width="2" marker-end="url(#ah-ok)"/>
+</g>
+<g class="v1_1">
+<line x1="200" y1="286" x2="236" y2="286" stroke="#2e7d4f" stroke-width="2" marker-end="url(#ah-ok)"/>
+</g>
+<g class="v1_1">
+<line x1="200" y1="386" x2="236" y2="386" stroke="#2e7d4f" stroke-width="2" marker-end="url(#ah-ok)"/>
+</g>
+<rect x="850" y="60" width="80" height="330" rx="10" fill="#fff" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="890" y="84" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f">Bloom</text>
+<text x="890" y="100" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f">filter</text>
+<rect x="868" y="112" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="112" width="44" height="13" rx="2" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="0" class="v1_4"/>
+<rect x="868" y="131" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="150" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="150" width="44" height="13" rx="2" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="0" class="v1_4"/>
+<rect x="868" y="169" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="169" width="44" height="13" rx="2" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="0" class="v1_4"/>
+<rect x="868" y="188" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="207" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="207" width="44" height="13" rx="2" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="0" class="v1_4"/>
+<rect x="868" y="226" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="226" width="44" height="13" rx="2" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="0" class="v1_4"/>
+<rect x="868" y="245" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="264" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="264" width="44" height="13" rx="2" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="0" class="v1_4"/>
+<rect x="868" y="283" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="283" width="44" height="13" rx="2" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="0" class="v1_4"/>
+<rect x="868" y="302" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="321" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="321" width="44" height="13" rx="2" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="0" class="v1_4"/>
+<rect x="868" y="340" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<rect x="868" y="340" width="44" height="13" rx="2" fill="#2e7d4f" stroke="#2e7d4f" stroke-width="0" class="v1_4"/>
+<rect x="868" y="359" width="44" height="13" rx="2" fill="#eef2f3" stroke="#eef2f3" stroke-width="0"/>
+<g class="scan">
+<rect x="232" y="48" width="6" height="400" rx="3" fill="#b83a2e" stroke="#b83a2e" stroke-width="0"/>
+</g>
+<g class="v2_2">
+<g>
+<rect x="560" y="452" width="280" height="30" rx="15.0" fill="#fcefd2" stroke="#b7790c" stroke-width="1.5"/>
+<text x="700.0" y="471.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#b7790c" class="m">created &lt; 3 h ago → always kept</text>
+</g>
+</g>
+<g class="v1_1">
+<g>
+<rect x="240" y="452" width="300" height="30" rx="15.0" fill="#e1f2e6" stroke="#2e7d4f" stroke-width="1.5"/>
+<text x="390.0" y="471.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#2e7d4f" class="m">mark: walk from every ref</text>
+</g>
+</g>
+<g class="v3_3">
+<g>
+<rect x="240" y="452" width="300" height="30" rx="15.0" fill="#fbe2de" stroke="#b83a2e" stroke-width="1.5"/>
+<text x="390.0" y="471.5" font-size="12.5" text-anchor="middle" font-weight="700" fill="#b83a2e" class="m">sweep: scan the whole table</text>
+</g>
+</g>
+<rect x="30" y="490" width="900" height="44" rx="10" fill="#fff" stroke="#dde5e7" stroke-width="1.5"/>
+<text x="480" y="518" font-size="15" text-anchor="middle" class="v0_0">Old commits, old entity versions, dropped tables: rows nobody references anymore pile up.</text>
+<text x="480" y="518" font-size="15" text-anchor="middle" class="v1_1">Mark: starting from every ref, walk commits and indexes, and put everything reachable into a Bloom filter.</text>
+<text x="480" y="518" font-size="15" text-anchor="middle" class="v2_2">Safety net: rows created recently (default grace: 3 hours) are never deleted, even if unmarked.</text>
+<text x="480" y="518" font-size="15" text-anchor="middle" class="v3_3">Sweep: scan every row of the database; old rows not in the filter are deleted.</text>
+<text x="480" y="518" font-size="15" text-anchor="middle" class="v4_4">Done. By default only each ref's latest commit is kept; a CEL expression can retain more history.</text>
+<circle cx="452.0" cy="548" r="4" fill="#dde5e7"/>
+<circle cx="452.0" cy="548" r="4" fill="#30638e" class="v0_0"/>
+<circle cx="466.0" cy="548" r="4" fill="#dde5e7"/>
+<circle cx="466.0" cy="548" r="4" fill="#30638e" class="v1_1"/>
+<circle cx="480.0" cy="548" r="4" fill="#dde5e7"/>
+<circle cx="480.0" cy="548" r="4" fill="#30638e" class="v2_2"/>
+<circle cx="494.0" cy="548" r="4" fill="#dde5e7"/>
+<circle cx="494.0" cy="548" r="4" fill="#30638e" class="v3_3"/>
+<circle cx="508.0" cy="548" r="4" fill="#dde5e7"/>
+<circle cx="508.0" cy="548" r="4" fill="#30638e" class="v4_4"/>
+</svg>

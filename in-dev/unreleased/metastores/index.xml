@@ -61,4 +61,15 @@ overrides, retry behavior, and HTTP settings use the standard Quarkus DynamoDB c
 &lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-properties" data-lang="properties"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;polaris.persistence.type&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;nosql&lt;/span&gt;
 &lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;polaris.persistence.nosql.backend&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;DynamoDb&lt;/span&gt;
 &lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;quarkus.dynamodb.aws.region&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;us-east-1&lt;/span&gt;
-&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;p&gt;For example, local development can configure static credentials and an endpoint override:&lt;/p&gt;</description></item></channel></rss>
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;p&gt;For example, local development can configure static credentials and an endpoint override:&lt;/p&gt;</description></item><item><title>NoSQL Metastore Internals</title><link>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-internals/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-internals/</guid><description>&lt;blockquote&gt;
+&lt;p&gt;&lt;strong&gt;In short:&lt;/strong&gt; the Polaris NoSQL metastore stores a whole data-lakehouse catalog in a database
+that only needs to offer one thing: an atomic compare-and-swap on a single row. Everything
+else (atomic multi-table commits, history, change feeds, caching, garbage collection) is
+built on top of two very simple tables. If you know how Git works, you already know most of
+it. This page explains it with pictures rather than words.&lt;/p&gt;
+&lt;/blockquote&gt;
+&lt;p&gt;Apache Polaris can persist its metadata in &lt;a href="https://polaris.apache.org/in-dev/unreleased/metastores/nosql-mongodb/"&gt;MongoDB&lt;/a&gt;,
+&lt;a href="https://polaris.apache.org/in-dev/unreleased/metastores/nosql-cassandra/"&gt;Apache Cassandra&lt;/a&gt; or &lt;a href="https://polaris.apache.org/in-dev/unreleased/metastores/nosql-dynamodb/"&gt;Amazon DynamoDB&lt;/a&gt;
+using its &lt;em&gt;NoSQL metastore&lt;/em&gt;. The code behind it is not trivial, and its design choices are not
+always obvious at first glance. This page is a guided tour of the internals for newcomers,
+developers and operators alike.&lt;/p&gt;</description></item></channel></rss>
