@@ -1333,6 +1333,17 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         .createTests();
   }
 
+  @Test
+  public void testTableExistsWithListGrantedOnOneTable() {
+    assertSuccess(
+        adminService.grantPrivilegeOnTableToRole(
+            CATALOG_NAME, CATALOG_ROLE1, TABLE_NS1A_1, PolarisPrivilege.TABLE_LIST));
+
+    newHandler().tableExists(TABLE_NS1A_1);
+    Assertions.assertThatThrownBy(() -> newHandler().tableExists(TABLE_NS1A_2))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
   /**
    * A table or view renamed into another namespace keeps its location, outside the destination
    * namespace, which is only allowed with unstructured table locations.
@@ -1628,6 +1639,17 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         .shouldPassWith(PolarisPrivilege.CATALOG_MANAGE_CONTENT)
         .shouldPassWith(PolarisPrivilege.CATALOG_MANAGE_METADATA)
         .createTests();
+  }
+
+  @Test
+  public void testViewExistsWithListGrantedOnOneView() {
+    assertSuccess(
+        adminService.grantPrivilegeOnViewToRole(
+            CATALOG_NAME, CATALOG_ROLE1, VIEW_NS1A_1, PolarisPrivilege.VIEW_LIST));
+
+    newHandler().viewExists(VIEW_NS1A_1);
+    Assertions.assertThatThrownBy(() -> newHandler().viewExists(VIEW_NS1A_2))
+        .isInstanceOf(ForbiddenException.class);
   }
 
   @TestFactory
