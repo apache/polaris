@@ -19,10 +19,10 @@ under the License.
 {{- /*
 OpenVEX document (see https://openvex.dev/) generated from the pages in
 content/community/dependency-cves/, the only section with the `openvex` output format.
-The products of a statement are the assessed Polaris releases, identified by the URL of their
-documentation, and the container images of these releases, which is how container scanners such as
-Docker Scout identify the scanned image. The flagged components are the subcomponents of each
-product.
+The products of a statement are the assessed artifacts of the Polaris releases, identified by
+package URL: the binary distribution archives, like the subjects of their SBOMs, and the container
+images, like container scanners such as Docker Scout identify the scanned image. The flagged
+components are the subcomponents of each product.
 */ -}}
 {{- $metadata := partial "vex-metadata.html" . -}}
 {{- $statuses := dict
@@ -48,18 +48,12 @@ product.
     {{- $subcomponents = $subcomponents | append (dict "@id" .) -}}
   {{- end -}}
   {{- $products := slice -}}
-  {{- range $entry.versions -}}
-    {{- range slice
-      (printf "https://polaris.apache.org/releases/%s/" .)
-      (printf "pkg:docker/apache/polaris@%s" .)
-      (printf "pkg:docker/apache/polaris-admin-tool@%s" .)
-    -}}
-      {{- $product := dict "@id" . -}}
-      {{- with $subcomponents -}}
-        {{- $product = merge $product (dict "subcomponents" .) -}}
-      {{- end -}}
-      {{- $products = $products | append $product -}}
+  {{- range $entry.products -}}
+    {{- $product := dict "@id" .purl -}}
+    {{- with $subcomponents -}}
+      {{- $product = merge $product (dict "subcomponents" .) -}}
     {{- end -}}
+    {{- $products = $products | append $product -}}
   {{- end -}}
   {{- $statement := dict
     "products" $products

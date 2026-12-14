@@ -42,10 +42,36 @@ analysis:
   justification: code_not_reachable
 ---
 These CVEs affect Apache ZooKeeper 3.8.6 (see the
-[ZooKeeper security page](https://zookeeper.apache.org/security.html)). All of them are in the
-ZooKeeper **server**: quorum TLS hostname verification, ACL and SASL authorization checks, the
-operational and audit logs, the handling of `multiRead`, quota and `SetWatches` requests, and
-snapshot serialization.
+[ZooKeeper security page](https://zookeeper.apache.org/security.html)). All of them are in code that
+only runs in a ZooKeeper **server**:
+
+- [CVE-2026-115448](https://zookeeper.apache.org/security.html#cve-2026-115448): unbounded recursion
+  when the server writes its data tree to a snapshot (`DataTree`).
+- [CVE-2026-100302](https://zookeeper.apache.org/security.html#cve-2026-100302): unbounded size of
+  the response that the server builds for `multiRead` requests (`FinalRequestProcessor`,
+  `ZooKeeperServer`).
+- [CVE-2026-100300](https://zookeeper.apache.org/security.html#cve-2026-100300): invalid data under
+  `/zookeeper/quota` crashes the thread that applies transactions on the server (`DataTree`,
+  `PrepRequestProcessor`). The fix also validates this data in `Quotas` and `StatsTrack`, which the
+  client only uses in the quota commands of the ZooKeeper CLI.
+- [CVE-2026-100252](https://zookeeper.apache.org/security.html#cve-2026-100252): SASL authorization
+  ID not checked on the client port of the server (`SaslServerCallbackHandler`).
+- [CVE-2026-100235](https://zookeeper.apache.org/security.html#cve-2026-100235): race between `setACL`
+  and other operations in the request pipeline of the server (`PrepRequestProcessor`).
+- [CVE-2026-84501](https://zookeeper.apache.org/security.html#cve-2026-84501): log forgery through the
+  `EnsembleAuthenticationProvider` server authentication provider.
+- [CVE-2026-84439](https://zookeeper.apache.org/security.html#cve-2026-84439): injection in the audit
+  log (`AuditEvent`), which only a server writes, when `zookeeper.audit.enable` is set.
+- [CVE-2026-79993](https://zookeeper.apache.org/security.html#cve-2026-79993): missing ACL check of the
+  `deleteContainer` operation on the server (`ZooKeeperServer`).
+- [CVE-2026-59969](https://zookeeper.apache.org/security.html#cve-2026-59969): with quorum TLS in FIPS
+  mode, a server accepts the certificate of a peer server whose hostname does not match. The fix is in
+  `SSLContextAndOptions`, a class that the client also uses, but only in the code that creates the
+  sockets of the connections between servers. The client creates its TLS connections with Netty
+  (`ClientCnxnSocketNetty`), and already verifies the hostname in FIPS mode.
+- [CVE-2026-59739](https://zookeeper.apache.org/security.html#cve-2026-59739): the server replays
+  watch events on reconnection (`SetWatches`) without checking ACLs (`DataTree`). The client only
+  sends `SetWatches` requests.
 
 Polaris is **not affected**. The `zookeeper` JAR, which contains both the ZooKeeper client and
 server, reaches the Polaris server through `hadoop-auth`, a dependency of the Apache Ranger

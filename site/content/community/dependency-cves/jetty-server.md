@@ -44,9 +44,23 @@ analysis:
   state: not_affected
   justification: code_not_present
 ---
-CVE-2024-13009 (`GzipHandler` exposing part of a request body to a separate request) and
-CVE-2026-6790 (HTTP authority and `Host` header mismatch) are vulnerabilities in the Eclipse Jetty
-HTTP server, in the `jetty-server` module.
+CVE-2024-13009 (`GzipHandler` exposing part of a request body to a separate request,
+[GHSA-q4rv-gq96-w7c5](https://github.com/jetty/jetty.project/security/advisories/GHSA-q4rv-gq96-w7c5))
+and CVE-2026-6790 (HTTP authority and `Host` header mismatch,
+[GHSA-7p3p-8qv8-m2vh](https://github.com/jetty/jetty.project/security/advisories/GHSA-7p3p-8qv8-m2vh))
+are vulnerabilities in the Eclipse Jetty HTTP server. Both advisories list `jetty-server` as the only
+affected artifact, and both are in the handling of the requests that a Jetty server receives:
+
+- CVE-2024-13009 is fixed in Jetty 9.4.57. Between 9.4.56 and 9.4.57, the only change to the handling
+  of gzip content is in `HttpInput`, in `jetty-server`, which reads request bodies
+  ([jetty/jetty.project#12648](https://github.com/jetty/jetty.project/pull/12648)). The gzip
+  decoder of `jetty-http` did not change.
+- The fix of CVE-2026-6790 adds the missing check to `jetty-server`
+  ([jetty/jetty.project#14897](https://github.com/jetty/jetty.project/pull/14897) for Jetty 12.0;
+  the fix for Jetty 9.4, which is end of life, is not public). The check uses `HttpURI` from
+  `jetty-http` and `HostPort` from `jetty-util` without changing them. The same change makes
+  `jetty-client` send a `Host` header that matches the target of `CONNECT` requests, so that fixed
+  servers accept these requests. That client change is not part of the vulnerability.
 
 Polaris is **not affected**. Polaris uses Quarkus and Vert.x as its HTTP server, not Jetty, and does
 not ship `jetty-server`. The Polaris server ships `jetty-client`, `jetty-http`, `jetty-io` and

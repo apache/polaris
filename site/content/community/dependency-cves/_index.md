@@ -39,13 +39,17 @@ We publish our assessment of dependency CVEs as machine-readable
 VEX lets a project state whether a CVE applies to its product, and why. The assessment is available
 in both [CycloneDX 1.6](https://cyclonedx.org/) and [OpenVEX](https://openvex.dev/) JSON formats
 (download links below). Each assessment applies to the Polaris releases listed for it, and covers
-the binary distribution and the container images of these releases. Custom builds, for example with
-optional extensions such as Hive federation, can include other dependencies.
+the binary distribution and the container images of these releases. The Polaris Spark client
+bundles have not been assessed, and the VEX documents do not apply to them. Custom builds, for
+example with optional extensions such as Hive federation, can include other dependencies.
 
-The VEX documents identify an assessed release by the URL of its documentation, for example
-`https://polaris.apache.org/releases/1.8.0/`, and by its container images, for example
-`pkg:docker/apache/polaris@1.8.0` and `pkg:docker/apache/polaris-admin-tool@1.8.0`. The flagged
-dependencies, when known, are listed as subcomponents.
+The VEX documents identify the assessed artifacts of a release by their package URL. For example,
+for Polaris 1.8.0, the binary distribution archives are
+`pkg:generic/polaris-bin@1.8.0?variant=binary-tar` and
+`pkg:generic/polaris-bin@1.8.0?variant=binary-zip`, as in the subjects of their SBOMs, and the
+container images are `pkg:docker/apache/polaris@1.8.0` and
+`pkg:docker/apache/polaris-admin-tool@1.8.0`. In the OpenVEX document, the flagged dependencies,
+when known, are listed as subcomponents of these artifacts.
 
 The documents only contain the CVEs and the Polaris releases listed below. A CVE or a release that is
 not listed has not been assessed: its absence does not mean that Polaris is not affected.

@@ -47,6 +47,20 @@ site/bin/update-vex-metadata.sh maintains.
   {{- end -}}
 {{- end -}}
 
+{{- /*
+The assessed artifacts of these releases: the binary distribution archives, identified like the
+subjects of their SBOMs, and the container images. The Spark client bundles are not assessed.
+*/ -}}
+{{- $products := slice -}}
+{{- range $versions -}}
+  {{- $products = $products | append
+    (dict "type" "application" "group" "org.apache.polaris" "name" "polaris-bin" "version" . "purl" (printf "pkg:generic/polaris-bin@%s?variant=binary-tar" .))
+    (dict "type" "application" "group" "org.apache.polaris" "name" "polaris-bin" "version" . "purl" (printf "pkg:generic/polaris-bin@%s?variant=binary-zip" .))
+    (dict "type" "container" "name" "apache/polaris" "version" . "purl" (printf "pkg:docker/apache/polaris@%s" .))
+    (dict "type" "container" "name" "apache/polaris-admin-tool" "version" . "purl" (printf "pkg:docker/apache/polaris-admin-tool@%s" .))
+  -}}
+{{- end -}}
+
 {{- /* Optional: the flagged components, as package URLs or other IRIs. */ -}}
 {{- $components := $page.Params.components | default slice -}}
 {{- if not (reflect.IsSlice $components) -}}
@@ -99,6 +113,7 @@ site/bin/update-vex-metadata.sh maintains.
 {{- return dict
   "ids" $ids
   "versions" $versions
+  "products" $products
   "components" $components
   "analysis" $result
   "firstIssued" ($page.Date.UTC.Format "2006-01-02T15:04:05Z")

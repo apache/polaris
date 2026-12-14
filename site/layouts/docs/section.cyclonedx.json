@@ -19,19 +19,20 @@ under the License.
 {{- /*
 CycloneDX 1.6 VEX document (see https://cyclonedx.org/capabilities/vex/) generated from the pages
 in content/community/dependency-cves/, the only section with the `cyclonedx` output format.
-Each assessed Polaris release is a component of the Apache Polaris metadata component, and each
-vulnerability only affects the releases listed on its page. The serial number identifies the
-document across its versions.
+The assessed artifacts of the Polaris releases are components of the Apache Polaris metadata
+component, with their package URL as bom-ref, like in the Polaris SBOMs. Each vulnerability only
+affects the artifacts of the releases listed on its page. The serial number identifies the document
+across its versions.
 */ -}}
 {{- $metadata := partial "vex-metadata.html" . -}}
-{{- $versions := slice -}}
+{{- $products := slice -}}
 {{- $vulnerabilities := slice -}}
 {{- range .Pages.ByDate.Reverse -}}
   {{- $entry := partial "vex-entry.html" . -}}
-  {{- $versions = $versions | append $entry.versions -}}
+  {{- $products = $products | append $entry.products -}}
   {{- $affects := slice -}}
-  {{- range $entry.versions -}}
-    {{- $affects = $affects | append (dict "ref" (printf "polaris-%s" .)) -}}
+  {{- range $entry.products -}}
+    {{- $affects = $affects | append (dict "ref" .purl) -}}
   {{- end -}}
   {{- $analysis := merge $entry.analysis (dict "firstIssued" $entry.firstIssued "lastUpdated" $entry.lastUpdated) -}}
   {{- range $entry.ids -}}
@@ -49,9 +50,13 @@ document across its versions.
     ) -}}
   {{- end -}}
 {{- end -}}
-{{- $releases := slice -}}
-{{- range sort (uniq $versions) -}}
-  {{- $releases = $releases | append (dict "type" "application" "name" "Apache Polaris" "version" . "bom-ref" (printf "polaris-%s" .)) -}}
+{{- $components := slice -}}
+{{- $refs := slice -}}
+{{- range sort $products "purl" -}}
+  {{- if not (in $refs .purl) -}}
+    {{- $refs = $refs | append .purl -}}
+    {{- $components = $components | append (merge . (dict "bom-ref" .purl)) -}}
+  {{- end -}}
 {{- end -}}
 {{- dict
   "bomFormat" "CycloneDX"
@@ -60,7 +65,7 @@ document across its versions.
   "version" $metadata.version
   "metadata" (dict
     "timestamp" $metadata.lastUpdated
-    "component" (dict "type" "application" "name" "Apache Polaris" "bom-ref" "apache-polaris" "components" $releases)
+    "component" (dict "type" "application" "name" "Apache Polaris" "bom-ref" "apache-polaris" "components" $components)
   )
   "vulnerabilities" $vulnerabilities
   | jsonify (dict "indent" "  " "noHTMLEscape" true)
