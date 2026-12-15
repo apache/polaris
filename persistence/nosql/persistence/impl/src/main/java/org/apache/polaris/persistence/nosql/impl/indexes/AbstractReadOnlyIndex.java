@@ -95,6 +95,22 @@ abstract class AbstractReadOnlyIndex<V> implements IndexSpi<V> {
   /** Returns an iterator over the entries in the ordinal range {@code [from, to)}, ascending. */
   abstract Iterator<InternalIndexElement<V>> forward(int from, int to);
 
+  /** Returns an iterator over the entries in the ordinal range {@code [from, to)}, descending. */
+  Iterator<InternalIndexElement<V>> reverse(int from, int to) {
+    return new AbstractIterator<>() {
+      private int next = to - 1;
+
+      @Override
+      protected InternalIndexElement<V> computeNext() {
+        if (next < from) {
+          return endOfData();
+        }
+        var ordinal = next--;
+        return element(keyAt(ordinal), ordinal);
+      }
+    };
+  }
+
   // Key memoization
 
   final @Nullable IndexKey cachedKey(int ordinal) {
@@ -284,18 +300,7 @@ abstract class AbstractReadOnlyIndex<V> implements IndexSpi<V> {
 
     checkArgument(to <= from, "'to' must be greater than 'from'");
 
-    return new AbstractIterator<>() {
-      private int next = from - 1;
-
-      @Override
-      protected InternalIndexElement<V> computeNext() {
-        if (next < to) {
-          return endOfData();
-        }
-        var ordinal = next--;
-        return element(keyAt(ordinal), ordinal);
-      }
-    };
+    return reverse(to, from);
   }
 
   private int position(IndexKey key, int exactAdd) {

@@ -40,6 +40,8 @@ final class ReadOnlyIndexJCStressSupport {
           .mapToObj(i -> key("shared-prefix/" + String.format("%03d", i)))
           .toArray(IndexKey[]::new);
   private static final ByteBuffer BYTES = serialized();
+  private static final ByteBuffer BYTES_V2 =
+      V2IndexWriter.write(read(new AtomicInteger()), new Codec(new AtomicInteger()));
 
   // Deliberately non-final fields: readers must see initialization published through the memo CAS.
   static final class Value {
@@ -66,6 +68,11 @@ final class ReadOnlyIndexJCStressSupport {
 
   static IndexSpi<Value> read(AtomicInteger decodes) {
     return deserializeStoreIndex(BYTES, new Codec(decodes), IndexAccess.READ_ONLY);
+  }
+
+  /** Returns a read-only view of the same entries in the version 2 format, in two blocks. */
+  static IndexSpi<Value> readV2(AtomicInteger decodes) {
+    return deserializeStoreIndex(BYTES_V2, new Codec(decodes), IndexAccess.READ_ONLY);
   }
 
   private record Codec(AtomicInteger decodes) implements IndexValueSerializer<Value> {
