@@ -82,7 +82,6 @@ import org.apache.iceberg.rest.responses.ListNamespacesResponse;
 import org.apache.iceberg.rest.responses.ListTablesResponse;
 import org.apache.iceberg.rest.responses.LoadCredentialsResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
-import org.apache.iceberg.rest.responses.UpdateNamespacePropertiesResponse;
 import org.apache.iceberg.types.Types;
 import org.apache.iceberg.view.BaseView;
 import org.apache.polaris.core.admin.model.Catalog;
@@ -2437,12 +2436,11 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
         catalogApi
             .request("v1/" + currentCatalogName + "/namespaces/ns1/properties")
             .post(Entity.json(Map.of("removals", List.of("a", "a"))))) {
-      assertThat(res.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
-      assertThat(res.readEntity(UpdateNamespacePropertiesResponse.class).removed())
-          .containsExactly("a");
+      assertThat(res.getStatus()).isEqualTo(Response.Status.BAD_REQUEST.getStatusCode());
+      assertThat(res.readEntity(String.class)).contains("cannot remove keys more than once: [a]");
     }
     assertThat(restCatalog.loadNamespaceMetadata(namespace))
-        .doesNotContainKey("a")
+        .containsEntry("a", "b")
         .containsEntry("c", "d");
     genericTableApi.purge(currentCatalogName, namespace);
   }
