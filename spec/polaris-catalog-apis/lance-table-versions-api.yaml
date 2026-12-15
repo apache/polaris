@@ -201,7 +201,8 @@ paths:
         If Polaris cannot reach storage, it deletes nothing and returns 503.
         Polaris never deletes the latest version. The latest version is the highest version that Polaris completed.
         Polaris returns 400 and deletes nothing in two cases.
-        No version is complete, or `end-version` of a range is -1 or more than the latest version.
+        No version is complete, or `end-version` of a range is more than the latest version.
+        Polaris also returns 400 if `end-version` of a range is not more than `start-version`.
         This operation follows BatchDeleteTableVersions in the Lance Namespace specification:
         https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L807
       requestBody:
@@ -429,8 +430,7 @@ components:
         end-version:
           type: integer
           format: int64
-          minimum: -1
-          description: The value -1 means all versions up to the latest version. Polaris returns 400 for this value.
+          minimum: 1
 
     BatchDeleteLanceTableVersionsResponse:
       type: object
