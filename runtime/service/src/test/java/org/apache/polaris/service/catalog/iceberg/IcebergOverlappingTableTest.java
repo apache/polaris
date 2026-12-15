@@ -22,21 +22,32 @@ import static org.apache.polaris.core.config.FeatureConfiguration.ALLOW_TABLE_LO
 import static org.apache.polaris.core.config.FeatureConfiguration.ALLOW_UNSTRUCTURED_TABLE_LOCATION;
 import static org.apache.polaris.core.config.FeatureConfiguration.DEFAULT_LOCATION_OBJECT_STORAGE_PREFIX_ENABLED;
 import static org.apache.polaris.core.config.FeatureConfiguration.OPTIMIZED_SIBLING_CHECK;
+import static org.apache.polaris.core.config.FeatureConfiguration.VALIDATE_VIEW_LOCATION_OVERLAP;
 import static org.apache.polaris.service.admin.PolarisAuthzTestBase.SCHEMA;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.ws.rs.core.Response;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.apache.iceberg.PartitionSpec;
+import org.apache.iceberg.SortOrder;
+import org.apache.iceberg.TableMetadata;
+import org.apache.iceberg.TableMetadataParser;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
+import org.apache.iceberg.rest.requests.ImmutableRegisterTableRequest;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogProperties;
@@ -44,6 +55,7 @@ import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.service.TestServices;
+import org.apache.polaris.service.catalog.AccessDelegationMode;
 import org.apache.polaris.service.catalog.common.LocationUtils;
 import org.apache.polaris.service.types.CreateGenericTableRequest;
 import org.junit.jupiter.api.Assertions;
@@ -53,6 +65,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class IcebergOverlappingTableTest {
 
@@ -233,6 +246,9 @@ public class IcebergOverlappingTableTest {
             "true",
             "SUPPORTED_CATALOG_STORAGE_TYPES",
             List.of("FILE", "S3"));
+    // Disabling view overlap validation must not disable table overlap validation
+    Map<String, Object> strictServicesWithoutViewOverlapValidation = new HashMap<>(strictServices);
+    strictServicesWithoutViewOverlapValidation.put(VALIDATE_VIEW_LOCATION_OVERLAP.key(), "false");
     Map<String, Object> laxCatalog =
         Map.of(
             ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(),
@@ -249,6 +265,10 @@ public class IcebergOverlappingTableTest {
         Arguments.of(strictServices, Map.of(), Response.Status.FORBIDDEN.getStatusCode()),
         Arguments.of(strictServices, strictCatalog, Response.Status.FORBIDDEN.getStatusCode()),
         Arguments.of(strictServices, laxCatalog, Response.Status.OK.getStatusCode()),
+        Arguments.of(
+            strictServicesWithoutViewOverlapValidation,
+            Map.of(),
+            Response.Status.FORBIDDEN.getStatusCode()),
         Arguments.of(laxServices, Map.of(), Response.Status.OK.getStatusCode()),
         Arguments.of(laxServices, strictCatalog, Response.Status.FORBIDDEN.getStatusCode()),
         Arguments.of(laxServices, laxCatalog, Response.Status.OK.getStatusCode()));
@@ -554,9 +574,11 @@ public class IcebergOverlappingTableTest {
         .isInstanceOf(AlreadyExistsException.class);
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
   @DisplayName("Stage create rejects derived location overlap with sibling")
-  void testStagedCreateRejectsDerivedLocationOverlap(@TempDir Path tempDir) {
+  void testStagedCreateRejectsDerivedLocationOverlap(
+      boolean validateViewOverlap, @TempDir Path tempDir) {
     Map<String, Object> strictServices =
         Map.of(
             "ALLOW_UNSTRUCTURED_TABLE_LOCATION",
@@ -566,7 +588,9 @@ public class IcebergOverlappingTableTest {
             "ALLOW_INSECURE_STORAGE_TYPES",
             "true",
             "SUPPORTED_CATALOG_STORAGE_TYPES",
-            List.of("FILE", "S3"));
+            List.of("FILE", "S3"),
+            VALIDATE_VIEW_LOCATION_OVERLAP.key(),
+            String.valueOf(validateViewOverlap));
     TestServices services = TestServices.builder().config(strictServices).build();
 
     String baseLocation = tempDir.toAbsolutePath().toUri().toString();
@@ -596,6 +620,65 @@ public class IcebergOverlappingTableTest {
                     IDEMPOTENCY_KEY,
                     services.realmContext(),
                     services.securityContext()))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  @DisplayName("Register rejects location overlap with sibling")
+  void testRegisterRejectsLocationOverlap(boolean validateViewOverlap, @TempDir Path tempDir)
+      throws Exception {
+    Map<String, Object> strictServices =
+        Map.of(
+            "ALLOW_UNSTRUCTURED_TABLE_LOCATION",
+            "false",
+            "ALLOW_TABLE_LOCATION_OVERLAP",
+            "false",
+            "ALLOW_INSECURE_STORAGE_TYPES",
+            "true",
+            "SUPPORTED_CATALOG_STORAGE_TYPES",
+            List.of("FILE", "S3"),
+            VALIDATE_VIEW_LOCATION_OVERLAP.key(),
+            String.valueOf(validateViewOverlap));
+    TestServices services = TestServices.builder().config(strictServices).build();
+
+    String baseLocation = tempDir.toAbsolutePath().toUri().toString();
+    if (baseLocation.endsWith("/")) {
+      baseLocation = baseLocation.substring(0, baseLocation.length() - 1);
+    }
+    createCatalogAndNamespace(services, Map.of(), baseLocation);
+
+    String tableLocation = String.format("%s/%s/%s/table_1", baseLocation, catalog, namespace);
+    assertThat(createTable(services, tableLocation)).isEqualTo(Response.Status.OK.getStatusCode());
+
+    // Register another table at the location of table_1
+    Path metadataPath =
+        tempDir
+            .resolve(catalog)
+            .resolve(namespace)
+            .resolve("table_1")
+            .resolve("metadata")
+            .resolve("register.metadata.json");
+    Files.createDirectories(metadataPath.getParent());
+    TableMetadata metadata =
+        TableMetadata.newTableMetadata(
+            SCHEMA, PartitionSpec.unpartitioned(), SortOrder.unsorted(), tableLocation, Map.of());
+    Files.writeString(metadataPath, TableMetadataParser.toJson(metadata), StandardCharsets.UTF_8);
+    var registerRequest =
+        ImmutableRegisterTableRequest.builder()
+            .name(getTableName())
+            .metadataLocation(metadataPath.toAbsolutePath().toUri().toString())
+            .build();
+
+    assertThatThrownBy(() ->
+            services
+                .catalogAdapter()
+                .newHandler(services.securityContext(), catalog)
+                .registerTable(
+                    Namespace.of(namespace),
+                    registerRequest,
+                    EnumSet.noneOf(AccessDelegationMode.class),
+                    Optional.empty()))
         .isInstanceOf(ForbiddenException.class);
   }
 
