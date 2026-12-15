@@ -23,7 +23,7 @@ type: docs
 weight: 610
 ---
 
-This page covers configuring AWS S3, and S3-compatible object stores (MinIO, Apache Ozone S3
+This page covers configuring AWS S3, and S3-compatible object stores (RustFS, Apache Ozone S3
 gateway, Ceph RGW, and similar), as the storage backend for a Polaris catalog. On AWS S3, all read
 and write operations are performed using credential vending: Polaris assumes a customer IAM role
 via STS and returns scoped, short-lived credentials to the client. The IAM role, its trust policy,
@@ -193,7 +193,7 @@ KMS-related session permissions:
 
 ## S3-compatible endpoints
 
-Polaris can be pointed at S3-compatible object stores (MinIO, Ceph RGW, Apache Ozone S3 gateway).
+Polaris can be pointed at S3-compatible object stores, for example RustFS, Ceph RGW, or the Apache Ozone S3 gateway.
 The available fields are:
 
 - `endpoint` — the S3 API endpoint Polaris and its clients should call.
@@ -204,7 +204,7 @@ The available fields are:
 - `stsUnavailable` — set to `true` when the backend does not implement STS.
 
 The credential-vending guarantee at the top of this page assumes that the backend implements STS.
-For AWS S3 and S3-compatible backends that expose the STS API (such as MinIO), leave
+For AWS S3 and S3-compatible backends that expose the STS API (such as RustFS), leave
 `stsUnavailable` unset (or `false`) and the vended-credentials flow described above works as is.
 
 ```json
@@ -244,7 +244,7 @@ guides for [Apache Ozone][ozone-guide] and [S3-compatible storage][s3-guide] sho
 Engines connect through the Iceberg REST API and let Polaris vend credentials at table-load time;
 they do not need static AWS credentials when STS is available.
 
-Spark example, matching the property names used by the existing MinIO / RustFS guides:
+Spark example, matching the property names used by the S3-compatible storage guide:
 
 ```shell
 bin/spark-sql \

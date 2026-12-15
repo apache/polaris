@@ -156,7 +156,7 @@ More information about guides-testing can be found in the `site/it/README.md` fi
   polaris:
     image: apache/polaris:latest
     depends_on:
-      minio:
+      rustfs:
         condition: service_healthy
   ```
 
