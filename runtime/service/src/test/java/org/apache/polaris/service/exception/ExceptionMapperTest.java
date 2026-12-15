@@ -42,6 +42,7 @@ import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import java.io.IOException;
 import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -305,14 +306,12 @@ public class ExceptionMapperTest {
             .orElseThrow();
 
     assertThat(selected).isInstanceOf(PolarisExceptionMapper.class);
-    @SuppressWarnings("unchecked")
-    Response response =
-        ((ExceptionMapper<FileIOUnknownHostException>) selected).toResponse(exception);
+    Response response = new PolarisExceptionMapper().toResponse(exception);
     assertThat(response.getStatus()).isEqualTo(404);
   }
 
   private static Class<?> mapperType(ExceptionMapper<?> mapper) {
-    for (java.lang.reflect.Type type : mapper.getClass().getGenericInterfaces()) {
+    for (Type type : mapper.getClass().getGenericInterfaces()) {
       if (type instanceof ParameterizedType parameterized
           && parameterized.getRawType() == ExceptionMapper.class) {
         return (Class<?>) parameterized.getActualTypeArguments()[0];
