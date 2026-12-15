@@ -167,6 +167,32 @@ As you can see, the Polaris Admin Tool must be executed with appropriate configu
 
 To know which configuration options you should use, read the [Metastores]({{% ref "metastores" %}}) section and the documentation of the specific metastore backend you are using.
 
+## Retiring a Realm
+
+Retiring a realm is destructive and irreversible, and always an explicit operator action: Polaris
+never retires a realm by itself. The steps below are for the relational-JDBC backend.
+
+What is removed is the realm's Polaris metadata, its events and its metrics reports. The table data
+and metadata files in object storage are not touched.
+
+1. Remove the realm from `polaris.realm-context.realms` on every node and roll the deployment. This
+   blocks new requests for the realm: the realm context resolver rejects every request naming it
+   with `Unknown realm`. It also matters with auto-bootstrap: a node restarting while the realm is
+   still listed bootstraps it again.
+
+2. Wait for the roll to finish, for in-flight requests to drain, and for buffered events to be
+   written, since events are not necessarily persisted by the request that produced them.
+
+3. Run [`purge -r <realm>`](#purging-realms-and-principal-credentials) with the admin tool. The
+   admin tool does not go through the realm resolver, so it does not need the realm in its own
+   configuration.
+
+4. Let [`relational-jdbc purge-drain`](#draining-queued-realm-purges) delete the events and metrics
+   reports. `purge` returns as soon as the metastore records are deleted and the realm is queued.
+
+5. Keep the realm out of the configuration, unless the name is deliberately reused later with a new
+   bootstrap.
+
 ## Purging Realms and Principal Credentials
 
 The `purge` command is used to remove realms and principal credentials from the Polaris server.
