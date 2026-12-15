@@ -573,6 +573,35 @@ public class AzureCredentialsStorageIntegrationTest {
     }
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "abfss://container@account.dfs.core.example.com/path,dfs.core.example.com",
+    "wasbs://container@account.blob.core.example.com/path,blob.core.example.com",
+    "abfss://container@account.storage.example.com/path,storage.example.com"
+  })
+  void unsupportedEndpointIsRejectedAsIllegalArgument(String location, String endpoint) {
+    TokenCredential credential = Mockito.mock(TokenCredential.class);
+    AzureStorageConfigurationInfo storageConfig =
+        AzureStorageConfigurationInfo.builder()
+            .addAllowedLocation(location)
+            .tenantId("tenant-id")
+            .build();
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            storageConfig,
+            false,
+            Set.of(location),
+            Set.of(),
+            credential,
+            realmConfigWithDuration(3600));
+
+    Assertions.assertThatThrownBy(() -> AzureCredentialsStorageIntegration.compute(key))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Endpoint %s not supported", endpoint);
+    Mockito.verifyNoInteractions(credential);
+  }
+
   private static VendedCredentials vendCredentials(int configuredDurationSeconds) {
     return vendCredentials(configuredDurationSeconds, false, false);
   }
