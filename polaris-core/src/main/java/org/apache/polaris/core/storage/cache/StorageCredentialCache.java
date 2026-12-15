@@ -113,7 +113,7 @@ public class StorageCredentialCache {
         .map(StorageCredentialCacheEntry::toAccessConfig);
   }
 
-  @VisibleForTesting
+  /** Approximate number of entries, including expired entries that are not yet removed. */
   public long getEstimatedSize() {
     return this.cache.estimatedSize();
   }

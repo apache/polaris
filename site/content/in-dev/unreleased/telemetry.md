@@ -92,13 +92,24 @@ the standard Micrometer Caffeine cache meters, tagged `cache=storage-credentials
 | `cache.gets` | Counter | `result=hit,miss` | Lookups served from the cache, or that had to mint new credentials from the cloud provider. |
 | `cache.loads` | Timer | `result=success,failure` | Count and duration of credential mints that succeeded or failed. The duration is the latency of the call to the cloud provider. |
 | `cache.evictions` | Distribution summary | `cause` | Entries removed, for example because they expired or the cache was full. The count is the number of entries removed. |
-| `max_entries` | Gauge | None | The configured maximum number of entries. |
+| `cache.size` | Gauge | None | The approximate number of entries in the cache, which can include expired entries that are not yet removed. |
 
-A low hit ratio means many credential requests reach the cloud provider. Credentials are cached per
-distinct credential scope: the realm, the storage configuration, the allowed read, list and write
-locations and, for AWS and GCS when configured to include it, the calling principal. Requests with a
-different scope do not share an entry, so the same location can still miss for a different
-principal.
+A low hit ratio means many credential requests reach the cloud provider. Credentials are cached
+per distinct set of vending inputs. Every entry is keyed by the realm, the storage configuration
+and the locations the credentials can read, list and write. Some providers add more inputs. On AWS
+these are the STS role session name and session tags, which are controlled by the
+`INCLUDE_PRINCIPAL_NAME_IN_SUBSCOPED_CREDENTIAL`, `SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL` and
+`SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL` feature flags. On GCS it is the calling principal, when
+principal attribution is enabled. See the
+[configuration reference]({{% relref "configuration/configuration-reference" %}}) for the flags and
+the [Vended Credentials Reference]({{% relref "vended-credentials" %}}) for what Polaris vends per
+storage type.
+
+The more specific the vended credentials are, the fewer requests can share a cache entry. This
+raises the number of misses and, as the cache fills, the number of evictions. For example, putting
+`table` or `principal` in the AWS session name or session tags creates one entry per table or
+principal. Putting `trace_id` in the session tags gives every request its own entry, so every
+request is a miss. Check the hit ratio after enabling any of these settings.
 
 ### NoSQL Distributed Cache Invalidation
 

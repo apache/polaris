@@ -18,8 +18,8 @@
  */
 package org.apache.polaris.service.config;
 
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.Tag;
 import io.micrometer.core.instrument.binder.cache.CaffeineStatsCounter;
 import io.smallrye.common.annotation.Identifier;
 import io.smallrye.context.SmallRyeManagedExecutor;
@@ -33,7 +33,6 @@ import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 import java.time.Clock;
-import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -121,15 +120,16 @@ public class ServiceProducers {
   @ApplicationScoped
   public StorageCredentialCache storageCredentialCache(
       StorageCredentialCacheConfig storageCredentialCacheConfig, MeterRegistry meterRegistry) {
-    long maxEntries = storageCredentialCacheConfig.maxEntries();
-    meterRegistry.gauge(
-        "max_entries",
-        List.of(Tag.of("cache", STORAGE_CREDENTIAL_CACHE_NAME)),
-        "",
-        x -> maxEntries);
-    return new StorageCredentialCache(
-        storageCredentialCacheConfig,
-        () -> new CaffeineStatsCounter(meterRegistry, STORAGE_CREDENTIAL_CACHE_NAME));
+    StorageCredentialCache cache =
+        new StorageCredentialCache(
+            storageCredentialCacheConfig,
+            () -> new CaffeineStatsCounter(meterRegistry, STORAGE_CREDENTIAL_CACHE_NAME));
+    // Same name and description as the cache.size gauge of Micrometer's CaffeineStatsCounter.
+    Gauge.builder("cache.size", cache, StorageCredentialCache::getEstimatedSize)
+        .tag("cache", STORAGE_CREDENTIAL_CACHE_NAME)
+        .description("The approximate number of entries in this cache.")
+        .register(meterRegistry);
+    return cache;
   }
 
   @Produces
