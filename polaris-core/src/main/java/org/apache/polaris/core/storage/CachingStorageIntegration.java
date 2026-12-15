@@ -94,6 +94,11 @@ public abstract class CachingStorageIntegration<T extends PolarisStorageConfigur
   protected abstract StorageAccessConfig addExtraProperties(
       @NonNull StorageAccessConfig accessConfig, @NonNull Optional<String> refreshEndpoint);
 
+  /**
+   * Returns client properties for requests with a non-empty grant list where every grant has no
+   * requested actions. Implementations may return static, non-credential properties only; this
+   * hook must not vend credentials.
+   */
   protected StorageAccessConfig staticClientProperties() {
     return StorageAccessConfig.builder().build();
   }

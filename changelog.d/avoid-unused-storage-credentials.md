@@ -1,3 +1,4 @@
 ### Fixes
 
-- Iceberg table loads that do not request access delegation no longer mint unused storage credentials.
+- Iceberg table loads, creates, and registrations that do not request access delegation no longer
+  mint unused storage credentials.

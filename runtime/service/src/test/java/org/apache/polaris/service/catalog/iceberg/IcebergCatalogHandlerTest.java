@@ -1196,6 +1196,8 @@ class IcebergCatalogHandlerTest {
             Optional.empty());
 
     assertThat(response.tableMetadata().location()).isEqualTo(defaultLocation);
+    verify(storageAccessConfigProvider)
+        .getStorageAccessConfig(eq(TABLE2), any(), eq(Set.of()), eq(Optional.empty()), any());
   }
 
   /**
