@@ -81,6 +81,7 @@ services:
       - >-
         echo Creating RustFS bucket... &&
         aws s3 mb s3://bucket123 &&
+        aws s3 mb s3://bucket-no-sts &&
         aws s3 ls &&
         echo Bucket setup complete.
 
@@ -115,6 +116,24 @@ services:
           -H 'Content-Type: application/json' \
           -X PUT \
           http://polaris:8181/api/management/v1/catalogs/quickstart_catalog/catalog-roles/catalog_admin/grants \
+          -d '{"type":"catalog", "privilege":"CATALOG_MANAGE_CONTENT"}' &&
+        echo Creating catalog without STS... &&
+        export CATALOG_NAME='quickstart_catalog_no_sts' &&
+        export STORAGE_CONFIG_INFO='{"storageType":"S3",
+          "endpoint":"'$$S3_ENDPOINT'",
+          "endpointInternal":"http://rustfs:9000",
+          "pathStyleAccess":true,
+          "stsUnavailable":true,
+          "region":"us-west-2"}' &&
+        export STORAGE_LOCATION='s3://bucket-no-sts' &&
+        /polaris/create-catalog.sh POLARIS $$TOKEN &&
+        echo Extra grants... &&
+        curl \
+          --fail-with-body \
+          -H "Authorization: Bearer $$TOKEN" \
+          -H 'Content-Type: application/json' \
+          -X PUT \
+          http://polaris:8181/api/management/v1/catalogs/quickstart_catalog_no_sts/catalog-roles/catalog_admin/grants \
           -d '{"type":"catalog", "privilege":"CATALOG_MANAGE_CONTENT"}' &&
         echo Done. &&
         touch /tmp/polaris-setup-done &&
