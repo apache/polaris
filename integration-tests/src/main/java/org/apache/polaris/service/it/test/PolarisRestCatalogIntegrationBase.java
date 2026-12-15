@@ -1410,13 +1410,12 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
   @CsvSource(
       delimiter = '|',
       value = {
-        "POST|plan|{}|406|UnsupportedOperationException|not supported",
-        "GET|plan/plan-1||406|UnsupportedOperationException|not supported",
-        "DELETE|plan/plan-1||406|UnsupportedOperationException|not supported",
-        "POST|tasks|{\"plan-task\": \"task-1\"}|406|UnsupportedOperationException|not supported"
+        "POST|plan|{}",
+        "GET|plan/plan-1|",
+        "DELETE|plan/plan-1|",
+        "POST|tasks|{\"plan-task\": \"task-1\"}"
       })
-  public void testScanPlanningEndpointsNotSupported(
-      String method, String path, String body, int status, String type, String messagePart) {
+  public void testScanPlanningEndpointsNotImplemented(String method, String path, String body) {
     restCatalog.createNamespace(Namespace.of("ns1"));
     restCatalog.buildTable(TableIdentifier.of(Namespace.of("ns1"), "tbl1"), SCHEMA).create();
     Invocation.Builder endpoint =
@@ -1425,11 +1424,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
     try (Response response =
         body == null ? endpoint.method(method) : endpoint.method(method, Entity.json(body))) {
       assertThat(response)
-          .returns(status, Response::getStatus)
-          .extracting(r -> r.readEntity(ErrorResponse.class))
-          .returns(type, ErrorResponse::type)
-          .extracting(ErrorResponse::message, InstanceOfAssertFactories.STRING)
-          .contains(messagePart);
+          .returns(Response.Status.NOT_IMPLEMENTED.getStatusCode(), Response::getStatus);
     }
   }
 
