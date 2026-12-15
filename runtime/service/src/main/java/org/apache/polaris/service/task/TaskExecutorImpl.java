@@ -254,12 +254,14 @@ public class TaskExecutorImpl implements TaskExecutor {
                         executor.execute(command);
                       } catch (RejectedExecutionException e) {
                         t.addSuppressed(e);
-                        errorHandler.ifPresent(h -> h.accept(taskEntityId, false, e));
                         LOGGER.warn(
                             "The executor rejected the retry of task entity id {}",
                             taskEntityId,
                             e);
+                        // Complete before calling the handler: an exception from it would be
+                        // lost on this thread and 'result' would never complete.
                         result.completeExceptionally(t);
+                        errorHandler.ifPresent(h -> h.accept(taskEntityId, false, e));
                       }
                     });
             runAttempt(

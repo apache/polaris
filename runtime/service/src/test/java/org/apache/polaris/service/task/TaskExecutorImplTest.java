@@ -777,6 +777,97 @@ public class TaskExecutorImplTest {
 
   @Test
   @SuppressWarnings("unchecked")
+  void errorHandlerThrowingOnRejectedRetryStillCompletesTheResult() throws Exception {
+    String realm = "myrealm";
+    RealmContext realmContext = () -> realm;
+
+    TestServices testServices = TestServices.builder().realmContext(realmContext).build();
+
+    PolarisMetaStoreManager metaStoreManager = testServices.metaStoreManager();
+    PolarisCallContext polarisCallCtx = testServices.newCallContext();
+
+    TaskEntity taskEntity =
+        new TaskEntity.Builder()
+            .setName("throwing-handler-rejected-retry-task")
+            .setId(metaStoreManager.generateNewEntityId(polarisCallCtx).getId())
+            .setCreateTimestamp(testServices.clock().millis())
+            .build();
+    metaStoreManager.createEntityIfNotExists(polarisCallCtx, null, taskEntity);
+
+    // Accepts the first submit (the first attempt) and rejects every later one, like a bounded
+    // executor whose queue is full by the time the retry is submitted.
+    AtomicInteger submits = new AtomicInteger(0);
+    Executor rejectingAfterFirstSubmit =
+        command -> {
+          if (submits.incrementAndGet() > 1) {
+            throw new RejectedExecutionException("queue is full");
+          }
+          command.run();
+        };
+
+    CountDownLatch handlerCalledForRejection = new CountDownLatch(1);
+    TriConsumer<Long, Boolean, Throwable> errorHandler =
+        (taskId, started, error) -> {
+          if (error != null
+              && ExceptionUtils.throwableOfType(error, RejectedExecutionException.class) != null) {
+            handlerCalledForRejection.countDown();
+            throw new IllegalStateException("error handler failed");
+          }
+        };
+    Instance<TriConsumer<Long, Boolean, Throwable>> errorHandlerInstance =
+        Mockito.mock(Instance.class);
+    Mockito.when(errorHandlerInstance.isResolvable()).thenReturn(true);
+    Mockito.when(errorHandlerInstance.get()).thenReturn(errorHandler);
+
+    TaskExecutorImpl executor =
+        new TaskExecutorImpl(
+            rejectingAfterFirstSubmit,
+            errorHandlerInstance,
+            testServices.clock(),
+            testServices.metaStoreManagerFactory(),
+            new TaskFileIOSupplier(
+                testServices.fileIOFactory(), testServices.storageAccessConfigProvider()),
+            new RealmContextHolder(),
+            testServices.polarisEventDispatcher(),
+            testServices.eventMetadataFactory(),
+            null,
+            new PolarisPrincipalHolder(),
+            testServices.principal(),
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
+
+    executor.addTaskHandler(
+        new TaskHandler() {
+          @Override
+          public boolean canHandleTask(TaskEntity task) {
+            return true;
+          }
+
+          @Override
+          public void handleTask(TaskEntity task, CallContext callContext) {
+            throw new RuntimeException("transient failure");
+          }
+        });
+
+    // The first attempt runs inline and fails. The retry is scheduled after TASK_RETRY_DELAY
+    // (1s) and is then rejected by the executor.
+    CompletableFuture<Void> result =
+        executor.tryHandleTask(
+            taskEntity.getId(),
+            polarisCallCtx.copy(),
+            testServices.principal(),
+            testServices.eventMetadataFactory().create());
+
+    assertThat(handlerCalledForRejection.await(5, TimeUnit.SECONDS)).isTrue();
+
+    // The handler throws on the delay-scheduler thread, so the result must still be completed.
+    Throwable failure = result.handle((ignored, error) -> error).get(5, TimeUnit.SECONDS);
+    assertThat(ExceptionUtils.getRootCause(failure)).hasMessage("transient failure");
+    assertThat(failure.getSuppressed()).anyMatch(RejectedExecutionException.class::isInstance);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
   void errorHandlerRethrowingTheFailureStillCompletesTheResult() throws Exception {
     String realm = "myrealm";
     RealmContext realmContext = () -> realm;
