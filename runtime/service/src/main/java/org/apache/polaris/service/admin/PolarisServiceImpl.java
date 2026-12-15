@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.service.admin;
 
+import com.google.common.base.Preconditions;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.MediaType;
@@ -232,10 +233,11 @@ public class PolarisServiceImpl
 
   private static void requireAuthenticationField(
       String field, String value, String authenticationType) {
-    if (value == null || value.isBlank()) {
-      throw new IllegalArgumentException(
-          String.format("%s is required for %s authentication", field, authenticationType));
-    }
+    Preconditions.checkArgument(
+        value != null && !value.isBlank(),
+        "%s is required for %s authentication",
+        field,
+        authenticationType);
   }
 
   /** From PolarisCatalogsApiService */
