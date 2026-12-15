@@ -4716,13 +4716,7 @@ set wins:&lt;/p&gt;</description></item><item><title>Creating a catalog on Googl
 &lt;p&gt;Instructions how to verify a release candidate are available &lt;a href="../release-verification-guide/"&gt;here&lt;/a&gt;.&lt;/p&gt;
 &lt;h2 id="setup" id="setup"&gt;Setup&lt;a class="heading-anchor" href="#setup" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
-&lt;p&gt;To create a release candidate, you will need:&lt;/p&gt;</description></item><item><title>Creating a catalog on MinIO</title><link>https://polaris.apache.org/in-dev/unreleased/getting-started/creating-a-catalog/s3/catalog-minio/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/getting-started/creating-a-catalog/s3/catalog-minio/</guid><description>&lt;p&gt;When creating a catalog based on MinIO storage it is important to configure the &lt;code&gt;endpoint&lt;/code&gt; property to point
-to your own MinIO cluster. If the &lt;code&gt;endpoint&lt;/code&gt; property is not set, Polaris will attempt to contact AWS
-storage services (which is certain to fail in this case).&lt;/p&gt;
-&lt;p&gt;Note: the region setting is not required by MinIO, but it is set in this example for the sake of
-simplicity as it is usually required by the AWS SDK (used internally by Polaris). One can also
-set the &lt;code&gt;AWS_REGION&lt;/code&gt; environment variable in the Polaris server process and avoid setting region
-as a catalog property.&lt;/p&gt;</description></item><item><title>Creating a catalog on MinIO</title><link>https://polaris.apache.org/releases/1.2.0/getting-started/creating-a-catalog/s3/catalog-minio/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.2.0/getting-started/creating-a-catalog/s3/catalog-minio/</guid><description>&lt;p&gt;When creating a catalog based on MinIO storage it is important to configure the &lt;code&gt;endpoint&lt;/code&gt; property to point
+&lt;p&gt;To create a release candidate, you will need:&lt;/p&gt;</description></item><item><title>Creating a catalog on MinIO</title><link>https://polaris.apache.org/releases/1.2.0/getting-started/creating-a-catalog/s3/catalog-minio/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.2.0/getting-started/creating-a-catalog/s3/catalog-minio/</guid><description>&lt;p&gt;When creating a catalog based on MinIO storage it is important to configure the &lt;code&gt;endpoint&lt;/code&gt; property to point
 to your own MinIO cluster. If the &lt;code&gt;endpoint&lt;/code&gt; property is not set, Polaris will attempt to contact AWS
 storage services (which is certain to fail in this case).&lt;/p&gt;
 &lt;p&gt;Note: the region setting is not required by MinIO, but it is set in this example for the sake of
@@ -5174,7 +5168,23 @@ or namespaces have been created yet for Catalog2 or Catalog3.&lt;/p&gt;</descrip
 &lt;/ul&gt;
 &lt;h2 id="running-polaris-with-docker" id="running-polaris-with-docker"&gt;Running Polaris with Docker&lt;a class="heading-anchor" href="#running-polaris-with-docker" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
-&lt;p&gt;To start using Polaris in Docker and launch Polaris, which is packaged with a Postgres instance, Apache Spark, and Trino.&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and Apache Ozone</title><link>https://polaris.apache.org/guides/ozone/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/ozone/</guid><description>&lt;h2 id="overview" id="overview"&gt;Overview&lt;a class="heading-anchor" href="#overview" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;p&gt;To start using Polaris in Docker and launch Polaris, which is packaged with a Postgres instance, Apache Spark, and Trino.&lt;/p&gt;</description></item><item><title>Creating a catalog on S3-compatible storage</title><link>https://polaris.apache.org/in-dev/unreleased/getting-started/creating-a-catalog/s3/catalog-s3-compatible/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/getting-started/creating-a-catalog/s3/catalog-s3-compatible/</guid><description>&lt;p&gt;Polaris works with object stores that implement the S3 API. From Polaris&amp;rsquo; point of view, these
+stores are interchangeable. The relevant difference is whether a store implements the STS API.&lt;/p&gt;
+&lt;h2 id="common-settings" id="common-settings"&gt;Common settings&lt;a class="heading-anchor" href="#common-settings" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;code&gt;endpoint&lt;/code&gt; (&lt;code&gt;--endpoint&lt;/code&gt;): the S3 API endpoint of your storage. If it is not set, Polaris will
+attempt to contact AWS storage services (which is certain to fail in this case).&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;endpointInternal&lt;/code&gt; (&lt;code&gt;--endpoint-internal&lt;/code&gt;): optional, the S3 endpoint used by the Polaris server
+itself, if it needs to be different from the endpoint used by clients / engines.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;stsEndpoint&lt;/code&gt; (&lt;code&gt;--sts-endpoint&lt;/code&gt;): optional, the STS endpoint, if it differs from the S3 endpoint.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;pathStyleAccess&lt;/code&gt; (&lt;code&gt;--path-style-access&lt;/code&gt;): most S3-compatible stores require path-style access.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;region&lt;/code&gt; (&lt;code&gt;--region&lt;/code&gt;): usually not relevant for S3-compatible stores, but the AWS SDK (used
+internally by Polaris) usually requires it. One can also set the &lt;code&gt;AWS_REGION&lt;/code&gt; environment variable
+in the Polaris server process instead.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;Note: the name &lt;code&gt;quickstart_catalog&lt;/code&gt; from the examples below is referenced in other Getting Started
+examples, but of course, it can be any valid catalog name.&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and Apache Ozone</title><link>https://polaris.apache.org/guides/ozone/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/ozone/</guid><description>&lt;h2 id="overview" id="overview"&gt;Overview&lt;a class="heading-anchor" href="#overview" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
 &lt;p&gt;This example uses &lt;a href="https://ozone.apache.org/"&gt;Apache Ozone&lt;/a&gt; as a storage provider with Polaris.&lt;/p&gt;
 &lt;p&gt;Spark is used as a query engine. This example assumes a local Spark installation.
@@ -5183,28 +5193,20 @@ See the &lt;a href="../spark"&gt;Spark Notebooks Example&lt;/a&gt; for a more ad
 &lt;/h2&gt;
 &lt;p&gt;Start the docker compose group by running the following command from the root of the repository:&lt;/p&gt;
 &lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-shell" data-lang="shell"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;docker compose -f site/content/guides/ozone/docker-compose.yml up
-&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;p&gt;Note: this example pulls the &lt;code&gt;apache/polaris:latest&lt;/code&gt; image, but assumes the image is &lt;code&gt;1.2.0-incubating&lt;/code&gt; or later.&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and Ceph</title><link>https://polaris.apache.org/guides/ceph/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/ceph/</guid><description>&lt;h2 id="overview" id="overview"&gt;Overview&lt;a class="heading-anchor" href="#overview" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;p&gt;Note: this example pulls the &lt;code&gt;apache/polaris:latest&lt;/code&gt; image, but assumes the image is &lt;code&gt;1.2.0-incubating&lt;/code&gt; or later.&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and S3-compatible Storage</title><link>https://polaris.apache.org/guides/s3-compatible/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/s3-compatible/</guid><description>&lt;h2 id="overview" id="overview"&gt;Overview&lt;a class="heading-anchor" href="#overview" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
-&lt;p&gt;This guide describes how to spin up a &lt;strong&gt;single-node Ceph cluster&lt;/strong&gt; with &lt;strong&gt;RADOS Gateway (RGW)&lt;/strong&gt; for S3-compatible storage and configure it for use by &lt;strong&gt;Polaris&lt;/strong&gt;.&lt;/p&gt;
-&lt;p&gt;This example cluster is configured for basic access key authentication only.
-It does not include STS (Security Token Service) or temporary credentials.
-All access to the Ceph RGW (RADOS Gateway) and Polaris integration uses static S3-style credentials (as configured via radosgw-admin user create).&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and RustFS</title><link>https://polaris.apache.org/guides/rustfs/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/rustfs/</guid><description>&lt;h2 id="overview" id="overview"&gt;Overview&lt;a class="heading-anchor" href="#overview" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;This example uses &lt;a href="https://rustfs.com/"&gt;RustFS&lt;/a&gt; as a storage provider with Polaris.&lt;/p&gt;
-&lt;p&gt;Spark is used as a query engine. This example assumes a local Spark installation.
-See the &lt;a href="../spark"&gt;Spark Notebooks Example&lt;/a&gt; for a more advanced Spark setup.&lt;/p&gt;
-&lt;h2 id="starting-the-example" id="starting-the-example"&gt;Starting the Example&lt;a class="heading-anchor" href="#starting-the-example" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;ol&gt;
-&lt;li&gt;
-&lt;p&gt;Build the Polaris server image if it&amp;rsquo;s not already present locally:&lt;/p&gt;
-&lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-shell" data-lang="shell"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;./gradlew &lt;span style="color:#4e9a06"&gt;\
-&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt; :polaris-server:assemble &lt;span style="color:#4e9a06"&gt;\
-&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt; :polaris-server:quarkusAppPartsBuild --rerun &lt;span style="color:#4e9a06"&gt;\
-&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt; -Dquarkus.container-image.build&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#204a87"&gt;true&lt;/span&gt;
-&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/li&gt;
-&lt;li&gt;
-&lt;p&gt;Start the docker compose group by running the following command from the root of the repository:&lt;/p&gt;</description></item><item><title>Structured and Unstructured Table Locations</title><link>https://polaris.apache.org/in-dev/unreleased/configuration/structured-and-unstructured-table-locations/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/configuration/structured-and-unstructured-table-locations/</guid><description>&lt;p&gt;Polaris supports two modes that decide where Iceberg tables and views may be located in a catalog:&lt;/p&gt;
+&lt;p&gt;This example uses &lt;a href="https://rustfs.com/"&gt;RustFS&lt;/a&gt; as an S3-compatible storage provider with Polaris,
+because the Polaris quickstart and regression tests already use it.
+Other S3-compatible stores work the same way, depending on whether they implement the STS API.&lt;/p&gt;
+&lt;p&gt;It shows the two ways Polaris works with S3-compatible storage:&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;a href="#credential-vending-with-sts"&gt;With STS&lt;/a&gt;: Polaris obtains temporary credentials from the STS API
+of the storage and vends them to clients.&lt;/li&gt;
+&lt;li&gt;&lt;a href="#static-credentials-without-sts"&gt;Without STS&lt;/a&gt;: for storage that does not implement the STS API,
+clients use their own static S3 credentials.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;The &lt;code&gt;docker-compose.yml&lt;/code&gt; file creates one catalog for each case:
+&lt;code&gt;quickstart_catalog&lt;/code&gt; and &lt;code&gt;quickstart_catalog_no_sts&lt;/code&gt;.&lt;/p&gt;</description></item><item><title>Structured and Unstructured Table Locations</title><link>https://polaris.apache.org/in-dev/unreleased/configuration/structured-and-unstructured-table-locations/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/configuration/structured-and-unstructured-table-locations/</guid><description>&lt;p&gt;Polaris supports two modes that decide where Iceberg tables and views may be located in a catalog:&lt;/p&gt;
 &lt;ul&gt;
 &lt;li&gt;&lt;strong&gt;Structured locations&lt;/strong&gt;, the default. A table&amp;rsquo;s or view&amp;rsquo;s location must be inside the location of
 its namespace, and a table&amp;rsquo;s &lt;code&gt;write.data.path&lt;/code&gt; and &lt;code&gt;write.metadata.path&lt;/code&gt; must be inside the
@@ -7349,7 +7351,7 @@ Iceberg table in Polaris through the Iceberg REST API. Trino then queries that t
 &lt;li&gt;
 &lt;p&gt;Start the docker compose group by running the following command from the root of the repository:&lt;/p&gt;
 &lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-shell" data-lang="shell"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#204a87"&gt;export&lt;/span&gt; &lt;span style="color:#000"&gt;S3_ENDPOINT&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;http://rustfs:9000
-&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;docker compose -f site/content/guides/rustfs/docker-compose.yml -f site/content/guides/flink/docker-compose.yml up --build
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;docker compose -f site/content/guides/s3-compatible/docker-compose.yml -f site/content/guides/flink/docker-compose.yml up --build
 &lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/li&gt;
 &lt;/ol&gt;
 &lt;!-- Guide testing: do not exercise the expensive Docker compose setup.
@@ -9053,7 +9055,7 @@ review and apply the following checklist:&lt;/p&gt;
 &lt;h3 id="configure-oauth2" id="configure-oauth2"&gt;Configure OAuth2&lt;a class="heading-anchor" href="#configure-oauth2" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h3&gt;
 &lt;p&gt;Polaris authentication requires specifying a token broker factory type. Two implementations are
-supported out of the box:&lt;/p&gt;</description></item><item><title>Configuring S3 Storage</title><link>https://polaris.apache.org/in-dev/unreleased/configuration/configuring-polaris-for-production/configuring-aws-s3-cloud-storage-specific/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/configuration/configuring-polaris-for-production/configuring-aws-s3-cloud-storage-specific/</guid><description>&lt;p&gt;This page covers configuring AWS S3, and S3-compatible object stores (MinIO, Apache Ozone S3
+supported out of the box:&lt;/p&gt;</description></item><item><title>Configuring S3 Storage</title><link>https://polaris.apache.org/in-dev/unreleased/configuration/configuring-polaris-for-production/configuring-aws-s3-cloud-storage-specific/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/configuration/configuring-polaris-for-production/configuring-aws-s3-cloud-storage-specific/</guid><description>&lt;p&gt;This page covers configuring AWS S3, and S3-compatible object stores (RustFS, Apache Ozone S3
 gateway, Ceph RGW, and similar), as the storage backend for a Polaris catalog. On AWS S3, all read
 and write operations are performed using credential vending: Polaris assumes a customer IAM role
 via STS and returns scoped, short-lived credentials to the client. The IAM role, its trust policy,

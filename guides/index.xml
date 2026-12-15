@@ -152,28 +152,20 @@ See the &lt;a href="../spark"&gt;Spark Notebooks Example&lt;/a&gt; for a more ad
 &lt;/h2&gt;
 &lt;p&gt;Start the docker compose group by running the following command from the root of the repository:&lt;/p&gt;
 &lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-shell" data-lang="shell"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;docker compose -f site/content/guides/ozone/docker-compose.yml up
-&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;p&gt;Note: this example pulls the &lt;code&gt;apache/polaris:latest&lt;/code&gt; image, but assumes the image is &lt;code&gt;1.2.0-incubating&lt;/code&gt; or later.&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and Ceph</title><link>https://polaris.apache.org/guides/ceph/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/ceph/</guid><description>&lt;h2 id="overview" id="overview"&gt;Overview&lt;a class="heading-anchor" href="#overview" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;p&gt;Note: this example pulls the &lt;code&gt;apache/polaris:latest&lt;/code&gt; image, but assumes the image is &lt;code&gt;1.2.0-incubating&lt;/code&gt; or later.&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and S3-compatible Storage</title><link>https://polaris.apache.org/guides/s3-compatible/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/s3-compatible/</guid><description>&lt;h2 id="overview" id="overview"&gt;Overview&lt;a class="heading-anchor" href="#overview" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
-&lt;p&gt;This guide describes how to spin up a &lt;strong&gt;single-node Ceph cluster&lt;/strong&gt; with &lt;strong&gt;RADOS Gateway (RGW)&lt;/strong&gt; for S3-compatible storage and configure it for use by &lt;strong&gt;Polaris&lt;/strong&gt;.&lt;/p&gt;
-&lt;p&gt;This example cluster is configured for basic access key authentication only.
-It does not include STS (Security Token Service) or temporary credentials.
-All access to the Ceph RGW (RADOS Gateway) and Polaris integration uses static S3-style credentials (as configured via radosgw-admin user create).&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and RustFS</title><link>https://polaris.apache.org/guides/rustfs/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/rustfs/</guid><description>&lt;h2 id="overview" id="overview"&gt;Overview&lt;a class="heading-anchor" href="#overview" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;This example uses &lt;a href="https://rustfs.com/"&gt;RustFS&lt;/a&gt; as a storage provider with Polaris.&lt;/p&gt;
-&lt;p&gt;Spark is used as a query engine. This example assumes a local Spark installation.
-See the &lt;a href="../spark"&gt;Spark Notebooks Example&lt;/a&gt; for a more advanced Spark setup.&lt;/p&gt;
-&lt;h2 id="starting-the-example" id="starting-the-example"&gt;Starting the Example&lt;a class="heading-anchor" href="#starting-the-example" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;ol&gt;
-&lt;li&gt;
-&lt;p&gt;Build the Polaris server image if it&amp;rsquo;s not already present locally:&lt;/p&gt;
-&lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-shell" data-lang="shell"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;./gradlew &lt;span style="color:#4e9a06"&gt;\
-&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt; :polaris-server:assemble &lt;span style="color:#4e9a06"&gt;\
-&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt; :polaris-server:quarkusAppPartsBuild --rerun &lt;span style="color:#4e9a06"&gt;\
-&lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt; -Dquarkus.container-image.build&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#204a87"&gt;true&lt;/span&gt;
-&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/li&gt;
-&lt;li&gt;
-&lt;p&gt;Start the docker compose group by running the following command from the root of the repository:&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and Apache Spark</title><link>https://polaris.apache.org/guides/spark/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/spark/</guid><description>&lt;p&gt;This getting started guide provides a &lt;code&gt;docker-compose&lt;/code&gt; file to set up &lt;a href="https://spark.apache.org/"&gt;Apache Spark&lt;/a&gt; with Apache Polaris. Apache Polaris is configured as an Iceberg REST Catalog in Spark.
+&lt;p&gt;This example uses &lt;a href="https://rustfs.com/"&gt;RustFS&lt;/a&gt; as an S3-compatible storage provider with Polaris,
+because the Polaris quickstart and regression tests already use it.
+Other S3-compatible stores work the same way, depending on whether they implement the STS API.&lt;/p&gt;
+&lt;p&gt;It shows the two ways Polaris works with S3-compatible storage:&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;a href="#credential-vending-with-sts"&gt;With STS&lt;/a&gt;: Polaris obtains temporary credentials from the STS API
+of the storage and vends them to clients.&lt;/li&gt;
+&lt;li&gt;&lt;a href="#static-credentials-without-sts"&gt;Without STS&lt;/a&gt;: for storage that does not implement the STS API,
+clients use their own static S3 credentials.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;The &lt;code&gt;docker-compose.yml&lt;/code&gt; file creates one catalog for each case:
+&lt;code&gt;quickstart_catalog&lt;/code&gt; and &lt;code&gt;quickstart_catalog_no_sts&lt;/code&gt;.&lt;/p&gt;</description></item><item><title>Getting Started with Apache Polaris and Apache Spark</title><link>https://polaris.apache.org/guides/spark/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/guides/spark/</guid><description>&lt;p&gt;This getting started guide provides a &lt;code&gt;docker-compose&lt;/code&gt; file to set up &lt;a href="https://spark.apache.org/"&gt;Apache Spark&lt;/a&gt; with Apache Polaris. Apache Polaris is configured as an Iceberg REST Catalog in Spark.
 A Jupyter notebook is used to run PySpark.&lt;/p&gt;
 &lt;h2 id="build-the-polaris-image" id="build-the-polaris-image"&gt;Build the Polaris image&lt;a class="heading-anchor" href="#build-the-polaris-image" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
@@ -216,7 +208,7 @@ Iceberg table in Polaris through the Iceberg REST API. Trino then queries that t
 &lt;li&gt;
 &lt;p&gt;Start the docker compose group by running the following command from the root of the repository:&lt;/p&gt;
 &lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-shell" data-lang="shell"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#204a87"&gt;export&lt;/span&gt; &lt;span style="color:#000"&gt;S3_ENDPOINT&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;http://rustfs:9000
-&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;docker compose -f site/content/guides/rustfs/docker-compose.yml -f site/content/guides/flink/docker-compose.yml up --build
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;docker compose -f site/content/guides/s3-compatible/docker-compose.yml -f site/content/guides/flink/docker-compose.yml up --build
 &lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;/li&gt;
 &lt;/ol&gt;
 &lt;!-- Guide testing: do not exercise the expensive Docker compose setup.

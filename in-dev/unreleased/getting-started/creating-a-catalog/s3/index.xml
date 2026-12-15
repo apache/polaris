@@ -27,10 +27,20 @@ not set, Polaris will attempt to contact AWS storage services (which is certain 
 &lt;p&gt;Note: the &lt;code&gt;--no-sts&lt;/code&gt; CLI option instructs Polaris to avoid calling STS endpoints with &lt;code&gt;AssumeRoles&lt;/code&gt;
 requests. This means that both Polaris and its clients (engines) will have to use distinct (local)
 credentials for accessing storage. Engines should &lt;em&gt;not&lt;/em&gt; request credential vending in this case
-(should not use the &lt;code&gt;X-Iceberg-Access-Delegation=vended-credentials&lt;/code&gt; header).&lt;/p&gt;</description></item><item><title>Creating a catalog on MinIO</title><link>https://polaris.apache.org/in-dev/unreleased/getting-started/creating-a-catalog/s3/catalog-minio/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/getting-started/creating-a-catalog/s3/catalog-minio/</guid><description>&lt;p&gt;When creating a catalog based on MinIO storage it is important to configure the &lt;code&gt;endpoint&lt;/code&gt; property to point
-to your own MinIO cluster. If the &lt;code&gt;endpoint&lt;/code&gt; property is not set, Polaris will attempt to contact AWS
-storage services (which is certain to fail in this case).&lt;/p&gt;
-&lt;p&gt;Note: the region setting is not required by MinIO, but it is set in this example for the sake of
-simplicity as it is usually required by the AWS SDK (used internally by Polaris). One can also
-set the &lt;code&gt;AWS_REGION&lt;/code&gt; environment variable in the Polaris server process and avoid setting region
-as a catalog property.&lt;/p&gt;</description></item></channel></rss>
+(should not use the &lt;code&gt;X-Iceberg-Access-Delegation=vended-credentials&lt;/code&gt; header).&lt;/p&gt;</description></item><item><title>Creating a catalog on S3-compatible storage</title><link>https://polaris.apache.org/in-dev/unreleased/getting-started/creating-a-catalog/s3/catalog-s3-compatible/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/getting-started/creating-a-catalog/s3/catalog-s3-compatible/</guid><description>&lt;p&gt;Polaris works with object stores that implement the S3 API. From Polaris&amp;rsquo; point of view, these
+stores are interchangeable. The relevant difference is whether a store implements the STS API.&lt;/p&gt;
+&lt;h2 id="common-settings" id="common-settings"&gt;Common settings&lt;a class="heading-anchor" href="#common-settings" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;code&gt;endpoint&lt;/code&gt; (&lt;code&gt;--endpoint&lt;/code&gt;): the S3 API endpoint of your storage. If it is not set, Polaris will
+attempt to contact AWS storage services (which is certain to fail in this case).&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;endpointInternal&lt;/code&gt; (&lt;code&gt;--endpoint-internal&lt;/code&gt;): optional, the S3 endpoint used by the Polaris server
+itself, if it needs to be different from the endpoint used by clients / engines.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;stsEndpoint&lt;/code&gt; (&lt;code&gt;--sts-endpoint&lt;/code&gt;): optional, the STS endpoint, if it differs from the S3 endpoint.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;pathStyleAccess&lt;/code&gt; (&lt;code&gt;--path-style-access&lt;/code&gt;): most S3-compatible stores require path-style access.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;region&lt;/code&gt; (&lt;code&gt;--region&lt;/code&gt;): usually not relevant for S3-compatible stores, but the AWS SDK (used
+internally by Polaris) usually requires it. One can also set the &lt;code&gt;AWS_REGION&lt;/code&gt; environment variable
+in the Polaris server process instead.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;Note: the name &lt;code&gt;quickstart_catalog&lt;/code&gt; from the examples below is referenced in other Getting Started
+examples, but of course, it can be any valid catalog name.&lt;/p&gt;</description></item></channel></rss>
