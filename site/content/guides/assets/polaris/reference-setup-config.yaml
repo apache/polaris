@@ -32,7 +32,6 @@
 principals:
   # A principal for a quickstart user
   quickstart_user:
-    type: service
     # Optional properties persisted with the principal.
     properties:
       owner: data-platform
@@ -40,12 +39,10 @@ principals:
       - quickstart_user_role
   # A principal for a readonly user
   readonly_user:
-    type: service
     roles:
       - readonly_user_role
   # A principal for a development user
   dev_user:
-    type: service
     roles:
       - dev_user_role
 

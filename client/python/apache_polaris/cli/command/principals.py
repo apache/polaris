@@ -127,7 +127,6 @@ class PrincipalsCommand(Command):
         if self.principals_subcommand == Subcommands.CREATE:
             request = CreatePrincipalRequest(
                 principal=Principal(
-                    type=self.type.upper() if self.type else None,
                     name=principal_name,
                     client_id=self.client_id,
                     properties=self.properties,

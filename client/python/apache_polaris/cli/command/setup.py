@@ -26,7 +26,6 @@ from typing import Dict, Optional, List, Any, Set, Union
 from apache_polaris.cli.command import Command
 from apache_polaris.cli.exceptions import CliError, CLI_ERROR_EXIT_CODE
 from apache_polaris.cli.constants import (
-    PrincipalType,
     Subcommands,
     StorageType,
     UNIT_SEPARATOR,
@@ -189,7 +188,7 @@ class SetupCommand(Command):
         try:
             principals = sorted(api.list_principals().principals, key=lambda p: p.name)
             for p in principals:
-                principal_info: Dict[str, Any] = {"type": PrincipalType.SERVICE.value}
+                principal_info: Dict[str, Any] = {}
                 if p.properties:
                     principal_info["properties"] = p.properties
                 try:
@@ -851,9 +850,6 @@ class SetupCommand(Command):
                         principal_cmd = PrincipalsCommand(
                             principals_subcommand=Subcommands.CREATE,
                             principal_name=principal_name,
-                            type=principal_data.get(
-                                "type", PrincipalType.SERVICE.value
-                            ).lower(),
                             properties=principal_data.get("properties", {}),
                         )
                         principal_cmd.validate()

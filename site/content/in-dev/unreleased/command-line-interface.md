@@ -405,7 +405,6 @@ options:
   -h, --help           show this help message and exit
 
 Command Options:
-  --type {service}     The type of principal [SERVICE]
   --property PROPERTY  A key/value pair such as: tag=value. Multiple can be provided by specifying this option more than once
 ```
 
