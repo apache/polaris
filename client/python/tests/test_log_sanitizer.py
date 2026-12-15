@@ -49,6 +49,19 @@ class TestLogSanitizer(unittest.TestCase):
         self.assertEqual(sanitized["Authorization"], REDACTED)
         self.assertEqual(sanitized["Content-Type"], "application/json")
 
+    def test_authorization_header_redaction_case_insensitive(self) -> None:
+        headers_lowercase = {"authorization": "Bearer secret-token"}
+        sanitized = sanitize_headers(headers_lowercase)
+        self.assertEqual(sanitized["authorization"], REDACTED)
+
+        headers_uppercase = {"AUTHORIZATION": "Bearer secret-token"}
+        sanitized = sanitize_headers(headers_uppercase)
+        self.assertEqual(sanitized["AUTHORIZATION"], REDACTED)
+
+        headers_mixed = {"AuThOrIzAtIoN": "Bearer secret-token"}
+        sanitized = sanitize_headers(headers_mixed)
+        self.assertEqual(sanitized["AuThOrIzAtIoN"], REDACTED)
+
     def test_oauth_token_request_payload_redaction(self) -> None:
         body = (
             "grant_type=client_credentials&client_id=my-client&"
