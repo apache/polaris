@@ -31,6 +31,6 @@ public class FileIOUnknownHostException extends PolarisException {
 
   @Override
   public int httpStatusCode() {
-    return Response.Status.INTERNAL_SERVER_ERROR.getStatusCode();
+    return Response.Status.NOT_FOUND.getStatusCode();
   }
 }

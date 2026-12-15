@@ -26,7 +26,6 @@ import com.google.cloud.storage.StorageException;
 import com.microsoft.aad.msal4j.MsalServiceException;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
-import java.net.UnknownHostException;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
@@ -34,7 +33,6 @@ import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.CommitStateUnknownException;
 import org.apache.iceberg.exceptions.RuntimeIOException;
 import org.apache.iceberg.exceptions.ValidationException;
-import org.apache.polaris.core.exceptions.FileIOUnknownHostException;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -79,11 +77,6 @@ public class IcebergExceptionMapperTest {
                 StsException.builder().message("Request failed").build(),
                 Response.Status.INTERNAL_SERVER_ERROR.getStatusCode()),
             Arguments.of(new StorageException(1, "access denied"), 403),
-            Arguments.of(
-                new FileIOUnknownHostException(
-                    "mybucket.blob.core.windows.net: Name or service not known",
-                    new RuntimeException(new UnknownHostException())),
-                404),
             Arguments.of(new RuntimeException("Error persisting entity"), 500)),
         cloudCodeMappings.entrySet().stream()
             .flatMap(entry ->

@@ -298,7 +298,7 @@ public class ExceptionMapperTest {
         Arguments.of(new PolicyMappingAlreadyExistsException("msg"), 409),
         Arguments.of(new NoSuchSemanticModelException("msg"), 404),
         Arguments.of(new SemanticModelVersionMismatchException("msg"), 409),
-        Arguments.of(new FileIOUnknownHostException("msg", new RuntimeException()), 500));
+        Arguments.of(new FileIOUnknownHostException("msg", new RuntimeException()), 404));
   }
 
   static Stream<Arguments> testFullExceptionIsLogged() {
