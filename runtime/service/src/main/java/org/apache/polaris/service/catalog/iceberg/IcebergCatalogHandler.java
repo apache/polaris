@@ -890,19 +890,20 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   }
 
   /**
-   * Resolve the table entity from persistence for idempotency replay, or {@code null} if it does
-   * not exist.
+   * Resolve the Iceberg table from persistence for idempotency replay, or return {@code null} if no
+   * Iceberg table exists with the given identifier.
    *
-   * <p>Uses {@link
-   * PolarisResolutionManifestCatalogView#getPassthroughResolvedPath(ResolvedPathKey)}, which runs a
-   * new {@code Resolver} and loads entities from the metastore (via {@code getOrLoadEntityByName} /
-   * {@code loadResolvedEntityByName}). This is not the authorization-time snapshot from {@link
-   * PolarisResolutionManifestCatalogView#getResolvedPath(ResolvedPathKey)}.
+   * <p>Uses {@link PolarisResolutionManifest#getPassthroughResolvedPath(ResolvedPathKey,
+   * PolarisEntitySubType)}, which runs a new {@code Resolver} and loads entities from the metastore
+   * (via {@code getOrLoadEntityByName} / {@code loadResolvedEntityByName}). This is not the
+   * authorization-time snapshot from {@link
+   * PolarisResolutionManifest#getResolvedPath(ResolvedPathKey)}.
    */
   private @Nullable IcebergTableLikeEntity passthroughResolveTableEntityForIdempotency(
       TableIdentifier tableIdentifier) {
     PolarisResolvedPathWrapper target =
-        resolutionManifest.getPassthroughResolvedPath(ResolvedPathKey.ofTableLike(tableIdentifier));
+        resolutionManifest.getPassthroughResolvedPath(
+            ResolvedPathKey.ofTableLike(tableIdentifier), PolarisEntitySubType.ICEBERG_TABLE);
     if (target == null) {
       return null;
     }
