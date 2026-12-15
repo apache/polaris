@@ -511,6 +511,99 @@ class JdbcBasePersistenceImplTest {
 
   private record TestPersistence(JdbcBasePersistenceImpl impl, PolarisCallContext callCtx) {}
 
+  /**
+   * A grant record change and the grant records version increments are applied together; when an
+   * entity was concurrently modified, none of them is applied.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void grantRecordChangeIsAtomic(boolean delete) throws SQLException, IOException {
+    TestPersistence tp = newTestPersistence(newH2DatasourceOperations("grant_record_change"));
+    JdbcBasePersistenceImpl impl = tp.impl();
+    PolarisCallContext callCtx = tp.callCtx();
+    PolarisBaseEntity grantee = newTestEntity(101L, "grantee", 1, 1);
+    PolarisBaseEntity securable = newTestEntity(102L, "securable", 1, 1);
+    impl.writeEntity(callCtx, grantee, false, null);
+    impl.writeEntity(callCtx, securable, false, null);
+    PolarisGrantRecord grant =
+        new PolarisGrantRecord(0L, securable.getId(), 0L, grantee.getId(), PRIVILEGE_CODE);
+    if (delete) {
+      impl.writeToGrantRecords(callCtx, grant);
+    }
+
+    // a concurrent update of the securable makes its compare-and-swap fail
+    PolarisBaseEntity updatedSecurable =
+        new PolarisBaseEntity.Builder(securable).entityVersion(2).build();
+    impl.writeEntity(callCtx, updatedSecurable, false, securable);
+
+    assertThatExceptionOfType(RetryOnConcurrencyException.class)
+        .isThrownBy(() -> changeGrantRecord(tp, delete, grant, grantee, securable));
+    assertThat(grantRecordExists(tp, grant)).isEqualTo(delete);
+    assertThat(lookupTestEntity(tp, grantee.getId()).getGrantRecordsVersion()).isEqualTo(1);
+    assertThat(lookupTestEntity(tp, securable.getId()).getGrantRecordsVersion()).isEqualTo(1);
+
+    // with the current state of the securable, the change goes through
+    changeGrantRecord(tp, delete, grant, grantee, updatedSecurable);
+    assertThat(grantRecordExists(tp, grant)).isEqualTo(!delete);
+    assertThat(lookupTestEntity(tp, grantee.getId()).getGrantRecordsVersion()).isEqualTo(2);
+    PolarisBaseEntity securableAfter = lookupTestEntity(tp, securable.getId());
+    assertThat(securableAfter.getEntityVersion()).isEqualTo(2);
+    assertThat(securableAfter.getGrantRecordsVersion()).isEqualTo(2);
+  }
+
+  @Test
+  void writeToGrantRecordsWithEntitiesIsNoOpWhenGrantRecordExists()
+      throws SQLException, IOException {
+    TestPersistence tp = newTestPersistence(newH2DatasourceOperations("grant_record_exists"));
+    PolarisBaseEntity grantee = newTestEntity(101L, "grantee", 1, 1);
+    PolarisBaseEntity securable = newTestEntity(102L, "securable", 1, 1);
+    tp.impl().writeEntity(tp.callCtx(), grantee, false, null);
+    tp.impl().writeEntity(tp.callCtx(), securable, false, null);
+    PolarisGrantRecord grant =
+        new PolarisGrantRecord(0L, securable.getId(), 0L, grantee.getId(), PRIVILEGE_CODE);
+    tp.impl().writeToGrantRecords(tp.callCtx(), grant);
+
+    assertThatCode(() -> changeGrantRecord(tp, false, grant, grantee, securable))
+        .doesNotThrowAnyException();
+    assertThat(grantRecordExists(tp, grant)).isTrue();
+    assertThat(lookupTestEntity(tp, grantee.getId()).getGrantRecordsVersion()).isEqualTo(1);
+    assertThat(lookupTestEntity(tp, securable.getId()).getGrantRecordsVersion()).isEqualTo(1);
+  }
+
+  private static void changeGrantRecord(
+      TestPersistence tp,
+      boolean delete,
+      PolarisGrantRecord grant,
+      PolarisBaseEntity grantee,
+      PolarisBaseEntity securable) {
+    List<PolarisBaseEntity> originalEntities = List.of(grantee, securable);
+    List<PolarisBaseEntity> entities =
+        originalEntities.stream()
+            .map(e -> e.withGrantRecordsVersion(e.getGrantRecordsVersion() + 1))
+            .toList();
+    if (delete) {
+      tp.impl().deleteFromGrantRecords(tp.callCtx(), grant, entities, originalEntities);
+    } else {
+      tp.impl().writeToGrantRecords(tp.callCtx(), grant, entities, originalEntities);
+    }
+  }
+
+  private static boolean grantRecordExists(TestPersistence tp, PolarisGrantRecord grant) {
+    return tp.impl()
+            .lookupGrantRecord(
+                tp.callCtx(),
+                grant.getSecurableCatalogId(),
+                grant.getSecurableId(),
+                grant.getGranteeCatalogId(),
+                grant.getGranteeId(),
+                grant.getPrivilegeCode())
+        != null;
+  }
+
+  private static PolarisBaseEntity lookupTestEntity(TestPersistence tp, long id) {
+    return tp.impl().lookupEntity(tp.callCtx(), 0L, id, PolarisEntityType.PRINCIPAL.getCode());
+  }
+
   private static PolarisBaseEntity newTestEntity(
       long id, String name, int entityVersion, int grantRecordsVersion) {
     return new PolarisBaseEntity.Builder()
