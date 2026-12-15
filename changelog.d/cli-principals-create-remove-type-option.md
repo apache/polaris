@@ -5,6 +5,7 @@
   creating all principals as `SERVICE`.
 - Removed the unused `type` field from `polaris setup export` and `polaris setup apply` principal
   creation. Exported configurations will no longer include this field.
+- Removed the unused `PrincipalType` enum from CLI constants.
 
 ### Upgrade notes
 

@@ -40,14 +40,6 @@ class CatalogType(Enum):
     EXTERNAL = "external"
 
 
-class PrincipalType(Enum):
-    """
-    Represents a Principal Type within the Polaris API -- currently only `service`
-    """
-
-    SERVICE = "service"
-
-
 class CatalogConnectionType(Enum):
     """
     Represents a ConnectionType for an EXTERNAL catalog -- see ConnectionConfigInfo in the spec
