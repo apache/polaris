@@ -1652,6 +1652,211 @@ paths:
           $ref: '#/components/responses/ServiceUnavailableResponse'
         5XX:
           $ref: '#/components/responses/ServerErrorResponse'
+  /polaris/v1/{prefix}/namespaces/{namespace}/generic-tables/{generic-table}/lance/versions:
+    parameters:
+      - $ref: '#/components/parameters/prefix'
+      - $ref: '#/components/parameters/namespace'
+      - $ref: '#/components/parameters/generic-table'
+    get:
+      tags:
+        - Lance Table Version API
+      summary: List the versions of a Lance generic table
+      operationId: listLanceTableVersions
+      description: |
+        List the versions of a Lance generic table. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. The caller needs the `TABLE_READ_PROPERTIES` privilege. The list contains only the versions that are finished. This operation follows ListTableVersions in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L693
+      parameters:
+        - $ref: '#/components/parameters/PolarisPageToken'
+        - $ref: '#/components/parameters/PolarisPageSize'
+        - $ref: '#/components/parameters/lance-versions-descending'
+        - $ref: '#/components/parameters/lance-branch'
+      responses:
+        '200':
+          $ref: '#/components/responses/ListLanceTableVersionsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          $ref: '#/components/responses/LanceTableNotFoundResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
+    post:
+      tags:
+        - Lance Table Version API
+      summary: Commit a new version of a Lance generic table
+      operationId: createLanceTableVersion
+      parameters:
+        - $ref: '#/components/parameters/idempotency-key'
+      description: |
+        Commit a new version of a Lance generic table. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. Managed versioning supports only new tables. Polaris accepts the property `lance.managed-versioning=true` only when a client creates the table. Polaris returns 400 on this creation if the `_versions` directory of the base location already has a manifest. The caller needs the `TABLE_WRITE_PROPERTIES` privilege. Two requests are the same commit if they have the same `Idempotency-Key` header, or the same version and the same manifest-path. If a request repeats a commit that Polaris already recorded, Polaris returns 200 with the same record as the first successful response. If the previous version is not finished, Polaris tries to finish it first. Polaris also tries to finish an unfinished version when a client sends the same commit again, lists the versions, or describes a version. This operation follows CreateTableVersion in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L732
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLanceTableVersionRequest'
+        required: true
+      responses:
+        '200':
+          $ref: '#/components/responses/LanceTableVersionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          $ref: '#/components/responses/LanceTableNotFoundResponse'
+        '409':
+          description: |
+            Conflict - CommitFailedException, another commit took this version, or the version is not the highest recorded version plus one. A request with the same version and a different manifest-path also gets this error. The client may read the latest version and commit again.
+            Conflict - AlreadyExistsException, the final manifest of the version exists in storage with other content and has no record. A retry does not help, and an administrator must repair the table.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                VersionTaken:
+                  summary: Another commit took the version, or the version is not the next one
+                  value:
+                    error:
+                      message: Version 7 is not the highest recorded version plus one
+                      type: CommitFailedException
+                      code: 409
+                FinalManifestWithoutRecord:
+                  summary: The final manifest exists in storage and has no record
+                  value:
+                    error:
+                      message: The final manifest of version 7 exists in storage and has no record
+                      type: AlreadyExistsException
+                      code: 409
+        '500':
+          description: |
+            An unknown server-side problem occurred; the commit state is unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              example:
+                error:
+                  message: Internal Server Error
+                  type: CommitStateUnknownException
+                  code: 500
+        '502':
+          description: |
+            A gateway or proxy received an invalid response from the upstream server; the commit state is unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              example:
+                error:
+                  message: Invalid response from the upstream server
+                  type: CommitStateUnknownException
+                  code: 502
+        '503':
+          description: |
+            Service Unavailable - the previous version is not finished, and Polaris cannot finish it. The client may send the same request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              example:
+                error:
+                  message: The previous version is not finished
+                  type: ServiceUnavailableException
+                  code: 503
+        '504':
+          description: |
+            A server-side gateway timeout occurred; the commit state is unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              example:
+                error:
+                  message: Gateway timed out during commit
+                  type: CommitStateUnknownException
+                  code: 504
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
+  /polaris/v1/{prefix}/namespaces/{namespace}/generic-tables/{generic-table}/lance/versions/batch-delete:
+    parameters:
+      - $ref: '#/components/parameters/prefix'
+      - $ref: '#/components/parameters/namespace'
+      - $ref: '#/components/parameters/generic-table'
+    post:
+      tags:
+        - Lance Table Version API
+      summary: Delete the records of versions of a Lance generic table
+      operationId: batchDeleteLanceTableVersions
+      parameters:
+        - $ref: '#/components/parameters/idempotency-key'
+      description: |
+        Delete the records of a range of versions of a Lance generic table. This operation deletes only the records. It does not delete files in storage. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. The caller needs the `TABLE_WRITE_PROPERTIES` privilege. The operation is atomic. Polaris ignores a version that has no record. Polaris deletes the record of a version only if the final manifest of the version is no longer in storage. Polaris keeps the record of a version whose manifest is still in storage, and lists the version in `retained-versions`. If Polaris cannot reach storage, it deletes nothing and returns 503. Polaris never deletes the latest version. The latest version is the highest version that Polaris completed. Polaris returns 400 and deletes nothing in two cases. No version is complete, or `end-version` of a range is -1 or more than the latest version. This operation follows BatchDeleteTableVersions in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L807
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchDeleteLanceTableVersionsRequest'
+        required: true
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchDeleteLanceTableVersionsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          $ref: '#/components/responses/LanceTableNotFoundResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
+  /polaris/v1/{prefix}/namespaces/{namespace}/generic-tables/{generic-table}/lance/versions/{version}:
+    parameters:
+      - $ref: '#/components/parameters/prefix'
+      - $ref: '#/components/parameters/namespace'
+      - $ref: '#/components/parameters/generic-table'
+      - $ref: '#/components/parameters/lance-table-version'
+    get:
+      tags:
+        - Lance Table Version API
+      summary: Describe one version of a Lance generic table
+      operationId: describeLanceTableVersion
+      description: |
+        Return one version of a Lance generic table. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. The caller needs the `TABLE_READ_PROPERTIES` privilege. Describe returns 404 for a version that is not finished. This operation follows DescribeTableVersion in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L771
+      parameters:
+        - $ref: '#/components/parameters/lance-branch'
+      responses:
+        '200':
+          $ref: '#/components/responses/LanceTableVersionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          description: Not Found - NoSuchTableError, the generic table does not exist, or NoSuchTableVersionError, Polaris has no record of this version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                TableDoesNotExist:
+                  $ref: '#/components/examples/NoSuchTableError'
+                VersionDoesNotExist:
+                  $ref: '#/components/examples/NoSuchTableVersionError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
   /polaris/v1/{prefix}/namespaces/{namespace}/policies:
     parameters:
       - $ref: '#/components/parameters/prefix'
@@ -5104,6 +5309,147 @@ components:
             settings for storage access, such as the client region for S3.
           items:
             $ref: '#/components/schemas/StorageAccessConfig'
+    PolarisPageToken:
+      description: |
+        An opaque token that continues a list operation. Clients must not interpret it.
+
+        - Any response of an operation that uses these definitions may be paginated. A client must
+          always check for a page token in the response and, when one is present, send it unchanged
+          as the `pageToken` query parameter to get the next page. The server omits the page token
+          from the last page. A client must treat a missing, `null`, or empty page token as the end
+          of the results.
+        - A client does not need to send `pageToken` or `pageSize` to start paginating. The server
+          may paginate a response to a request that has neither.
+        - A server that does not paginate returns all results in one response, with no page token.
+      type: string
+    LanceManifestNamingScheme:
+      type: string
+      description: |
+        The naming scheme of the manifest files. Polaris uses it to calculate the final file name of a version. The known values are `V1` and `V2`. Polaris returns 400 for a value that it does not support.
+        With `V1`, the final file name is the version followed by `.manifest`. With `V2`, the final file name is the largest unsigned 64-bit integer minus the version, padded with zeros to 20 digits, followed by `.manifest`.
+      example: V2
+    LanceTableVersion:
+      type: object
+      description: |
+        The record that Polaris keeps for one version of a Lance generic table. It follows the response of CreateTableVersion in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L4789
+      required:
+        - version
+        - manifest-path
+        - manifest-size
+        - naming-scheme
+        - operation
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+        manifest-path:
+          type: string
+          description: The URI of the final manifest of the version.
+        manifest-size:
+          type: integer
+          format: int64
+          minimum: 0
+        naming-scheme:
+          $ref: '#/components/schemas/LanceManifestNamingScheme'
+        operation:
+          type: string
+          description: |
+            The operation of the commit, read by Polaris from the Lance transaction of the manifest, for example `Append`, `Overwrite`, or `CreateIndex`. The value is `Unknown` if Polaris cannot read the operation. Lance can add new operations, so clients must accept other values.
+        created-at:
+          type: integer
+          format: int64
+          description: The time of the commit, in milliseconds since the Unix epoch.
+    ListLanceTableVersionsResponse:
+      type: object
+      required:
+        - versions
+      properties:
+        next-page-token:
+          $ref: '#/components/schemas/PolarisPageToken'
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/LanceTableVersion'
+    CreateLanceTableVersionRequest:
+      type: object
+      description: |
+        A request to commit a new version of a Lance generic table. The client writes the manifest of the new version in the `_versions` directory of the table location, and sends the path of this manifest in this request. This request follows CreateTableVersionRequest in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L4742
+      required:
+        - version
+        - manifest-path
+        - manifest-size
+        - naming-scheme
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The version that the client commits. It must be the highest recorded version plus one. The first version of a table is 1.
+        manifest-path:
+          type: string
+          description: |
+            The URI of the manifest in storage. It must be in the `_versions` directory of the table base location. The file name is either the final file name of the version, or its staging name. Polaris computes the final file name from `version` and `naming-scheme`. The staging name is the final file name followed by a hyphen and a suffix. Polaris returns 400 for any other path. If the final manifest is already in storage, a client or an administrator can send the final file name. Polaris accepts the file.
+        manifest-size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The size of the manifest in bytes. Polaris compares it with the size of the file in storage.
+        naming-scheme:
+          $ref: '#/components/schemas/LanceManifestNamingScheme'
+        branch:
+          type: string
+          description: The branch of the Lance table. Not supported yet. Polaris returns 400 if it is set.
+    LanceVersionRange:
+      type: object
+      description: A range of versions. It includes `start-version` and does not include `end-version`.
+      required:
+        - start-version
+        - end-version
+      properties:
+        start-version:
+          type: integer
+          format: int64
+          minimum: 0
+        end-version:
+          type: integer
+          format: int64
+          minimum: -1
+          description: The value -1 means all versions up to the latest version. Polaris returns 400 for this value.
+    BatchDeleteLanceTableVersionsRequest:
+      type: object
+      description: |
+        A request to delete the records of ranges of versions of a Lance generic table. This request follows BatchDeleteTableVersionsRequest in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L4836
+      required:
+        - ranges
+      properties:
+        ranges:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/LanceVersionRange'
+        branch:
+          type: string
+          description: The branch of the Lance table. Not supported yet. Polaris returns 400 if it is set.
+    BatchDeleteLanceTableVersionsResponse:
+      type: object
+      required:
+        - deleted-count
+        - retained-versions
+      properties:
+        deleted-count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The number of records that Polaris deleted.
+        retained-versions:
+          type: array
+          items:
+            type: integer
+            format: int64
+            minimum: 1
+          description: |
+            The versions whose records Polaris kept, because the final manifest of the version is still in storage.
     PolicyType:
       description: The type of a policy
       type:
@@ -5686,6 +6032,33 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/LoadGenericTableResponse'
+    ListLanceTableVersionsResponse:
+      description: A page of the versions of a Lance generic table.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ListLanceTableVersionsResponse'
+    LanceTableNotFoundResponse:
+      description: Not Found - NoSuchTableError, the generic table does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/IcebergErrorResponse'
+          examples:
+            TableDoesNotExist:
+              $ref: '#/components/examples/NoSuchTableError'
+    LanceTableVersionResponse:
+      description: The record of one version of a Lance generic table.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LanceTableVersion'
+    BatchDeleteLanceTableVersionsResponse:
+      description: The number of version records that Polaris deleted, and the versions whose records it kept.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BatchDeleteLanceTableVersionsResponse'
     ListPoliciesResponse:
       description: a list of policy identifiers
       content:
@@ -5891,6 +6264,13 @@ components:
             - accounting
             - tax
           name: owed-view
+    NoSuchTableVersionError:
+      summary: The requested table version does not exist
+      value:
+        error:
+          message: The given table version does not exist
+          type: NoSuchTableVersionException
+          code: 404
     ListPoliciesNonEmptyExample:
       summary: A non-empty list of policy identifiers
       value:
@@ -6124,6 +6504,49 @@ components:
       schema:
         type: string
       example: sales
+    PolarisPageToken:
+      name: pageToken
+      in: query
+      required: false
+      description: |
+        The page token from the previous response of the same list operation, sent unchanged. Omit it, or send it empty, to get the first page. With a page token, the client sends the same path and query parameters as in the previous request, except `pageSize`, which it may change. The server returns `400 Bad Request` for a page token it cannot use, and may do so when the other parameters differ from the previous request.
+      schema:
+        type: string
+    PolarisPageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: |
+        The largest number of results the client wants in one page. A server that paginates returns at most this many results in a page. It may return fewer, even none, in a page that is not the last; a client that gets a page with no results and a page token requests the next page with that token. Without `pageSize`, the server chooses the page size.
+      schema:
+        type: integer
+        minimum: 1
+    lance-versions-descending:
+      name: descending
+      in: query
+      description: |
+        If true or absent, list the versions from the newest to the oldest. If false, list them from the oldest to the newest.
+      required: false
+      schema:
+        type: boolean
+        default: true
+    lance-branch:
+      name: branch
+      in: query
+      description: The branch of the Lance table. Not supported yet. Polaris returns 400 if it is set.
+      required: false
+      schema:
+        type: string
+    lance-table-version:
+      name: version
+      in: path
+      description: The version number of a Lance table
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 3
     policy-type:
       name: policyType
       in: query

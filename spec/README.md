@@ -44,6 +44,9 @@ Apache Polaris provides the following OpenAPI specifications:
         - [generic-tables-api.yaml](polaris-catalog-apis/generic-tables-api.yaml) - Contains the specification for
           the Generic Tables API.
 
+        - [lance-table-versions-api.yaml](polaris-catalog-apis/lance-table-versions-api.yaml) - Contains the
+          specification for the version operations of Lance generic tables.
+
         - [notifications-api.yaml](polaris-catalog-apis/notifications-api.yaml) - Contains the specification for
           the Notifications API.
 

@@ -34,6 +34,16 @@ val genericTableModels =
     "StorageAccessConfig",
   )
 
+val lanceTableVersionModels =
+  listOf(
+    "CreateLanceTableVersionRequest",
+    "LanceTableVersion",
+    "ListLanceTableVersionsResponse",
+    "BatchDeleteLanceTableVersionsRequest",
+    "LanceVersionRange",
+    "BatchDeleteLanceTableVersionsResponse",
+  )
+
 val policyManagementModels =
   listOf(
     "CatalogIdentifier",
@@ -49,7 +59,8 @@ val policyManagementModels =
     "ListPoliciesResponse",
   )
 
-val models = (genericTableModels + policyManagementModels).joinToString(",")
+val models =
+  (genericTableModels + lanceTableVersionModels + policyManagementModels).joinToString(",")
 
 dependencies {
   implementation(project(":polaris-core"))
@@ -101,7 +112,7 @@ openApiGenerate {
   ignoreFileOverride = rootDir.file(".openapi-generator-ignore")
   removeOperationIdPrefix.set(true)
   templateDir = templatesDir
-  globalProperties.put("apis", "GenericTableApi,PolicyApi")
+  globalProperties.put("apis", "GenericTableApi,LanceTableVersionApi,PolicyApi")
   globalProperties.put("models", models)
   globalProperties.put("apiDocs", "false")
   globalProperties.put("modelTests", "false")
