@@ -60,6 +60,7 @@ import org.apache.polaris.service.credentials.connection.AuthType;
 import org.apache.polaris.service.metrics.MetricsConfiguration;
 import org.apache.polaris.service.persistence.InMemoryPolarisMetaStoreManagerFactory;
 import org.apache.polaris.service.storage.S3CredentialVendingMechanisms;
+import org.apache.polaris.service.storage.StorageConfiguration;
 import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.ConfigValue;
 import org.slf4j.Logger;
@@ -631,6 +632,24 @@ public class ProductionReadinessChecks {
       }
       return errors;
     });
+  }
+
+  /**
+   * The unnamed GCP credentials take precedence over the GCP access token, so a token set next to
+   * them is never used.
+   */
+  @Produces
+  public ProductionReadinessCheck checkGcpCredentials(StorageConfiguration storageConfiguration) {
+    var gcp = storageConfiguration.gcp();
+    if (storageConfiguration.gcpAccessToken().isPresent()
+        && (gcp.credentialsFile().isPresent() || gcp.credentials().isPresent())) {
+      return ProductionReadinessCheck.of(
+          Error.of(
+              "The GCP access token is ignored because polaris.storage.gcp.credentials-file or "
+                  + "polaris.storage.gcp.credentials is set.",
+              "polaris.storage.gcp.token"));
+    }
+    return ProductionReadinessCheck.OK;
   }
 
   @Produces
