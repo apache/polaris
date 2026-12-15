@@ -136,11 +136,12 @@ class TestPrincipalRolesCommand(CLITestBase):
     def test_principal_role_list_catalog_role_missing_catalog(self) -> None:
         """Test that --catalog-role requires --catalog"""
         mock_client = self.build_mock_client()
-        with self.assertRaises(Exception) as ctx:
-            self.mock_execute(
+        self.check_exception(
+            lambda: self.mock_execute(
                 mock_client, ["principal-roles", "list", "--catalog-role", "bar"]
-            )
-        self.assertIn("--catalog", str(ctx.exception))
+            ),
+            "--catalog is required",
+        )
 
     def test_principal_role_summarize(self) -> None:
         mock_client = self.build_mock_client()

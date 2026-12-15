@@ -110,9 +110,10 @@ class PrincipalRolesCommand(Command):
             print(api.get_principal_role(principal_role_name).to_json())
         elif self.principal_roles_subcommand == Subcommands.LIST:
             if self.catalog_role_name:
-                for principal_role in api.list_assignee_principal_roles_for_catalog_role(
-                    cast(str, self.catalog_name),
-                    self.catalog_role_name
+                for (
+                    principal_role
+                ) in api.list_assignee_principal_roles_for_catalog_role(
+                    cast(str, self.catalog_name), self.catalog_role_name
                 ).roles:
                     print(principal_role.to_json())
             elif self.principal_name:
