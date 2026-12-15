@@ -95,9 +95,12 @@ class ProfilesCommand(Command):
         else:
             raise CliError(f"Profile {name} already exists.")
 
-    def _get_profile(self, name: str) -> Optional[Dict[str, Any]]:
+    def _get_profile(self, name: str) -> Dict[str, Any]:
         profiles = load_profiles()
-        return profiles.get(name)
+        if name in profiles:
+            return profiles[name]
+        else:
+            raise CliError(f"Profile {name} does not exist.")
 
     def _list_profiles(self) -> List[str]:
         profiles = load_profiles()
@@ -173,13 +176,9 @@ class ProfilesCommand(Command):
         elif self.profiles_subcommand == Subcommands.GET:
             profile_name = cast(str, self.profile_name)
             profile = self._get_profile(profile_name)
-            if profile:
-                print(
-                    f"Polaris profile {profile_name}: "
-                    f"{format_profile_for_display(profile)}"
-                )
-            else:
-                print(f"Polaris profile {profile_name} not found.")
+            print(
+                f"Polaris profile {profile_name}: {format_profile_for_display(profile)}"
+            )
         elif self.profiles_subcommand == Subcommands.LIST:
             profiles = self._list_profiles()
             print("Polaris profiles:")

@@ -44,8 +44,10 @@ import tools.jackson.databind.annotation.JsonSerialize;
  * and {@code long} as keys are provided this type.
  *
  * <p>The serialized representation of an {@link IndexKey} is its binary representation terminated
- * by a {@code 0x01} byte. {@code 0x01} appearing in the value is escaped as {@code 0x02 0x01},
- * {@code 0x02} appearing in the value is escaped as {@code 0x02 0x02},
+ * by a {@code 0x01} byte. {@code 0x01} appearing in the value is escaped as {@code 0x02 0x03},
+ * {@code 0x02} appearing in the value is escaped as {@code 0x02 0x04}. When an {@link IndexKey} is
+ * used as an index value, via {@link #INDEX_KEY_SERIALIZER}, {@code null} is serialized as {@code
+ * 0x02 0x05}.
  *
  * <p>The implementation assumes that {@code 0x00} byte values appear more often, for example, when
  * serializing plain {@code long} keys, hence the choice to use {@code 0x01}/{@code 0x02}.

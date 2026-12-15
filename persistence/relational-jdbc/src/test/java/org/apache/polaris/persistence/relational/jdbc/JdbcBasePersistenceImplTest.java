@@ -333,6 +333,47 @@ class JdbcBasePersistenceImplTest {
   }
 
   @Test
+  void lookupEntityIdAndSubTypeByNameDoesNotFetchPropertyBlobs() throws SQLException, IOException {
+    DatasourceOperations real = newH2DatasourceOperations("name_lookup_projection");
+    // Spy so we can assert on the SQL actually issued, without blocking the real call.
+    DatasourceOperations spy = Mockito.spy(real);
+    doCallRealMethod().when(spy).executeSelect(any(), any());
+    TestPersistence tp = newTestPersistence(spy);
+    JdbcBasePersistenceImpl impl = tp.impl();
+    PolarisCallContext callCtx = tp.callCtx();
+
+    PolarisBaseEntity entity = newTestEntity(201L, "e-name", 1, 2);
+    impl.writeEntity(callCtx, entity, false, null);
+    // Only the lookups below are under assertion, not the write's own queries.
+    Mockito.clearInvocations(spy);
+
+    EntityNameLookupRecord found =
+        impl.lookupEntityIdAndSubTypeByName(
+            callCtx, 0L, 0L, entity.getTypeCode(), entity.getName());
+
+    // Behavioural: the probe still returns the identity the caller reads.
+    assertThat(found).isNotNull();
+    assertThat(found.getId()).isEqualTo(entity.getId());
+    assertThat(found.getCatalogId()).isEqualTo(entity.getCatalogId());
+    assertThat(found.getParentId()).isEqualTo(entity.getParentId());
+    assertThat(found.getName()).isEqualTo(entity.getName());
+    assertThat(found.getSubTypeCode()).isEqualTo(entity.getSubTypeCode());
+
+    assertThat(impl.lookupEntityIdAndSubTypeByName(callCtx, 0L, 0L, entity.getTypeCode(), "absent"))
+        .isNull();
+
+    // Perf: the SQL that actually executed must not fetch the large JSON property columns.
+    ArgumentCaptor<QueryGenerator.PreparedQuery> captor =
+        ArgumentCaptor.forClass(QueryGenerator.PreparedQuery.class);
+    verify(spy, Mockito.times(2)).executeSelect(captor.capture(), any());
+    assertThat(captor.getAllValues())
+        .allSatisfy(query -> {
+          assertThat(query.sql()).doesNotContain("internal_properties");
+          assertThat(query.sql()).doesNotContain("properties");
+        });
+  }
+
+  @Test
   void hasChildrenUsesExistsQueryNotFullScan() throws SQLException, IOException {
     JdbcConnectionPool dataSource =
         JdbcConnectionPool.create(

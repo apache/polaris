@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one
+  or more contributor license agreements.  See the NOTICE file
+  distributed with this work for additional information
+  regarding copyright ownership.  The ASF licenses this file
+  to you under the Apache License, Version 2.0 (the
+  "License"); you may not use this file except in compliance
+  with the License.  You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing,
+  software distributed under the License is distributed on an
+  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+  KIND, either express or implied.  See the License for the
+  specific language governing permissions and limitations
+  under the License.
+-->
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" role="img">
+<title>Named pointers in a realm</title>
+<desc>The system realm holds realms, privilege mappings, maintenance runs and node leases; each user realm has a fixed set of named pointers plus two per catalog.</desc>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;fill:#0b333d}
+.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}</style>
+<defs>
+<marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#0b333d"/></marker>
+<marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#5b7078"/></marker>
+<marker id="ah-ref" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#30638e"/></marker>
+<marker id="ah-obj" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#1d7f7a"/></marker>
+<marker id="ah-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b7790c"/></marker>
+<marker id="ah-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b83a2e"/></marker>
+<marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#2e7d4f"/></marker>
+<marker id="ah-idx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#6b4fa0"/></marker>
+<marker id="ah-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M0,0 L10,5 L0,10 z" fill="#b8c7cc"/></marker>
+</defs>
+<rect x="1" y="1" width="958" height="598" rx="14" fill="#fbfcfc" stroke="#dde5e7" stroke-width="1.5"/>
+<rect x="30" y="40" width="270" height="520" rx="14" fill="#eef2f3" stroke="#5b7078" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="165" y="68" font-size="16" text-anchor="middle" font-weight="700" fill="#5b7078" class="m">::system:: realm</text>
+<g>
+<rect x="48" y="92" width="234" height="32" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="165.0" y="112.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">realms</text>
+</g>
+<text x="165" y="142" font-size="12" text-anchor="middle" fill="#5b7078">every realm + its status</text>
+<g>
+<rect x="48" y="166" width="234" height="32" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="165.0" y="186.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">privileges-mapping</text>
+</g>
+<text x="165" y="216" font-size="12" text-anchor="middle" fill="#5b7078">privilege name → bit</text>
+<g>
+<rect x="48" y="240" width="234" height="32" rx="8" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="165.0" y="260.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">maintenance-runs</text>
+</g>
+<text x="165" y="290" font-size="12" text-anchor="middle" fill="#5b7078">log of maintenance runs</text>
+<rect x="48" y="330" width="234" height="110" rx="10" fill="#fff" stroke="#1d7f7a" stroke-width="1.5"/>
+<text x="165" y="354" font-size="14" text-anchor="middle" font-weight="700" fill="#1d7f7a">node lease objs</text>
+<text x="165" y="376" font-size="13" text-anchor="middle" fill="#1d7f7a" class="m">#0 … #1023</text>
+<text x="165" y="398" font-size="12" text-anchor="middle" fill="#5b7078">(objs updated with CAS,</text>
+<text x="165" y="414" font-size="12" text-anchor="middle" fill="#5b7078">no named pointer)</text>
+<text x="165" y="480" font-size="12" text-anchor="middle" fill="#5b7078">Realm IDs starting with</text>
+<text x="165" y="496" font-size="12" text-anchor="middle" fill="#5b7078">“::” are reserved.</text>
+<rect x="320" y="40" width="610" height="520" rx="14" fill="#fff" stroke="#30638e" stroke-width="1.5"/>
+<text x="625" y="68" font-size="16" text-anchor="middle" font-weight="700" fill="#30638e">realm “acme” (one per tenant)</text>
+<g>
+<rect x="340" y="88" width="180" height="30" rx="15.0" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="430.0" y="107.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">root</text>
+</g>
+<line x1="520" y1="103" x2="548" y2="103" stroke="#30638e" stroke-width="1.6" marker-end="url(#ah-ref)"/>
+<text x="556" y="108" font-size="13">root obj</text>
+<g>
+<rect x="340" y="130" width="180" height="30" rx="15.0" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="430.0" y="149.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">catalogs</text>
+</g>
+<line x1="520" y1="145" x2="548" y2="145" stroke="#30638e" stroke-width="1.6" marker-end="url(#ah-ref)"/>
+<text x="556" y="150" font-size="13">name → catalog</text>
+<g>
+<rect x="340" y="172" width="180" height="30" rx="15.0" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="430.0" y="191.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">principals</text>
+</g>
+<line x1="520" y1="187" x2="548" y2="187" stroke="#30638e" stroke-width="1.6" marker-end="url(#ah-ref)"/>
+<text x="556" y="192" font-size="13">name/client-id → principal</text>
+<g>
+<rect x="340" y="214" width="180" height="30" rx="15.0" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="430.0" y="233.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">principal-roles</text>
+</g>
+<line x1="520" y1="229" x2="548" y2="229" stroke="#30638e" stroke-width="1.6" marker-end="url(#ah-ref)"/>
+<text x="556" y="234" font-size="13">name → principal role</text>
+<g>
+<rect x="340" y="256" width="180" height="30" rx="15.0" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="430.0" y="275.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">grants</text>
+</g>
+<line x1="520" y1="271" x2="548" y2="271" stroke="#30638e" stroke-width="1.6" marker-end="url(#ah-ref)"/>
+<text x="556" y="276" font-size="13">entity → ACL</text>
+<g>
+<rect x="340" y="298" width="180" height="30" rx="15.0" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="430.0" y="317.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">policy-mappings</text>
+</g>
+<line x1="520" y1="313" x2="548" y2="313" stroke="#30638e" stroke-width="1.6" marker-end="url(#ah-ref)"/>
+<text x="556" y="318" font-size="13">policy ↔ target</text>
+<g>
+<rect x="340" y="340" width="180" height="30" rx="15.0" fill="#e4edf6" stroke="#30638e" stroke-width="1.5"/>
+<text x="430.0" y="359.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">immediate-tasks</text>
+</g>
+<line x1="520" y1="355" x2="548" y2="355" stroke="#30638e" stroke-width="1.6" marker-end="url(#ah-ref)"/>
+<text x="556" y="360" font-size="13">scheduled tasks</text>
+<rect x="340" y="390" width="570" height="152" rx="12" fill="#e4edf6" stroke="#30638e" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="356" y="412" font-size="13" font-weight="700" fill="#30638e">for each catalog (here: catalog ID 7)</text>
+<g>
+<rect x="356" y="424" width="200" height="30" rx="15.0" fill="#fff" stroke="#30638e" stroke-width="1.5"/>
+<text x="456.0" y="443.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">cat/7/roles</text>
+</g>
+<line x1="556" y1="439" x2="584" y2="439" stroke="#30638e" stroke-width="1.6" marker-end="url(#ah-ref)"/>
+<text x="592" y="444" font-size="13">name → catalog role</text>
+<g>
+<rect x="356" y="466" width="200" height="30" rx="15.0" fill="#fff" stroke="#30638e" stroke-width="1.5"/>
+<text x="456.0" y="485.68" font-size="13" text-anchor="middle" font-weight="700" fill="#30638e" class="m">cat/7/heads/main</text>
+</g>
+<line x1="556" y1="481" x2="584" y2="481" stroke="#30638e" stroke-width="1.6" marker-end="url(#ah-ref)"/>
+<text x="592" y="478" font-size="13" font-weight="700">namespaces, tables, views,</text>
+<text x="592" y="496" font-size="13" font-weight="700">policies, generic tables …</text>
+<text x="356" y="524" font-size="12.5" fill="#30638e">One pointer for the whole catalog content → atomic multi-table commits.</text>
+</svg>

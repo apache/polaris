@@ -19,8 +19,9 @@
 #
 linkTitle: "Quickstart"
 title: "Quickstart"
-description: "Run Apache Polaris locally with an in-memory metastore and RustFS object storage. The setup creates a catalog and principal for you."
+description: "Run Apache Polaris locally with Docker Compose, an in-memory metastore, and RustFS. The setup creates a catalog and principal for you."
 weight: 10
+layout: quickstart
 cascade:
     type: guides
 menus:
@@ -36,10 +37,8 @@ docker compose up
 ```
 -->
 
-Welcome to Apache Polaris! This guide helps you quickly get Polaris running locally for evaluation and development purposes.
-
 {{< alert note "Local evaluation only" >}}
-This setup is for local evaluation and development. It is not intended for production use.
+This setup is for evaluation and development. It is not intended for production use.
 {{< /alert >}}
 
 ## Prerequisites
@@ -61,7 +60,9 @@ This command will start Polaris + RustFS and automatically create:
 - Catalog: `quickstart_catalog`
 - Principal: `quickstart_user` (can manage content in `quickstart_catalog`)
 
-Check the logs for credentials and example commands:
+### Check the logs
+
+The logs contain credentials and example commands:
 
 ```bash
 docker compose -p polaris-quickstart logs
@@ -71,6 +72,8 @@ docker compose -p polaris-quickstart logs
 
 - Polaris REST API: [http://localhost:8181](http://localhost:8181)
 - RustFS Console: [http://localhost:9001](http://localhost:9001)
+
+### Stop the services
 
 If you came from [Polaris 101](/guides/polaris-101/#try-it-now), return there for the namespace
 checkpoint. When you're done with the Quickstart environment, stop the services:

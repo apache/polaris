@@ -59,7 +59,6 @@ import org.apache.polaris.core.admin.model.UpdateCatalogRequest;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
-import org.apache.polaris.core.config.BehaviorChangeConfiguration;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.CallContext;
@@ -200,7 +199,7 @@ public abstract class AbstractLocalIcebergCatalogOverlapTest {
                     .addProperty(
                         FeatureConfiguration.DROP_WITH_PURGE_ENABLED.catalogConfig(), "true")
                     .addProperty(
-                        BehaviorChangeConfiguration.ALLOW_NAMESPACE_CUSTOM_LOCATION.catalogConfig(),
+                        FeatureConfiguration.ALLOW_NAMESPACE_CUSTOM_LOCATION.catalogConfig(),
                         "true")
                     .setStorageConfigurationInfo(realmConfig, storageConfigModel)
                     .build()

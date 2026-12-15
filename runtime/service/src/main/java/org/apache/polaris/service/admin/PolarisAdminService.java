@@ -585,7 +585,10 @@ public class PolarisAdminService {
     if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
       throw new NotFoundException("Catalog not found: %s", catalogName);
     } else if (status.getStatus() == ResolverStatus.StatusEnum.PATH_COULD_NOT_BE_FULLY_RESOLVED) {
-      if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.TABLE_LIKE) {
+      if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.NAMESPACE) {
+        throw noSuchNamespaceException(
+            Namespace.of(status.getFailedToResolvePath().entityNames().toArray(new String[0])));
+      } else if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.TABLE_LIKE) {
         throw notFoundExceptionForTableLikeEntity(identifier, subTypes);
       } else {
         throw new NotFoundException("CatalogRole not found: %s.%s", catalogName, catalogRoleName);
@@ -951,7 +954,6 @@ public class PolarisAdminService {
         authorizeBasicTopLevelEntityOperationOrThrow(op, name, PolarisEntityType.CATALOG);
 
     CatalogEntity entity = getCatalogByName(resolutionManifest, name);
-    // TODO: Handle return value in case of concurrent modification
     boolean cleanup = realmConfig.getConfig(FeatureConfiguration.CLEANUP_ON_CATALOG_DROP);
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
@@ -1188,7 +1190,6 @@ public class PolarisAdminService {
         authorizeBasicTopLevelEntityOperationOrThrow(op, name, PolarisEntityType.PRINCIPAL);
 
     PrincipalEntity entity = getPrincipalByName(resolutionManifest, name);
-    // TODO: Handle return value in case of concurrent modification
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
             getCurrentPolarisContext(), null, entity, Map.of(), false);
@@ -1494,7 +1495,6 @@ public class PolarisAdminService {
         authorizeBasicTopLevelEntityOperationOrThrow(op, name, PolarisEntityType.PRINCIPAL_ROLE);
 
     PrincipalRoleEntity entity = getPrincipalRoleByName(resolutionManifest, name);
-    // TODO: Handle return value in case of concurrent modification
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
             getCurrentPolarisContext(), null, entity, Map.of(), false);
@@ -1603,7 +1603,6 @@ public class PolarisAdminService {
     if (resolvedCatalogRoleEntity == null) {
       throw new NotFoundException("CatalogRole %s not found in catalog %s", name, catalogName);
     }
-    // TODO: Handle return value in case of concurrent modification
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
             getCurrentPolarisContext(),

@@ -64,6 +64,17 @@ class TestProfilesCommand(CLITestBase):
             self.assertIn("********", output)
             self.assertNotIn("s3cr3t", output)
 
+    @patch(
+        "apache_polaris.cli.command.profiles.load_profiles",
+        return_value={"dev": {}},
+    )
+    def test_profile_get_empty(self, mock_load_profiles: MagicMock) -> None:
+        mock_client = self.build_mock_client()
+        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+            self.mock_execute(mock_client, ["profiles", "get", "dev"])
+            output = mock_stdout.getvalue()
+        self.assertIn("Polaris profile dev: {}", output)
+
     @patch("apache_polaris.cli.command.profiles.save_profiles")
     @patch(
         "apache_polaris.cli.command.profiles.load_profiles",
@@ -232,29 +243,27 @@ class TestProfilesCommand(CLITestBase):
         saved = mock_save_profiles.call_args[0][0]["dev"]
         self.assertEqual(saved["scheme"], "https")
 
+    @patch("apache_polaris.cli.command.profiles.save_profiles")
     @patch(
         "apache_polaris.cli.command.profiles.load_profiles",
-        return_value={},
+        return_value={"dev": {}},
     )
-    def test_profile_delete_missing_fails(
-        self, mock_load_profiles: MagicMock
+    def test_profile_missing_fails(
+        self,
+        mock_load_profiles: MagicMock,
+        mock_save_profiles: MagicMock,
     ) -> None:
         mock_client = self.build_mock_client()
 
-        with self.assertRaises(CliError):
-            self.mock_execute(mock_client, ["profiles", "delete", "missing"])
-
-    @patch(
-        "apache_polaris.cli.command.profiles.load_profiles",
-        return_value={},
-    )
-    def test_profile_update_missing_fails(
-        self, mock_load_profiles: MagicMock
-    ) -> None:
-        mock_client = self.build_mock_client()
-
-        with self.assertRaises(CliError):
-            self.mock_execute(mock_client, ["profiles", "update", "missing"])
+        for subcommand in ("delete", "get", "update"):
+            with self.subTest(subcommand=subcommand):
+                self.check_exception(
+                    lambda: self.mock_execute(
+                        mock_client, ["profiles", subcommand, "prod"]
+                    ),
+                    "Profile prod does not exist.",
+                )
+        mock_save_profiles.assert_not_called()
 
     @patch("apache_polaris.cli.command.profiles.save_profiles")
     @patch(

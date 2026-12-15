@@ -351,7 +351,9 @@ public class AwsCredentialsStorageIntegration
           .addCondition(
               IamConditionOperator.STRING_LIKE,
               "s3:prefix",
-              StorageUtil.concatFilePrefixes(escapedListPrefix, "*", "/"));
+              escapedListPrefix.isEmpty()
+                  ? "*"
+                  : StorageUtil.concatFilePrefixes(escapedListPrefix, "*", "/"));
     });
 
     Stream.of(readLocations, listLocations, writeLocations)
@@ -394,7 +396,8 @@ public class AwsCredentialsStorageIntegration
           policyBuilder,
           canWrite,
           region,
-          storageConfigurationInfo.getAwsAccountId())) {
+          storageConfigurationInfo.getAwsAccountId(),
+          storageConfigurationInfo.getAwsPartition())) {
         statementCount++;
       }
     }
@@ -429,7 +432,8 @@ public class AwsCredentialsStorageIntegration
       IamPolicy.Builder policyBuilder,
       boolean canWrite,
       String region,
-      String accountId) {
+      String accountId,
+      String awsPartition) {
 
     boolean hasEncryptionKeys = hasKmsKeys(encryptionKeys);
     boolean hasDecryptionKeys = hasKmsKeys(decryptionKeys);
@@ -472,7 +476,7 @@ public class AwsCredentialsStorageIntegration
     boolean shouldAddWildcard = !hasEncryptionKeys && !hasDecryptionKeys && !canWrite && isAwsS3;
     if (shouldAddWildcard) {
       IamStatement.Builder allowKms = buildKmsDecryptionStatement();
-      addAllKeysResource(region, accountId, allowKms);
+      addAllKeysResource(awsPartition, region, accountId, allowKms);
       policyBuilder.addStatement(allowKms.build());
       statementAdded = true;
     }
@@ -514,14 +518,15 @@ public class AwsCredentialsStorageIntegration
   }
 
   private static void addAllKeysResource(
-      String region, String accountId, IamStatement.Builder allowKms) {
-    String allKeysArn = arnKeyAll(region, accountId);
+      String awsPartition, String region, String accountId, IamStatement.Builder allowKms) {
+    String allKeysArn = arnKeyAll(awsPartition, region, accountId);
     allowKms.addResource(IamResource.create(allKeysArn));
     LOGGER.debug("Adding KMS key policy for all keys in account {}", accountId);
   }
 
-  private static String arnKeyAll(String region, String accountId) {
-    return String.format("arn:aws:kms:%s:%s:key/*", region, accountId);
+  private static String arnKeyAll(String awsPartition, String region, String accountId) {
+    return String.format(
+        "arn:%s:kms:%s:%s:key/*", awsPartition != null ? awsPartition : "aws", region, accountId);
   }
 
   private static String arnPrefixForPartition(String awsPartition) {

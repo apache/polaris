@@ -41,7 +41,11 @@ public interface NodeObj extends Obj {
     return TYPE;
   }
 
-  final class NodeObjType extends AbstractObjType<NodeObj> {
+  /**
+   * Node objects are updated in place via conditional updates and are read rarely, so they are not
+   * cached: lease checks read the persisted state rather than a possibly stale cached copy.
+   */
+  final class NodeObjType extends AbstractObjType.AbstractUncachedObjType<NodeObj> {
     public NodeObjType() {
       super("node", "Node", NodeObj.class);
     }

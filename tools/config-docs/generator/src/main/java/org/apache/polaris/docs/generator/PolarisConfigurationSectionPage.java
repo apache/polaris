@@ -22,10 +22,7 @@ import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Generates a markdown page section for PolarisConfiguration (FeatureConfiguration or
- * BehaviorChangeConfiguration).
- */
+/** Generates a markdown page section for FeatureConfiguration. */
 public class PolarisConfigurationSectionPage {
 
   private final String sectionDescription;

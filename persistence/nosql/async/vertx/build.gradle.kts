@@ -36,6 +36,7 @@ dependencies {
     exclude(group = "com.fasterxml.jackson.core", module = "jackson-annotations")
   }
   compileOnly("io.vertx:vertx-core")
+  compileOnly("org.eclipse.microprofile.context-propagation:microprofile-context-propagation-api")
 
   compileOnly(platform(libs.jackson3.bom))
   compileOnly("tools.jackson.core:jackson-databind")
@@ -58,8 +59,13 @@ dependencies {
     exclude(group = "com.fasterxml.jackson.core", module = "jackson-annotations")
   }
   testFixturesApi("io.vertx:vertx-core")
+  testFixturesApi(
+    "org.eclipse.microprofile.context-propagation:microprofile-context-propagation-api",
+  )
 
   testImplementation(testFixtures(project(":polaris-async-api")))
+  testRuntimeOnly("io.smallrye:smallrye-context-propagation")
+  testRuntimeOnly("io.smallrye.config:smallrye-config")
 
   testCompileOnly(platform(libs.jackson.bom))
   testCompileOnly("com.fasterxml.jackson.core:jackson-databind")

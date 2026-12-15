@@ -22,10 +22,6 @@ type: docs
 weight: 200
 ---
 
-{{< alert note >}}
-The MongoDB backend is currently in **beta**.
-{{< /alert >}}
-
 This implementation uses MongoDB as the persistence backend and leverages the Quarkus MongoDB extension for connection management. Configuration can be done through environment variables or JVM -D flags at startup.
 
 ## Basic Configuration

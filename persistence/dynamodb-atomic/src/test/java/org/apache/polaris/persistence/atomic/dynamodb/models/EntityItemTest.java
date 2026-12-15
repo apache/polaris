@@ -54,6 +54,7 @@ class EntityItemTest {
 
     assertThat(item.get(DynamoDbLayout.PK).s()).isEqualTo("realm1#42");
     assertThat(item.get(DynamoDbLayout.SK).s()).isEqualTo(DynamoDbLayout.SK_ENTITY);
+    assertThat(item.get(DynamoDbLayout.A_REALM_ID).s()).isEqualTo("realm1");
   }
 
   @Test

@@ -390,7 +390,7 @@ jobs:
       - name: Set up Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
-          version: 'v4.3.2'
+          version: 'v4.3.3'
 
       - name: Install Subversion
         run: |
@@ -610,13 +610,15 @@ jobs:
         run: |
           make client-rc-build RC_VERSION="${version_without_rc}" RC_NUMBER="${rc_number}"
 
-      - name: Sign and checksum Python wheel
+      - name: Sign and checksum Python wheel and SBOM
         run: |
           source "${LIBS_DIR}/_exec.sh"
 
           wheel_file=$(ls client/python/dist/*.whl)
-          calculate_sha512 "${wheel_file}"
-          exec_process gpg --armor --output "${wheel_file}.asc" --detach-sig "${wheel_file}"
+          for file in "${wheel_file}" "${wheel_file}.cdx.json"; do
+            calculate_sha512 "${file}"
+            exec_process gpg --armor --output "${file}.asc" --detach-sig "${file}"
+          done
 
       - name: Stage Python wheel to Apache dist dev repository
         env:

@@ -41,6 +41,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -89,6 +91,7 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -494,6 +497,178 @@ public class PolarisManagementServiceIntegrationTest {
       assertThat(updatedCatalog.getProperties().toMap())
           .isEqualTo(Map.of("default-base-location", "s3://bucket/path/to/data", "foo", "bar"));
       assertThat(updatedCatalog.getEntityVersion()).isGreaterThan(0);
+    }
+  }
+
+  @ParameterizedTest
+  @MethodSource("updateCatalogPropertiesCases")
+  public void testUpdateCatalogProperties(
+      String description,
+      Map<String, Object> propertiesField,
+      Map<String, String> expectedProperties) {
+    String baseLocation = "s3://bucket/path/to/data";
+    String otherLocation = "s3://bucket/path/to/other";
+    String roleArn = "arn:aws:iam::123456789012:role/my-role";
+    String catalogName = client.newEntityName("testUpdateCatalogProperties");
+    managementApi.createCatalog(
+        PolarisCatalog.builder()
+            .setType(Catalog.TypeEnum.INTERNAL)
+            .setName(catalogName)
+            .setProperties(
+                CatalogProperties.builder(baseLocation).addProperty("foo", "bar").build())
+            .setStorageConfigInfo(
+                AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
+                    .setRoleArn(roleArn)
+                    .setAllowedLocations(List.of(baseLocation))
+                    .build())
+            .build());
+
+    // Build the request body by hand so the properties field is exactly as the case gives it:
+    // absent, null, or a map.
+    Map<String, Object> body = new HashMap<>(propertiesField);
+    body.put("currentEntityVersion", managementApi.getCatalog(catalogName).getEntityVersion());
+    body.put(
+        "storageConfigInfo",
+        AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
+            .setRoleArn(roleArn)
+            .setAllowedLocations(List.of(baseLocation, otherLocation))
+            .build());
+    try (Response response =
+        managementApi.request("v1/catalogs/" + catalogName).put(Entity.json(body))) {
+      assertThat(response).returns(Response.Status.OK.getStatusCode(), Response::getStatus);
+    }
+
+    Catalog updatedCatalog = managementApi.getCatalog(catalogName);
+    assertThat(updatedCatalog.getStorageConfigInfo().getAllowedLocations())
+        .containsExactlyInAnyOrder(baseLocation, otherLocation);
+    // default-base-location is always kept, so the cases list only the other properties.
+    Map<String, String> expected = new HashMap<>(expectedProperties);
+    expected.put("default-base-location", baseLocation);
+    assertThat(updatedCatalog.getProperties().toMap()).isEqualTo(expected);
+  }
+
+  private static Stream<Arguments> updateCatalogPropertiesCases() {
+    return Stream.of(
+        Arguments.of("omitted properties are kept", Map.of(), Map.of("foo", "bar")),
+        Arguments.of(
+            "null properties are kept",
+            Collections.singletonMap("properties", null),
+            Map.of("foo", "bar")),
+        Arguments.of(
+            "a non-empty map replaces the properties",
+            Map.of("properties", Map.of("baz", "qux")),
+            Map.of("baz", "qux")),
+        Arguments.of(
+            "an empty map clears the properties", Map.of("properties", Map.of()), Map.of()));
+  }
+
+  @ParameterizedTest
+  @MethodSource("updatePrincipalAndRolePropertiesCases")
+  public void testUpdatePrincipalAndRoleProperties(
+      String entityType,
+      Map<String, Object> propertiesField,
+      Response.Status expectedStatus,
+      Map<String, String> expectedProperties) {
+    String name = client.newEntityName("testUpdateProperties");
+    Map<String, String> initialProperties = Map.of("foo", "bar");
+    String path =
+        switch (entityType) {
+          case "principal" -> {
+            managementApi.createPrincipal(
+                new CreatePrincipalRequest(
+                    Principal.builder().setName(name).setProperties(initialProperties).build(),
+                    false));
+            yield "v1/principals/" + name;
+          }
+          case "principal role" -> {
+            managementApi.createPrincipalRole(
+                new PrincipalRole(name, false, initialProperties, 0L, 0L, 1));
+            yield "v1/principal-roles/" + name;
+          }
+          case "catalog role" -> {
+            String catalogName = client.newEntityName("testUpdateProperties");
+            managementApi.createCatalog(
+                PolarisCatalog.builder()
+                    .setType(Catalog.TypeEnum.INTERNAL)
+                    .setName(catalogName)
+                    .setProperties(new CatalogProperties("s3://bucket/path/to/data"))
+                    .setStorageConfigInfo(
+                        new AwsStorageConfigInfo(StorageConfigInfo.StorageTypeEnum.S3))
+                    .build());
+            try (Response response =
+                managementApi
+                    .request("v1/catalogs/{cat}/catalog-roles", Map.of("cat", catalogName))
+                    .post(
+                        Entity.json(
+                            new CreateCatalogRoleRequest(
+                                new CatalogRole(name, initialProperties, 0L, 0L, 1))))) {
+              assertThat(response).returns(CREATED.getStatusCode(), Response::getStatus);
+            }
+            yield "v1/catalogs/" + catalogName + "/catalog-roles/" + name;
+          }
+          default -> throw new IllegalArgumentException(entityType);
+        };
+
+    // Build the request body by hand so the properties field is exactly as the case gives it:
+    // absent, null, or a map.
+    Map<String, Object> body = new HashMap<>(propertiesField);
+    body.put("currentEntityVersion", getVersionedProperties(entityType, path).entityVersion());
+    try (Response response = managementApi.request(path).put(Entity.json(body))) {
+      assertThat(response).returns(expectedStatus.getStatusCode(), Response::getStatus);
+    }
+
+    assertThat(getVersionedProperties(entityType, path).properties()).isEqualTo(expectedProperties);
+  }
+
+  private static Stream<Arguments> updatePrincipalAndRolePropertiesCases() {
+    return Stream.of("principal", "principal role", "catalog role")
+        .flatMap(entityType ->
+            Stream.of(
+                Arguments.of(
+                    entityType,
+                    Named.of("omitted properties are rejected", Map.of()),
+                    Response.Status.BAD_REQUEST,
+                    Map.of("foo", "bar")),
+                Arguments.of(
+                    entityType,
+                    Named.of(
+                        "null properties are kept", Collections.singletonMap("properties", null)),
+                    Response.Status.OK,
+                    Map.of("foo", "bar")),
+                Arguments.of(
+                    entityType,
+                    Named.of(
+                        "a non-empty map replaces the properties",
+                        Map.of("properties", Map.of("baz", "qux"))),
+                    Response.Status.OK,
+                    Map.of("baz", "qux")),
+                Arguments.of(
+                    entityType,
+                    Named.of("an empty map clears the properties", Map.of("properties", Map.of())),
+                    Response.Status.OK,
+                    Map.of())));
+  }
+
+  private record VersionedProperties(int entityVersion, Map<String, String> properties) {}
+
+  private VersionedProperties getVersionedProperties(String entityType, String path) {
+    try (Response response = managementApi.request(path).get()) {
+      assertThat(response).returns(Response.Status.OK.getStatusCode(), Response::getStatus);
+      return switch (entityType) {
+        case "principal" -> {
+          Principal principal = response.readEntity(Principal.class);
+          yield new VersionedProperties(principal.getEntityVersion(), principal.getProperties());
+        }
+        case "principal role" -> {
+          PrincipalRole role = response.readEntity(PrincipalRole.class);
+          yield new VersionedProperties(role.getEntityVersion(), role.getProperties());
+        }
+        case "catalog role" -> {
+          CatalogRole role = response.readEntity(CatalogRole.class);
+          yield new VersionedProperties(role.getEntityVersion(), role.getProperties());
+        }
+        default -> throw new IllegalArgumentException(entityType);
+      };
     }
   }
 

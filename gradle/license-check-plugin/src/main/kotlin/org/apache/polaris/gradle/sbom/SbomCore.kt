@@ -131,6 +131,26 @@ object SbomCore {
       bom.components.orEmpty().flatMap { listOf(it) + children(it) }
   }
 
+  /**
+   * Moves all components to the document's top-level components, because scanners such as Trivy do
+   * not read nested components. A component nested in another component than the root gets the
+   * reference of that component in the property `distribution:contained-in`.
+   */
+  internal fun flattenComponents(bom: Bom) {
+    val flat = mutableListOf<Component>()
+    fun add(component: Component, container: Component?) {
+      val children = component.components.orEmpty()
+      component.components = null
+      container?.let { component.addProperty(Property("distribution:contained-in", it.bomRef)) }
+      flat += component
+      children.forEach { add(it, component) }
+    }
+    val root = bom.metadata.component
+    (root.components.orEmpty() + bom.components.orEmpty()).forEach { add(it, null) }
+    root.components = null
+    bom.components = flat
+  }
+
   internal fun checkBomReferences(bom: Bom) {
     val values = components(bom).map { requireNotNull(it.bomRef) { "Missing component reference" } }
     require(values.size == values.toSet().size) { "Duplicate component references" }
@@ -255,6 +275,7 @@ object SbomCore {
       }
 
     sortDependencies(bom)
+    flattenComponents(bom)
     // validate the generated bom via readBom()
     readBom(bomToJson(bom).reader())
     checkBomReferences(bom)

@@ -24,6 +24,8 @@ import static org.mockito.Mockito.when;
 
 import java.util.Map;
 import org.apache.polaris.core.config.ProductionReadinessCheck;
+import org.apache.polaris.core.config.RealmConfigurationSource;
+import org.apache.polaris.service.context.RealmContextConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,7 +40,9 @@ class ProductionReadinessChecksAddTrailingSlashTest {
 
   @BeforeEach
   void setUp() {
-    checks = new ProductionReadinessChecks();
+    checks =
+        new ProductionReadinessChecks(
+            mock(RealmConfigurationSource.class), mock(RealmContextConfiguration.class));
   }
 
   @Test
@@ -91,15 +95,18 @@ class ProductionReadinessChecksAddTrailingSlashTest {
   }
 
   private static FeaturesConfiguration mockConfig(
-      Map<String, String> defaults, Map<String, RealmOverridable.RealmOverrides> realmOverrides) {
+      Map<String, String> defaults,
+      Map<String, FeaturesConfiguration.RealmOverrides> realmOverrides) {
     FeaturesConfiguration config = mock(FeaturesConfiguration.class);
     when(config.defaults()).thenReturn(defaults);
     when(config.realmOverrides()).thenReturn(realmOverrides);
     return config;
   }
 
-  private static RealmOverridable.RealmOverrides mockRealmOverrides(Map<String, String> overrides) {
-    RealmOverridable.RealmOverrides realmOverrides = mock(RealmOverridable.RealmOverrides.class);
+  private static FeaturesConfiguration.RealmOverrides mockRealmOverrides(
+      Map<String, String> overrides) {
+    FeaturesConfiguration.RealmOverrides realmOverrides =
+        mock(FeaturesConfiguration.RealmOverrides.class);
     when(realmOverrides.overrides()).thenReturn(overrides);
     return realmOverrides;
   }

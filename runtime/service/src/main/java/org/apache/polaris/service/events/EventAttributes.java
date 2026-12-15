@@ -116,7 +116,7 @@ public final class EventAttributes {
   public static final AttributeKey<TableMetadata> TABLE_METADATA =
       new AttributeKey<>("table_metadata");
   // Used internally only. Not for external usage.
-  public static final AttributeKey<List<TableMetadata>> TABLE_METADATAS =
+  public static final AttributeKey<Map<TableIdentifier, TableMetadata>> TABLE_METADATAS =
       new AttributeKey<>("table_metadatas");
   public static final AttributeKey<List<String>> ACCESS_DELEGATION_MODES =
       new AttributeKey<>("access_delegation_modes");

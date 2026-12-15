@@ -27,7 +27,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.ForbiddenException;
+import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.ResetPrincipalRequest;
 import org.apache.polaris.core.admin.model.UpdateCatalogRequest;
@@ -50,6 +53,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 @QuarkusTest
@@ -1055,5 +1060,35 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
             .getPrincipalSecrets()
             .getMainSecretHash();
     assertThat(secretHashAfter).isNotEqualTo(secretHashBefore);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"missing", "ns1.missing"})
+  void testGrantOnTableLikeInMissingNamespaceReportsMissingNamespace(String namespace) {
+    PolarisAdminService service = newRootAdminService();
+    Namespace missing = Namespace.of(namespace.split("\\."));
+    TableIdentifier table = TableIdentifier.of(missing, "tbl");
+    String message = "Namespace does not exist: " + missing;
+
+    assertThatThrownBy(() ->
+            service.grantPrivilegeOnTableToRole(
+                CATALOG_NAME, CATALOG_ROLE2, table, PolarisPrivilege.TABLE_READ_DATA))
+        .isInstanceOf(NoSuchNamespaceException.class)
+        .hasMessage(message);
+    assertThatThrownBy(() ->
+            service.revokePrivilegeOnTableFromRole(
+                CATALOG_NAME, CATALOG_ROLE2, table, PolarisPrivilege.TABLE_READ_DATA))
+        .isInstanceOf(NoSuchNamespaceException.class)
+        .hasMessage(message);
+    assertThatThrownBy(() ->
+            service.grantPrivilegeOnViewToRole(
+                CATALOG_NAME, CATALOG_ROLE2, table, PolarisPrivilege.VIEW_READ_PROPERTIES))
+        .isInstanceOf(NoSuchNamespaceException.class)
+        .hasMessage(message);
+    assertThatThrownBy(() ->
+            service.revokePrivilegeOnViewFromRole(
+                CATALOG_NAME, CATALOG_ROLE2, table, PolarisPrivilege.VIEW_READ_PROPERTIES))
+        .isInstanceOf(NoSuchNamespaceException.class)
+        .hasMessage(message);
   }
 }

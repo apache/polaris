@@ -33,7 +33,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDiagnostics;
-import org.apache.polaris.core.config.BehaviorChangeConfiguration;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
@@ -103,7 +102,7 @@ public class InMemoryEntityCache implements EntityCache {
             .expireAfterAccess(1, TimeUnit.HOURS) // Expire entries after 1 hour of no access
             .evictionListener(evictionListener);
 
-    if (realmConfig.getConfig(BehaviorChangeConfiguration.ENTITY_CACHE_SOFT_VALUES)) {
+    if (realmConfig.getConfig(FeatureConfiguration.ENTITY_CACHE_SOFT_VALUES)) {
       byIdBuilder.softValues();
     }
 

@@ -165,7 +165,8 @@ QUARKUS_DATASOURCE_JDBC_URL=<jdbc-url-of-postgres>
 ```
 
 
-The relational JDBC metastore is a Quarkus-managed datasource and only supports Postgres and H2 as of now.
+The relational JDBC metastore is a Quarkus-managed datasource and supports PostgreSQL and
+CockroachDB.
 Please refer to the documentation here:
 [Configure data sources in Quarkus](https://quarkus.io/guides/datasource)
 
@@ -241,10 +242,8 @@ Treat non-default location compatibility flags as part of your production deploy
 `ALLOW_UNSTRUCTURED_TABLE_LOCATION`, `ALLOW_EXTERNAL_METADATA_FILE_LOCATION`,
 `ALLOW_TABLE_LOCATION_OVERLAP`, and wildcard allowed locations all relax the default storage
 boundary model and should only be enabled for specific interoperability or migration requirements.
-`ALLOW_EXTERNAL_TABLE_LOCATION` is a deprecated compatibility alias for
-`ALLOW_EXTERNAL_METADATA_FILE_LOCATION`. `OPTIMIZED_SIBLING_CHECK` is not a bypass mode, but it
-changes how overlap detection is performed and should only be enabled when the required index and
-backfill state is known to be correct.
+`OPTIMIZED_SIBLING_CHECK` is not a bypass mode, but it changes how overlap detection is performed
+and should only be enabled when the required index and backfill state is known to be correct.
 
 See [Storage Layout]({{% ref "../storage-layout.md" %}}) for how these flags change where tables
 are stored, and how they interact with each other.

@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.persistence.nosql.metastore.maintenance;
 
+import static com.google.common.base.Preconditions.checkState;
 import static java.lang.String.format;
 import static org.apache.polaris.persistence.nosql.api.index.IndexKey.INDEX_KEY_SERIALIZER;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.OBJ_REF_SERIALIZER;
@@ -82,6 +83,7 @@ import org.apache.polaris.persistence.nosql.coretypes.realm.RootObj;
 import org.apache.polaris.persistence.nosql.maintenance.spi.PerRealmRetainedIdentifier;
 import org.apache.polaris.persistence.nosql.maintenance.spi.RetainedCollector;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -376,6 +378,7 @@ class CatalogRetainedIdentifier implements PerRealmRetainedIdentifier {
       IndexKey continuation = null;
       while (true) {
         var refObj = persistence.fetchReferenceHead(REALM_GRANTS_REF_NAME, RealmGrantsObj.class);
+        entityLookup.nextBatch();
         if (refObj.isEmpty()) {
           return;
         }
@@ -527,6 +530,7 @@ class CatalogRetainedIdentifier implements PerRealmRetainedIdentifier {
       while (true) {
         var refObj =
             persistence.fetchReferenceHead(POLICY_MAPPINGS_REF_NAME, PolicyMappingsObj.class);
+        entityLookup.nextBatch();
         if (refObj.isEmpty()) {
           return;
         }
@@ -644,19 +648,33 @@ class CatalogRetainedIdentifier implements PerRealmRetainedIdentifier {
     }
   }
 
-  private static final class EntityLookupCache {
+  @VisibleForTesting
+  static final class EntityLookupCache {
     private final Persistence persistence;
-    private final Map<RefIndexKey, Optional<Index<IndexKey>>> stableIdIndices = new HashMap<>();
+    private final Map<RefIndexKey, StableIdIndex> stableIdIndices = new HashMap<>();
+    private long batch;
 
-    private EntityLookupCache(Persistence persistence) {
+    EntityLookupCache(Persistence persistence) {
       this.persistence = persistence;
+    }
+
+    /**
+     * Must be called after each fetch of the grants or policy-mappings reference head.
+     *
+     * <p>A stable-ID index fetched before that head read cannot prove that an entity does not
+     * exist, because the entity and a grant or policy mapping referencing it may have been
+     * committed in between. A miss against such an index therefore re-fetches the index, at most
+     * once per container and batch. Hits are always trusted, because stable IDs are never reused.
+     */
+    void nextBatch() {
+      batch++;
     }
 
     private boolean policyExists(long catalogId, long policyId) {
       return entityExists(catalogId, policyId, PolarisEntityType.POLICY.getCode());
     }
 
-    private boolean policyTargetExists(long entityCatalogId, long entityId) {
+    boolean policyTargetExists(long entityCatalogId, long entityId) {
       if (entityCatalogId == 0L || entityCatalogId == entityId) {
         return entityExists(0L, entityId, PolarisEntityType.CATALOG.getCode());
       }
@@ -664,14 +682,12 @@ class CatalogRetainedIdentifier implements PerRealmRetainedIdentifier {
     }
 
     private boolean catalogContentExists(long catalogId, long entityId) {
-      return stableIdIndex(
-              new RefIndexKey(
-                  format(CATALOG_STATE_REF_NAME_PATTERN, catalogId), CatalogStateObj.class))
-          .map(index -> index.contains(IndexKey.key(entityId)))
-          .orElse(false);
+      return containsStableId(
+          new RefIndexKey(format(CATALOG_STATE_REF_NAME_PATTERN, catalogId), CatalogStateObj.class),
+          entityId);
     }
 
-    private boolean entityExists(long catalogId, long entityId, int entityTypeCode) {
+    boolean entityExists(long catalogId, long entityId, int entityTypeCode) {
       if (entityTypeCode == PolarisEntityType.ROOT.getCode()) {
         return catalogId == PolarisEntityConstants.getNullId()
             && entityId == PolarisEntityConstants.getRootEntityId();
@@ -682,28 +698,54 @@ class CatalogRetainedIdentifier implements PerRealmRetainedIdentifier {
 
       var mapping = EntityObjMappings.byEntityTypeCode(entityTypeCode);
       var fixedCatalogId = mapping.fixCatalogId(catalogId);
-      return stableIdIndex(
-              new RefIndexKey(
-                  mapping.refNameForCatalog(fixedCatalogId), mapping.containerObjTypeClass()))
-          .map(index -> index.contains(IndexKey.key(entityId)))
-          .orElse(false);
+      return containsStableId(
+          new RefIndexKey(
+              mapping.refNameForCatalog(fixedCatalogId), mapping.containerObjTypeClass()),
+          entityId);
     }
 
-    private Optional<Index<IndexKey>> stableIdIndex(RefIndexKey key) {
-      return stableIdIndices.computeIfAbsent(
-          key,
-          k -> {
-            try {
-              return persistence
-                  .fetchReferenceHead(k.refName(), k.containerClass())
-                  .map(container ->
-                      container.stableIdToName().indexForRead(persistence, INDEX_KEY_SERIALIZER));
-            } catch (ReferenceNotFoundException e) {
-              return Optional.empty();
-            }
+    private boolean containsStableId(RefIndexKey key, long entityId) {
+      var indexKey = IndexKey.key(entityId);
+      var cached = stableIdIndices.get(key);
+      if (cached == null || (cached.batch() != batch && !cached.contains(indexKey))) {
+        cached = fetchStableIdIndex(key, cached);
+        stableIdIndices.put(key, cached);
+      }
+      return cached.contains(indexKey);
+    }
+
+    private StableIdIndex fetchStableIdIndex(RefIndexKey key, @Nullable StableIdIndex cached) {
+      // Relies on `persistence` not being decorated with the reference cache, so the reference
+      // pointer is always read from the backend.
+      Optional<ObjRef> pointer;
+      try {
+        pointer = persistence.fetchReference(key.refName()).pointer();
+      } catch (ReferenceNotFoundException e) {
+        return new StableIdIndex(Optional.empty(), Optional.empty(), batch);
+      }
+
+      if (cached != null && cached.pointer().equals(pointer)) {
+        // The container did not change, the cached index is still accurate.
+        return new StableIdIndex(pointer, cached.index(), batch);
+      }
+
+      var index =
+          pointer.map(id -> {
+            var container = persistence.fetch(id, key.containerClass());
+            checkState(
+                container != null, "%s referenced by '%s' does not exist", id, key.refName());
+            return container.stableIdToName().indexForRead(persistence, INDEX_KEY_SERIALIZER);
           });
+      return new StableIdIndex(pointer, index, batch);
     }
   }
 
   private record RefIndexKey(String refName, Class<? extends ContainerObj> containerClass) {}
+
+  private record StableIdIndex(
+      Optional<ObjRef> pointer, Optional<Index<IndexKey>> index, long batch) {
+    boolean contains(IndexKey key) {
+      return index.map(i -> i.contains(key)).orElse(false);
+    }
+  }
 }

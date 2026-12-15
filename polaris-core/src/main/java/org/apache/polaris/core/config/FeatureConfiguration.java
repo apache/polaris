@@ -67,10 +67,9 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
   /**
    * When false (default), Iceberg REST {@code GET /v1/config} is not authorization-gated. When
    * true, {@code CATALOG_READ_CONFIG} (or a catalog-level privilege that subsumes it) is required
-   * for the whole endpoint (403 if missing). Namespace- or table-scoped grants are not enough. A
-   * 200 still includes catalog properties ({@code defaults}) as it does today. Grant privileges
-   * (and update Ranger/OPA policies) before enabling. The default will not flip until client-facing
-   * catalog configuration is defined.
+   * for the whole endpoint (403 if missing). Namespace- or table-scoped grants are not enough.
+   * Grant privileges (and update Ranger/OPA policies) before enabling. The default will not flip
+   * until client-facing catalog configuration is defined.
    */
   public static final FeatureConfiguration<Boolean> ENFORCE_CATALOG_CONFIG_AUTHORIZATION =
       PolarisConfiguration.<Boolean>builder()
@@ -80,8 +79,7 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "catalog-level privilege that subsumes it); unauthorized callers get 403. "
                   + "Namespace- or table-scoped grants are not enough; grant CATALOG_READ_CONFIG "
                   + "on the catalog. When false (default), the endpoint is not authorization-gated "
-                  + "so upgrades do not 403 bootstrap. On a 200 the response still includes catalog "
-                  + "properties (defaults) as it does today. Enable after granting CATALOG_READ_CONFIG "
+                  + "so upgrades do not 403 bootstrap. Enable after granting CATALOG_READ_CONFIG "
                   + "(or catalog-level content privileges) and after updating Ranger/OPA policies "
                   + "for GET_CATALOG_CONFIG. Ranger maps GET_CATALOG_CONFIG to catalog-config-read; "
                   + "catalog-properties-read implies catalog-config-read. Ranger operators must "
@@ -306,8 +304,10 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .description(
               "If set to true (default), Polaris will permit S3 storage configurations to have custom endpoints, "
                   + "and SigV4 connection configurations to set a custom STS endpoint used for credential vending.\n"
-                  + "If set to false, Polaris will not accept catalog create and update requests that contain \n"
-                  + "S3 endpoint properties, or catalog create requests that set a SigV4 connection STS endpoint.")
+                  + "If set to false, Polaris will reject catalog create and update requests for catalogs that "
+                  + "have S3 endpoint properties (endpoint, endpointInternal or stsEndpoint), a SigV4 connection "
+                  + "STS endpoint, or STS disabled (stsUnavailable). This also applies to updates that do not "
+                  + "change those settings.")
           .defaultValue(true)
           .buildFeatureConfiguration();
 
@@ -363,26 +363,6 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "confines new table locations to the parent namespace location. Allowed-"
                   + "location validation still applies, but this should only be enabled for "
                   + "catalogs that must support externally managed or migrated table locations.")
-          .defaultValue(false)
-          .buildFeatureConfiguration();
-
-  /**
-   * @deprecated since 1.7.0, will be removed in 1.8.0. Use {@link
-   *     #ALLOW_EXTERNAL_METADATA_FILE_LOCATION} instead. This legacy flag is retained as a
-   *     compatibility alias for external metadata file locations.
-   */
-  @SuppressWarnings("DeprecatedIsStillUsed")
-  @Deprecated(since = "1.7.0", forRemoval = true)
-  public static final FeatureConfiguration<Boolean> ALLOW_EXTERNAL_TABLE_LOCATION =
-      PolarisConfiguration.<Boolean>builder()
-          .key("ALLOW_EXTERNAL_TABLE_LOCATION")
-          .catalogConfig("polaris.config.allow.external.table.location")
-          .legacyCatalogConfig("allow.external.table.location")
-          .description(
-              "Deprecated. Use ALLOW_EXTERNAL_METADATA_FILE_LOCATION instead. When enabled, this "
-                  + "legacy compatibility flag relaxes metadata location checks; it does not "
-                  + "control whether table locations may escape the structured namespace layout. "
-                  + "Use ALLOW_UNSTRUCTURED_TABLE_LOCATION for that behavior.")
           .defaultValue(false)
           .buildFeatureConfiguration();
 
@@ -913,10 +893,11 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .key("ALLOW_UNRESTRICTED_STORAGE_CONFIG_ROLE_CHANGES")
           .description(
               "If set to true, allows unrestricted changes to storage configuration role "
-                  + "properties when updating a catalog, including changing the AWS account ID, "
-                  + "role ARN, external ID, or Azure tenant ID. When false (default), these "
-                  + "changes are restricted: new values can be set when none were previously "
-                  + "configured, but existing values cannot be changed to different ones.")
+                  + "properties when updating a catalog, including changing the role ARN, "
+                  + "external ID, or Azure tenant ID. When false (default), the external ID and "
+                  + "Azure tenant ID cannot change, including from unset to a value. The AWS "
+                  + "account ID comes from the role ARN, so the role ARN can only change within "
+                  + "the same account and cannot be added or removed.")
           .defaultValue(false)
           .buildFeatureConfiguration();
 
@@ -933,6 +914,61 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "the child or one of its parents. Callers holding *_LIST on the parent are "
                   + "unaffected and still see every child. When false (default), callers without "
                   + "*_LIST on the parent receive a 403.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> VALIDATE_VIEW_LOCATION_OVERLAP =
+      PolarisConfiguration.<Boolean>builder()
+          .key("VALIDATE_VIEW_LOCATION_OVERLAP")
+          .description("If true, validate that view locations don't overlap when views are created")
+          .defaultValue(true)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Integer> STORAGE_CONFIGURATION_MAX_LOCATIONS =
+      PolarisConfiguration.<Integer>builder()
+          .key("STORAGE_CONFIGURATION_MAX_LOCATIONS")
+          .description(
+              "How many locations can be associated with a storage configuration, or -1 for"
+                  + " unlimited locations")
+          .defaultValue(-1)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> ENTITY_CACHE_SOFT_VALUES =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ENTITY_CACHE_SOFT_VALUES")
+          .description("Whether or not to use soft values in the entity cache")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean>
+      TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT =
+          PolarisConfiguration.<Boolean>builder()
+              .key("TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT")
+              .description(
+                  "If true, BasePolarisTableOperations should mark the metadata that is passed into"
+                      + " `commit` as current, and reuse it to skip a trip to object storage to re-construct"
+                      + " the committed metadata again.")
+              .defaultValue(true)
+              .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean>
+      VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT =
+          PolarisConfiguration.<Boolean>builder()
+              .key("VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT")
+              .description(
+                  "If true, BasePolarisViewOperations should mark the metadata that is passed into"
+                      + " `commit` as current, and reuse it to skip a trip to object storage to re-construct"
+                      + " the committed metadata again.")
+              .defaultValue(true)
+              .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> ALLOW_NAMESPACE_CUSTOM_LOCATION =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ALLOW_NAMESPACE_CUSTOM_LOCATION")
+          .catalogConfig("polaris.config.namespace-custom-location.enabled")
+          .description(
+              "If set to true, allow namespaces with completely arbitrary locations. This should not affect"
+                  + " credential vending.")
           .defaultValue(false)
           .buildFeatureConfiguration();
 }

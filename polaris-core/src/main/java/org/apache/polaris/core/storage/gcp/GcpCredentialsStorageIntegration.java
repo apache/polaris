@@ -453,11 +453,7 @@ public class GcpCredentialsStorageIntegration
         .forEach(location -> {
           StorageUri uri = StorageUri.parse(location);
           String bucket = uri.authority();
-          // Treat the granted path as a directory prefix: a trailing slash is required so
-          // that the downstream startsWith() CEL conditions cannot be satisfied by sibling
-          // objects or list prefixes that merely share the granted path as a string prefix
-          // (e.g. a grant on "data/" must not authorize access to "data_foo/*)".
-          String path = ensureTrailingSlash(trimLeadingSlash(uri.rawPath()));
+          String path = objectPrefix(uri.rawPath());
           readConditionsByBucket
               .computeIfAbsent(bucket, key -> new LinkedHashSet<>())
               .add(resourceNameStartsWithExpression(bucket, path));
@@ -466,7 +462,7 @@ public class GcpCredentialsStorageIntegration
     allowedListLocations.forEach(location -> {
       StorageUri uri = StorageUri.parse(location);
       String bucket = uri.authority();
-      String path = ensureTrailingSlash(trimLeadingSlash(uri.rawPath()));
+      String path = objectPrefix(uri.rawPath());
       readConditionsByBucket
           .computeIfAbsent(bucket, key -> new LinkedHashSet<>())
           .add(objectListPrefixStartsWithExpression(path));
@@ -476,7 +472,7 @@ public class GcpCredentialsStorageIntegration
     allowedWriteLocations.forEach(location -> {
       StorageUri uri = StorageUri.parse(location);
       String bucket = uri.authority();
-      String path = ensureTrailingSlash(trimLeadingSlash(uri.rawPath()));
+      String path = objectPrefix(uri.rawPath());
       writeConditionsByBucket
           .computeIfAbsent(bucket, key -> new LinkedHashSet<>())
           .add(resourceNameStartsWithExpression(bucket, path));
@@ -515,6 +511,20 @@ public class GcpCredentialsStorageIntegration
       accessBoundaryBuilder.addRule(builder.build());
     });
     return accessBoundaryBuilder.build();
+  }
+
+  /**
+   * Build the object-name prefix used in the {@code startsWith()} CEL conditions from a storage URI
+   * path. A non-empty path is treated as a directory prefix: a trailing slash is required so the
+   * conditions cannot be satisfied by sibling objects or list prefixes that merely share the
+   * granted path as a string prefix (e.g. a grant on {@code data/} must not authorize {@code
+   * data_foo/}). A bucket-root location has an empty path and must use an empty prefix so the
+   * conditions match every object in the bucket; forcing a trailing slash there would yield {@code
+   * objects//}, which no object name can start with.
+   */
+  private static String objectPrefix(String rawPath) {
+    String path = trimLeadingSlash(rawPath);
+    return path.isEmpty() ? path : ensureTrailingSlash(path);
   }
 
   @VisibleForTesting

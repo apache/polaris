@@ -64,6 +64,9 @@ class ArchiveSbomTest {
       mapOf("admin" to admin, "server" to server),
     )
 
+  private fun containedIn(component: Component): String? =
+    component.properties.orEmpty().singleOrNull { it.name == "distribution:contained-in" }?.value
+
   @ParameterizedTest
   @EnumSource(value = PackageKind::class, names = ["BINARY_ZIP", "BINARY_TAR"])
   fun identifiesArchiveBytesAndKeepsApplicationOccurrencesSeparate(kind: PackageKind) {
@@ -75,13 +78,18 @@ class ArchiveSbomTest {
     assertThat(root.externalReferences.single().url).isEqualTo("https://github.com/apache/polaris")
     assertThat(root.hashes.single().value).isEqualTo("c".repeat(64))
     assertThat(root.purl).contains("variant=${kind.type}")
-    assertThat(root.components.map { it.name })
+    assertThat(root.components).isNull()
+    assertThat(result.components.map { it.components }).containsOnlyNulls()
+    val top = result.components.filter { containedIn(it) == null }
+    assertThat(top.map { it.name })
       .containsExactly("polaris-admin", "polaris-server", "polaris-bin-1/LICENSE")
-    assertThat(root.components.take(2).map { it.hashes }).containsOnlyNulls()
+    assertThat(top.take(2).map { it.hashes }).containsOnlyNulls()
     assertThat(
-        root.components
+        top
           .take(2)
-          .flatMap { it.components }
+          .flatMap { application ->
+            result.components.filter { containedIn(it) == application.bomRef }
+          }
           .map { it.evidence.occurrences.single().location },
       )
       .containsExactly(
@@ -105,10 +113,12 @@ class ArchiveSbomTest {
             },
           )
       }
-    val launcher = finalize(admin = admin).metadata.component.components.first().components.single()
-    assertThat(launcher.components.single().name).isEqualTo("inside-launcher")
-    assertThat(launcher.components.single().hashes).isNull()
-    assertThat(launcher.components.single().properties.single().value)
+    val components = finalize(admin = admin).components
+    val launcher = components.single { containedIn(it) == "urn:polaris:archive:admin" }
+    val inside = components.single { containedIn(it) == launcher.bomRef }
+    assertThat(inside.name).isEqualTo("inside-launcher")
+    assertThat(inside.hashes).isNull()
+    assertThat(inside.properties.single { it.name == "distribution:input:role" }.value)
       .contains("not a separately shipped file")
   }
 
@@ -173,7 +183,9 @@ class ArchiveSbomTest {
     val admin = producer().apply { components = listOf(nested, parent) }
     val result = finalize(admin = admin)
     val packagedParent = SbomCore.components(result).single { it.name == "parent" }
-    assertThat(packagedParent.components.single().bomRef)
+    assertThat(
+        SbomCore.components(result).single { containedIn(it) == packagedParent.bomRef }.bomRef,
+      )
       .isEqualTo("urn:polaris:archive:admin:nested")
     SbomCore.checkBomReferences(result)
   }

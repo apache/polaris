@@ -463,16 +463,14 @@ public class ServiceProducers {
   @ApplicationScoped
   public IcebergMetricsReporter metricsReporter(
       MetricsReportingConfiguration config, @Any Instance<IcebergMetricsReporter> reporters) {
-    Instance<IcebergMetricsReporter> selected =
-        reporters.select(Identifier.Literal.of(config.type()));
+    // `default` remains an alias for `log` (the logging reporter).
+    String type = "default".equals(config.type()) ? "log" : config.type();
+    Instance<IcebergMetricsReporter> selected = reporters.select(Identifier.Literal.of(type));
     if (selected.isResolvable()) {
       return selected.get();
     }
-    // No reporter matched the configured type. Reporter implementations live in the
-    // polaris-extensions-metrics-reports(-jdbc) modules; a downstream build may legitimately omit
-    // them. Don't warn at startup (it would be a false alarm for such builds); instead return a
-    // reporter that fails loudly only if metrics are actually reported.
-    String type = config.type();
+    // No reporter matched the configured type (for example type=persisting without the jdbc
+    // extension). Don't warn at startup; fail loudly only if metrics are actually reported.
     return envelope -> {
       LOGGER.error(
           "No IcebergMetricsReporter is configured for type '{}'; cannot report Iceberg metrics."

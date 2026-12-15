@@ -21,11 +21,10 @@ linkTitle: "Polaris 101"
 title: "Polaris 101: A Learning Path"
 description: "A step-by-step learning path for newcomers, from catalog fundamentals to querying the same Iceberg table from Spark and Trino, all on one local environment."
 weight: 15
+layout: learning-path
 tags:
   - learning-path
   - beginner
-cascade:
-    type: guides
 menus:
     main:
         parent: Guides

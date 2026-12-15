@@ -28,9 +28,11 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
@@ -1068,13 +1070,11 @@ public class IcebergRestCatalogEventServiceDelegator
                   .put(EventAttributes.COMMIT_TRANSACTION_REQUEST, commitTransactionRequest)
                   .build()));
     }
-    List<TableMetadata> tableMetadataList =
+    Map<TableIdentifier, TableMetadata> tableMetadataByIdentifier =
         eventAttributeMap.getRequired(EventAttributes.TABLE_METADATAS);
     if (polarisEventDispatcher.hasListeners(PolarisEventType.AFTER_UPDATE_TABLE)) {
-      for (int i = 0; i < commitTransactionRequest.tableChanges().size(); i++) {
-        UpdateTableRequest req = commitTransactionRequest.tableChanges().get(i);
-        TableMetadata tableMetadata =
-            i < tableMetadataList.size() ? tableMetadataList.get(i) : null;
+      for (UpdateTableRequest req : commitTransactionRequest.tableChanges()) {
+        TableMetadata tableMetadata = tableMetadataByIdentifier.get(req.identifier());
         polarisEventDispatcher.dispatch(
             new PolarisEvent(
                 PolarisEventType.AFTER_UPDATE_TABLE,

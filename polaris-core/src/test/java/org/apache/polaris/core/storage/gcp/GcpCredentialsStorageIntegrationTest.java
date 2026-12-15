@@ -563,6 +563,17 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     ObjectMapper mapper = JsonMapper.builder().build();
     assertThat(mapper.convertValue(bareBucket, JsonNode.class))
         .isEqualTo(mapper.convertValue(bucketWithSlash, JsonNode.class));
+
+    // A bucket-root grant must authorize every object in the bucket: the prefix is the bare
+    // "objects/" (and an empty list prefix), not "objects//", which matches no object name.
+    JsonNode parsedRules = mapper.convertValue(bareBucket, JsonNode.class);
+    assertThat(expressionAt(parsedRules, 0))
+        .isEqualTo(
+            "resource.name.startsWith('projects/_/buckets/bucket1/objects/')"
+                + " || api.getAttribute('storage.googleapis.com/objectListPrefix', '')"
+                + ".startsWith('')");
+    assertThat(expressionAt(parsedRules, 1))
+        .isEqualTo("resource.name.startsWith('projects/_/buckets/bucket1/objects/')");
   }
 
   @Test
