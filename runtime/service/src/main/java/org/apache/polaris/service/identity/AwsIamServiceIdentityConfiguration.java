@@ -20,6 +20,7 @@
 package org.apache.polaris.service.identity;
 
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.apache.polaris.core.admin.model.AwsIamServiceIdentityInfo;
 import org.apache.polaris.core.admin.model.ServiceIdentityInfo;
 import org.apache.polaris.core.identity.ServiceIdentityType;
@@ -125,6 +126,19 @@ public interface AwsIamServiceIdentityConfiguration extends ResolvableServiceIde
    */
   @NonNull
   default AwsCredentialsProvider awsCredentialsProvider() {
+    return awsCredentialsProvider(() -> DefaultCredentialsProvider.builder().build());
+  }
+
+  /**
+   * Like {@link #awsCredentialsProvider()}, but takes the provider to use when no static
+   * credentials are configured, so that callers can share one default credentials provider.
+   *
+   * @param defaultCredentialsProvider supplies the provider for the default credential chain
+   * @return the static credentials provider, or the one from {@code defaultCredentialsProvider}
+   */
+  @NonNull
+  default AwsCredentialsProvider awsCredentialsProvider(
+      @NonNull Supplier<AwsCredentialsProvider> defaultCredentialsProvider) {
     if (accessKeyId().isPresent() && secretAccessKey().isPresent()) {
       if (sessionToken().isPresent()) {
         return StaticCredentialsProvider.create(
@@ -135,7 +149,7 @@ public interface AwsIamServiceIdentityConfiguration extends ResolvableServiceIde
             AwsBasicCredentials.create(accessKeyId().get(), secretAccessKey().get()));
       }
     } else {
-      return DefaultCredentialsProvider.builder().build();
+      return defaultCredentialsProvider.get();
     }
   }
 

@@ -49,8 +49,8 @@ import org.jspecify.annotations.NonNull;
  *
  * <p>This implementation loads service identity configurations at startup and uses them to provide
  * identity information and credentials on demand. All resolution is done lazily - credentials are
- * only created when actually needed for authentication, and the AWS credentials providers behind
- * them are reused across requests via {@link ServiceIdentityCredentialCache}.
+ * only created when actually needed for authentication. Identities without static AWS credentials
+ * share one default credentials provider via {@link ServiceIdentityCredentialCache}.
  */
 @RequestScoped
 public class DefaultServiceIdentityProvider implements ServiceIdentityProvider {
@@ -149,15 +149,14 @@ public class DefaultServiceIdentityProvider implements ServiceIdentityProvider {
 
   private Optional<? extends ServiceIdentityCredential> resolveCredential(
       ResolvableServiceIdentityConfiguration identityConfig, SecretReference ref) {
-    // The AWS credentials provider is the expensive part (under web identity it owns an STS client
-    // and a credential cache), so it is shared across requests; the credential itself is built
-    // per call and never shared.
+    // Without static credentials, use the shared default credentials provider instead of a new one
+    // per request; the credential itself is built per call and never shared.
     if (identityConfig instanceof AwsIamServiceIdentityConfiguration awsConfig) {
       return Optional.of(
           new AwsIamServiceIdentityCredential(
               ref,
               awsConfig.iamArn(),
-              credentialCache.awsCredentialsProvider(realm, awsConfig::awsCredentialsProvider)));
+              awsConfig.awsCredentialsProvider(credentialCache::defaultCredentialsProvider)));
     }
     return identityConfig.asServiceIdentityCredential(ref);
   }

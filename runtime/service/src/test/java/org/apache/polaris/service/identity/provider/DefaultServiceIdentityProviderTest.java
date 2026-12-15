@@ -50,7 +50,6 @@ import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.AwsSessionCredentials;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
-import software.amazon.awssdk.utils.SdkAutoCloseable;
 
 @QuarkusTest
 @TestProfile(DefaultServiceIdentityProviderTest.Profile.class)
@@ -207,7 +206,8 @@ public class DefaultServiceIdentityProviderTest {
   void testAllocateServiceIdentityWithSigV4StorageNameReturnsEmpty() {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(DEFAULT_REALM_KEY);
     DefaultServiceIdentityProvider provider =
-        new DefaultServiceIdentityProvider(realmContext, serviceIdentityConfiguration);
+        new DefaultServiceIdentityProvider(
+            realmContext, serviceIdentityConfiguration, credentialCache);
 
     ConnectionConfigInfo connectionConfig =
         IcebergRestConnectionConfigInfo.builder()
@@ -360,7 +360,7 @@ public class DefaultServiceIdentityProviderTest {
   }
 
   @Test
-  void testGetServiceIdentityCredentialSharesProviderOnlyAcrossRealmsWithTheSameIdentity() {
+  void testGetServiceIdentityCredentialSharesDefaultProviderAcrossRealms() {
     ServiceIdentityInfoDpo defaultIdentity =
         new AwsIamServiceIdentityInfoDpo(
             DefaultServiceIdentityProvider.buildIdentityInfoReference(
@@ -377,7 +377,7 @@ public class DefaultServiceIdentityProviderTest {
                 realmContext, serviceIdentityConfiguration, credentialCache),
             defaultIdentity);
 
-    // A realm without its own configuration falls back to the default identity and shares it
+    // A realm without its own configuration falls back to the default identity
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn("other-realm");
     AwsCredentialsProvider otherRealmProvider =
         awsCredentialsProvider(
@@ -385,7 +385,7 @@ public class DefaultServiceIdentityProviderTest {
                 realmContext, serviceIdentityConfiguration, credentialCache),
             defaultIdentity);
 
-    // A realm with its own configuration gets its own provider
+    // A realm with static credentials gets its own provider
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(MY_REALM_KEY);
     AwsCredentialsProvider myRealmProvider =
         awsCredentialsProvider(
@@ -393,27 +393,12 @@ public class DefaultServiceIdentityProviderTest {
                 realmContext, serviceIdentityConfiguration, credentialCache),
             myRealmIdentity);
 
+    // Identities without static credentials all use the one shared default provider
+    Assertions.assertThat(defaultProvider).isSameAs(credentialCache.defaultCredentialsProvider());
     Assertions.assertThat(otherRealmProvider).isSameAs(defaultProvider);
     Assertions.assertThat(myRealmProvider)
         .isNotSameAs(defaultProvider)
         .isInstanceOf(StaticCredentialsProvider.class);
-  }
-
-  @Test
-  void testCredentialCacheShutdownClosesAllProvidersEvenIfOneFails() {
-    ServiceIdentityCredentialCache cache = new ServiceIdentityCredentialCache();
-    AwsCredentialsProvider failingProvider = closeableProviderMock();
-    AwsCredentialsProvider closeableProvider = closeableProviderMock();
-    Mockito.doThrow(new IllegalStateException("close failed"))
-        .when((SdkAutoCloseable) failingProvider)
-        .close();
-
-    cache.awsCredentialsProvider(DEFAULT_REALM_KEY, () -> failingProvider);
-    cache.awsCredentialsProvider(MY_REALM_KEY, () -> closeableProvider);
-    cache.shutdown();
-
-    Mockito.verify((SdkAutoCloseable) failingProvider).close();
-    Mockito.verify((SdkAutoCloseable) closeableProvider).close();
   }
 
   private static AwsCredentialsProvider awsCredentialsProvider(
@@ -421,12 +406,6 @@ public class DefaultServiceIdentityProviderTest {
     return ((AwsIamServiceIdentityCredential)
             provider.getServiceIdentityCredential(serviceIdentity).orElseThrow())
         .getAwsCredentialsProvider();
-  }
-
-  private static AwsCredentialsProvider closeableProviderMock() {
-    return Mockito.mock(
-        AwsCredentialsProvider.class,
-        Mockito.withSettings().extraInterfaces(SdkAutoCloseable.class));
   }
 
   @Test
