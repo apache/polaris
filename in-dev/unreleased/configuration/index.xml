@@ -9,9 +9,7 @@ well as for Polaris binary distributions.&lt;/p&gt;
 &lt;/div&gt;
 
 &lt;p&gt;First off, Polaris server runs on Quarkus, and uses its configuration mechanisms. Read Quarkus
-&lt;a href="https://quarkus.io/guides/config"&gt;configuration guide&lt;/a&gt; to get familiar with the basics.&lt;/p&gt;</description></item><item><title>Configuration Reference</title><link>https://polaris.apache.org/in-dev/unreleased/configuration/configuration-reference/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/configuration/configuration-reference/</guid><description>&lt;p&gt;This document provides a comprehensive reference for all Polaris configuration options.&lt;/p&gt;
-&lt;p&gt;All properties listed here are &lt;strong&gt;runtime&lt;/strong&gt; properties and can be changed without rebuilding Polaris.&lt;/p&gt;
-&lt;h2 id="table-of-contents" id="table-of-contents"&gt;Table of Contents&lt;a class="heading-anchor" href="#table-of-contents" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;a href="https://quarkus.io/guides/config"&gt;configuration guide&lt;/a&gt; to get familiar with the basics.&lt;/p&gt;</description></item><item><title>Configuration Reference</title><link>https://polaris.apache.org/in-dev/unreleased/configuration/configuration-reference/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/configuration/configuration-reference/</guid><description>&lt;h2 id="table-of-contents" id="table-of-contents"&gt;Table of Contents&lt;a class="heading-anchor" href="#table-of-contents" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
 &lt;ul&gt;
 &lt;li&gt;&lt;a href="#features--behavior"&gt;Features &amp;amp; Behavior&lt;/a&gt;&lt;/li&gt;
@@ -27,7 +25,18 @@ well as for Polaris binary distributions.&lt;/p&gt;
 &lt;h3 id="how-the-effective-value-of-a-feature-is-determined" id="how-the-effective-value-of-a-feature-is-determined"&gt;How the effective value of a feature is determined&lt;a class="heading-anchor" href="#how-the-effective-value-of-a-feature-is-determined" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h3&gt;
 &lt;p&gt;For a given catalog, the value of a feature is resolved in this order, and the first value that is
-set wins:&lt;/p&gt;</description></item><item><title>Structured and Unstructured Table Locations</title><link>https://polaris.apache.org/in-dev/unreleased/configuration/structured-and-unstructured-table-locations/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/configuration/structured-and-unstructured-table-locations/</guid><description>&lt;p&gt;Polaris supports two modes that decide where Iceberg tables and views may be located in a catalog:&lt;/p&gt;
+set wins:&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;The catalog property, for features that have one. It is listed as &lt;code&gt;Catalog Config&lt;/code&gt; in the feature&amp;rsquo;s
+description, for example &lt;code&gt;polaris.config.allow.unstructured.table.location&lt;/code&gt;. A deprecated catalog
+property, if the feature has one, is only used when the current one is not set.&lt;/li&gt;
+&lt;li&gt;The realm override
+&lt;code&gt;polaris.features.realm-overrides.&amp;quot;&amp;lt;realm&amp;gt;&amp;quot;.overrides.&amp;quot;&amp;lt;FEATURE&amp;gt;&amp;quot;&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;The feature &lt;code&gt;polaris.features.&amp;quot;&amp;lt;FEATURE&amp;gt;&amp;quot;&lt;/code&gt;, which applies to all realms.&lt;/li&gt;
+&lt;li&gt;The default value of the feature.&lt;/li&gt;
+&lt;/ol&gt;
+&lt;p&gt;Changing or removing a value at any level changes the effective value for every catalog that does not
+set a value at a higher level.&lt;/p&gt;</description></item><item><title>Structured and Unstructured Table Locations</title><link>https://polaris.apache.org/in-dev/unreleased/configuration/structured-and-unstructured-table-locations/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/configuration/structured-and-unstructured-table-locations/</guid><description>&lt;p&gt;Polaris supports two modes that decide where Iceberg tables and views may be located in a catalog:&lt;/p&gt;
 &lt;ul&gt;
 &lt;li&gt;&lt;strong&gt;Structured locations&lt;/strong&gt;, the default. A table&amp;rsquo;s or view&amp;rsquo;s location must be inside the location of
 its namespace, and a table&amp;rsquo;s &lt;code&gt;write.data.path&lt;/code&gt; and &lt;code&gt;write.metadata.path&lt;/code&gt; must be inside the
