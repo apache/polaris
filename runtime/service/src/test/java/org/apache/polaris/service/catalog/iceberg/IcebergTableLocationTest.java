@@ -679,6 +679,92 @@ public class IcebergTableLocationTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "Staged-create commit echoing a prefixed generated location is allowed when disabled")
+  void testStagedCreateCommitWithPrefixedGeneratedLocationAllowedWhenDisabled(@TempDir Path tempDir)
+      throws Exception {
+    TestServices services =
+        TestServices.builder()
+            .config(
+                serverConfig(
+                    ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "false",
+                    OPTIMIZED_SIBLING_CHECK.key(), "true"))
+            .build();
+    String baseLocation =
+        LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
+    createCatalogAndNamespace(
+        services,
+        Map.of(
+            DEFAULT_LOCATION_OBJECT_STORAGE_PREFIX_ENABLED.catalogConfig(), "true",
+            ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(), "true"),
+        baseLocation);
+
+    // Prefixed generated locations end with a trailing slash, which TableMetadata strips, so the
+    // client echoes the location without it. That echo must still be recognised.
+    String tableName = getTableName();
+    String generatedLocation = stageTableWithName(services, tableName);
+    TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
+    UpdateTableRequest stagedCommit =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+            List.of(
+                new MetadataUpdate.AddSchema(SCHEMA),
+                new MetadataUpdate.SetCurrentSchema(0),
+                new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
+                new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                new MetadataUpdate.SetDefaultSortOrder(0),
+                new MetadataUpdate.SetLocation(generatedLocation)));
+    try (Response response =
+        services
+            .restApi()
+            .updateTable(
+                CATALOG,
+                NAMESPACE,
+                tableName,
+                toCommitTableRequest(stagedCommit),
+                IDEMPOTENCY_KEY,
+                services.realmContext(),
+                services.securityContext())) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+    }
+  }
+
+  @Test
+  @DisplayName("Staged-create commit with a custom location is allowed when the gate is enabled")
+  void testStagedCreateCommitWithCustomLocationAllowedWhenEnabled(@TempDir Path tempDir) {
+    TestServices services =
+        TestServices.builder()
+            .config(serverConfig(ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "true"))
+            .build();
+    String baseLocation =
+        LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
+    createCatalogAndNamespace(services, Map.of(), baseLocation);
+
+    String tableName = getTableName();
+    TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
+    String customLocation =
+        String.format("%s/%s/%s/custom-location", baseLocation, CATALOG, NAMESPACE);
+    UpdateTableRequest stagedCommit =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+            List.of(
+                new MetadataUpdate.AddSchema(SCHEMA),
+                new MetadataUpdate.SetCurrentSchema(0),
+                new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
+                new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                new MetadataUpdate.SetDefaultSortOrder(0),
+                new MetadataUpdate.SetLocation(customLocation)));
+    var response =
+        services
+            .catalogAdapter()
+            .newHandler(services.securityContext(), CATALOG)
+            .updateTableForStagedCreate(tableId, stagedCommit);
+    assertThat(response.tableMetadata().location()).isEqualTo(customLocation);
+  }
+
   private static CommitTableRequest toCommitTableRequest(UpdateTableRequest request)
       throws Exception {
     ObjectMapper mapper = new ObjectMapper();
