@@ -688,7 +688,7 @@ options:
 
 Command Options:
   --catalog CATALOG            Catalog name (required when using --catalog-role)
-  --catalog-role CATALOG_ROLE  Show only principal roles assigned to this catalog role (requires --catalog)
+  --catalog-role CATALOG_ROLE  Show only principal roles assigned to this catalog role
   --principal PRINCIPAL        Show only principal roles assigned to this principal
 ```
 
