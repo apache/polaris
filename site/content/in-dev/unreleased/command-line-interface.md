@@ -414,7 +414,7 @@ Command Options:
 ```
 polaris principals create some_user
 
-polaris principals create --client-id ${CLIENT_ID} --property admin=true some_admin_user
+polaris principals create --property admin=true some_admin_user
 ```
 
 #### delete
