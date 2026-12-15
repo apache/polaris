@@ -82,6 +82,82 @@ class TestPrivilegesCommand(CLITestBase):
             ),
             "catalog privilege: TABLE_READ_MORE_BOOKS",
         )
+        # Missing --table flag for table grant
+        self.check_exception(
+            lambda: self.mock_execute(
+                mock_client,
+                [
+                    "privileges",
+                    "table",
+                    "grant",
+                    "--catalog",
+                    "c",
+                    "--catalog-role",
+                    "r",
+                    "--namespace",
+                    "n",
+                    "TABLE_READ_DATA",
+                ],
+            ),
+            "--table",
+        )
+        # Missing --table flag for table revoke
+        self.check_exception(
+            lambda: self.mock_execute(
+                mock_client,
+                [
+                    "privileges",
+                    "table",
+                    "revoke",
+                    "--catalog",
+                    "c",
+                    "--catalog-role",
+                    "r",
+                    "--namespace",
+                    "n",
+                    "TABLE_READ_DATA",
+                ],
+            ),
+            "--table",
+        )
+        # Missing --view flag for view grant
+        self.check_exception(
+            lambda: self.mock_execute(
+                mock_client,
+                [
+                    "privileges",
+                    "view",
+                    "grant",
+                    "--catalog",
+                    "c",
+                    "--catalog-role",
+                    "r",
+                    "--namespace",
+                    "n",
+                    "VIEW_READ_METADATA",
+                ],
+            ),
+            "--view",
+        )
+        # Missing --view flag for view revoke
+        self.check_exception(
+            lambda: self.mock_execute(
+                mock_client,
+                [
+                    "privileges",
+                    "view",
+                    "revoke",
+                    "--catalog",
+                    "c",
+                    "--catalog-role",
+                    "r",
+                    "--namespace",
+                    "n",
+                    "VIEW_READ_METADATA",
+                ],
+            ),
+            "--view",
+        )
 
     def test_privilege_grant(self) -> None:
         mock_client = self.build_mock_client()
