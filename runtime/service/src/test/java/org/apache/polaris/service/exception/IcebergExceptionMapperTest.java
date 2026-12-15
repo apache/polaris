@@ -22,8 +22,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.azure.core.exception.AzureException;
 import com.azure.core.exception.HttpResponseException;
+import com.google.api.client.http.HttpHeaders;
+import com.google.api.gax.grpc.GrpcStatusCode;
+import com.google.api.gax.rpc.ApiExceptionFactory;
 import com.google.cloud.storage.StorageException;
 import com.microsoft.aad.msal4j.MsalServiceException;
+import io.grpc.Status;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
 import java.net.UnknownHostException;
@@ -42,6 +46,17 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.sts.model.StsException;
 
 public class IcebergExceptionMapperTest {
+  private static com.google.api.client.http.HttpResponseException gcpHttpResponseException(
+      int statusCode) {
+    return new com.google.api.client.http.HttpResponseException.Builder(
+            statusCode, "", new HttpHeaders())
+        .build();
+  }
+
+  private static RuntimeException gcpApiException(Status.Code code) {
+    return ApiExceptionFactory.createException("", null, GrpcStatusCode.of(code), false);
+  }
+
   static Stream<Arguments> fileIOExceptionMapping() {
     Map<Integer, Integer> cloudCodeMappings =
         Map.of(
@@ -84,7 +99,20 @@ public class IcebergExceptionMapperTest {
                     "mybucket.blob.core.windows.net: Name or service not known",
                     new RuntimeException(new UnknownHostException())),
                 404),
-            Arguments.of(new RuntimeException("Error persisting entity"), 500)),
+            Arguments.of(new RuntimeException("Error persisting entity"), 500),
+            // Shape of a failed downscoping in GcpCredentialsStorageIntegration
+            Arguments.of(
+                new RuntimeException(
+                    "Unable to fetch access credentials",
+                    new IOException(gcpHttpResponseException(403))),
+                403),
+            Arguments.of(gcpApiException(Status.Code.PERMISSION_DENIED), 403),
+            Arguments.of(gcpApiException(Status.Code.UNAUTHENTICATED), 403),
+            Arguments.of(gcpApiException(Status.Code.NOT_FOUND), 400),
+            Arguments.of(gcpApiException(Status.Code.INVALID_ARGUMENT), 400),
+            Arguments.of(gcpApiException(Status.Code.RESOURCE_EXHAUSTED), 429),
+            Arguments.of(gcpApiException(Status.Code.DEADLINE_EXCEEDED), 504),
+            Arguments.of(gcpApiException(Status.Code.UNAVAILABLE), 502)),
         cloudCodeMappings.entrySet().stream()
             .flatMap(entry ->
                 Stream.of(
@@ -119,7 +147,10 @@ public class IcebergExceptionMapperTest {
                         Arguments.of(
                             StsException.builder().message("").statusCode(entry.getKey()).build(),
                             entry.getValue()),
-                        Arguments.of(new StorageException(entry.getKey(), ""), entry.getValue()))
+                        Arguments.of(new StorageException(entry.getKey(), ""), entry.getValue()),
+                        Arguments.of(
+                            new RuntimeException(gcpHttpResponseException(entry.getKey())),
+                            entry.getValue()))
                     .flatMap(args ->
                         Stream.of(
                             args,

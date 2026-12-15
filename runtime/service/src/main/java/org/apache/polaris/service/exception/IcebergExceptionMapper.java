@@ -21,6 +21,7 @@ package org.apache.polaris.service.exception;
 import com.azure.core.exception.AzureException;
 import com.azure.core.exception.HttpResponseException;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.google.api.gax.rpc.ApiException;
 import com.google.cloud.BaseServiceException;
 import com.google.cloud.storage.StorageException;
 import com.google.common.annotations.VisibleForTesting;
@@ -232,6 +233,8 @@ public class IcebergExceptionMapper implements ExceptionMapper<RuntimeException>
       case StsException stse -> stse.statusCode();
       case HttpResponseException hre -> hre.getResponse().getStatusCode();
       case StorageException se -> se.getCode();
+      case ApiException ae -> ae.getStatusCode().getCode().getHttpStatusCode();
+      case com.google.api.client.http.HttpResponseException ghre -> ghre.getStatusCode();
       default -> UNKNOWN_CLOUD_HTTP_CODE;
     };
   }
@@ -248,7 +251,9 @@ public class IcebergExceptionMapper implements ExceptionMapper<RuntimeException>
         || t instanceof MsalServiceException
         || t instanceof StsException
         || t instanceof AzureException
-        || t instanceof StorageException)) {
+        || t instanceof StorageException
+        || t instanceof ApiException
+        || t instanceof com.google.api.client.http.HttpResponseException)) {
       return Optional.empty();
     }
 
