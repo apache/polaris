@@ -388,7 +388,6 @@ class OptionTree:
                 Option(
                     Subcommands.LIST,
                     hint="List catalogs",
-                    args=[],
                 ),
                 Option(
                     Subcommands.UPDATE,

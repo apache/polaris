@@ -306,10 +306,7 @@ The `list` subcommand is used to show details about all catalogs. The principal 
 usage: polaris catalogs list [-h] [options]
 
 options:
-  -h, --help                       show this help message and exit
-
-Command Options:
-  (none)
+  -h, --help  show this help message and exit
 ```
 
 ##### Examples
