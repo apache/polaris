@@ -34,7 +34,7 @@ paths:
         List the versions of a Lance generic table.
         Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`.
         The caller needs the `TABLE_READ_PROPERTIES` privilege.
-        The list contains only the versions that are finished.
+        The list contains only the versions that are committed.
         This operation follows ListTableVersions in the Lance Namespace specification:
         https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L693
       parameters:
