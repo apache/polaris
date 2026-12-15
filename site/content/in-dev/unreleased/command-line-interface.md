@@ -463,12 +463,24 @@ polaris principals get some_admin_user
 
 #### list
 
-The `list` subcommand shows details about all principals.
+The `list` subcommand shows details about all principals or, alternatively, about the principals assigned to a given principal role.
+
+```
+usage: polaris principals list [-h] [options]
+
+options:
+  -h, --help                       show this help message and exit
+
+Command Options:
+  --principal-role PRINCIPAL_ROLE  Show only principals assigned to this principal role
+```
 
 ##### Examples
 
 ```
 polaris principals list
+
+polaris principals list --principal-role data_engineer
 ```
 
 #### rotate-credentials

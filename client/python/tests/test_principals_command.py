@@ -67,6 +67,16 @@ class TestPrincipalsCommand(CLITestBase):
         self.mock_execute(mock_client, ["principals", "list"])
         mock_client.list_principals.assert_called_once()
 
+    def test_principal_list_by_principal_role(self) -> None:
+        mock_client = self.build_mock_client()
+        self.mock_execute(
+            mock_client, ["principals", "list", "--principal-role", "foo"]
+        )
+        mock_client.list_assignee_principals_for_principal_role.assert_called_once_with(
+            "foo"
+        )
+        mock_client.list_principals.assert_not_called()
+
     def test_principal_get(self) -> None:
         mock_client = self.build_mock_client()
         self.mock_execute(mock_client, ["principals", "get", "foo"])

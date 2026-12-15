@@ -499,7 +499,17 @@ class OptionTree:
                     input_name=Arguments.PRINCIPAL,
                     input_metavar="PRINCIPAL_NAME",
                 ),
-                Option(Subcommands.LIST, hint="List principals"),
+                Option(
+                    Subcommands.LIST,
+                    hint="List principals",
+                    args=[
+                        Argument(
+                            Arguments.PRINCIPAL_ROLE,
+                            str,
+                            "Show only principals assigned to this principal role",
+                        )
+                    ],
+                ),
                 Option(
                     Subcommands.ROTATE_CREDENTIALS,
                     hint="Rotate credentials for a principal",
