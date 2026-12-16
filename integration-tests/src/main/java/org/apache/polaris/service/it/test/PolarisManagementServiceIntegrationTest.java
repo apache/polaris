@@ -562,6 +562,68 @@ public class PolarisManagementServiceIntegrationTest {
             "an empty map clears the properties", Map.of("properties", Map.of()), Map.of()));
   }
 
+  @Test
+  public void testNullCatalogPropertyValueReturnsBadRequest() {
+    String baseLocation = "s3://bucket/path/to/data";
+    String storage =
+        "\"storageConfigInfo\":{\"storageType\":\"S3\","
+            + "\"roleArn\":\"arn:aws:iam::123456789012:role/my-role\","
+            + "\"allowedLocations\":[\""
+            + baseLocation
+            + "\"]}";
+    String catalogName = client.newEntityName("testNullCatalogPropertyValue");
+
+    // The requests are written by hand so that the property value is a JSON null.
+    String createWithNullValue =
+        "{\"catalog\":{\"type\":\"INTERNAL\",\"name\":\""
+            + catalogName
+            + "\",\"properties\":{\"default-base-location\":\""
+            + baseLocation
+            + "\",\"table-default.write.format.default\":null},"
+            + storage
+            + "}}";
+    try (Response response =
+        managementApi.request("v1/catalogs").post(Entity.json(createWithNullValue))) {
+      assertThat(response)
+          .returns(Response.Status.BAD_REQUEST.getStatusCode(), Response::getStatus);
+      assertThat(response.readEntity(ErrorResponse.class))
+          .isNotNull()
+          .returns(
+              "Catalog property 'table-default.write.format.default' must not be null",
+              ErrorResponse::message);
+    }
+
+    managementApi.createCatalog(
+        PolarisCatalog.builder()
+            .setType(Catalog.TypeEnum.INTERNAL)
+            .setName(catalogName)
+            .setProperties(new CatalogProperties(baseLocation))
+            .setStorageConfigInfo(
+                AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
+                    .setRoleArn("arn:aws:iam::123456789012:role/my-role")
+                    .setAllowedLocations(List.of(baseLocation))
+                    .build())
+            .build());
+    String updateWithNullValue =
+        "{\"currentEntityVersion\":"
+            + managementApi.getCatalog(catalogName).getEntityVersion()
+            + ",\"properties\":{\"default-base-location\":\""
+            + baseLocation
+            + "\",\"table-default.write.format.default\":null}}";
+    try (Response response =
+        managementApi.request("v1/catalogs/" + catalogName).put(Entity.json(updateWithNullValue))) {
+      assertThat(response)
+          .returns(Response.Status.BAD_REQUEST.getStatusCode(), Response::getStatus);
+      assertThat(response.readEntity(ErrorResponse.class))
+          .isNotNull()
+          .returns(
+              "Catalog property 'table-default.write.format.default' must not be null",
+              ErrorResponse::message);
+    }
+    assertThat(managementApi.getCatalog(catalogName).getProperties().toMap())
+        .isEqualTo(Map.of("default-base-location", baseLocation));
+  }
+
   @ParameterizedTest
   @MethodSource("updatePrincipalAndRolePropertiesCases")
   public void testUpdatePrincipalAndRoleProperties(
