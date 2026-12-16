@@ -94,6 +94,46 @@ public class DeltaHelperTest {
     assertThat((boolean) field.get(createCatalog2)).isTrue();
   }
 
+
+  @Test
+  public void testCreateDeltaCatalogInitializesDeltaCatalog() {
+    CaseInsensitiveStringMap options =
+        new CaseInsensitiveStringMap(
+            ImmutableMap.of(
+                DeltaHelper.DELTA_CATALOG_IMPL_KEY, "org.apache.polaris.spark.NoopDeltaCatalog"));
+    DeltaHelper helper = new DeltaHelper(options);
+    PolarisSparkCatalog polarisSparkCatalog = mock(PolarisSparkCatalog.class);
+    when(polarisSparkCatalog.name()).thenReturn("polaris");
+
+    NoopDeltaCatalog deltaCatalog =
+        (NoopDeltaCatalog) helper.createDeltaCatalog(polarisSparkCatalog);
+
+    // Delta 4.3+ reads these options on the first create; they must not be null, and the
+    // Delta REST API must stay off unless the user enabled it.
+    assertThat(deltaCatalog.initializedName()).isEqualTo("polaris");
+    assertThat(deltaCatalog.initializedOptions()).isNotNull();
+    assertThat(deltaCatalog.initializedOptions().get("deltaRestApi.enabled")).isEqualTo("false");
+  }
+
+  @Test
+  public void testCreateDeltaCatalogKeepsUserDeltaRestApiSetting() {
+    CaseInsensitiveStringMap options =
+        new CaseInsensitiveStringMap(
+            ImmutableMap.of(
+                DeltaHelper.DELTA_CATALOG_IMPL_KEY,
+                "org.apache.polaris.spark.NoopDeltaCatalog",
+                "deltaRestApi.enabled",
+                "true"));
+    DeltaHelper helper = new DeltaHelper(options);
+    PolarisSparkCatalog polarisSparkCatalog = mock(PolarisSparkCatalog.class);
+    when(polarisSparkCatalog.name()).thenReturn("polaris");
+
+    NoopDeltaCatalog deltaCatalog =
+        (NoopDeltaCatalog) helper.createDeltaCatalog(polarisSparkCatalog);
+
+    assertThat(deltaCatalog.initializedOptions().get("deltaRestApi.enabled")).isEqualTo("true");
+  }
+
   @Test
   public void testLoadDeltaCatalogWithNonExistentClass() {
     CaseInsensitiveStringMap options =
