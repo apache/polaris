@@ -201,7 +201,7 @@ public class JWTBroker implements TokenBroker {
     try {
       secretsResult = metaStoreManager.loadPrincipalSecrets(polarisCallContext, clientId);
     } catch (RealmNotAvailableException e) {
-      throw e;
+      throw new NotAuthorizedException("Failed to verify the token");
     } catch (RuntimeException e) {
       // Transient backend failure must not look like bad credentials.
       LOGGER.error("Unable to load principal secrets during token exchange", e);

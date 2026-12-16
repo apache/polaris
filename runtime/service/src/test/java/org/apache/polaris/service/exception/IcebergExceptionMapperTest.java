@@ -35,6 +35,8 @@ import org.apache.iceberg.exceptions.CommitStateUnknownException;
 import org.apache.iceberg.exceptions.RuntimeIOException;
 import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.polaris.core.exceptions.FileIOUnknownHostException;
+import org.apache.polaris.core.exceptions.RealmNotAvailableException;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -42,6 +44,17 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.sts.model.StsException;
 
 public class IcebergExceptionMapperTest {
+  @Test
+  void unavailableRealmDoesNotExposeExceptionDetails() {
+    try (Response response =
+        new IcebergExceptionMapper()
+            .toResponse(new RealmNotAvailableException("realm is unavailable"))) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.UNAUTHORIZED.getStatusCode());
+      assertThat(response.getEntity()).isNull();
+      assertThat(response.getHeaderString("WWW-Authenticate")).isEqualTo("Bearer");
+    }
+  }
+
   static Stream<Arguments> fileIOExceptionMapping() {
     Map<Integer, Integer> cloudCodeMappings =
         Map.of(

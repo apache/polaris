@@ -19,7 +19,7 @@
 package org.apache.polaris.core.exceptions;
 
 /** A realm cannot be served because it is absent or not active. */
-public class RealmNotAvailableException extends IllegalArgumentException {
+public class RealmNotAvailableException extends RuntimeException {
   public RealmNotAvailableException(String message) {
     super(message);
   }

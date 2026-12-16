@@ -126,5 +126,8 @@ class RealmAuthenticationAvailabilityTest {
     assertThat(available.statusCode()).isEqualTo(401);
     assertThat(unavailable.statusCode()).isEqualTo(available.statusCode());
     assertThat(unavailable.body().asString()).isEqualTo(available.body().asString());
+    assertThat(unavailable.header("WWW-Authenticate"))
+        .isEqualTo(available.header("WWW-Authenticate"));
+    assertThat(unavailable.header("Content-Type")).isEqualTo(available.header("Content-Type"));
   }
 }

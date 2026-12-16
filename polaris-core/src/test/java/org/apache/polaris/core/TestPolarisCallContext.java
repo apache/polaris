@@ -35,7 +35,7 @@ class TestPolarisCallContext {
     AtomicInteger opens = new AtomicInteger();
     RealmContext realm = () -> "realm";
     var context =
-        PolarisCallContext.withLazyPersistence(
+        new PolarisCallContext(
             realm,
             () -> {
               opens.incrementAndGet();
@@ -55,7 +55,7 @@ class TestPolarisCallContext {
     BasePersistence persistence = mock(BasePersistence.class);
     AtomicInteger opens = new AtomicInteger();
     var context =
-        PolarisCallContext.withLazyPersistence(
+        new PolarisCallContext(
             () -> "realm",
             () -> {
               if (opens.incrementAndGet() == 1) {

@@ -70,11 +70,22 @@ public class DefaultOAuth2ApiService implements IcebergRestOAuth2ApiService {
       RealmContext realmContext,
       SecurityContext securityContext) {
 
-    if (!tokenBroker.supportsGrantType(grantType)) {
-      return OAuthUtils.getResponseFromError(OAuthError.unsupported_grant_type);
-    }
-    if (!tokenBroker.supportsRequestedTokenType(requestedTokenType)) {
-      return OAuthUtils.getResponseFromError(OAuthError.invalid_request);
+    try {
+      if (!tokenBroker.supportsGrantType(grantType)) {
+        return OAuthUtils.getResponseFromError(OAuthError.unsupported_grant_type);
+      }
+      if (!tokenBroker.supportsRequestedTokenType(requestedTokenType)) {
+        return OAuthUtils.getResponseFromError(OAuthError.invalid_request);
+      }
+    } catch (RealmNotAvailableException e) {
+      if (authHeader == null && clientSecret == null) {
+        return OAuthUtils.getResponseFromError(OAuthError.invalid_client);
+      }
+      boolean tokenExchange =
+          clientSecret == null
+              && subjectToken != null
+              && (authHeader == null || !authHeader.startsWith("Basic "));
+      return unavailableRealmResponse(tokenExchange);
     }
     if (authHeader == null && clientSecret == null) {
       return OAuthUtils.getResponseFromError(OAuthError.invalid_client);
@@ -112,7 +123,7 @@ public class DefaultOAuth2ApiService implements IcebergRestOAuth2ApiService {
         return OAuthUtils.getResponseFromError(OAuthError.invalid_request);
       }
     } catch (RealmNotAvailableException e) {
-      return OAuthUtils.getResponseFromError(OAuthError.unauthorized_client);
+      return unavailableRealmResponse(clientSecret == null && subjectToken != null);
     }
     if (tokenResponse == null) {
       return OAuthUtils.getResponseFromError(OAuthError.unsupported_grant_type);
@@ -128,5 +139,10 @@ public class DefaultOAuth2ApiService implements IcebergRestOAuth2ApiService {
                 .setExpirationInSeconds(tokenResponse.getExpiresIn())
                 .build())
         .build();
+  }
+
+  private static Response unavailableRealmResponse(boolean tokenExchange) {
+    return OAuthUtils.getResponseFromError(
+        tokenExchange ? OAuthError.invalid_client : OAuthError.unauthorized_client);
   }
 }

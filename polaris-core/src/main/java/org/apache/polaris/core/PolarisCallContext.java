@@ -67,22 +67,15 @@ public class PolarisCallContext implements CallContext {
     this(realmContext, () -> metaStore, configurationSource);
   }
 
-  private PolarisCallContext(
-      RealmContext realmContext,
-      Supplier<BasePersistence> metaStore,
-      RealmConfigurationSource configurationSource) {
+  /** Creates a context that opens the persistence session on first use. */
+  public PolarisCallContext(
+      @NonNull RealmContext realmContext,
+      @NonNull Supplier<BasePersistence> metaStore,
+      @NonNull RealmConfigurationSource configurationSource) {
     this.realmContext = realmContext;
     this.metaStore = Suppliers.memoize(metaStore::get);
     this.configurationSource = configurationSource;
     this.realmConfig = new RealmConfigImpl(this.configurationSource, this.realmContext);
-  }
-
-  /** Creates a context that opens the persistence session on first use. */
-  public static PolarisCallContext withLazyPersistence(
-      RealmContext realmContext,
-      Supplier<BasePersistence> metaStore,
-      RealmConfigurationSource configurationSource) {
-    return new PolarisCallContext(realmContext, metaStore, configurationSource);
   }
 
   /** Convenience constructor that defaults to {@link RealmConfigurationSource#EMPTY_CONFIG}. */

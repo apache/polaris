@@ -113,9 +113,9 @@ public class TestNoSqlMetaStoreManagerFactory {
     soft.assertThat(factory.getOrCreateSession(realmContext)).isNotNull();
 
     factory.recheckRealms();
-    soft.assertThatIllegalArgumentException()
-        .isThrownBy(() -> factory.getOrCreateSession(realmContext))
-        .withMessage("Realm '%s' is not available", realmId);
+    soft.assertThatThrownBy(() -> factory.getOrCreateSession(realmContext))
+        .isExactlyInstanceOf(RealmNotAvailableException.class)
+        .hasMessage("Realm '%s' is not available", realmId);
 
     // A realm can be re-activated.
     changeRealmStatus(ACTIVE);

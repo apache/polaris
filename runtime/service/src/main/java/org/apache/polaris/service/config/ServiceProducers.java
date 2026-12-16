@@ -391,7 +391,7 @@ public class ServiceProducers {
     TokenBrokerFactory tokenBrokerFactory =
         tokenBrokerFactories.select(Identifier.Literal.of(type)).get();
     var brokerContext =
-        PolarisCallContext.withLazyPersistence(
+        new PolarisCallContext(
             realmContext,
             () -> callContext.getPolarisCallContext().getMetaStore(),
             configurationSource);
