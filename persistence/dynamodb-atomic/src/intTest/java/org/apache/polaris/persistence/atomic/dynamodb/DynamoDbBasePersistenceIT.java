@@ -660,6 +660,28 @@ class DynamoDbBasePersistenceIT extends AbstractDynamoDbTest {
   }
 
   @Test
+  void deleteAllLeavesARealmWhoseKeysShareThePrefix() {
+    // Every key of realm "realm1#7" starts with "realm1#" (e.g. entity PK realm1#7#10), so a
+    // key-prefix scan for realm1 would delete it. deleteAll matches the realmId attribute instead.
+    DynamoDbBasePersistence neighbor = new DynamoDbBasePersistence(client, table, "realm1#7");
+    PolarisCallContext neighborCtx = new PolarisCallContext(() -> "realm1#7", neighbor);
+
+    persistence.writeEntity(callCtx, entity(10L, PARENT, "sales", 1), false, null);
+    PolarisBaseEntity neighborSales = entity(10L, PARENT, "sales", 1);
+    neighbor.writeEntity(neighborCtx, neighborSales, false, null);
+    neighbor.writeToGrantRecords(neighborCtx, grant(10L, 20L, 5));
+
+    persistence.deleteAll(callCtx);
+
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 10L, TYPE)).isNull();
+    assertThat(neighbor.lookupEntity(neighborCtx, CATALOG, 10L, TYPE)).isEqualTo(neighborSales);
+    assertThat(neighbor.lookupEntityByName(neighborCtx, CATALOG, PARENT, TYPE, "sales"))
+        .isEqualTo(neighborSales);
+    assertThat(neighbor.hasChildren(neighborCtx, null, CATALOG, PARENT)).isTrue();
+    assertThat(neighbor.loadAllGrantRecordsOnGrantee(neighborCtx, CATALOG, 20L)).hasSize(1);
+  }
+
+  @Test
   void deleteAllSpansMoreThanOneBatchChunk() {
     // 20 entities -> 60 items (entity + sentinel + child each), past the 25-key BatchWriteItem cap,
     // so the chunking loop runs more than once.
