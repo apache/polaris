@@ -303,8 +303,6 @@ class AzureNamedCredentialsProviderTest {
                     provider.getStorageIntegration(
                         entityPath(PolarisEntityType.CATALOG, "team-a", catalogTenant)))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("team-a")
-                .hasMessageContaining("tenant")
                 .hasMessageNotContaining(TENANT));
 
     assertThat(builds).hasValue(0);
@@ -389,7 +387,6 @@ class AzureNamedCredentialsProviderTest {
                     provider.getStorageIntegration(
                         entityPath(PolarisEntityType.CATALOG, null, catalogTenant)))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("tenant")
                 .hasMessageNotContaining(TENANT));
 
     assertThat(defaultBuilds).isZero();

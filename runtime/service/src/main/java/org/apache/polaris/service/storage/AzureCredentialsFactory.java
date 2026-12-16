@@ -38,6 +38,8 @@ import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.storage.azure.AzureCredential;
 import org.apache.polaris.core.storage.azure.AzureStorageConfigurationInfo;
 import org.apache.polaris.service.storage.StorageConfiguration.AzureStorageConfig;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Selects the Azure credential of a storage configuration from the {@code polaris.storage.azure}
@@ -55,6 +57,7 @@ import org.apache.polaris.service.storage.StorageConfiguration.AzureStorageConfi
  */
 @ApplicationScoped
 public class AzureCredentialsFactory {
+  private static final Logger LOGGER = LoggerFactory.getLogger(AzureCredentialsFactory.class);
 
   private final StorageConfiguration config;
   private final RealmConfig realmConfig;
@@ -125,12 +128,8 @@ public class AzureCredentialsFactory {
 
       return new AzureCredential(defaultCredential.get());
     } catch (RuntimeException ex) {
-      throw new IllegalStateException(
-          "Invalid Azure credential config for storage name: "
-              + storageName
-              + ": "
-              + ex.getMessage(),
-          ex);
+      LOGGER.error("Unable to obtain base Azure credential for storage name: " + storageName, ex);
+      throw new IllegalStateException("Invalid Azure credential config", ex);
     }
   }
 

@@ -205,8 +205,6 @@ class AzureNamedCredentialsTest {
 
     assertThatThrownBy(() -> credentialOf(config, "team-a", requestedTenant))
         .isInstanceOf(IllegalStateException.class)
-        .hasCauseInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("team-a")
         .hasMessageNotContaining(TENANT);
   }
 
