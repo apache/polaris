@@ -84,8 +84,7 @@ class RealmStoreImpl implements RealmStore {
   @Override
   public Stream<RealmDefinition> list() {
     var realmsIndex =
-        systemPersistence
-            .fetchReferenceHead(REALMS_REF_NAME, RealmsStateObj.class)
+        currentRealmsState()
             .map(realms -> realms.realmIndex().indexForRead(systemPersistence, OBJ_REF_SERIALIZER));
     return realmsIndex.stream()
         .flatMap(entries ->
@@ -111,9 +110,23 @@ class RealmStoreImpl implements RealmStore {
 
   @Override
   public Optional<RealmDefinition> get(String realmId) {
-    return systemPersistence
-        .fetchReferenceHead(REALMS_REF_NAME, RealmsStateObj.class)
+    return currentRealmsState()
         .flatMap(realms -> Optional.ofNullable(realmFromState(realms, realmId)));
+  }
+
+  /**
+   * Returns the current realms state, bypassing any cached reference state: callers rely on seeing
+   * realm status changes made by other nodes.
+   */
+  private Optional<RealmsStateObj> currentRealmsState() {
+    return systemPersistence
+        .fetchReferenceForUpdate(REALMS_REF_NAME)
+        .pointer()
+        .map(id -> {
+          var realms = systemPersistence.fetch(id, RealmsStateObj.class);
+          checkState(realms != null, "%s referenced by '%s' does not exist", id, REALMS_REF_NAME);
+          return realms;
+        });
   }
 
   @SuppressWarnings("DuplicatedCode") // looks similar, but extracting isn't worth it

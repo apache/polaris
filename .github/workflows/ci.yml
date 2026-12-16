@@ -494,7 +494,7 @@ jobs:
           exit-code: '0'
       - name: Upload SARIF to GitHub Code Scanning
         if: ${{ startsWith(github.ref, 'refs/heads/') }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-results.sarif
           category: trivy-image
@@ -535,7 +535,7 @@ jobs:
       - name: Set up Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
-          version: 'v4.3.2'
+          version: 'v4.3.3'
       - name: Set up chart-testing
         run: |
           CT_VERSION=3.14.0
@@ -741,8 +741,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Free disk space
-        uses: $/.github/actions/free-disk-space
       - name: Setup test environment
         uses: $/.github/actions/setup-test-env
       - name: Fix permissions
@@ -775,8 +773,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Free disk space
-        uses: $/.github/actions/free-disk-space
       - name: Setup test environment
         uses: $/.github/actions/setup-test-env
       - name: Download image artifact
@@ -795,7 +791,6 @@ jobs:
         run: |
           ./gradlew \
             :publishToMavenLocal \
-            :polaris-core:publishToMavenLocal \
             :polaris-spark-3.5_2.12:publishToMavenLocal \
             :polaris-spark-3.5_2.12:createPolarisSparkJar
       - name: Spark Plugin Regression Test
@@ -895,8 +890,6 @@ jobs:
           pytest
           echo "::endgroup::"
 
-      - name: Free disk space
-        uses: $/.github/actions/free-disk-space
       - name: Prepare Gradle build cache
         uses: $/.github/actions/ci-incr-build-cache-prepare
       # The Spark distribution (~380 MB) is otherwise downloaded from an ASF mirror on every run,

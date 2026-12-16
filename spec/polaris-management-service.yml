@@ -1190,7 +1190,11 @@ components:
               description: an optional external id used to establish a trust relationship with AWS in the trust policy
             userArn:
               type: string
-              description: the aws user arn used to assume the aws role
+              deprecated: true
+              description: >-
+                Deprecated. Informational only: Apache Polaris itself does not populate or use this
+                field, does not use it to assume roles or to vend credentials, and ignores a value
+                sent in a request. It is kept so that existing clients and deployments keep working.
               examples:
                 - "arn:aws:iam::123456789001:user/abc1-b-self1234"
             currentKmsKey:
@@ -1450,7 +1454,10 @@ components:
           type: integer
           description: The version of the object onto which this update is applied; if the object changed, the update will fail and the caller should retry after fetching the latest version.
         properties:
-          type: object
+          type: [object, "null"]
+          description: >-
+            If null, the principal properties remain unchanged. Otherwise this map
+            replaces the current principal properties, so an empty map clears them.
           additionalProperties:
             type: string
       required:
@@ -1535,7 +1542,10 @@ components:
           type: integer
           description: The version of the object onto which this update is applied; if the object changed, the update will fail and the caller should retry after fetching the latest version.
         properties:
-          type: object
+          type: [object, "null"]
+          description: >-
+            If null, the principal role properties remain unchanged. Otherwise this map
+            replaces the current principal role properties, so an empty map clears them.
           additionalProperties:
             type: string
       required:
@@ -1602,7 +1612,10 @@ components:
           type: integer
           description: The version of the object onto which this update is applied; if the object changed, the update will fail and the caller should retry after fetching the latest version.
         properties:
-          type: object
+          type: [object, "null"]
+          description: >-
+            If null, the catalog role properties remain unchanged. Otherwise this map
+            replaces the current catalog role properties, so an empty map clears them.
           additionalProperties:
             type: string
       required:

@@ -33,6 +33,7 @@ import java.util.Set;
 import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.iceberg.rest.Endpoint;
 import org.apache.iceberg.rest.RESTCatalogProperties;
+import org.apache.iceberg.rest.RESTUtil;
 import org.apache.iceberg.rest.responses.ConfigResponse;
 import org.apache.polaris.core.auth.AuthorizationRequest;
 import org.apache.polaris.core.auth.AuthorizationState;
@@ -117,8 +118,10 @@ public class CatalogConfigHandler {
         ConfigResponse.builder()
             .withOverrides(
                 ImmutableMap.of(
+                    // Clients insert the prefix into request paths as given, so encode it like
+                    // any other path segment.
                     "prefix",
-                    prefixParser.catalogNameToPrefix(catalogName),
+                    RESTUtil.encodePathSegment(prefixParser.catalogNameToPrefix(catalogName)),
                     // Polaris does not handle custom namespace separators;
                     // always communicate the default namespace separator to clients.
                     RESTCatalogProperties.NAMESPACE_SEPARATOR,

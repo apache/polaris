@@ -36,12 +36,15 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.apache.commons.lang3.function.TriConsumer;
+import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.auth.ImmutablePolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
+import org.apache.polaris.core.config.RealmConfigurationSource;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisEntityType;
@@ -65,13 +68,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Given a list of registered {@link TaskHandler}s, execute tasks asynchronously with the provided
- * {@link CallContext}.
+ * Given a list of registered {@link TaskHandler}s, execute tasks asynchronously in the realm of the
+ * provided {@link CallContext}, each attempt with its own persistence session.
  */
 @ApplicationScoped
 public class TaskExecutorImpl implements TaskExecutor {
   private static final Logger LOGGER = LoggerFactory.getLogger(TaskExecutorImpl.class);
   private static final long TASK_RETRY_DELAY = 1000;
+  private static final int MAX_ATTEMPTS = 3;
 
   private final Executor executor;
   private final Clock clock;
@@ -86,10 +90,11 @@ public class TaskExecutorImpl implements TaskExecutor {
   private final PolarisEventMetadataFactory eventMetadataFactory;
   @Nullable private final Tracer tracer;
   private final TaskHandlerConfiguration taskConfiguration;
+  private final RealmConfigurationSource configurationSource;
 
   @SuppressWarnings("unused") // Required by CDI
   protected TaskExecutorImpl() {
-    this(null, null, null, null, null, null, null, null, null, null, null, null);
+    this(null, null, null, null, null, null, null, null, null, null, null, null, null);
   }
 
   @Inject
@@ -106,7 +111,8 @@ public class TaskExecutorImpl implements TaskExecutor {
       @Nullable Tracer tracer,
       PolarisPrincipalHolder polarisPrincipalHolder,
       PolarisPrincipal polarisPrincipal,
-      TaskHandlerConfiguration taskConfiguration) {
+      TaskHandlerConfiguration taskConfiguration,
+      RealmConfigurationSource configurationSource) {
     this.executor = executor;
     this.clock = clock;
     this.metaStoreManagerFactory = metaStoreManagerFactory;
@@ -118,6 +124,7 @@ public class TaskExecutorImpl implements TaskExecutor {
     this.polarisPrincipalHolder = polarisPrincipalHolder;
     this.polarisPrincipal = polarisPrincipal;
     this.taskConfiguration = taskConfiguration;
+    this.configurationSource = configurationSource;
 
     if (errorHandler != null && errorHandler.isResolvable()) {
       this.errorHandler = Optional.of(errorHandler.get());
@@ -153,7 +160,8 @@ public class TaskExecutorImpl implements TaskExecutor {
 
   /**
    * Register a {@link CallContext} for a specific task id. That task will be loaded and executed
-   * asynchronously with a clone of the provided {@link CallContext}.
+   * asynchronously in the realm of the provided {@link CallContext}, each attempt with its own
+   * persistence session.
    */
   @Override
   @SuppressWarnings("FutureReturnValueIgnored") // it _should_ be okay in this particular case
@@ -163,7 +171,7 @@ public class TaskExecutorImpl implements TaskExecutor {
     // because its usage inside the TaskExecutor thread pool will outlive its
     // lifespan, so the original CallContext will eventually be closed while
     // the task is still running.
-    // Note: PolarisCallContext has request-scoped beans as well, and must be cloned.
+    // Only the realm of the clone is used, each task attempt uses its own persistence session.
     // FIXME replace with context propagation?
     CallContext clone = callContext.copy();
     PolarisPrincipal principalClone =
@@ -171,54 +179,108 @@ public class TaskExecutorImpl implements TaskExecutor {
 
     // Capture the metadata now in order to capture the principal and request ID, if any.
     PolarisEventMetadata eventMetadata = eventMetadataFactory.create();
-    tryHandleTask(taskEntityId, clone, principalClone, eventMetadata, null, 1)
+    tryHandleTask(taskEntityId, clone, principalClone, eventMetadata)
         .exceptionally(t -> {
           LOGGER.error("Task entity id {} was not handled", taskEntityId, t);
           return null;
         });
   }
 
-  // A retry re-enters this method on a thread whose CDI context is cleared, so it must use only
+  // A retry re-enters this code on a thread whose CDI context is cleared, so it must use only
   // what it is passed, never polarisPrincipal or another request-scoped field.
-  private @NonNull CompletableFuture<Void> tryHandleTask(
+  @NonNull CompletableFuture<Void> tryHandleTask(
+      long taskEntityId,
+      CallContext callContext,
+      PolarisPrincipal principal,
+      PolarisEventMetadata eventMetadata) {
+    CompletableFuture<Void> result = new CompletableFuture<>();
+    runAttempt(result, taskEntityId, callContext, principal, eventMetadata, null, 1, executor);
+    return result;
+  }
+
+  @SuppressWarnings("FutureReturnValueIgnored") // 'result' is what completes, not this chain
+  private void runAttempt(
+      CompletableFuture<Void> result,
       long taskEntityId,
       CallContext callContext,
       PolarisPrincipal principal,
       PolarisEventMetadata eventMetadata,
       Throwable previousError,
-      int attempt) {
-    if (attempt > 3) {
-      return CompletableFuture.failedFuture(previousError);
-    }
+      int attempt,
+      Executor attemptExecutor) {
     String realmId = callContext.getRealmContext().getRealmIdentifier();
 
-    return CompletableFuture.runAsync(
+    CompletableFuture.runAsync(
             () -> {
               handleTaskWithTracing(
                   realmId, taskEntityId, callContext, principal, eventMetadata, attempt);
               errorHandler.ifPresent(h -> h.accept(taskEntityId, false, null));
             },
-            executor)
-        .exceptionallyComposeAsync(
-            t -> {
-              if (previousError != null) {
-                t.addSuppressed(previousError);
-              }
-              errorHandler.ifPresent(h -> h.accept(taskEntityId, false, t));
-              if (!isRetryable(t)) {
-                LOGGER.warn(
-                    "Task entity id {} failed with a terminal error; not retrying in-process. The"
-                        + " task entity stays persisted (the same end state as exhausting retries).",
-                    taskEntityId,
-                    t);
-                return CompletableFuture.<Void>failedFuture(t);
-              }
-              LOGGER.warn("Failed to handle task entity id {}", taskEntityId, t);
-              return tryHandleTask(
-                  taskEntityId, callContext, principal, eventMetadata, t, attempt + 1);
-            },
-            CompletableFuture.delayedExecutor(
-                TASK_RETRY_DELAY * (long) attempt, TimeUnit.MILLISECONDS, executor));
+            attemptExecutor)
+        .whenComplete((ignored, t) -> {
+          if (t == null) {
+            result.complete(null);
+            return;
+          }
+          try {
+            if (previousError != null) {
+              t.addSuppressed(previousError);
+            }
+            errorHandler.ifPresent(h -> h.accept(taskEntityId, false, t));
+            if (!isRetryable(t)) {
+              LOGGER.warn(
+                  "Task entity id {} failed with a terminal error; not retrying in-process."
+                      + " The task entity stays persisted (the same end state as exhausting"
+                      + " retries).",
+                  taskEntityId,
+                  t);
+              result.completeExceptionally(t);
+              return;
+            }
+            LOGGER.warn("Failed to handle task entity id {}", taskEntityId, t);
+            if (attempt >= MAX_ATTEMPTS) {
+              result.completeExceptionally(t);
+              return;
+            }
+            // The JDK's delay scheduler is one thread for the whole JVM, so it must only
+            // hand the retry over to 'executor'. A rejected hand-off is thrown on that thread
+            // and would be lost, so it is caught here.
+            Executor retryExecutor =
+                CompletableFuture.delayedExecutor(
+                    TASK_RETRY_DELAY * (long) attempt,
+                    TimeUnit.MILLISECONDS,
+                    command -> {
+                      try {
+                        executor.execute(command);
+                      } catch (RejectedExecutionException e) {
+                        t.addSuppressed(e);
+                        LOGGER.warn(
+                            "The executor rejected the retry of task entity id {}",
+                            taskEntityId,
+                            e);
+                        // Complete before calling the handler: an exception from it would be
+                        // lost on this thread and 'result' would never complete.
+                        result.completeExceptionally(t);
+                        errorHandler.ifPresent(h -> h.accept(taskEntityId, false, e));
+                      }
+                    });
+            runAttempt(
+                result,
+                taskEntityId,
+                callContext,
+                principal,
+                eventMetadata,
+                t,
+                attempt + 1,
+                retryExecutor);
+          } catch (Throwable e) {
+            // An exception cannot suppress itself, e.g. when the error handler rethrows 't'.
+            if (e != t) {
+              e.addSuppressed(t);
+            }
+            result.completeExceptionally(e);
+          }
+        });
   }
 
   /**
@@ -253,11 +315,19 @@ public class TaskExecutorImpl implements TaskExecutor {
     PolarisBaseEntity taskEntity = null;
     try {
       LOGGER.info("Handling task entity id {}", taskEntityId);
+      // Each attempt uses its own persistence session. Only the realm is taken from the given
+      // context: the session of the request that submitted the task must not be used beyond that
+      // request, it may hold state for that request only.
+      var realmContext = ctx.getRealmContext();
+      var attemptContext =
+          new PolarisCallContext(
+              realmContext,
+              metaStoreManagerFactory.getOrCreateSession(realmContext),
+              configurationSource);
       PolarisMetaStoreManager metaStoreManager =
-          metaStoreManagerFactory.getOrCreateMetaStoreManager(ctx.getRealmContext());
+          metaStoreManagerFactory.getOrCreateMetaStoreManager(realmContext);
       EntityResult loadResult =
-          metaStoreManager.loadEntity(
-              ctx.getPolarisCallContext(), 0L, taskEntityId, PolarisEntityType.TASK);
+          metaStoreManager.loadEntity(attemptContext, 0L, taskEntityId, PolarisEntityType.TASK);
       if (loadResult.getReturnStatus() == BaseResult.ReturnStatus.ENTITY_NOT_FOUND) {
         // The task entity is gone, so an earlier attempt already handled it and dropped the
         // entity. A retry reaches this point when the handler completed but the subsequent
@@ -304,15 +374,14 @@ public class TaskExecutorImpl implements TaskExecutor {
       // Normal return from handleTask means the task work completed successfully. Set success
       // before dropEntityIfExists so a later cleanup failure still reports TASK_SUCCESS=true
       // (the exception is rethrown for retry/logging, but the attempt is not a handler failure).
-      handler.handleTask(task, ctx);
+      handler.handleTask(task, attemptContext);
       success = true;
       LOGGER
           .atInfo()
           .addKeyValue(StructuredLogKeys.TASK_ENTITY_ID, taskEntityId)
           .addKeyValue(StructuredLogKeys.HANDLER_CLASS, handler.getClass())
           .log("Task successfully handled");
-      metaStoreManager.dropEntityIfExists(
-          ctx.getPolarisCallContext(), null, taskEntity, Map.of(), false);
+      metaStoreManager.dropEntityIfExists(attemptContext, null, taskEntity, Map.of(), false);
     } catch (TaskHandlerNotFoundException e) {
       // success stays false (never set true). Re-throw without the generic failure log below.
       throw e;

@@ -25,6 +25,8 @@ realm=${1:-"POLARIS"}
 
 TOKEN=${2:-""}
 
+CATALOG_NAME=${CATALOG_NAME:-"quickstart_catalog"}
+
 BASEDIR=$(dirname $0)
 
 if [ -z "$TOKEN" ]; then
@@ -61,11 +63,11 @@ if [ -z "${STORAGE_CONFIG_INFO}" ]; then
 fi
 
 echo
-echo Creating a catalog named quickstart_catalog in realm $realm...
+echo Creating a catalog named $CATALOG_NAME in realm $realm...
 
 PAYLOAD='{
    "catalog": {
-     "name": "quickstart_catalog",
+     "name": "'$CATALOG_NAME'",
      "type": "INTERNAL",
      "readOnly": false,
      "properties": {

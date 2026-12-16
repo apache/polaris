@@ -19,7 +19,7 @@
 #
 linkTitle: Chat Bylaws
 type: docs
-weight: 400
+weight: 40
 ---
 
 {{< readfile "/chat-bylaws.md" >}}

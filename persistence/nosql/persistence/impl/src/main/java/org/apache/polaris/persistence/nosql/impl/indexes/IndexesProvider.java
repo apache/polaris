@@ -28,6 +28,7 @@ import org.apache.polaris.persistence.nosql.api.index.Index;
 import org.apache.polaris.persistence.nosql.api.index.IndexContainer;
 import org.apache.polaris.persistence.nosql.api.index.IndexValueSerializer;
 import org.apache.polaris.persistence.nosql.api.index.UpdatableIndex;
+import org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.IndexAccess;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
@@ -40,13 +41,16 @@ public final class IndexesProvider {
       @NonNull Persistence persistence,
       @NonNull IndexValueSerializer<V> indexValueSerializer) {
     if (indexContainer != null) {
-      var embedded = deserializeStoreIndex(indexContainer.embedded(), indexValueSerializer);
-      var reference = referenceIndex(indexContainer, persistence, indexValueSerializer);
+      var embedded =
+          deserializeStoreIndex(
+              indexContainer.embedded(), indexValueSerializer, IndexAccess.READ_ONLY);
+      var reference =
+          referenceIndex(indexContainer, persistence, indexValueSerializer, IndexAccess.READ_ONLY);
       return new ReadOnlyIndex<>(
           reference != null ? new ReadOnlyLayeredIndexImpl<>(reference, embedded) : embedded);
     }
 
-    return new ReadOnlyIndex<>(emptyImmutableIndex(indexValueSerializer));
+    return new ReadOnlyIndex<>(emptyImmutableIndex());
   }
 
   public static <V> UpdatableIndex<V> buildWriteIndex(
@@ -65,11 +69,13 @@ public final class IndexesProvider {
       @NonNull IndexValueSerializer<V> indexValueSerializer) {
     var embedded =
         indexContainer != null
-            ? deserializeStoreIndex(indexContainer.embedded(), indexValueSerializer)
+            ? deserializeStoreIndex(
+                indexContainer.embedded(), indexValueSerializer, IndexAccess.MUTABLE)
             : newStoreIndex(indexValueSerializer);
-    var reference = referenceIndex(indexContainer, persistence, indexValueSerializer);
+    var reference =
+        referenceIndex(indexContainer, persistence, indexValueSerializer, IndexAccess.MUTABLE);
     if (reference == null) {
-      reference = new ImmutableEmptyIndexImpl<>(indexValueSerializer);
+      reference = newStoreIndex(indexValueSerializer);
     }
 
     return new UpdatableIndexImpl<>(

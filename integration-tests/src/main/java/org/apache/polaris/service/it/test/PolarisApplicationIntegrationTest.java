@@ -330,6 +330,20 @@ public class PolarisApplicationIntegrationTest {
     }
   }
 
+  @ParameterizedTest(name = "nameFragment={0}")
+  @ValueSource(strings = {" with space", "/slash", "%percent"})
+  public void testIcebergCreateNamespaceInCatalogWithReservedName(String nameFragment)
+      throws IOException {
+    String catalogName = client.newEntityName("catalog" + nameFragment);
+    createCatalog(catalogName, Catalog.TypeEnum.INTERNAL, principalRoleName);
+    try (RESTSessionCatalog sessionCatalog = newSessionCatalog(catalogName)) {
+      SessionCatalog.SessionContext sessionContext = SessionCatalog.SessionContext.createEmpty();
+      Namespace namespace = Namespace.of("ns");
+      sessionCatalog.createNamespace(sessionContext, namespace);
+      assertThat(sessionCatalog.listNamespaces(sessionContext)).containsExactly(namespace);
+    }
+  }
+
   @Test
   public void testIcebergCreateNamespaceInExternalCatalog() throws IOException {
     String catalogName =

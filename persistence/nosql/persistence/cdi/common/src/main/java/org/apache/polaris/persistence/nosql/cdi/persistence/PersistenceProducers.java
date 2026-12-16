@@ -20,6 +20,7 @@ package org.apache.polaris.persistence.nosql.cdi.persistence;
 
 import static org.apache.polaris.persistence.nosql.api.Realms.SYSTEM_REALM_ID;
 
+import com.google.common.annotations.VisibleForTesting;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Inject;
@@ -52,7 +53,16 @@ class PersistenceProducers {
     this.idGenerator = idGenerator;
     this.monotonicClock = monotonicClock;
     this.persistenceDecorators = persistenceDecorators;
-    this.persistenceParams = persistenceParams;
+    this.persistenceParams = validated(persistenceParams);
+  }
+
+  /**
+   * Returns a copy of the given parameters, which validates them. The config mapping itself does
+   * not validate the configured values.
+   */
+  @VisibleForTesting
+  static PersistenceParams validated(PersistenceParams persistenceParams) {
+    return PersistenceParams.BuildablePersistenceParams.builder().from(persistenceParams).build();
   }
 
   @ApplicationScoped

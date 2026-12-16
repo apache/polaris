@@ -20,11 +20,8 @@
 title: Configuration Reference
 type: docs
 weight: 200
+description: "Look up Polaris runtime properties and their defaults. Changes do not require rebuilding Polaris."
 ---
-
-This document provides a comprehensive reference for all Polaris configuration options.
-
-All properties listed here are **runtime** properties and can be changed without rebuilding Polaris.
 
 ## Table of Contents
 

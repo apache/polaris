@@ -158,7 +158,7 @@ menu:
       weight : 60
     - name: "Security"
       parent: "community"
-      url: "/community/security-report"
+      url: "/community/security-advisories"
       weight: 70
     - name: "Release Guides"
       parent: "community"
@@ -216,7 +216,7 @@ menu:
         external: true
     - name: "Security"
       parent: "asf"
-      url: "/community/security-report"
+      url: "/community/security-advisories"
       weight: 46
     - name: "Sponsorship"
       parent: "asf"

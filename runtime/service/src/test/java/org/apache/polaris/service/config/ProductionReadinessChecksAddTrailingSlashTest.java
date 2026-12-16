@@ -24,6 +24,8 @@ import static org.mockito.Mockito.when;
 
 import java.util.Map;
 import org.apache.polaris.core.config.ProductionReadinessCheck;
+import org.apache.polaris.core.config.RealmConfigurationSource;
+import org.apache.polaris.service.context.RealmContextConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,7 +40,9 @@ class ProductionReadinessChecksAddTrailingSlashTest {
 
   @BeforeEach
   void setUp() {
-    checks = new ProductionReadinessChecks();
+    checks =
+        new ProductionReadinessChecks(
+            mock(RealmConfigurationSource.class), mock(RealmContextConfiguration.class));
   }
 
   @Test

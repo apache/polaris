@@ -35,6 +35,7 @@ class NameSentinelItemTest {
     assertThat(item.get(DynamoDbLayout.PK).s()).isEqualTo("6#realm1#7#3#2#my_table");
     assertThat(item.get(DynamoDbLayout.SK).s()).isEqualTo(DynamoDbLayout.SK_NAME);
     assertThat(item.get(DynamoDbLayout.A_ID).n()).isEqualTo("42");
+    assertThat(item.get(DynamoDbLayout.A_REALM_ID).s()).isEqualTo("realm1");
   }
 
   @Test

@@ -34,6 +34,7 @@ class ChildItemTest {
     assertThat(item.get(DynamoDbLayout.PK).s()).isEqualTo("realm1#7#3#2#3");
     assertThat(item.get(DynamoDbLayout.SK).s()).isEqualTo("CHILD#0000000000000000042");
     assertThat(item.get(DynamoDbLayout.A_ID).n()).isEqualTo("42");
+    assertThat(item.get(DynamoDbLayout.A_REALM_ID).s()).isEqualTo("realm1");
   }
 
   @Test

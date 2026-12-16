@@ -696,9 +696,9 @@ Command Options:
 ```
 polaris principal-roles list
 
-polaris principal-roles --principal d.knuth
+polaris principal-roles list --principal d.knuth
 
-polaris principal-roles --catalog-role super_secret_data
+polaris principal-roles list --catalog-role super_secret_data
 ```
 
 #### update
@@ -908,9 +908,9 @@ Command Options:
 ##### Examples
 
 ```
-polaris catalog-roles list
+polaris catalog-roles list some_catalog
 
-polaris catalog-roles list --principal-role data_engineer
+polaris catalog-roles list some_catalog --principal-role data_engineer
 ```
 
 #### update
@@ -1198,7 +1198,7 @@ Note that when using the `privileges` command, the user specifies the relevant c
 
 Each of these subcommands, except `list`, supports the `grant` and `revoke` actions and requires an action to be specified.
 
-Note that each subcommand's `revoke` action always accepts the same options that the corresponding `grant` action does, but with the addition of the `cascade` option. `cascade` is used to revoke all other privileges that depend on the specified privilege.
+Note that each subcommand's `revoke` action always accepts the same options that the corresponding `grant` action does, but with the addition of the `--cascade` option. `--cascade` is meant to revoke all other privileges that depend on the specified privilege, but the server does not implement it yet. Using it returns `501 Not Implemented`, so the examples below do not use it.
 
 #### list
 
@@ -1220,7 +1220,7 @@ Command Options:
 ```
 polaris privileges  list --catalog my_catalog --catalog-role my_role
 
-polaris privileges my_role list --catalog-role my_other_role --catalog my_catalog
+polaris privileges list --catalog-role my_other_role --catalog my_catalog
 ```
 
 #### catalog
@@ -1254,7 +1254,6 @@ polaris privileges \
   revoke \
   --catalog my_catalog \
   --catalog-role catalog_role \
-  --cascade \
   TABLE_CREATE
 ```
 
@@ -1296,7 +1295,7 @@ polaris privileges \
 
 #### table
 
-The `table` subcommand manages privileges at the table level.
+The `table` subcommand manages privileges at the table level. The `--table` option is required.
 
 ```
 usage: polaris privileges table [-h] [options] SUBCOMMAND ...
@@ -1324,18 +1323,17 @@ polaris privileges \
 
 polaris privileges \
   table \
-  grant \
+  revoke \
   --catalog my_catalog \
   --catalog-role catalog_role \
   --namespace a.b \
   --table t \
-  --cascade \
   TABLE_DROP
 ```
 
 #### view
 
-The `view` subcommand manages privileges at the view level.
+The `view` subcommand manages privileges at the view level. The `--view` option is required.
 
 ```
 usage: polaris privileges view [-h] [options] SUBCOMMAND ...
@@ -1363,12 +1361,11 @@ polaris privileges \
 
 polaris privileges \
   view \
-  grant \
+  revoke \
   --catalog my_catalog \
   --catalog-role catalog_role \
   --namespace a.b.c \
   --view v \
-  --cascade \
   VIEW_FULL_METADATA
 ```
 
@@ -1823,7 +1820,7 @@ Command Options:
 ##### Examples
 
 ```
-polaris tables list
+polaris tables list --catalog my_catalog --namespace ns1
 ```
 
 #### get
@@ -1954,7 +1951,7 @@ Command Options:
 ##### Examples
 
 ```
-polaris views list
+polaris views list --catalog my_catalog --namespace ns1
 ```
 
 #### get
@@ -2082,7 +2079,7 @@ Command Options:
 ##### Examples
 
 ```
-polaris generic-tables list
+polaris generic-tables list --catalog my_catalog --namespace ns1
 ```
 
 #### get

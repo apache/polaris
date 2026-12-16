@@ -35,7 +35,8 @@ public interface CatalogPrefixParser {
    * Polaris catalog name in the specified realm.
    *
    * @param catalogName name of a Polaris catalog.
-   * @return the "prefix" for the Iceberg REST client to be used for requests to the given catalog.
+   * @return the unencoded "prefix" for the given catalog. The server percent-encodes it as a path
+   *     segment before returning it to Iceberg REST clients.
    */
   String catalogNameToPrefix(String catalogName);
 }

@@ -43,6 +43,7 @@ import java.util.stream.Collectors;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.index.IndexValueSerializer;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
+import org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.IndexAccess;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -60,7 +61,13 @@ class TestIndexV1Compatibility {
     MUTABLE {
       @Override
       <V> IndexSpi<V> load(ByteBuffer bytes, IndexValueSerializer<V> codec) {
-        return IndexesInternal.deserializeStoreIndex(bytes, codec);
+        return IndexesInternal.deserializeStoreIndex(bytes, codec, IndexAccess.MUTABLE);
+      }
+    },
+    READ_ONLY {
+      @Override
+      <V> IndexSpi<V> load(ByteBuffer bytes, IndexValueSerializer<V> codec) {
+        return IndexesInternal.deserializeStoreIndex(bytes, codec, IndexAccess.READ_ONLY);
       }
     };
 

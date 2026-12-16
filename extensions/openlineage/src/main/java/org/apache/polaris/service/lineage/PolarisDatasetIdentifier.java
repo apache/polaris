@@ -45,12 +45,12 @@ import org.apache.polaris.service.lineage.LineageDatasetKey.Symlink;
  *       backtick-quoted when it needs it, for example {@code ns.tbl} or {@code `my-ns`.tbl}.
  * </ul>
  *
- * <p>A dataset is a {@link Kind#POLARIS_CANDIDATE candidate} when the event gives both. If the
- * event does not give a catalog, the dataset is {@link Kind#EXTERNAL}. If it gives a catalog but no
- * single usable table path, it is an {@link Kind#UNADDRESSABLE_POLARIS_CLAIM unaddressable claim}:
- * it claims a catalog but cannot be turned into a table, so it must not be downgraded to external,
- * which would write an unauthenticated near-copy of a real entity into the lineage graph next to
- * the real one.
+ * <p>A dataset is a {@link Identification.Kind#POLARIS_CANDIDATE candidate} when the event gives
+ * both. If the event does not give a catalog, the dataset is {@link Identification.Kind#EXTERNAL}.
+ * If it gives a catalog but no single usable table path, it is an {@link
+ * Identification.Kind#UNADDRESSABLE_POLARIS_CLAIM unaddressable claim}: it claims a catalog but
+ * cannot be turned into a table, so it must not be downgraded to external, which would write an
+ * unauthenticated near-copy of a real entity into the lineage graph next to the real one.
  *
  * <p>This class does not decide whether the catalog is this server's. The host in {@code
  * metadataUri} is deliberately not part of the identity: Polaris cannot tell from an event which

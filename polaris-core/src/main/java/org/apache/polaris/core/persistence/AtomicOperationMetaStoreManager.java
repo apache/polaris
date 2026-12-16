@@ -90,6 +90,12 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
   private static final Logger LOGGER =
       LoggerFactory.getLogger(AtomicOperationMetaStoreManager.class);
 
+  /**
+   * Maximum number of attempts to persist a grant record change when the grantee or the securable
+   * is concurrently modified.
+   */
+  private static final int MAX_GRANT_RECORD_CHANGE_ATTEMPTS = 10;
+
   private final Clock clock;
 
   public AtomicOperationMetaStoreManager(Clock clock, PolarisDiagnostics diagnostics) {
@@ -308,37 +314,8 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
             grantee.getId(),
             priv.getCode());
 
-    // persist the new grant
-    ms.writeToGrantRecords(callCtx, grantRecord);
-
-    // load the grantee (either a catalog/principal role or a principal) and increment its grants
-    // version
-    PolarisBaseEntity granteeEntity =
-        ms.lookupEntity(callCtx, grantee.getCatalogId(), grantee.getId(), grantee.getTypeCode());
-    getDiagnostics().checkNotNull(granteeEntity, "grantee_not_found", "grantee={}", grantee);
-    // grants have changed, we need to bump-up the grants version
-    PolarisBaseEntity updatedGranteeEntity =
-        granteeEntity.withGrantRecordsVersion(granteeEntity.getGrantRecordsVersion() + 1);
-    ms.writeEntity(callCtx, updatedGranteeEntity, false, granteeEntity);
-
-    // we also need to invalidate the grants on that securable so that we can reload them.
-    // load the securable and increment its grants version
-    PolarisBaseEntity securableEntity =
-        ms.lookupEntity(
-            callCtx, securable.getCatalogId(), securable.getId(), securable.getTypeCode());
-    getDiagnostics()
-        .checkNotNull(securableEntity, "securable_not_found", "securable={}", securable);
-    // grants have changed, we need to bump-up the grants version
-    PolarisBaseEntity updatedSecurableEntity =
-        securableEntity.withGrantRecordsVersion(securableEntity.getGrantRecordsVersion() + 1);
-    ms.writeEntity(callCtx, updatedSecurableEntity, false, securableEntity);
-
-    // TODO: Reorder and/or expose bulk update of both grantRecordsVersions and grant records. In
-    // the meantime, cache can be disabled or configured with a short enough expiry time to
-    // define an "eventual consistency" timeframe.
-    // TODO: Figure out if it's actually necessary to separately validate whether the entities have
-    // not changed, if we plan to include the compare-and-swap in the helper method that updates the
-    // grantRecordsVersions already.
+    // persist the new grant, and bump-up the grants version of the grantee and the securable
+    persistGrantRecordChange(callCtx, ms, securable, grantee, grantRecord, false);
 
     // done, return the new grant record
     return grantRecord;
@@ -384,40 +361,70 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
     // ensure the grantee is really a grantee
     getDiagnostics().check(grantee.getType().isGrantee(), "not_a_grantee", "grantee={}", grantee);
 
-    // remove that grant
-    ms.deleteFromGrantRecords(callCtx, grantRecord);
+    // remove that grant, and bump-up the grants version of the grantee and the securable
+    persistGrantRecordChange(callCtx, ms, securable, grantee, grantRecord, true);
+  }
 
-    // load the grantee and increment its grants version
-    PolarisBaseEntity refreshGrantee =
-        ms.lookupEntity(callCtx, grantee.getCatalogId(), grantee.getId(), grantee.getTypeCode());
-    getDiagnostics()
-        .checkNotNull(
-            refreshGrantee, "missing_grantee", "grantRecord={} grantee={}", grantRecord, grantee);
-    // grants have changed, we need to bump-up the grants version
-    PolarisBaseEntity updatedRefreshGrantee =
-        refreshGrantee.withGrantRecordsVersion(refreshGrantee.getGrantRecordsVersion() + 1);
-    ms.writeEntity(callCtx, updatedRefreshGrantee, false, refreshGrantee);
+  /**
+   * Write or delete a grant record, and increment the grant records version of the grantee and the
+   * securable so that caches reload their grant records. The changes are submitted in one call to
+   * the persistence, which applies them atomically if it supports it (see {@link
+   * BasePersistence#writeToGrantRecords(PolarisCallContext, PolarisGrantRecord, List, List)}).
+   *
+   * <p>If the grantee or the securable was concurrently modified, the entities are re-read and the
+   * whole change is submitted again. Re-submitting is safe even when the persistence applied part
+   * of the change, since writing and deleting grant records are idempotent.
+   *
+   * @param callCtx call context
+   * @param ms meta store
+   * @param securable the securable entity
+   * @param grantee the grantee entity
+   * @param grantRecord the grant record to write or delete
+   * @param delete whether to delete the grant record instead of writing it
+   * @throws RetryOnConcurrencyException if the entities were still concurrently modified after
+   *     {@value #MAX_GRANT_RECORD_CHANGE_ATTEMPTS} attempts
+   */
+  private void persistGrantRecordChange(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull BasePersistence ms,
+      @NonNull PolarisEntityCore securable,
+      @NonNull PolarisEntityCore grantee,
+      @NonNull PolarisGrantRecord grantRecord,
+      boolean delete) {
+    for (int attempt = 1; ; attempt++) {
+      PolarisBaseEntity granteeEntity =
+          ms.lookupEntity(callCtx, grantee.getCatalogId(), grantee.getId(), grantee.getTypeCode());
+      getDiagnostics().checkNotNull(granteeEntity, "grantee_not_found", "grantee={}", grantee);
+      PolarisBaseEntity securableEntity =
+          ms.lookupEntity(
+              callCtx, securable.getCatalogId(), securable.getId(), securable.getTypeCode());
+      getDiagnostics()
+          .checkNotNull(securableEntity, "securable_not_found", "securable={}", securable);
 
-    // we also need to invalidate the grants on that securable so that we can reload them.
-    // load the securable and increment its grants version
-    PolarisBaseEntity refreshSecurable =
-        ms.lookupEntity(
-            callCtx, securable.getCatalogId(), securable.getId(), securable.getTypeCode());
-    getDiagnostics()
-        .checkNotNull(
-            refreshSecurable,
-            "missing_securable",
-            "grantRecord={} securable={}",
-            grantRecord,
-            securable);
-    // grants have changed, we need to bump-up the grants version
-    PolarisBaseEntity updatedRefreshSecurable =
-        refreshSecurable.withGrantRecordsVersion(refreshSecurable.getGrantRecordsVersion() + 1);
-    ms.writeEntity(callCtx, updatedRefreshSecurable, false, refreshSecurable);
+      // a grant on the grantee itself updates that entity only once
+      List<PolarisBaseEntity> originalEntities =
+          granteeEntity.getId() == securableEntity.getId()
+              ? List.of(granteeEntity)
+              : List.of(granteeEntity, securableEntity);
+      List<PolarisBaseEntity> updatedEntities =
+          originalEntities.stream()
+              .map(entity -> entity.withGrantRecordsVersion(entity.getGrantRecordsVersion() + 1))
+              .toList();
 
-    // TODO: Reorder and/or expose bulk update of both grantRecordsVersions and grant records. In
-    // the meantime, cache can be disabled or configured with a short enough expiry time to
-    // define an "eventual consistency" timeframe.
+      try {
+        if (delete) {
+          ms.deleteFromGrantRecords(callCtx, grantRecord, updatedEntities, originalEntities);
+        } else {
+          ms.writeToGrantRecords(callCtx, grantRecord, updatedEntities, originalEntities);
+        }
+        return;
+      } catch (RetryOnConcurrencyException e) {
+        if (attempt >= MAX_GRANT_RECORD_CHANGE_ATTEMPTS) {
+          throw e;
+        }
+        LOGGER.debug("Retrying grant record change after concurrent modification", e);
+      }
+    }
   }
 
   /** {@inheritDoc} */
@@ -1281,9 +1288,14 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
 
     // grant usage on this role to this principal
     getDiagnostics().check(grantee.getType().isGrantee(), "not_a_grantee", "grantee={}", grantee);
-    PolarisGrantRecord grantRecord =
-        this.persistNewGrantRecord(callCtx, ms, role, grantee, usagePriv);
-    return new PrivilegeResult(grantRecord);
+    try {
+      PolarisGrantRecord grantRecord =
+          this.persistNewGrantRecord(callCtx, ms, role, grantee, usagePriv);
+      return new PrivilegeResult(grantRecord);
+    } catch (RetryOnConcurrencyException e) {
+      return new PrivilegeResult(
+          BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED, e.getMessage());
+    }
   }
 
   /** {@inheritDoc} */
@@ -1318,7 +1330,12 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
     }
 
     // revoke usage on the role from the grantee
-    this.revokeGrantRecord(callCtx, ms, role, grantee, grantRecord);
+    try {
+      this.revokeGrantRecord(callCtx, ms, role, grantee, grantRecord);
+    } catch (RetryOnConcurrencyException e) {
+      return new PrivilegeResult(
+          BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED, e.getMessage());
+    }
 
     return new PrivilegeResult(grantRecord);
   }
@@ -1335,9 +1352,14 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
     BasePersistence ms = callCtx.getMetaStore();
 
     // grant specified privilege on this securable to this role and return the grant
-    PolarisGrantRecord grantRecord =
-        this.persistNewGrantRecord(callCtx, ms, securable, grantee, privilege);
-    return new PrivilegeResult(grantRecord);
+    try {
+      PolarisGrantRecord grantRecord =
+          this.persistNewGrantRecord(callCtx, ms, securable, grantee, privilege);
+      return new PrivilegeResult(grantRecord);
+    } catch (RetryOnConcurrencyException e) {
+      return new PrivilegeResult(
+          BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED, e.getMessage());
+    }
   }
 
   /** {@inheritDoc} */
@@ -1367,7 +1389,12 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
     }
 
     // revoke the specified privilege on this securable from this role
-    this.revokeGrantRecord(callCtx, ms, securable, grantee, grantRecord);
+    try {
+      this.revokeGrantRecord(callCtx, ms, securable, grantee, grantRecord);
+    } catch (RetryOnConcurrencyException e) {
+      return new PrivilegeResult(
+          BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED, e.getMessage());
+    }
 
     // success!
     return new PrivilegeResult(grantRecord);

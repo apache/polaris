@@ -52,21 +52,21 @@ import org.jspecify.annotations.Nullable;
  * <p>"Version 1" uses a diff-like encoding to compress keys and a custom var-int encoding. {@link
  * InternalIndexElement}s are serialized in their natural order.
  *
- * <p>{@link IndexKey}s are serialized by serializing each element's UTF-8 representation with a
- * terminating {@code 0} byte, and the whole key terminated by a trailing {@code 0} byte. Empty key
- * elements are not allowed. The total serialized size of a key must not exceed {@value
- * #MAX_KEY_BYTES}.
+ * <p>{@link IndexKey}s are serialized using {@link IndexKey#serialize(ByteBuffer)}: the key's
+ * bytes, with {@code 0x01} and {@code 0x02} escaped, followed by a terminating {@code 0x01} byte.
+ * The total serialized size of a key must not exceed {@value #MAX_KEY_BYTES}.
  *
  * <p>Key serialization considers the previously serialized key - common prefixes are not
- * serialized. One var-ints is used to implement a diff-ish encoding: The var-int represents the
- * number of trailing bytes to strip from the previous key, then all bytes until the
- * double-zero-bytes end-marker is appended. For example, if the previous key was {@code
- * aaa.bbb.TableFoo} and the "current" key is {@code aaa.bbb.TableBarBaz}, the last three bytes of
- * {@code aaa.bbb.TableFoo} need to be removed, resulting in {@code aaa.bbb.Table} and 6 more bytes
- * ({@code BarBaz}) need to be appended to form the next key {@code aaa.bbb.TableBarBaz}. In this
- * case, the var-int {@code 3} is written plus the serialized representation of the 6 bytes to
- * represent {@code BarBaz} are serialized. The first serialized key is written in its entirety,
- * omitting the var-int that represents the number of bytes to "strip" from the previous key.
+ * serialized. One var-int is used to implement a diff-ish encoding: The var-int represents the
+ * number of trailing bytes to strip from the previous serialized key, including its terminator,
+ * then all bytes up to and including the current key's terminator are appended. For example, if the
+ * previous key was {@code aaa.bbb.TableFoo} and the "current" key is {@code aaa.bbb.TableBarBaz},
+ * the last four bytes of the serialized {@code aaa.bbb.TableFoo} ({@code Foo} and the terminator)
+ * need to be removed, resulting in {@code aaa.bbb.Table}, and 7 more bytes ({@code BarBaz} and the
+ * terminator) need to be appended to form the next serialized key {@code aaa.bbb.TableBarBaz}. In
+ * this case, the var-int {@code 4} is written, followed by those 7 bytes. The first serialized key
+ * is written in its entirety, omitting the var-int that represents the number of bytes to "strip"
+ * from the previous key.
  *
  * <p>Using var-ints to represent the number of bytes to "strip" from the previous key is more space
  * efficient. It is very likely that two keys serialized after each other share a long common
@@ -198,11 +198,6 @@ final class IndexImpl<V> implements IndexSpi<V> {
   @Override
   public boolean isLoaded() {
     return true;
-  }
-
-  @Override
-  public IndexSpi<V> asMutableIndex() {
-    return this;
   }
 
   @Override
