@@ -908,7 +908,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       return null;
     }
     PolarisEntity leaf = target.getRawLeafEntity();
-    if (leaf == null || leaf.getType() != PolarisEntityType.TABLE_LIKE) {
+    if (leaf == null) {
       return null;
     }
     return IcebergTableLikeEntity.of(leaf);
