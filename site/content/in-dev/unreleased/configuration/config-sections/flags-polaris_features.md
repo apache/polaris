@@ -402,6 +402,15 @@ The maximum weight for the entity cache. Weights approximate the size in bytes o
 
 ---
 
+##### `polaris.features."GCS_HNS_PARENT_FOLDER_CREATION_ENABLED"`
+
+Enables support for GCS buckets with hierarchical namespace (HNS). When true, vended GCS write credentials also cover the folders/ prefix of each write location, and before vending them Polaris creates the missing parent folders of each write location, using the identity it downscopes from, within a total time limit of 10 seconds. Polaris does not detect HNS, so this applies to every GCS bucket in the realm; buckets without HNS reject the folder requests, and a failure never blocks vending. The folders/ clauses count against Google's 2,048-character limit on access boundary conditions. When false (the default), vended credentials have no folders/ clause, and writes that create folders on HNS buckets fail.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+
+---
+
 ##### `polaris.features."GCS_PRINCIPAL_ATTRIBUTION_ENABLED"`
 
 Enables GCS principal attribution via Workload Identity Federation. When true, credential vending chains a catalog-signed JWT through an STS token exchange and service-account impersonation so the Polaris principal appears in GCS Data Access audit logs (serviceAccountDelegationInfo.principalSubject). Requires GCS_PRINCIPAL_ATTRIBUTION_WIF_AUDIENCE, GCS_PRINCIPAL_ATTRIBUTION_TOKEN_ISSUER, and GCS_PRINCIPAL_ATTRIBUTION_SIGNING_KEY_FILE to also be set; a missing required value is a fatal configuration error. Also requires a gcpServiceAccount on the catalog StorageConfiguration. Default: false (attribution disabled).
