@@ -20,6 +20,8 @@ package org.apache.polaris.spark.utils;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.Map;
 import org.apache.iceberg.common.DynConstructors;
 import org.apache.polaris.spark.PolarisSparkCatalog;
 import org.apache.spark.sql.connector.catalog.DelegatingCatalogExtension;
@@ -48,10 +50,14 @@ public class DeltaHelper {
   private static final String DEFAULT_DELTA_CATALOG_CLASS =
       "org.apache.spark.sql.delta.catalog.DeltaCatalog";
 
+  private static final String DELTA_REST_API_ENABLED_KEY = "deltaRestApi.enabled";
+
   private TableCatalog deltaCatalog = null;
   private String deltaCatalogImpl = DEFAULT_DELTA_CATALOG_CLASS;
+  private final CaseInsensitiveStringMap options;
 
   public DeltaHelper(CaseInsensitiveStringMap options) {
+    this.options = options;
     if (options.get(DELTA_CATALOG_IMPL_KEY) != null) {
       this.deltaCatalogImpl = options.get(DELTA_CATALOG_IMPL_KEY);
     }
@@ -89,6 +95,16 @@ public class DeltaHelper {
               deltaCatalogImpl),
           e);
     }
+
+    // Delta 4.3+ reads the options passed to initialize() on the first create when
+    // isUnityCatalog is true, and fails with a NullPointerException if initialize() was
+    // never called. Initialize with the Polaris catalog's name and options, defaulting
+    // deltaRestApi.enabled to false unless the user set it, since Polaris is not a
+    // Delta REST API endpoint.
+    Map<String, String> deltaOptions = new HashMap<>(options.asCaseSensitiveMap());
+    deltaOptions.putIfAbsent(DELTA_REST_API_ENABLED_KEY, "false");
+    catalog.initialize(
+        polarisSparkCatalog.name(), new CaseInsensitiveStringMap(deltaOptions));
 
     // set the polaris spark catalog as the delegate catalog of delta catalog
     ((DelegatingCatalogExtension) catalog).setDelegateCatalog(polarisSparkCatalog);
