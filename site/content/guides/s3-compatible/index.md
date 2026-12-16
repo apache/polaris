@@ -112,6 +112,11 @@ The Spark configuration contains the `X-Iceberg-Access-Delegation` header and no
 Polaris obtains temporary credentials restricted to the table location from the STS API of
 RustFS and vends them to Spark.
 
+The catalog storage configuration has no `roleArn`. RustFS then issues the temporary credentials for
+the user that Polaris connects with, restricted by the session policy that Polaris sends. Some other
+S3-compatible stores work the same way. AWS is different: `AssumeRole` on AWS STS requires a role
+ARN, so a catalog on AWS S3 has to set `roleArn`.
+
 ## Static Credentials Without STS
 
 ### Connecting From Spark
