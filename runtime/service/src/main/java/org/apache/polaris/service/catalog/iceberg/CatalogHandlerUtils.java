@@ -21,6 +21,7 @@ package org.apache.polaris.service.catalog.iceberg;
 import static org.apache.iceberg.TableProperties.COMMIT_MAX_RETRY_WAIT_MS_DEFAULT;
 import static org.apache.iceberg.TableProperties.COMMIT_MIN_RETRY_WAIT_MS_DEFAULT;
 import static org.apache.iceberg.TableProperties.COMMIT_TOTAL_RETRY_TIME_MS_DEFAULT;
+import static org.apache.iceberg.TableProperties.FORMAT_VERSION;
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.noSuchNamespaceException;
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.notFoundExceptionForTableLikeEntity;
 
@@ -327,15 +328,16 @@ public class CatalogHandlerUtils {
     TableMetadata finalMetadata;
     if (isCreate(request)) {
       // this is a hacky way to get TableOperations for an uncommitted table. The transaction is
-      // built with the requested schema, spec and sort order rather than placeholders: a federated
-      // RESTCatalog stages the table and sends the staged state ahead of the request's updates on
-      // commit, which would otherwise leave the placeholders current.
+      // built with the requested schema, spec, sort order and format version rather than
+      // placeholders: a federated RESTCatalog stages the table and sends the staged state ahead of
+      // the request's updates on commit, which would otherwise leave the placeholders current.
       TableMetadata createdMetadata = createdMetadata(request);
       Transaction transaction =
           catalog
               .buildTable(ident, createdMetadata.schema())
               .withPartitionSpec(createdMetadata.spec())
               .withSortOrder(createdMetadata.sortOrder())
+              .withProperty(FORMAT_VERSION, String.valueOf(createdMetadata.formatVersion()))
               .createOrReplaceTransaction();
       if (transaction instanceof BaseTransaction baseTransaction) {
         finalMetadata = create(baseTransaction.underlyingOps(), request, createdMetadata);

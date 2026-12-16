@@ -32,12 +32,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.apache.iceberg.BaseTable;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.PartitionSpec;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.SortOrder;
 import org.apache.iceberg.Table;
 import org.apache.iceberg.TableMetadata;
+import org.apache.iceberg.TableProperties;
 import org.apache.iceberg.UpdateRequirement;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.SessionCatalog;
@@ -557,9 +559,16 @@ public class IcebergCatalogAdapterTest {
         .hasMessageContaining("io-impl");
   }
 
-  @ParameterizedTest(name = "partitioned={0}")
-  @ValueSource(booleans = {false, true})
-  void testStagedCreateOnFederatedRestCatalog(boolean partitioned) throws IOException {
+  static Stream<Arguments> stagedCreateOnFederatedRestCatalogCases() {
+    return Stream.of(false, true)
+        .flatMap(partitioned ->
+            Stream.of(1, 2, 3).map(formatVersion -> Arguments.of(partitioned, formatVersion)));
+  }
+
+  @ParameterizedTest(name = "partitioned={0}, formatVersion={1}")
+  @MethodSource("stagedCreateOnFederatedRestCatalogCases")
+  void testStagedCreateOnFederatedRestCatalog(boolean partitioned, int formatVersion)
+      throws IOException {
     try (InMemoryCatalog remoteBackend = new InMemoryCatalog();
         RESTCatalog remoteCatalog =
             new RESTCatalog(
@@ -591,6 +600,7 @@ public class IcebergCatalogAdapterTest {
                       partitioned
                           ? PartitionSpec.builderFor(schema).identity("id").build()
                           : PartitionSpec.unpartitioned())
+                  .setProperty(TableProperties.FORMAT_VERSION, String.valueOf(formatVersion))
                   .stageCreate()
                   .build(),
               null,
@@ -620,11 +630,15 @@ public class IcebergCatalogAdapterTest {
               .updateTableForStagedCreate(identifier, commitCreate);
 
       Table remoteTable = remoteBackend.loadTable(identifier);
+      Assertions.assertThat(staged.formatVersion()).isEqualTo(formatVersion);
       Assertions.assertThat(remoteTable.uuid().toString()).isEqualTo(staged.uuid());
       Assertions.assertThat(remoteTable.schema().asStruct()).isEqualTo(staged.schema().asStruct());
       Assertions.assertThat(remoteTable.spec().isPartitioned()).isEqualTo(partitioned);
+      Assertions.assertThat(((BaseTable) remoteTable).operations().current().formatVersion())
+          .isEqualTo(formatVersion);
       Assertions.assertThat(created.tableMetadata().schema().asStruct())
           .isEqualTo(staged.schema().asStruct());
+      Assertions.assertThat(created.tableMetadata().formatVersion()).isEqualTo(formatVersion);
     }
   }
 
