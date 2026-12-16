@@ -462,18 +462,6 @@ public abstract class BasePolarisSparkCatalog
       Identifier ident, StructType schema, Transform[] transforms, Map<String, String> properties)
       throws TableAlreadyExistsException, NoSuchNamespaceException {
     rejectPaimonStagedOperation(properties);
-
-    String provider = properties.get(PolarisCatalogUtils.TABLE_PROVIDER_KEY);
-
-    if (PolarisCatalogUtils.useDelta(provider)) {
-      if (PolarisCatalogUtils.isTableWithSparkManagedLocation(properties)) {
-        throw new UnsupportedOperationException("Delta CTAS requires an explicit location");
-      }
-      StagingTableCatalog deltaCatalog = (StagingTableCatalog) deltaHelper.createDeltaCatalog(
-              this.polarisSparkCatalog.forDelegatedCreate(properties));
-      return deltaCatalog.stageCreate(ident, schema, transforms, properties);
-    }
-
     return this.icebergsSparkCatalog.stageCreate(ident, schema, transforms, properties);
   }
 
