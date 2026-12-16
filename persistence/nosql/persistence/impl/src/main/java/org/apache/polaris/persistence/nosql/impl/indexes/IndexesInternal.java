@@ -43,20 +43,18 @@ final class IndexesInternal {
     return new ImmutableEmptyIndexImpl<>();
   }
 
-  /**
-   * Creates a new, empty index in format version 1.
-   *
-   * <p>Existing callers will pass the format version explicitly to {@link
-   * #newStoreIndex(IndexValueSerializer, int)} in a follow-up PR, which removes this method.
-   */
+  /** Creates a new, empty index in format version 1. */
   static <V> IndexSpi<V> newStoreIndex(IndexValueSerializer<V> serializer) {
     return new IndexImpl<>(serializer);
   }
 
   static <V> IndexSpi<V> newStoreIndex(IndexValueSerializer<V> serializer, int writeVersion) {
-    return writeVersion == V2IndexFormat.VERSION
-        ? new MutableV2IndexImpl<>(V2IndexWriter.empty(serializer))
-        : newStoreIndex(serializer);
+    return switch (writeVersion) {
+      case V2IndexFormat.VERSION -> new MutableV2IndexImpl<>(V2IndexWriter.empty(serializer));
+      case IndexImpl.VERSION -> newStoreIndex(serializer);
+      default ->
+          throw new IllegalArgumentException("Unsupported index format version: " + writeVersion);
+    };
   }
 
   /** Returns the format version of the given serialized index. */
@@ -72,10 +70,14 @@ final class IndexesInternal {
    * 2. Version 2 indexes are never converted to version 1.
    */
   record IndexAccess(boolean mutable, int writeVersion) {
-    static final IndexAccess READ_ONLY = new IndexAccess(false, 1);
-    static final IndexAccess MUTABLE = new IndexAccess(true, 1);
+    static final IndexAccess READ_ONLY = new IndexAccess(false, IndexImpl.VERSION);
+    static final IndexAccess MUTABLE = new IndexAccess(true, IndexImpl.VERSION);
 
     static IndexAccess forWrite(int writeVersion) {
+      checkArgument(
+          writeVersion == V2IndexFormat.VERSION || writeVersion == IndexImpl.VERSION,
+          "Unsupported index format version %s",
+          writeVersion);
       return new IndexAccess(true, writeVersion);
     }
   }

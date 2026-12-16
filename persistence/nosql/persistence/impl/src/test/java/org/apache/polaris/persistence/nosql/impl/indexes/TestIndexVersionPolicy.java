@@ -24,7 +24,10 @@ import static org.apache.polaris.persistence.nosql.api.index.IndexKey.key;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.newStoreIndex;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.serializedIndexVersion;
+import static org.apache.polaris.persistence.nosql.impl.indexes.ObjTestValue.OBJ_TEST_SERIALIZER;
+import static org.apache.polaris.persistence.nosql.impl.indexes.ObjTestValue.objTestValueOfSize;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -242,5 +245,75 @@ class TestIndexVersionPolicy {
     }
     assertContains(persistence, container, keys);
     assertContains(persistence, container, "m", "n");
+  }
+
+  /**
+   * An entry whose estimated serialized size, in the write version, exceeds a quarter of the
+   * maximum embedded index size is spilled into a stripe, although the embedded index is small.
+   */
+  @ParameterizedTest
+  @CsvSource({"1, 0, false", "1, 1, true", "2, 0, false", "2, 1, true"})
+  void oversizedEntryForcesSpill(int preference, int sizeAboveLimit, boolean spilled) {
+    var persistence = persistence(preference, "4k");
+    var key = key("large");
+    var maxEntrySize =
+        persistence.params().maxEmbeddedIndexSize().asLong()
+            / UpdatableIndexImpl.FORCE_SPILL_MAX_EMBEDDED_ENTRY_DIVISOR;
+    var valueSize = 0;
+    while (singleEntrySerializedSizeUpperBound(preference, key, valueSize + 1) <= maxEntrySize) {
+      valueSize++;
+    }
+    var value = objTestValueOfSize(valueSize + sizeAboveLimit);
+
+    var index = IndexesProvider.buildWriteIndex(null, persistence, OBJ_TEST_SERIALIZER);
+    index.put(key, value);
+    var container =
+        index.toIndexed(
+            "idx-",
+            (name, obj) -> {
+              var stripe = (IndexStripeObj) obj;
+              stripes.put(objRef(stripe), stripe);
+            });
+
+    assertThat(container.stripes()).hasSize(spilled ? 1 : 0);
+    for (var stripe : container.stripes()) {
+      assertThat(stripeVersion(stripe)).isEqualTo(preference);
+    }
+    assertThat(IndexesProvider.buildReadIndex(container, persistence, OBJ_TEST_SERIALIZER).get(key))
+        .isEqualTo(value);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "1, 1, 0", "1, 1, 255", "1, 1, 256", "1, 500, 65535", "1, 500, 65536", "1, 500, 100000",
+    "2, 1, 0", "2, 1, 255", "2, 1, 256", "2, 500, 65535", "2, 500, 65536", "2, 500, 100000",
+  })
+  void singleEntrySerializedSizeUpperBoundIsNotExceeded(int version, int keyLength, int valueSize) {
+    var key = key("k".repeat(keyLength));
+    var index = newStoreIndex(OBJ_TEST_SERIALIZER, version);
+    index.put(key, objTestValueOfSize(valueSize));
+    var serialized = index.serialize();
+    assertThat(serializedIndexVersion(serialized)).isEqualTo(version);
+    assertThat((long) serialized.remaining())
+        .isLessThanOrEqualTo(singleEntrySerializedSizeUpperBound(version, key, valueSize));
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {-1, 0, 3})
+  void unknownWriteVersionIsRejected(int version) {
+    assertThatThrownBy(() -> newStoreIndex(INDEX_KEY_SERIALIZER, version))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(String.valueOf(version));
+    assertThatThrownBy(() -> IndexesInternal.IndexAccess.forWrite(version))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(String.valueOf(version));
+  }
+
+  private static long singleEntrySerializedSizeUpperBound(
+      int version, IndexKey key, int valueSize) {
+    var valueSerializedSize = OBJ_TEST_SERIALIZER.serializedSize(objTestValueOfSize(valueSize));
+    return version == V2IndexFormat.VERSION
+        ? V2IndexFormat.singleEntrySerializedSizeUpperBound(key, valueSerializedSize)
+        : IndexImpl.singleEntrySerializedSizeUpperBound(key, valueSerializedSize);
   }
 }

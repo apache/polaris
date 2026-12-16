@@ -44,7 +44,7 @@ version 2, even if the option is set to `1`.
 
 ## Upgrades and rollbacks
 
-Polaris versions before the introduction of version 2 cannot read indexes in version 2.
+Polaris versions older than 1.10 cannot read indexes in version 2.
 
 1. Upgrade all Polaris nodes to a version that can read version 2, keeping the option at `1`.
 2. Make sure that you will not need to roll back to a version that cannot read version 2.
