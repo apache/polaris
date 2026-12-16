@@ -274,13 +274,45 @@ public class SparkDeltaIT extends SparkIntegrationBase {
     assertThatThrownBy(() -> sql("CREATE TABLE %s (id INT, name STRING) USING DELTA", deltatb))
         .isInstanceOf(UnsupportedOperationException.class);
 
-    // CTAS fails
-    assertThatThrownBy(
-            () ->
-                sql(
-                    "CREATE TABLE %s USING DELTA LOCATION '%s' AS SELECT 1 AS id",
-                    deltatb, getTableLocation(deltatb)))
-        .isInstanceOf(IllegalArgumentException.class);
+    // CTAS with no location
+    assertThatThrownBy(() -> sql("CREATE TABLE %s USING DELTA AS SELECT 1 AS id", deltatb))
+        .isInstanceOf(UnsupportedOperationException.class);
+  }
+
+  @Test
+  public void testCreateTableAsSelect() throws Exception {
+    String deltatb = getTableNameWithRandomSuffix();
+    sql("CREATE TABLE %s USING DELTA LOCATION '%s' "
+            + "TBLPROPERTIES ('test-owner' = 'test-user') "
+                    + "AS SELECT 1 AS id, 'Alice' As name",
+            deltatb, getTableLocation(deltatb));
+
+    try (PolarisRESTCatalog polarisCatalog = new PolarisRESTCatalog()) {
+      polarisCatalog.initialize(
+              catalogName,
+              Map.of(
+                      CatalogProperties.URI,
+                      endpoints.catalogApiEndpoint().toString(),
+                      CatalogProperties.WAREHOUSE_LOCATION,
+                      catalogName,
+                      AuthProperties.AUTH_TYPE,
+                      AuthProperties.AUTH_TYPE_OAUTH2,
+                      OAuth2Properties.TOKEN,
+                      sparkToken,
+                      OAuth2Properties.OAUTH2_SERVER_URI,
+                      endpoints.catalogApiEndpoint() + "/v1/oauth/tokens"));
+
+      GenericTable table = polarisCatalog.loadGenericTable(TableIdentifier.of(defaultNs, deltatb));
+
+      assertThat(table.format()).isEqualTo("delta");
+      assertThat(table.properties())
+              .containsEntry("test-owner", "test-user");
+
+      assertThat(sql("SELECT * FROM %s ORDER BY id", deltatb))
+              .containsExactly(new Object[] {1, "Alice"});
+    } finally {
+      sql("DROP TABLE %s", deltatb);
+    }
   }
 
   @Test
@@ -295,16 +327,6 @@ public class SparkDeltaIT extends SparkIntegrationBase {
     Dataset<Row> df = spark.createDataFrame(data, schema);
 
     String deltatb = getTableNameWithRandomSuffix();
-    // saveAsTable requires support for delta requires CTAS support for third party catalog
-    // in delta catalog, which is currently not supported.
-    assertThatThrownBy(
-            () ->
-                df.write()
-                    .format("delta")
-                    .option("path", getTableLocation(deltatb))
-                    .saveAsTable(deltatb))
-        .isInstanceOf(IllegalArgumentException.class);
-
     // verify regular dataframe saving still works
     df.write().format("delta").save(getTableLocation(deltatb));
 
@@ -327,5 +349,24 @@ public class SparkDeltaIT extends SparkIntegrationBase {
     assertThat(results.get(2)).isEqualTo(new Object[] {"Bob", 25});
 
     sql("DROP TABLE %s", deltatb);
+  }
+
+  @Test
+  public void testDataframeSaveAsTable() {
+    String deltatb = getTableNameWithRandomSuffix();
+
+    Dataset<Row> df = spark.sql("SELECT 1 AS id, 'Alice' AS name");
+
+    df.write()
+            .format("delta")
+            .option("path", getTableLocation(deltatb))
+            .saveAsTable(deltatb);
+
+    try {
+      assertThat(sql("SELECT id, name FROM %s", deltatb))
+              .containsExactly(new Object[] {1, "Alice"});
+    } finally {
+        sql("DROP TABLE %s", deltatb);
+    }
   }
 }
