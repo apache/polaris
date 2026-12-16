@@ -19,10 +19,33 @@
 
 import copiedcode.CopiedCodeCheckerExtension
 import copiedcode.CopiedCodeCheckerPlugin
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 
 apply<CopiedCodeCheckerPlugin>()
 
 extensions.getByType<CopiedCodeCheckerExtension>().apply {
   addDefaultContentTypes()
   licenseFile.convention(layout.settingsDirectory.file("LICENSE"))
+}
+
+// Resolves the external dependencies of all resolvable configurations. The "Store Gradle Cache"
+// CI job runs it, so that the saved cache also has the metadata of the dependencies other jobs
+// downloaded; without it, every job re-checks those dependencies against the repositories.
+tasks.register("resolveAllDependencies").configure {
+  group = "build"
+  description = "Resolves the dependencies of all resolvable configurations"
+  val artifacts =
+    files(
+      configurations
+        .filter { it.isCanBeResolved }
+        .map { c ->
+          c.incoming
+            .artifactView {
+              isLenient = true
+              componentFilter { it is ModuleComponentIdentifier }
+            }
+            .files
+        },
+    )
+  doLast { logger.info("Resolved {} files", artifacts.files.size) }
 }
