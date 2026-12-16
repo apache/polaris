@@ -75,7 +75,23 @@ The `Storage Blob Data Contributor` role at storage-account scope lets Polaris i
 for any container under that account; scope the role narrower (single container) when you want to
 confine a single Polaris catalog to one container.
 
-### Named credentials
+## Account Key credentials
+
+As an alternative to the Tenant ID / Client ID / Client Secret tuple, Polaris can be configured
+to use Azure Account Name and Key as its base credentials for producing SAS tokens.
+
+```properties
+polaris.storage.azure.account-name=<name>
+polaris.storage.azure.account-key=<secret-key>
+```
+
+If an account key is configured, Polaris will assume that all related tables and views have
+storage location URIs under that account. Account mismatches will cause failures at credential
+vending time.
+
+Note that SAS tokens produced from an account key can only be revoked by revoking the key itself.
+
+## Named credentials
 
 To use different service principals for different storages, enable the
 `RESOLVE_CREDENTIALS_BY_STORAGE_NAME` feature flag and set one service principal per name:
@@ -85,6 +101,8 @@ polaris.features."RESOLVE_CREDENTIALS_BY_STORAGE_NAME"=true
 polaris.storage.azure.team-a.tenant-id=<tenant>
 polaris.storage.azure.team-a.client-id=<appId>
 polaris.storage.azure.team-a.client-secret=<password>
+polaris.storage.azure.team-b.account-name=<name>
+polaris.storage.azure.team-b.account-key=<secret-key>
 ```
 
 Then set `storageName` on the Azure storage configuration of the catalog:
@@ -100,8 +118,7 @@ Then set `storageName` on the Azure storage configuration of the catalog:
 
 Polaris signs in with these properties to obtain access tokens. The client secret does not renew:
 it expires on the date set in Microsoft Entra. To rotate it, update the property and restart
-Polaris. Storage account keys are not accepted, because Polaris signs SAS tokens with a user
-delegation key, which requires a Microsoft Entra identity.
+Polaris.
 
 The following rules apply:
 
@@ -112,12 +129,16 @@ The following rules apply:
 - When the feature flag is disabled, `storageName` is ignored for credential selection.
 - The storage configuration's `tenantId` must match the `tenant-id` of the name, or the request
   fails. Use the same form in both places: a tenant's domain name does not match its ID.
-- A name missing any of the three properties stops Polaris from starting. Any other problem with a
+- A name missing full credential properties stops Polaris from starting. Any other problem with a
   name's values fails only the storages that use it.
 
-In Kubernetes, do not put the client secret in the pod spec or in a `ConfigMap` as plain text. Set
-the tenant and client IDs with the Helm chart's `advancedConfig`, and project the secret into the
-container with `extraEnv`:
+Service principal credentials or account name / key can be defined in those named groups.
+However, only one of those credential types can be configured per name (or in the unnamed properties
+group).
+
+In Kubernetes, do not put the client secret or account key in the pod spec or in a `ConfigMap` as plain text.
+Set the tenant and client IDs with the Helm chart's `advancedConfig`, and project the secret or account key
+into the container with `extraEnv`:
 
 ```yaml
 advancedConfig:
