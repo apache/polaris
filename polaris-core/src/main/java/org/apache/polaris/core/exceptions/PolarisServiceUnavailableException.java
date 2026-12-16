@@ -29,9 +29,9 @@ import jakarta.ws.rs.core.Response;
  * is stored as {@code 0}.
  *
  * <p>Choosing the value: if Polaris knows when the condition will clear, pass the remaining delay
- * in seconds. Otherwise pass {@code 0}, which makes clients use their own exponential backoff.
- * Iceberg clients retry a 503 on a non-idempotent request only when a {@code Retry-After} header is
- * present, so always send the header, even with {@code 0}.
+ * in seconds. Otherwise pass {@code 0}, which makes Iceberg Java clients use their own exponential
+ * backoff. Iceberg Java clients retry a 503 on a non-idempotent request only when a {@code
+ * Retry-After} header is present, so always send the header, even with {@code 0}.
  */
 public class PolarisServiceUnavailableException extends PolarisException {
 

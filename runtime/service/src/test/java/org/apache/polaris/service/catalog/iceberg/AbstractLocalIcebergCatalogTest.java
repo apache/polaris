@@ -3457,7 +3457,14 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
 
     Assertions.assertThatThrownBy(() -> catalog.renameTable(from, to))
         .isInstanceOf(expectedException)
-        .hasMessageContaining("rename_from");
+        .hasMessageContaining("rename_from")
+        .satisfies(e -> {
+          // Polaris cannot tell when a concurrent writer finishes, so the transient conflict must
+          // send Retry-After: 0 and let clients back off on their own.
+          if (e instanceof PolarisServiceUnavailableException unavailable) {
+            Assertions.assertThat(unavailable.getRetryAfterSeconds()).isZero();
+          }
+        });
   }
 
   @Test
