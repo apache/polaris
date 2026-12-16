@@ -171,6 +171,7 @@ class Command(ABC):
                     Arguments.NAMESPACE, lambda s: s.split(".") if s else None
                 ),
                 view=options_get(Arguments.VIEW),
+                policy=options_get(Arguments.POLICY),
                 table=options_get(Arguments.TABLE),
                 privilege=options_get(Arguments.PRIVILEGE),
                 cascade=options_get(Arguments.CASCADE),
