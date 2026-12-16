@@ -45,7 +45,12 @@ import org.apache.polaris.service.storage.StorageConfiguration.AzureStorageConfi
  * it remembers which credential of its chain works, and that credential caches its tokens. The
  * vended credentials are cached by the caller.
  *
- * <p>The messages can reach API clients, so they never include a configured value.
+ * <p>Credential construction errors are reported by means of {@link IllegalStateException} to
+ * induce 500 reposes at the API level, which normally do not expose error details to API clients.
+ * Reporting 400 (Bad Request) errors can be confusing to clients that use catalog APIs with
+ * credential vending, because Catalog configuration and {@link StorageConfiguration} are outside
+ * the scope of those APIs. Similarly, {@link IllegalArgumentException} can expose failure details
+ * to clients, which are not supposed to know anything about the low-level server configuration.
  */
 @ApplicationScoped
 public class AzureCredentialsFactory {
