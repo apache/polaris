@@ -87,6 +87,8 @@ runs:
       continue-on-error: true
       with:
         path: ~/downloaded-artifacts/
+        # Only the incremental Gradle cache archives are used below.
+        pattern: ci-gradle-caches-*
 
     - name: Extract caches
       shell: bash
