@@ -62,6 +62,12 @@ paths:
       summary: Create a generic table under the given namespace
       description:
         Create a generic table under the given namespace, and return the created table information as a response.
+
+
+        A table with format=lance can have the property lance.managed-versioning=true. The default value is false.
+        Polaris accepts this property only when a client creates the table, and a client cannot change it later.
+        Polaris returns 400 for this creation if the _versions directory of the base location already has a manifest.
+        See the Lance Table Version API.
       operationId: createGenericTable
       parameters:
         - $ref: '#/components/parameters/polaris-generic-table-data-access'
@@ -150,7 +156,11 @@ paths:
         - Generic Table API
       summary: Drop a generic table under the given namespace from the catalog
       operationId: dropGenericTable
-      description: Remove a table under the given namespace from the catalog
+      description:
+        Remove a table under the given namespace from the catalog
+
+
+        If the table has the property lance.managed-versioning=true, Polaris also deletes the version records of the table.
       responses:
         204:
           description: Success, no content

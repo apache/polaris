@@ -1546,7 +1546,10 @@ paths:
       tags:
         - Generic Table API
       summary: Create a generic table under the given namespace
-      description: Create a generic table under the given namespace, and return the created table information as a response.
+      description: |-
+        Create a generic table under the given namespace, and return the created table information as a response.
+
+        A table with format=lance can have the property lance.managed-versioning=true. The default value is false. Polaris accepts this property only when a client creates the table, and a client cannot change it later. Polaris returns 400 for this creation if the _versions directory of the base location already has a manifest. See the Lance Table Version API.
       operationId: createGenericTable
       parameters:
         - $ref: '#/components/parameters/polaris-generic-table-data-access'
@@ -1629,7 +1632,10 @@ paths:
         - Generic Table API
       summary: Drop a generic table under the given namespace from the catalog
       operationId: dropGenericTable
-      description: Remove a table under the given namespace from the catalog
+      description: |-
+        Remove a table under the given namespace from the catalog
+
+        If the table has the property lance.managed-versioning=true, Polaris also deletes the version records of the table.
       responses:
         '204':
           description: Success, no content
@@ -1663,7 +1669,7 @@ paths:
       summary: List the versions of a Lance generic table
       operationId: listLanceTableVersions
       description: |
-        List the versions of a Lance generic table. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. The caller needs the `TABLE_READ_PROPERTIES` privilege. The list contains only the versions that are finished. This operation follows ListTableVersions in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L693
+        List the versions of a Lance generic table. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. Polaris tries to finish an unfinished version first. The list contains only the versions that are committed. This operation follows ListTableVersions in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml
       parameters:
         - $ref: '#/components/parameters/PolarisPageToken'
         - $ref: '#/components/parameters/PolarisPageSize'
@@ -1689,10 +1695,8 @@ paths:
         - Lance Table Version API
       summary: Commit a new version of a Lance generic table
       operationId: createLanceTableVersion
-      parameters:
-        - $ref: '#/components/parameters/idempotency-key'
       description: |
-        Commit a new version of a Lance generic table. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. Managed versioning supports only new tables. Polaris accepts the property `lance.managed-versioning=true` only when a client creates the table. Polaris returns 400 on this creation if the `_versions` directory of the base location already has a manifest. The caller needs the `TABLE_WRITE_PROPERTIES` privilege. Two requests are the same commit if they have the same `Idempotency-Key` header, or the same version and the same manifest-path. If a request repeats a commit that Polaris already recorded, Polaris returns 200 with the same record as the first successful response. If the previous version is not finished, Polaris tries to finish it first. Polaris also tries to finish an unfinished version when a client sends the same commit again, lists the versions, or describes a version. This operation follows CreateTableVersion in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L732
+        Commit a new version of a Lance generic table. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. A table is managed only if a client created it with the property `lance.managed-versioning=true`. See createGenericTable. If the previous version is not finished, Polaris tries to finish it first. This operation follows CreateTableVersion in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml
       requestBody:
         content:
           application/json:
@@ -1712,7 +1716,7 @@ paths:
           $ref: '#/components/responses/LanceTableNotFoundResponse'
         '409':
           description: |
-            Conflict - CommitFailedException, another commit took this version, or the version is not the highest recorded version plus one. A request with the same version and a different manifest-path also gets this error. The client may read the latest version and commit again.
+            Conflict - CommitFailedException, another commit took this version, or the version is not the highest recorded version plus one. A request for a version that already has a record also gets this error. The client may read the latest version and commit again.
             Conflict - AlreadyExistsException, the final manifest of the version exists in storage with other content and has no record. A retry does not help, and an administrator must repair the table.
           content:
             application/json:
@@ -1793,10 +1797,8 @@ paths:
         - Lance Table Version API
       summary: Delete the records of versions of a Lance generic table
       operationId: batchDeleteLanceTableVersions
-      parameters:
-        - $ref: '#/components/parameters/idempotency-key'
       description: |
-        Delete the records of a range of versions of a Lance generic table. This operation deletes only the records. It does not delete files in storage. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. The caller needs the `TABLE_WRITE_PROPERTIES` privilege. The operation is atomic. Polaris ignores a version that has no record. Polaris deletes the record of a version only if the final manifest of the version is no longer in storage. Polaris keeps the record of a version whose manifest is still in storage, and lists the version in `retained-versions`. If Polaris cannot reach storage, it deletes nothing and returns 503. Polaris never deletes the latest version. The latest version is the highest version that Polaris completed. Polaris returns 400 and deletes nothing in two cases. No version is complete, or `end-version` of a range is more than the latest version. Polaris also returns 400 if `end-version` of a range is not more than `start-version`. This operation follows BatchDeleteTableVersions in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L807
+        Delete the records of a range of versions of a Lance generic table. This operation deletes only the records. It does not delete files in storage. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. The operation is atomic. Polaris ignores a version that has no record. Polaris deletes the record of a version only if the final manifest of the version is no longer in storage. Polaris keeps the record of a version whose manifest is still in storage, and lists the version in `retained-versions`. If Polaris cannot reach storage, it deletes nothing and returns 503. Polaris never deletes the latest version. The latest version is the highest version that Polaris completed. Polaris returns 400 and deletes nothing in three cases. No version is complete. Or `end-version` of a range is more than the latest version. Or `end-version` of a range is not more than `start-version`. This operation follows BatchDeleteTableVersions in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml
       requestBody:
         content:
           application/json:
@@ -1830,7 +1832,7 @@ paths:
       summary: Describe one version of a Lance generic table
       operationId: describeLanceTableVersion
       description: |
-        Return one version of a Lance generic table. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. The caller needs the `TABLE_READ_PROPERTIES` privilege. Describe returns 404 for a version that is not finished. This operation follows DescribeTableVersion in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L771
+        Return one version of a Lance generic table. Polaris returns 400 if the table does not have `format=lance`, or does not have the property `lance.managed-versioning=true`. Polaris tries to finish an unfinished version first. If Polaris cannot finish it, describe returns 503. Describe returns 404 for a version that has no record. This operation follows DescribeTableVersion in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml
       parameters:
         - $ref: '#/components/parameters/lance-branch'
       responses:
@@ -1854,7 +1856,17 @@ paths:
                 VersionDoesNotExist:
                   $ref: '#/components/examples/NoSuchTableVersionError'
         '503':
-          $ref: '#/components/responses/ServiceUnavailableResponse'
+          description: |
+            Service Unavailable - the version is not finished, and Polaris cannot finish it. The client may send the same request again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              example:
+                error:
+                  message: The version is not finished
+                  type: ServiceUnavailableException
+                  code: 503
         5XX:
           $ref: '#/components/responses/ServerErrorResponse'
   /polaris/v1/{prefix}/namespaces/{namespace}/policies:
@@ -5331,7 +5343,7 @@ components:
     LanceTableVersion:
       type: object
       description: |
-        The record that Polaris keeps for one version of a Lance generic table. It follows the response of CreateTableVersion in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L4789
+        The record that Polaris keeps for one version of a Lance generic table. It follows the response of CreateTableVersion in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml
       required:
         - version
         - manifest-path
@@ -5374,12 +5386,10 @@ components:
     CreateLanceTableVersionRequest:
       type: object
       description: |
-        A request to commit a new version of a Lance generic table. The client writes the manifest of the new version in the `_versions` directory of the table location, and sends the path of this manifest in this request. This request follows CreateTableVersionRequest in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L4742
+        A request to commit a new version of a Lance generic table. The client writes the manifest of the new version in the `_versions` directory of the table location, and sends the path of this manifest in this request. This request follows CreateTableVersionRequest in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml
       required:
         - version
         - manifest-path
-        - manifest-size
-        - naming-scheme
       properties:
         version:
           type: integer
@@ -5389,14 +5399,17 @@ components:
         manifest-path:
           type: string
           description: |
-            The URI of the manifest in storage. It must be in the `_versions` directory of the table base location. The file name is either the final file name of the version, or its staging name. Polaris computes the final file name from `version` and `naming-scheme`. The staging name is the final file name followed by a hyphen and a suffix. Polaris returns 400 for any other path. If the final manifest is already in storage, a client or an administrator can send the final file name. Polaris accepts the file.
+            The URI of the manifest in storage. It must be in the `_versions` directory of the table base location. The file name is either the final file name of the version, or its staging name. Polaris computes the final file name from `version` and the naming scheme. The staging name is the final file name followed by a hyphen and a suffix. Polaris returns 400 for any other path. If the final manifest is already in storage, a client or an administrator can send the final file name. Polaris accepts the file.
         manifest-size:
           type: integer
           format: int64
           minimum: 0
-          description: The size of the manifest in bytes. Polaris compares it with the size of the file in storage.
+          description: |
+            The size of the manifest in bytes. If it is set, Polaris compares it with the size of the file in storage. If it is not set, Polaris reads the size from storage.
         naming-scheme:
           $ref: '#/components/schemas/LanceManifestNamingScheme'
+          description: |
+            The naming scheme of the manifest file. If it is not set, Polaris gets it from the file name. Polaris returns 400 if it does not match the file name.
         branch:
           type: string
           description: The branch of the Lance table. Not supported yet. Polaris returns 400 if it is set.
@@ -5410,7 +5423,7 @@ components:
         start-version:
           type: integer
           format: int64
-          minimum: 0
+          minimum: 1
         end-version:
           type: integer
           format: int64
@@ -5418,7 +5431,7 @@ components:
     BatchDeleteLanceTableVersionsRequest:
       type: object
       description: |
-        A request to delete the records of ranges of versions of a Lance generic table. This request follows BatchDeleteTableVersionsRequest in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml#L4836
+        A request to delete the records of ranges of versions of a Lance generic table. This request follows BatchDeleteTableVersionsRequest in the Lance Namespace specification: https://github.com/lance-format/lance-namespace/blob/a13c746bdf369b62d4fc583357564f0cddfad667/docs/src/spec.yaml
       required:
         - ranges
       properties:
