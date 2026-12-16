@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 
 import jakarta.ws.rs.core.Response;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -50,10 +51,21 @@ import org.apache.polaris.core.admin.model.ExternalCatalog;
 import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
 import org.apache.polaris.core.admin.model.GrantCatalogRoleRequest;
 import org.apache.polaris.core.admin.model.GrantPrincipalRoleRequest;
+import org.apache.polaris.core.admin.model.GrantResource;
+import org.apache.polaris.core.admin.model.NamespaceGrant;
+import org.apache.polaris.core.admin.model.NamespacePrivilege;
 import org.apache.polaris.core.admin.model.PolarisCatalog;
+import org.apache.polaris.core.admin.model.PolicyGrant;
+import org.apache.polaris.core.admin.model.PolicyPrivilege;
 import org.apache.polaris.core.admin.model.RevokeGrantRequest;
+import org.apache.polaris.core.admin.model.SemanticModelGrant;
+import org.apache.polaris.core.admin.model.SemanticModelPrivilege;
 import org.apache.polaris.core.admin.model.SigV4AuthenticationParameters;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
+import org.apache.polaris.core.admin.model.TableGrant;
+import org.apache.polaris.core.admin.model.TablePrivilege;
+import org.apache.polaris.core.admin.model.ViewGrant;
+import org.apache.polaris.core.admin.model.ViewPrivilege;
 import org.apache.polaris.core.auth.AuthorizationDecision;
 import org.apache.polaris.core.auth.AuthorizationRequest;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
@@ -257,6 +269,48 @@ public class PolarisServiceImplTest {
                     service.revokeGrantFromCatalogRole(
                         "cat", "catalogRole", null, new RevokeGrantRequest(null), null, null),
             "grant"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("grantsWithNullNamespaceLevel")
+  void grantWithNullNamespaceLevelIsBadRequest(String grantType, GrantResource grant) {
+    assertThatThrownBy(() ->
+            polarisService.addGrantToCatalogRole(
+                "cat", "catalogRole", new AddGrantRequest(grant), null, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Namespace levels must not be null");
+    assertThatThrownBy(() ->
+            polarisService.revokeGrantFromCatalogRole(
+                "cat", "catalogRole", null, new RevokeGrantRequest(grant), null, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Namespace levels must not be null");
+  }
+
+  static Stream<Arguments> grantsWithNullNamespaceLevel() {
+    List<String> namespace = Arrays.asList("ns", null);
+    return Stream.of(
+        arguments(
+            "namespace",
+            new NamespaceGrant(
+                namespace, NamespacePrivilege.NAMESPACE_LIST, GrantResource.TypeEnum.NAMESPACE)),
+        arguments(
+            "table",
+            new TableGrant(
+                namespace, "t", TablePrivilege.TABLE_LIST, GrantResource.TypeEnum.TABLE)),
+        arguments(
+            "view",
+            new ViewGrant(namespace, "v", ViewPrivilege.VIEW_LIST, GrantResource.TypeEnum.VIEW)),
+        arguments(
+            "policy",
+            new PolicyGrant(
+                namespace, "p", PolicyPrivilege.POLICY_READ, GrantResource.TypeEnum.POLICY)),
+        arguments(
+            "semantic model",
+            new SemanticModelGrant(
+                namespace,
+                "m",
+                SemanticModelPrivilege.SEMANTIC_MODEL_READ,
+                GrantResource.TypeEnum.SEMANTIC_MODEL)));
   }
 
   @Test
