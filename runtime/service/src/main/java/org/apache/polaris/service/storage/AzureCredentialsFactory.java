@@ -27,6 +27,7 @@ import com.google.common.base.Suppliers;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Inject;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -143,23 +144,26 @@ public class AzureCredentialsFactory {
     return ProductionReadinessCheck.of(
         config.azure().entrySet().stream()
             .map(e -> {
-              if (e.getValue().hasPrincipal() && e.getValue().hasKey()) {
+              List<String> accountProperties = e.getValue().providedAccountProperties(e.getKey());
+              List<String> principalProperties =
+                  e.getValue().providedPrincipalProperties(e.getKey());
+              if (!accountProperties.isEmpty() && !principalProperties.isEmpty()) {
                 return Error.ofSevere(
                     "Only tenant-id, client-id, client-secret or account-name, account-key can be set,"
                         + " but not both groups",
-                    "polaris.storage.azure." + e.getKey());
+                    accountProperties.getFirst());
               }
 
-              if (e.getValue().hasPrincipal() && !e.getValue().hasFullPrincipal()) {
+              if (!principalProperties.isEmpty() && principalProperties.size() != 3) {
                 return Error.ofSevere(
                     "All three tenant-id, client-id, client-secret properties should be set together",
-                    "polaris.storage.azure." + e.getKey());
+                    principalProperties.getFirst());
               }
 
-              if (e.getValue().hasKey() && !e.getValue().hasFullKey()) {
+              if (!accountProperties.isEmpty() && accountProperties.size() != 2) {
                 return Error.ofSevere(
                     "Both account-name and account-key should be set together",
-                    "polaris.storage.azure." + e.getKey());
+                    accountProperties.getFirst());
               }
               return null;
             })

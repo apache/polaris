@@ -311,11 +311,13 @@ class AzureNamedCredentialsTest {
         });
     assertThat(check.getErrors())
         .anySatisfy(e -> {
-          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.<default>");
+          assertThat(e.message()).contains("All three tenant-id");
+          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.tenant-id");
         });
     assertThat(check.getErrors())
         .anySatisfy(e -> {
-          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.team-b");
+          assertThat(e.message()).contains("All three tenant-id");
+          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.team-b.client-id");
         });
   }
 
@@ -334,11 +336,45 @@ class AzureNamedCredentialsTest {
         });
     assertThat(check.getErrors())
         .anySatisfy(e -> {
-          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.<default>");
+          assertThat(e.message()).contains("Both account-name and account-key");
+          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.account-key");
         });
     assertThat(check.getErrors())
         .anySatisfy(e -> {
-          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.team-b");
+          assertThat(e.message()).contains("Both account-name and account-key");
+          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.team-b.account-name");
+        });
+  }
+
+  @Test
+  void readinessCheckMixed() {
+    Map<String, String> properties = new HashMap<>();
+    properties.put("polaris.storage.azure.account-key", "test-key");
+    properties.put("polaris.storage.azure.team-b.account-name", "test-name");
+    properties.put("polaris.storage.azure.tenant-id", "not/a/tenant");
+    properties.put("polaris.storage.azure.team-b.client-id", "test-client");
+    ProductionReadinessCheck check = factoryOf(properties, true).check();
+    assertThat(check.ready()).isFalse();
+    assertThat(check.getErrors())
+        .allSatisfy(e -> {
+          assertThat(e.message()).contains("account-key");
+          assertThat(e.message()).contains("account-name");
+          assertThat(e.message()).doesNotContain("test-key");
+          assertThat(e.message()).contains("tenant-id");
+          assertThat(e.message()).contains("client-id");
+          assertThat(e.message()).contains("client-secret");
+          assertThat(e.message()).doesNotContain(SECRET_A);
+          assertThat(e.message()).doesNotContain("not/a/tenant");
+        });
+    assertThat(check.getErrors())
+        .anySatisfy(e -> {
+          assertThat(e.message()).contains("not both groups");
+          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.account-key");
+        });
+    assertThat(check.getErrors())
+        .anySatisfy(e -> {
+          assertThat(e.message()).contains("not both groups");
+          assertThat(e.offendingProperty()).isEqualTo("polaris.storage.azure.team-b.account-name");
         });
   }
 }

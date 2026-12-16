@@ -28,9 +28,11 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.apache.polaris.docs.ConfigDocs;
 import org.apache.polaris.service.storage.aws.S3AccessConfig;
 import org.jspecify.annotations.Nullable;
@@ -175,19 +177,30 @@ public interface StorageConfiguration extends S3AccessConfig {
     @WithName("account-key")
     Optional<String> accountKey();
 
-    default boolean hasPrincipal() {
-      return tenantId().isPresent() || clientId().isPresent() || clientSecret().isPresent();
+    default List<String> providedPrincipalProperties(String key) {
+      String infix = DEFAULT_NAME_KEY.equals(key) ? "" : "." + key;
+      return Stream.of(
+              tenantId().map(v -> "tenant-id"),
+              clientId().map(v -> "client-id"),
+              clientSecret().map(v -> "client-secret"))
+          .filter(Optional::isPresent)
+          .map(p -> "polaris.storage.azure" + infix + "." + p.get())
+          .toList();
     }
 
-    default boolean hasFullPrincipal() {
+    default List<String> providedAccountProperties(String key) {
+      String infix = DEFAULT_NAME_KEY.equals(key) ? "" : "." + key;
+      return Stream.of(accountName().map(v -> "account-name"), accountKey().map(v -> "account-key"))
+          .filter(Optional::isPresent)
+          .map(p -> "polaris.storage.azure" + infix + "." + p.get())
+          .toList();
+    }
+
+    default boolean hasPrincipal() {
       return tenantId().isPresent() && clientId().isPresent() && clientSecret().isPresent();
     }
 
     default boolean hasKey() {
-      return accountName().isPresent() || accountKey().isPresent();
-    }
-
-    default boolean hasFullKey() {
       return accountName().isPresent() && accountKey().isPresent();
     }
   }
