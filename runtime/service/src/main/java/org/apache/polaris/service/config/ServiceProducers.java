@@ -383,12 +383,19 @@ public class ServiceProducers {
       AuthenticationRealmConfiguration config,
       @Any Instance<TokenBrokerFactory> tokenBrokerFactories,
       PolarisMetaStoreManager polarisMetaStoreManager,
+      RealmContext realmContext,
+      RealmConfigurationSource configurationSource,
       CallContext callContext) {
     String type =
         config.type() == AuthenticationType.EXTERNAL ? "none" : config.tokenBroker().type();
     TokenBrokerFactory tokenBrokerFactory =
         tokenBrokerFactories.select(Identifier.Literal.of(type)).get();
-    return tokenBrokerFactory.create(polarisMetaStoreManager, callContext.getPolarisCallContext());
+    var brokerContext =
+        PolarisCallContext.withLazyPersistence(
+            realmContext,
+            () -> callContext.getPolarisCallContext().getMetaStore(),
+            configurationSource);
+    return tokenBrokerFactory.create(polarisMetaStoreManager, brokerContext);
   }
 
   // other beans
