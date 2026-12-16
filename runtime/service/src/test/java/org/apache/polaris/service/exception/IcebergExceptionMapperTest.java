@@ -112,7 +112,9 @@ public class IcebergExceptionMapperTest {
             Arguments.of(gcpApiException(Status.Code.INVALID_ARGUMENT), 400),
             Arguments.of(gcpApiException(Status.Code.RESOURCE_EXHAUSTED), 429),
             Arguments.of(gcpApiException(Status.Code.DEADLINE_EXCEEDED), 504),
-            Arguments.of(gcpApiException(Status.Code.UNAVAILABLE), 502)),
+            Arguments.of(gcpApiException(Status.Code.UNAVAILABLE), 502),
+            Arguments.of(gcpApiException(Status.Code.INTERNAL), 502),
+            Arguments.of(gcpApiException(Status.Code.ALREADY_EXISTS), 500)),
         cloudCodeMappings.entrySet().stream()
             .flatMap(entry ->
                 Stream.of(
