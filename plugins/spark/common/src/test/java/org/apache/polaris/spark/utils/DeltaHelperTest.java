@@ -135,6 +135,29 @@ public class DeltaHelperTest {
   }
 
   @Test
+  public void testCreateDeltaCatalogCanonicalizesDifferentlyCasedDeltaRestApiKey() {
+    CaseInsensitiveStringMap options =
+        new CaseInsensitiveStringMap(
+            ImmutableMap.of(
+                DeltaHelper.DELTA_CATALOG_IMPL_KEY,
+                "org.apache.polaris.spark.NoopDeltaCatalog",
+                "deltarestapi.enabled",
+                "true"));
+    DeltaHelper helper = new DeltaHelper(options);
+    PolarisSparkCatalog polarisSparkCatalog = mock(PolarisSparkCatalog.class);
+    when(polarisSparkCatalog.name()).thenReturn("polaris");
+
+    NoopDeltaCatalog deltaCatalog =
+        (NoopDeltaCatalog) helper.createDeltaCatalog(polarisSparkCatalog);
+
+    // The user's value must survive under the canonical key Delta reads, with no
+    // differently-cased duplicate left behind to shadow it with the default.
+    assertThat(deltaCatalog.initializedOptions().get("deltaRestApi.enabled")).isEqualTo("true");
+    assertThat(deltaCatalog.initializedOptions().asCaseSensitiveMap())
+        .doesNotContainKey("deltarestapi.enabled");
+  }
+
+  @Test
   public void testLoadDeltaCatalogWithNonExistentClass() {
     CaseInsensitiveStringMap options =
         new CaseInsensitiveStringMap(

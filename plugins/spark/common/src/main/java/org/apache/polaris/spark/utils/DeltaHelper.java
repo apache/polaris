@@ -100,9 +100,20 @@ public class DeltaHelper {
     // isUnityCatalog is true, and fails with a NullPointerException if initialize() was
     // never called. Initialize with the Polaris catalog's name and options, defaulting
     // deltaRestApi.enabled to false unless the user set it, since Polaris is not a
-    // Delta REST API endpoint.
+    // Delta REST API endpoint. Read the user's value case-insensitively and write it
+    // back under the canonical key: putIfAbsent on the case-sensitive copy would miss
+    // a differently-cased key, leaving both keys in the map so Delta reads the
+    // default false instead of the user's value.
     Map<String, String> deltaOptions = new HashMap<>(options.asCaseSensitiveMap());
-    deltaOptions.putIfAbsent(DELTA_REST_API_ENABLED_KEY, "false");
+    String restApiEnabled = options.getOrDefault(DELTA_REST_API_ENABLED_KEY, "false");
+    deltaOptions.keySet().removeIf(DELTA_REST_API_ENABLED_KEY::equalsIgnoreCase);
+    deltaOptions.put(DELTA_REST_API_ENABLED_KEY, restApiEnabled);
+    if (Boolean.parseBoolean(restApiEnabled)) {
+      LOG.warn(
+          "{}=true is not supported with Polaris: the Polaris endpoint does not serve"
+              + " the Delta REST API, so Delta operations using it will fail",
+          DELTA_REST_API_ENABLED_KEY);
+    }
     catalog.initialize(
         polarisSparkCatalog.name(), new CaseInsensitiveStringMap(deltaOptions));
 
