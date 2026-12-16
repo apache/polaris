@@ -214,6 +214,14 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
           var existing = byName.get(nameKey);
           var persistence = state.persistence();
           var catalogObj = existing != null ? persistence.fetch(existing, CatalogObj.class) : null;
+          // Never overwrite a name entry that references a missing object, that would hide the
+          // inconsistency.
+          checkState(
+              existing == null || catalogObj != null,
+              "Inconsistent metastore in realm '%s': the catalog '%s' references the object %s, which does not exist",
+              persistence.realmId(),
+              catalog.getName(),
+              existing);
 
           // if found, probably a retry, simply return the previously created catalog
           // TODO not sure how a "retry" could happen with the same ID though (see
@@ -306,7 +314,13 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
 
           if (nameRef != null) {
             var role = persistence.fetch(nameRef, CatalogRoleObj.class);
-            requireNonNull(role);
+            checkState(
+                role != null,
+                "Inconsistent metastore in realm '%s': the catalog role '%s' of catalog '%s' references the object %s, which does not exist",
+                persistence.realmId(),
+                roleName,
+                catalogObj.name(),
+                nameRef);
             return new ChangeResult.NoChange<>(role);
           }
 
@@ -709,9 +723,7 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
                     .map(IndexKey::key)
                     .map(key -> byId.get().get(key))
                     .filter(Objects::nonNull)
-                    .map(key -> byName.get().get(key))
-                    .filter(Objects::nonNull)
-                    .map(objRef -> persistence.fetch(objRef, ContentObj.class))
+                    .map(nameKey -> fetchContentObj(byName.get(), nameKey))
                     .filter(Objects::nonNull)
                     .map(contentObj -> {
                       var conflictingBaseLocation =
@@ -752,9 +764,7 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
                       .map(IndexKey::key)
                       .map(key -> byId.get().get(key))
                       .filter(Objects::nonNull)
-                      .map(key -> byName.get().get(key))
-                      .filter(Objects::nonNull)
-                      .map(objRef -> persistence.fetch(objRef, ContentObj.class))
+                      .map(nameKey -> fetchContentObj(byName.get(), nameKey))
                       .filter(Objects::nonNull)
                       .map(contentObj -> {
                         var conflictingBaseLocation =
@@ -772,6 +782,27 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
 
           return Optional.empty();
         });
+  }
+
+  @Nullable
+  private ContentObj fetchContentObj(Index<ObjRef> byName, IndexKey nameKey) {
+    var objRef = byName.get(nameKey);
+    if (objRef == null) {
+      return null;
+    }
+    var obj = persistence.fetch(objRef, ContentObj.class);
+    if (obj == null) {
+      logMissingObject(nameKey, objRef);
+    }
+    return obj;
+  }
+
+  private void logMissingObject(IndexKey nameKey, ObjRef objRef) {
+    LOGGER.warn(
+        "Skipping the entry '{}' in realm '{}', it references the object {}, which does not exist",
+        String.join(".", indexKeyToIdentifier(nameKey).elements()),
+        persistence.realmId(),
+        objRef);
   }
 
   @Nullable PolarisBaseEntity lookupEntity(long catalogId, long entityId, int entityTypeCode) {
@@ -1027,6 +1058,8 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
       var obj = objs[i];
 
       if (obj == null) {
+        var element = fetchBuffer.get(i);
+        logMissingObject(element.key(), element.value());
         continue;
       }
       var intermediate = mapper.apply(obj);

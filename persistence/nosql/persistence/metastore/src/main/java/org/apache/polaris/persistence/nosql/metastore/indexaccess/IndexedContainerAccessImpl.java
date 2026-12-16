@@ -19,8 +19,10 @@
 
 package org.apache.polaris.persistence.nosql.metastore.indexaccess;
 
+import static com.google.common.base.Preconditions.checkState;
 import static org.apache.polaris.persistence.nosql.api.index.IndexKey.INDEX_KEY_SERIALIZER;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.OBJ_REF_SERIALIZER;
+import static org.apache.polaris.persistence.nosql.metastore.ContentIdentifier.indexKeyToIdentifier;
 import static org.apache.polaris.persistence.nosql.metastore.ContentIdentifier.indexKeyToIdentifierBuilder;
 
 import com.google.common.base.Suppliers;
@@ -89,7 +91,7 @@ final class IndexedContainerAccessImpl<C extends ContainerObj> extends IndexedCo
 
   @Override
   public Optional<ObjBase> byId(long stableId) {
-    return objRefById(stableId).flatMap(this::objByRef);
+    return nameKeyById(stableId).flatMap(this::objByNameKey);
   }
 
   @Override
@@ -105,18 +107,15 @@ final class IndexedContainerAccessImpl<C extends ContainerObj> extends IndexedCo
   public Optional<ObjBase> byParentIdAndName(long parentId, String name) {
     return (parentId != 0L
             ? nameKeyById(parentId)
-                .flatMap(parentKey -> {
-                  var fullIdentifier =
-                      indexKeyToIdentifierBuilder(parentKey).addElements(name).build();
-                  return objRefByName(fullIdentifier.toIndexKey());
-                })
-            : objRefByName(IndexKey.key(name)))
-        .flatMap(this::objByRef);
+                .map(parentKey ->
+                    indexKeyToIdentifierBuilder(parentKey).addElements(name).build().toIndexKey())
+            : Optional.of(IndexKey.key(name)))
+        .flatMap(this::objByNameKey);
   }
 
   @Override
   public Optional<ObjBase> byNameOnRoot(String name) {
-    return objRefByName(IndexKey.key(name)).flatMap(this::objByRef);
+    return objByNameKey(IndexKey.key(name));
   }
 
   @Override
@@ -139,8 +138,42 @@ final class IndexedContainerAccessImpl<C extends ContainerObj> extends IndexedCo
     return nameKeyById(stableId).flatMap(this::objRefByName);
   }
 
-  private Optional<? extends ObjBase> objByRef(ObjRef objRef) {
-    return Optional.ofNullable(persistence.fetch(objRef, ObjBase.class));
+  private Optional<ObjBase> objByNameKey(IndexKey nameKey) {
+    return objRefByName(nameKey)
+        .map(objRef -> {
+          var obj = persistence.fetch(objRef, ObjBase.class);
+          if (obj == null) {
+            checkMissingEntityObject(nameKey, objRef);
+          }
+          return obj;
+        });
+  }
+
+  /**
+   * Called when the object referenced by an index entry of this snapshot does not exist.
+   *
+   * <p>If the current head of the reference still references the missing object, the persisted
+   * metadata is inconsistent and an {@link IllegalStateException} is thrown. Otherwise, this
+   * snapshot is stale: the entry has been changed or removed since, and the object it referenced
+   * may have been purged by maintenance, so the entry is treated as absent.
+   */
+  private void checkMissingEntityObject(IndexKey nameKey, ObjRef objRef) {
+    if (referenceName == null) {
+      // Access to a specific container object, nothing to check against.
+      return;
+    }
+    var currentObjRef =
+        fetchCurrentReferenceHead(persistence, referenceName, referenceObjType)
+            .map(head ->
+                head.nameToObjRef().indexForRead(persistence, OBJ_REF_SERIALIZER).get(nameKey))
+            .orElse(null);
+    checkState(
+        !objRef.equals(currentObjRef),
+        "Inconsistent metastore in realm '%s': the entry '%s' of reference '%s' references the object %s, which does not exist",
+        persistence.realmId(),
+        String.join(".", indexKeyToIdentifier(nameKey).elements()),
+        referenceName,
+        objRef);
   }
 
   private Optional<ObjRef> objRefByName(IndexKey nameKey) {
