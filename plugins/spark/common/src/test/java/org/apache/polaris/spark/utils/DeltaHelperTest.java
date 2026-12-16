@@ -94,7 +94,6 @@ public class DeltaHelperTest {
     assertThat((boolean) field.get(createCatalog2)).isTrue();
   }
 
-
   @Test
   public void testCreateDeltaCatalogInitializesDeltaCatalog() {
     CaseInsensitiveStringMap options =
