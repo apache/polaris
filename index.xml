@@ -4536,12 +4536,10 @@ set wins:&lt;/p&gt;</description></item><item><title>Creating a catalog on Googl
 &lt;h2 id="running-polaris-with-docker" id="running-polaris-with-docker"&gt;Running Polaris with Docker&lt;a class="heading-anchor" href="#running-polaris-with-docker" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
 &lt;p&gt;To start using Polaris in Docker and launch Polaris, which is packaged with a Postgres instance, Apache Spark, and Trino.&lt;/p&gt;</description></item><item><title>Deploying Polaris locally</title><link>https://polaris.apache.org/in-dev/unreleased/getting-started/deploying-polaris/local-deploy/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/getting-started/deploying-polaris/local-deploy/</guid><description>&lt;p&gt;Polaris can be deployed via a docker image or as a standalone process. Before starting, be sure that you&amp;rsquo;ve satisfied the relevant prerequisites detailed in the previous page.&lt;/p&gt;
-&lt;h2 id="common-setup" id="common-setup"&gt;Common Setup&lt;a class="heading-anchor" href="#common-setup" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;h2 id="building-the-docker-image" id="building-the-docker-image"&gt;Building the Docker image&lt;a class="heading-anchor" href="#building-the-docker-image" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
-&lt;p&gt;Before running Polaris, ensure you have completed the following setup steps:&lt;/p&gt;
-&lt;ol&gt;
-&lt;li&gt;&lt;strong&gt;Build Polaris&lt;/strong&gt;&lt;/li&gt;
-&lt;/ol&gt;
+&lt;p&gt;The Docker setup below runs a Polaris image that you build from the Polaris repository, so it requires a
+clone of the repository (see the &lt;a href="https://polaris.apache.org/in-dev/unreleased/getting-started/install-dependencies/#git"&gt;prerequisites&lt;/a&gt;). Build the image:&lt;/p&gt;
 &lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-shell" data-lang="shell"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#204a87"&gt;cd&lt;/span&gt; ~/polaris
 &lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;./gradlew &lt;span style="color:#4e9a06"&gt;\
 &lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt; :polaris-server:assemble &lt;span style="color:#4e9a06"&gt;\
@@ -4549,12 +4547,7 @@ set wins:&lt;/p&gt;</description></item><item><title>Creating a catalog on Googl
 &lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt; :polaris-admin:assemble &lt;span style="color:#4e9a06"&gt;\
 &lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt; :polaris-admin:quarkusAppPartsBuild --rerun &lt;span style="color:#4e9a06"&gt;\
 &lt;/span&gt;&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt; -Dquarkus.container-image.build&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#204a87"&gt;true&lt;/span&gt;
-&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;For standalone&lt;/strong&gt;: Omit the &lt;code&gt;-Dquarkus.container-image.tag&lt;/code&gt; and &lt;code&gt;-Dquarkus.container-image.build&lt;/code&gt; options if you do not need to build a Docker image.&lt;/li&gt;
-&lt;/ul&gt;
-&lt;h2 id="running-polaris-with-docker" id="running-polaris-with-docker"&gt;Running Polaris with Docker&lt;a class="heading-anchor" href="#running-polaris-with-docker" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h2&gt;
-&lt;p&gt;To start using Polaris in Docker and launch Polaris, which is packaged with a Postgres instance, Apache Spark, and Trino.&lt;/p&gt;</description></item><item><title>Deploying Polaris locally</title><link>https://polaris.apache.org/releases/1.4.0/getting-started/deploying-polaris/local-deploy/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.4.0/getting-started/deploying-polaris/local-deploy/</guid><description>&lt;p&gt;Polaris can be deployed via a docker image or as a standalone process. Before starting, be sure that you&amp;rsquo;ve satisfied the relevant prerequisites detailed in the previous page.&lt;/p&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;p&gt;The standalone process described &lt;a href="#running-polaris-as-a-standalone-process"&gt;below&lt;/a&gt; does not need a build or a clone of the repository.&lt;/p&gt;</description></item><item><title>Deploying Polaris locally</title><link>https://polaris.apache.org/releases/1.4.0/getting-started/deploying-polaris/local-deploy/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.4.0/getting-started/deploying-polaris/local-deploy/</guid><description>&lt;p&gt;Polaris can be deployed via a docker image or as a standalone process. Before starting, be sure that you&amp;rsquo;ve satisfied the relevant prerequisites detailed in the previous page.&lt;/p&gt;
 &lt;h2 id="common-setup" id="common-setup"&gt;Common Setup&lt;a class="heading-anchor" href="#common-setup" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
 &lt;p&gt;Before running Polaris, ensure you have completed the following setup steps:&lt;/p&gt;
