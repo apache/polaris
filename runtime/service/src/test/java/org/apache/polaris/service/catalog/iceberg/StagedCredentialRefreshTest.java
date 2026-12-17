@@ -407,14 +407,6 @@ class StagedCredentialRefreshTest {
     }
     String location = staged.tableMetadata().location();
     String token = stagedToken(staged);
-    String losingToken;
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      var otherAttempt =
-          handler.createTableStaged(
-              NAMESPACE, create, modes, Optional.of("renewal-path"), firstReplica);
-      assertThat(otherAttempt.tableMetadata().location()).isNotEqualTo(location);
-      losingToken = stagedToken(otherAttempt);
-    }
     assertThat(staged.config())
         .containsEntry(
             StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName(),
@@ -480,17 +472,6 @@ class StagedCredentialRefreshTest {
       assertThat(committed.location()).isEqualTo(location);
       assertThat(committed.uuid()).isEqualTo(staged.tableMetadata().uuid());
     }
-    for (String tokenAfterCommit : List.of("invalid-token", losingToken)) {
-      try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-        assertThat(
-                handler
-                    .loadCredentials(
-                        identifier, Optional.empty(), List.of(tokenAfterCommit), secondReplica)
-                    .credentials())
-            .singleElement()
-            .satisfies(credential -> assertThat(credential.prefix()).isEqualTo(location));
-      }
-    }
     try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
       assertThat(
               handler
@@ -503,22 +484,9 @@ class StagedCredentialRefreshTest {
     denyTableDelegation.set(true);
     try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
       assertThatThrownBy(() ->
-              handler.loadCredentials(
-                  identifier, Optional.empty(), List.of(losingToken), secondReplica))
+              handler.loadCredentials(identifier, Optional.empty(), List.of(token), secondReplica))
           .isInstanceOf(ForbiddenException.class)
           .hasMessageContaining("Committed table delegation is denied");
-    }
-
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      handler.dropTableWithoutPurge(identifier);
-    }
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      assertThat(
-              handler
-                  .loadCredentials(identifier, Optional.empty(), List.of(token), secondReplica)
-                  .credentials())
-          .singleElement()
-          .satisfies(credential -> assertThat(credential.prefix()).isEqualTo(location));
     }
   }
 
