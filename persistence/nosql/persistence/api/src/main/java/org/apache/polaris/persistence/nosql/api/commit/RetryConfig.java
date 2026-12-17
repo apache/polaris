@@ -18,6 +18,8 @@
  */
 package org.apache.polaris.persistence.nosql.api.commit;
 
+import static com.google.common.base.Preconditions.checkState;
+
 import io.smallrye.config.WithDefault;
 import java.time.Duration;
 import org.apache.polaris.immutables.PolarisImmutable;
@@ -39,7 +41,8 @@ public interface RetryConfig {
    * Initial lower bound for a retry-sleep duration for the retry-loop, defaults to {@link
    * #DEFAULT_RETRY_INITIAL_SLEEP_LOWER}. This value will be doubled after each retry, as long as
    * {@link #maxSleep()} is not exceeded. A concrete sleep duration will be randomly chosen between
-   * the current lower and upper bounds.
+   * the current lower and upper bounds. Must not be greater than the initial upper bound or the
+   * maximum retry-sleep duration.
    */
   @WithDefault(DEFAULT_RETRY_INITIAL_SLEEP_LOWER)
   Duration initialSleepLower();
@@ -70,6 +73,16 @@ public interface RetryConfig {
    */
   @WithDefault("SLEEPING")
   FairRetriesType fairRetries();
+
+  @Value.Check
+  default void check() {
+    checkState(
+        initialSleepLower().compareTo(initialSleepUpper()) <= 0,
+        "initialSleepLower must not be greater than initialSleepUpper");
+    checkState(
+        initialSleepLower().compareTo(maxSleep()) <= 0,
+        "initialSleepLower must not be greater than maxSleep");
+  }
 
   String DEFAULT_TIMEOUT = "PT15S";
   String DEFAULT_RETRIES = "10000";
