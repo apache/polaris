@@ -2380,6 +2380,49 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         callContext.getPolarisCallContext(), null, updated);
   }
 
+  private void enableHideUnauthorizedNamespaces() {
+    CatalogEntity current = adminService.getCatalog(CATALOG_NAME);
+    CatalogEntity updated =
+        new CatalogEntity.Builder(current)
+            .addProperty("polaris.config.hide-unauthorized-namespaces", "true")
+            .build();
+    metaStoreManager.updateEntityPropertiesIfNotChanged(
+        callContext.getPolarisCallContext(), null, updated);
+  }
+
+  @Test
+  public void testHideUnauthorizedNamespacesReturnsNotFoundOnReadProbes() {
+    enableHideUnauthorizedNamespaces();
+
+    // Principal has no grants on NS2: read/exists/list probes must return 404
+    // NoSuchNamespaceException
+    // rather than 403 ForbiddenException so unauthorized namespaces are indistinguishable from
+    // absent ones.
+    Assertions.assertThatThrownBy(() -> newHandler().namespaceExists(NS2))
+        .isInstanceOf(NoSuchNamespaceException.class);
+    Assertions.assertThatThrownBy(() -> newHandler().loadNamespaceMetadata(NS2))
+        .isInstanceOf(NoSuchNamespaceException.class);
+    Assertions.assertThatThrownBy(() -> newHandler().listNamespaces(NS2, null, null))
+        .isInstanceOf(NoSuchNamespaceException.class);
+
+    // Root listing and write operations retain 403 Forbidden semantics.
+    Assertions.assertThatThrownBy(() -> newHandler().listNamespaces(Namespace.empty(), null, null))
+        .isInstanceOf(ForbiddenException.class);
+    Assertions.assertThatThrownBy(() -> newHandler().dropNamespace(NS2))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
+  @Test
+  public void testHideUnauthorizedNamespacesDisabledPreservesForbidden() {
+    // Flag is false by default: unauthorized probes continue to throw 403 ForbiddenException.
+    Assertions.assertThatThrownBy(() -> newHandler().namespaceExists(NS2))
+        .isInstanceOf(ForbiddenException.class);
+    Assertions.assertThatThrownBy(() -> newHandler().loadNamespaceMetadata(NS2))
+        .isInstanceOf(ForbiddenException.class);
+    Assertions.assertThatThrownBy(() -> newHandler().listNamespaces(NS2, null, null))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
   /** The principal the entity-level filtering tests act as: {@code PRINCIPAL_ROLE1}, all roles. */
   private PolarisPrincipal filteringTestPrincipal() {
     return PolarisPrincipal.of(

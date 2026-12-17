@@ -21,6 +21,7 @@ package org.apache.polaris.service.catalog.iceberg;
 import static java.util.Objects.requireNonNull;
 import static org.apache.polaris.core.config.FeatureConfiguration.ALLOW_FEDERATED_CATALOGS_CREDENTIAL_VENDING;
 import static org.apache.polaris.core.config.FeatureConfiguration.ENABLE_ENTITY_LEVEL_LIST_FILTERING;
+import static org.apache.polaris.core.config.FeatureConfiguration.HIDE_UNAUTHORIZED_NAMESPACES;
 import static org.apache.polaris.service.catalog.AccessDelegationMode.VENDED_CREDENTIALS;
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.alreadyExistsExceptionForTableLikeEntity;
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.noSuchNamespaceException;
@@ -1988,6 +1989,28 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
    *
    * @return {@code true} if the caller was denied on the container and the results must be filtered
    */
+  @Override
+  protected void authorizeBasicNamespaceOperationOrThrow(
+      PolarisAuthorizableOperation op, Namespace namespace) {
+    try {
+      super.authorizeBasicNamespaceOperationOrThrow(op, namespace);
+    } catch (ForbiddenException denied) {
+      if (shouldHideUnauthorizedNamespace(op, namespace)) {
+        throw noSuchNamespaceException(namespace);
+      }
+      throw denied;
+    }
+  }
+
+  private boolean shouldHideUnauthorizedNamespace(
+      PolarisAuthorizableOperation op, Namespace namespace) {
+    return !namespace.isEmpty()
+        && (op == PolarisAuthorizableOperation.LIST_NAMESPACES
+            || op == PolarisAuthorizableOperation.LOAD_NAMESPACE_METADATA
+            || op == PolarisAuthorizableOperation.NAMESPACE_EXISTS)
+        && realmConfig().getConfig(HIDE_UNAUTHORIZED_NAMESPACES, getResolvedCatalogEntity());
+  }
+
   private boolean authorizeListOrRequireFiltering(
       PolarisAuthorizableOperation listOperation, Namespace container) {
     AuthorizationDecision decision = authorizeBasicNamespaceOperation(listOperation, container);
@@ -1996,6 +2019,9 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
             && realmConfig()
                 .getConfig(ENABLE_ENTITY_LEVEL_LIST_FILTERING, getResolvedCatalogEntity());
     if (!filter) {
+      if (!decision.isAllowed() && shouldHideUnauthorizedNamespace(listOperation, container)) {
+        throw noSuchNamespaceException(container);
+      }
       decision.throwIfDenied();
     }
     initializeCatalog();

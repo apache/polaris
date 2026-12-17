@@ -456,6 +456,16 @@ Full resource name of the Workload Identity Pool provider used for GCS principal
 
 ---
 
+##### `polaris.features."HIDE_UNAUTHORIZED_NAMESPACES"`
+
+When true, unauthorized namespaceExists, loadNamespaceMetadata, and non-root listNamespaces requests throw NoSuchNamespaceException (404) instead of ForbiddenException (403), making unauthorized namespaces indistinguishable from non-existent namespaces. Root listNamespaces and write operations retain their 403 Forbidden semantics.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+- **Catalog Config:** `polaris.config.hide-unauthorized-namespaces`
+
+---
+
 ##### `polaris.features."ICEBERG_COMMIT_MAX_RETRIES"`
 
 The max number of times to try committing to an Iceberg table
