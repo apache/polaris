@@ -93,8 +93,7 @@ from your original request. If you find it, the write succeeded, even if another
 advanced the branch.
 
 A missing snapshot ID is inconclusive. The original request may still be in progress, so reload
-the table and check again. If snapshot expiration left a gap in the branch history, check the
-same branch in earlier metadata files listed in `metadata-log`, if available.
+the table and check again.
 
 If the outcome is still uncertain, keep the files and do not repeat the write. If the original
 append succeeded, repeating it with a new snapshot ID can add the same data files twice.
