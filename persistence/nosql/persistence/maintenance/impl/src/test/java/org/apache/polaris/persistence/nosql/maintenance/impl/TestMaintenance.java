@@ -182,7 +182,7 @@ public class TestMaintenance {
             .backendWrapper(backend -> new ThrottledBackend(backend, objectLimit, referenceLimit))
             .build();
     var retained = new AllRetained(100, 100_000, 0.00001, 1);
-    var collector = new RetainedCollectorImpl(persistence, retained, Map.of());
+    var collector = new RetainedCollectorImpl(persistence, retained, Map.of(), Long.MAX_VALUE);
     var obj =
         persOne.write(
             ObjOne.builder().id(persOne.generateId()).text("x".repeat(1_000_000)).build(),

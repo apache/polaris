@@ -125,6 +125,10 @@ public interface MaintenanceConfig {
    *       those become reachable via a commit. Commits may take a little time (milliseconds, up to
    *       a few seconds, depending on the system load) to complete. Therefore, implementations
    *       enforce a minimum of 5 minutes.
+   *   <li>Respect readers that work on a snapshot of a reference that a newer commit has replaced
+   *       since. Every commit that was the head of its reference during the grace time is retained,
+   *       with the objects it references, even if the retention rules would only keep newer
+   *       commits.
    * </ul>
    */
   @WithDefault(DEFAULT_CREATED_AT_GRACE_TIME_STRING)
