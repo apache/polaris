@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
+import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.iceberg.exceptions.RuntimeIOException;
 import org.apache.iceberg.io.FileIO;
@@ -185,7 +186,24 @@ public class HfFileIO implements FileIO, SupportsPrefixOperations, SupportsStora
     resolved.sort(
         Comparator.comparingInt((PrefixToken entry) -> entry.prefix().length()).reversed());
     this.prefixTokens = List.copyOf(resolved);
-    closeBuckets();
+    // A refreshed credential replaces every operator, and a stream a caller holds may still be
+    // reading through one of them, so retire them rather than close them.
+    retireBuckets();
+  }
+
+  /**
+   * Moves every current operator to the retired list, so the next access builds one with the
+   * credential in force. The retired ones are closed with this FileIO.
+   */
+  private synchronized void retireBuckets() {
+    if (buckets == null || buckets.isEmpty()) {
+      return;
+    }
+    if (retired == null) {
+      retired = new ArrayList<>();
+    }
+    retired.addAll(buckets.values());
+    buckets.clear();
   }
 
   @Override
@@ -372,7 +390,7 @@ public class HfFileIO implements FileIO, SupportsPrefixOperations, SupportsStora
       return new NotFoundException("Cannot %s: does not exist", action);
     }
     if (e.getCode() == OpenDALException.Code.PermissionDenied) {
-      return new org.apache.iceberg.exceptions.ForbiddenException("Cannot %s: forbidden", action);
+      return new ForbiddenException("Cannot %s: forbidden", action);
     }
     return new RuntimeIOException(new IOException("Cannot " + action, e));
   }
@@ -388,7 +406,11 @@ public class HfFileIO implements FileIO, SupportsPrefixOperations, SupportsStora
 
     @Override
     public long getLength() {
-      return stat(target).contentLength;
+      try {
+        return stat(target).contentLength;
+      } catch (OpenDALException e) {
+        throw translate("stat " + target.location(), e);
+      }
     }
 
     @Override

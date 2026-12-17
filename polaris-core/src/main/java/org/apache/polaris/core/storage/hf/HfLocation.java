@@ -172,9 +172,4 @@ public class HfLocation extends StorageLocation {
   public boolean isBucketLocation() {
     return repoId() != null;
   }
-
-  @Override
-  public String toString() {
-    return "hf://" + withoutScheme();
-  }
 }

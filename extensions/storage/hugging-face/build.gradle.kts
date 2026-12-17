@@ -86,15 +86,6 @@ dependencies {
   testImplementation(platform(libs.iceberg.bom))
   testImplementation("org.apache.iceberg:iceberg-api")
   testImplementation("org.apache.iceberg:iceberg-core")
-
-  // Flow tests run the resource layer on TestServices (runtime-service test fixtures).
-  testImplementation(testFixtures(project(":polaris-runtime-service")))
-  testImplementation(project(":polaris-runtime-service"))
-  testImplementation(project(":polaris-api-management-model"))
-  testImplementation(project(":polaris-api-management-service"))
-  testImplementation(project(":polaris-api-iceberg-service"))
-  testImplementation(project(":polaris-api-catalog-service"))
-  testImplementation(libs.jakarta.ws.rs.api)
 }
 
 val intTestJvmVersion = 21

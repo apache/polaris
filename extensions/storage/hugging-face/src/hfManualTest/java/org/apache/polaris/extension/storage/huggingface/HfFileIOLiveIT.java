@@ -32,6 +32,7 @@ import org.apache.iceberg.io.InputFile;
 import org.apache.iceberg.io.OutputFile;
 import org.apache.iceberg.io.PositionOutputStream;
 import org.apache.iceberg.io.SeekableInputStream;
+import org.apache.iceberg.io.StorageCredential;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -137,7 +138,7 @@ class HfFileIOLiveIT {
     try {
       vended.setCredentials(
           List.of(
-              org.apache.iceberg.io.StorageCredential.create(
+              StorageCredential.create(
                   bucket + "/" + RUN + "vended", Map.of("hf.token", System.getenv("HF_TOKEN")))));
       try (PositionOutputStream out = vended.newOutputFile(location).create()) {
         out.write("vended".getBytes(StandardCharsets.UTF_8));

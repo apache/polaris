@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
+import java.util.List;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogProperties;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
@@ -78,9 +79,7 @@ public class HfStorageDiscoveryIT {
     try (Response response =
         managementApi
             .request("v1/catalogs")
-            .post(
-                Entity.json(
-                    createCatalogRequest(name, storage(java.util.List.of(BASE_LOCATION)))))) {
+            .post(Entity.json(createCatalogRequest(name, storage(List.of(BASE_LOCATION)))))) {
       String body = response.readEntity(String.class);
       assertThat(response.getStatus())
           .as("create response body: %s", body)
@@ -108,7 +107,7 @@ public class HfStorageDiscoveryIT {
                         HfStorageConfigInfo.builder()
                             .setStorageType(StorageConfigInfo.StorageTypeEnum.HF)
                             .setStorageName("prod")
-                            .setAllowedLocations(java.util.List.of(BASE_LOCATION))
+                            .setAllowedLocations(List.of(BASE_LOCATION))
                             .build())))) {
       assertThat(response.getStatus()).isEqualTo(Response.Status.CREATED.getStatusCode());
     }
@@ -126,8 +125,7 @@ public class HfStorageDiscoveryIT {
             .request("v1/catalogs")
             .post(
                 Entity.json(
-                    createCatalogRequest(
-                        name, storage(java.util.List.of("hf://buckets/" + NAMESPACE)))))) {
+                    createCatalogRequest(name, storage(List.of("hf://buckets/" + NAMESPACE)))))) {
       String body = response.readEntity(String.class);
       assertThat(response.getStatus())
           .as("create response body: %s", body)
@@ -145,9 +143,7 @@ public class HfStorageDiscoveryIT {
             .post(
                 Entity.json(
                     createCatalogRequest(
-                        name,
-                        storage(
-                            java.util.List.of("hf://datasets/" + NAMESPACE + "/my-dataset")))))) {
+                        name, storage(List.of("hf://datasets/" + NAMESPACE + "/my-dataset")))))) {
       String body = response.readEntity(String.class);
       assertThat(response.getStatus())
           .as("create response body: %s", body)

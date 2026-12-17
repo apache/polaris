@@ -51,9 +51,8 @@ public interface HfTokenResolver {
 
   /**
    * The message for a catalog whose token is not configured, naming the property an operator has to
-   * set. The refusal at catalog create and update carries it, because a catalog admin needs the
-   * property name. At vend time the integration logs it at WARN, and the client gets a message
-   * without property names.
+   * set. Only credential vending calls it, at WARN, because nothing reads the server configuration
+   * when a catalog is created or updated. The client gets a message without property names.
    */
   static String missingTokenMessage(@Nullable String storageName) {
     return storageName == null
