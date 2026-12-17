@@ -68,6 +68,8 @@ import org.apache.iceberg.rest.requests.RenameTableRequest;
 import org.apache.iceberg.rest.requests.ReportMetricsRequest;
 import org.apache.iceberg.rest.requests.UpdateNamespacePropertiesRequest;
 import org.apache.iceberg.rest.requests.UpdateTableRequest;
+import org.apache.iceberg.rest.responses.ListNamespacesResponse;
+import org.apache.iceberg.rest.responses.ListTablesResponse;
 import org.apache.iceberg.view.ImmutableSQLViewRepresentation;
 import org.apache.iceberg.view.ImmutableViewVersion;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
@@ -2541,6 +2543,57 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
                 .listViews(NS1A, null, 10)
                 .identifiers())
         .containsExactly(VIEW_NS1A_1);
+  }
+
+  @Test
+  public void testEntityLevelListFilteringPaginatesOnlyVisibleNamespaces() {
+    enableEntityLevelListFiltering();
+
+    // Root holds ns1 and ns2. Denying ns1 with pageSize=1 must return [ns2] with no nextPageToken
+    // rather than an empty first page carrying ns1's entity ID token.
+    ListNamespacesResponse single =
+        newHandlerWithEntityLevelFiltering("ns1"::equals).listNamespaces(Namespace.of(), null, 1);
+    Assertions.assertThat(single.namespaces()).containsExactly(NS2);
+    Assertions.assertThat(single.nextPageToken()).isNull();
+
+    // When both ns1 and ns2 are visible, pageSize=1 traverses both cleanly with no empty pages.
+    ListNamespacesResponse page1 =
+        newHandlerWithEntityLevelFiltering(name -> false).listNamespaces(Namespace.of(), null, 1);
+    Assertions.assertThat(page1.namespaces()).hasSize(1);
+    Assertions.assertThat(page1.nextPageToken()).isNotNull();
+
+    ListNamespacesResponse page2 =
+        newHandlerWithEntityLevelFiltering(name -> false)
+            .listNamespaces(Namespace.of(), page1.nextPageToken(), 1);
+    Assertions.assertThat(page2.namespaces()).hasSize(1);
+    Assertions.assertThat(page2.nextPageToken()).isNull();
+    Assertions.assertThat(
+            Stream.concat(page1.namespaces().stream(), page2.namespaces().stream()).toList())
+        .containsExactlyInAnyOrder(NS1, NS2);
+  }
+
+  @Test
+  public void testEntityLevelListFilteringPaginatesOnlyVisibleTables() {
+    enableEntityLevelListFiltering();
+
+    // ns1a holds table1 and table2. Denying table1 with pageSize=1 must return [table2] with no
+    // nextPageToken rather than an empty page pointing past table1.
+    ListTablesResponse response =
+        newHandlerWithEntityLevelFiltering("table1"::equals).listTables(NS1A, null, 1);
+    Assertions.assertThat(response.identifiers()).containsExactly(TABLE_NS1A_2);
+    Assertions.assertThat(response.nextPageToken()).isNull();
+  }
+
+  @Test
+  public void testEntityLevelListFilteringPaginatesOnlyVisibleViews() {
+    enableEntityLevelListFiltering();
+
+    // ns1a holds view1 and view2. Denying view1 with pageSize=1 must return [view2] with no
+    // nextPageToken rather than an empty page pointing past view1.
+    ListTablesResponse response =
+        newHandlerWithEntityLevelFiltering("view1"::equals).listViews(NS1A, null, 1);
+    Assertions.assertThat(response.identifiers()).containsExactly(VIEW_NS1A_2);
+    Assertions.assertThat(response.nextPageToken()).isNull();
   }
 
   @Test
