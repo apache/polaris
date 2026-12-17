@@ -18,9 +18,16 @@
  */
 package org.apache.polaris.core.exceptions;
 
+import jakarta.ws.rs.core.Response;
+
 /** A realm cannot be served because it is absent or not active. */
-public class RealmNotAvailableException extends RuntimeException {
+public class RealmNotAvailableException extends PolarisException {
   public RealmNotAvailableException(String message) {
     super(message);
+  }
+
+  @Override
+  public int httpStatusCode() {
+    return Response.Status.UNAUTHORIZED.getStatusCode();
   }
 }
