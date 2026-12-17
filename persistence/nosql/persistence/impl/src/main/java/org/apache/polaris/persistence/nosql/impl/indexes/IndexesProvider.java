@@ -22,6 +22,7 @@ import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.emptyImmutableIndex;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.newStoreIndex;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.referenceIndex;
+import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.serializedIndexVersion;
 
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.index.Index;
@@ -67,15 +68,22 @@ public final class IndexesProvider {
       @Nullable IndexContainer<V> indexContainer,
       @NonNull Persistence persistence,
       @NonNull IndexValueSerializer<V> indexValueSerializer) {
+    // Indexes are written using the preferred version, but a container with a version 2 embedded
+    // index keeps using version 2.
+    var writeVersion = persistence.params().preferredIndexWriteVersion();
+    if (indexContainer != null
+        && serializedIndexVersion(indexContainer.embedded()) == V2IndexFormat.VERSION) {
+      writeVersion = V2IndexFormat.VERSION;
+    }
+    var access = IndexAccess.forWrite(writeVersion);
+
     var embedded =
         indexContainer != null
-            ? deserializeStoreIndex(
-                indexContainer.embedded(), indexValueSerializer, IndexAccess.MUTABLE)
-            : newStoreIndex(indexValueSerializer);
-    var reference =
-        referenceIndex(indexContainer, persistence, indexValueSerializer, IndexAccess.MUTABLE);
+            ? deserializeStoreIndex(indexContainer.embedded(), indexValueSerializer, access)
+            : newStoreIndex(indexValueSerializer, writeVersion);
+    var reference = referenceIndex(indexContainer, persistence, indexValueSerializer, access);
     if (reference == null) {
-      reference = newStoreIndex(indexValueSerializer);
+      reference = newStoreIndex(indexValueSerializer, writeVersion);
     }
 
     return new UpdatableIndexImpl<>(
@@ -84,6 +92,7 @@ public final class IndexesProvider {
         reference,
         persistence.params(),
         persistence::generateId,
-        indexValueSerializer);
+        indexValueSerializer,
+        writeVersion);
   }
 }
