@@ -535,6 +535,14 @@ public class AwsCredentialsStorageIntegration
     if (roleArn != null && roleArn.startsWith("urn:ecs:")) {
       return "arn:aws:s3:::";
     }
+    // Everpure FlashBlade uses PRNs with empty partition and requires array and account fields
+    // from the role PRN in S3 policy resources: prn::s3:<array>:<account>:
+    if (roleArn != null && roleArn.startsWith("prn:")) {
+      String[] parts = roleArn.split(":", 6);
+      if (parts.length == 6) {
+        return String.format("prn::s3:%s:%s:", parts[3], parts[4]);
+      }
+    }
     String awsPartition = storageConfig.getAwsPartition();
     return String.format("arn:%s:s3:::", awsPartition != null ? awsPartition : "aws");
   }

@@ -452,6 +452,40 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   }
 
   @Test
+  public void testGetSubscopedCredsFlashBladePrnInlinePolicy() {
+    StsClient stsClient = Mockito.mock(StsClient.class);
+    String roleARN = "prn::iam:array-id/local:obj-account-id/12345:role/team:vend";
+    Mockito.when(stsClient.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
+        .thenAnswer(invocation -> {
+          AssumeRoleRequest request = invocation.getArgument(0);
+          assertThat(request.roleArn()).isEqualTo(roleARN);
+          assertThat(IamPolicy.fromJson(request.policy()).statements())
+              .hasSize(4)
+              .flatExtracting(IamStatement::resources)
+              .containsOnly(
+                  IamResource.create("prn::s3:array-id/local:obj-account-id/12345:blogsts-lake"),
+                  IamResource.create(
+                      "prn::s3:array-id/local:obj-account-id/12345:blogsts-lake/wh/lake/ns1/t1/*"));
+          return ASSUME_ROLE_RESPONSE;
+        });
+    String warehouseDir = "s3://blogsts-lake/wh/lake";
+    AwsStorageConfigurationInfo config =
+        AwsStorageConfigurationInfo.builder()
+            .addAllowedLocation(warehouseDir)
+            .roleARN(roleARN)
+            .kmsUnavailable(true)
+            .build();
+    new AwsCredentialsStorageIntegration(stsClient, config, EMPTY_REALM_CONFIG)
+        .getStorageAccessConfig(
+            toGrants(
+                Set.of(warehouseDir + "/ns1/t1"),
+                Set.of(warehouseDir + "/ns1/t1"),
+                Set.of(warehouseDir + "/ns1/t1")),
+            Optional.empty(),
+            CredentialVendingContext.empty());
+  }
+
+  @Test
   public void testGetSubscopedCredsInlinePolicyEscapesIamSpecialCharacters() {
     StsClient stsClient = Mockito.mock(StsClient.class);
     String roleARN = "arn:aws:iam::012345678901:role/jdoe";
