@@ -35,7 +35,15 @@ please refer to the &lt;a href="https://quarkus.io/guides/config-reference"&gt;Q
 &lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;quarkus.mongodb.connection-string&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;mongodb+srv://&amp;lt;username&amp;gt;:&amp;lt;password&amp;gt;@&amp;lt;cluster&amp;gt;.mongodb.net/?retryWrites=true&amp;amp;w=majority&lt;/span&gt;
 &lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;h2 id="mongodb-replica-set-configuration" id="mongodb-replica-set-configuration"&gt;MongoDB Replica Set Configuration&lt;a class="heading-anchor" href="#mongodb-replica-set-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
-&lt;p&gt;For replica set deployments:&lt;/p&gt;</description></item><item><title>NoSQL Cassandra</title><link>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-cassandra/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-cassandra/</guid><description>&lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
+&lt;p&gt;For replica set deployments:&lt;/p&gt;</description></item><item><title>NoSQL index formats</title><link>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-index-format/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-index-format/</guid><description>&lt;p&gt;NoSQL persistence stores ordered indexes, for example of the entities in a catalog, in a binary
+format. Polaris can read two versions of this format:&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;Version 1 is the original format.&lt;/li&gt;
+&lt;li&gt;Version 2 divides an index into blocks and adds a directory of the blocks. This reduces the cost of
+reading few entries from large indexes and of updating them.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;The configuration option &lt;code&gt;polaris.persistence.preferred-index-write-version&lt;/code&gt; defines which version
+is used to write new and changed indexes. It accepts &lt;code&gt;1&lt;/code&gt; and &lt;code&gt;2&lt;/code&gt; and defaults to &lt;code&gt;1&lt;/code&gt;.&lt;/p&gt;</description></item><item><title>NoSQL Cassandra</title><link>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-cassandra/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/metastores/nosql-cassandra/</guid><description>&lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
  📝 Note&lt;/p&gt;
  The Cassandra backend is currently in &lt;strong&gt;beta&lt;/strong&gt;.
 &lt;/div&gt;
