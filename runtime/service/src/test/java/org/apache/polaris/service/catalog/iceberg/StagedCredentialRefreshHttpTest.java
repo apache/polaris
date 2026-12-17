@@ -48,6 +48,7 @@ import org.junit.jupiter.api.Test;
 class StagedCredentialRefreshHttpTest {
   private static final String PATH = "/api/catalog/v1/catalog/namespaces/ns/tables/tbl/credentials";
   private static final String TABLES = "/api/catalog/v1/catalog/namespaces/ns/tables";
+  private static final String STAGING_TOKEN_HEADER = "X-Polaris-Staging-Token";
   private static final String CREATE =
       """
       {
@@ -63,7 +64,7 @@ class StagedCredentialRefreshHttpTest {
 
   @Test
   void testCredentialsGetRequiresCatalogAuthentication() {
-    given().queryParam("polaris.staging.token", "staged-token").get(PATH).then().statusCode(401);
+    given().header(STAGING_TOKEN_HEADER, "staged-token").get(PATH).then().statusCode(401);
   }
 
   @Test
@@ -78,7 +79,7 @@ class StagedCredentialRefreshHttpTest {
     given()
         .auth()
         .oauth2(authorization)
-        .queryParam("polaris.staging.token", "staged-token")
+        .header(STAGING_TOKEN_HEADER, "staged-token")
         .get(PATH)
         .then()
         .statusCode(404)
@@ -107,7 +108,8 @@ class StagedCredentialRefreshHttpTest {
         .auth()
         .oauth2(obtainBearerToken())
         .urlEncodingEnabled(false)
-        .get("/api/catalog/" + endpoint + "?polaris.staging.token=staged-token&planId=plan")
+        .header(STAGING_TOKEN_HEADER, "staged-token")
+        .get("/api/catalog/" + endpoint + "?planId=plan")
         .then()
         .statusCode(200)
         .body("storage-credentials[0].prefix", is(location));
