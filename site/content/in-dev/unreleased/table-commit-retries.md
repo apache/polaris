@@ -25,13 +25,13 @@ weight: 465
 
 If your request times out or Polaris reports an unknown commit state, **keep the files you wrote**.
 The commit may have succeeded, and the table may already reference those files.
-Before you retry, check whether your original request included an idempotency key and whether
-Polaris supports keys for that operation.
+Before you retry, check whether Polaris supports idempotency keys for the operation and whether
+your client sent one with the original request.
 
 ## Which operations support idempotency keys?
 
 When idempotency is enabled on a native Polaris catalog, Polaris uses the key to recognize
-a previously applied request for these operations:
+retries of only two operations.
 
 * Create a table directly (`stage-create: false`).
 * Update an existing table.
@@ -44,27 +44,29 @@ when the catalog advertises support. Starting in 1.12.0, the client also uses th
 whether to retry automatically. For example, if a table update receives `503 Service Unavailable`
 without a `Retry-After` header, the client can resend the same request with the same key.
 
-For other mutations, check the catalog state before retrying, even if the client sent a key.
-These include finishing a staged create, registering, dropping, or renaming a table, changing
-views or namespaces, and committing a multi-table transaction. The Java client sends a key
-when registering a table or replacing a view, but Polaris cannot use it to recognize a retry
-of either operation.
+Polaris does not use idempotency keys to recognize retries of other mutations. These include
+finishing a staged create, registering, dropping, or renaming a table, changing views or
+namespaces, and committing a multi-table transaction. Check the catalog state before retrying
+any of these operations, even if the client sent a key. For example, the Java client sends a
+key when registering a table or replacing a view.
 
 ## Before you send the first request
 
 Check whether your native Polaris catalog supports idempotency keys. For example, call
 `GET /api/catalog/v1/config?warehouse=analytics` for the `analytics` catalog. If the response
-includes `idempotency-key-lifetime`, generate a new key for each supported operation and send it in the
-`Idempotency-Key` header. Use UUIDv7, as specified by the Iceberg REST API. Keep the key and
-request body for retries. The advertised window starts when you first send the request.
+includes `idempotency-key-lifetime`, generate a new UUIDv7 for each supported operation and send it
+in the `Idempotency-Key` header, as specified by the
+[Iceberg REST API](https://github.com/apache/iceberg/blob/apache-iceberg-1.12.0/open-api/rest-catalog-open-api.yaml#L2255-L2260).
+Keep the key and request body for retries. The advertised window starts when you first send the request.
 
 Idempotency is off by default. Administrators can enable it with `polaris.idempotency.enabled`
 and set the retry window with `polaris.idempotency.ttl` (default five minutes).
 
 ## Can I retry after a timeout?
 
-If the original request had no key, the catalog omitted `idempotency-key-lifetime`, or the window
-has expired, **do not retry automatically**. [Check what committed](#check-what-committed) first.
+If the original request had no key, the catalog's configuration response did not include
+`idempotency-key-lifetime`, or the retry window has expired, **do not retry automatically**.
+[Check what committed](#check-what-committed) first.
 For a supported operation within the window, use the original request body and key.
 
 * **Update an existing table.** If your request committed a change, the retry can return newer
@@ -87,8 +89,12 @@ the loaded table's UUID. The table name alone cannot tell you which request crea
 
 **If your write produces a new snapshot on the target branch**, load the table with `snapshots=all`.
 Starting from the branch's current snapshot, follow the parent snapshots and look for the snapshot ID
-from your original request. Finding it confirms that the snapshot was committed to the branch, even
-if another writer has since advanced it. If a snapshot has expired, the history may be incomplete.
+from your original request. If you find it, the write succeeded, even if another writer has since
+advanced the branch.
 
-If the outcome is still unclear, keep the files and investigate before writing again. Rebuilding
-the append with a new snapshot ID can add the same data files twice.
+A missing snapshot ID is inconclusive. The original request may still be in progress, so reload
+the table and check again. If snapshot expiration left a gap in the branch history, check the
+same branch in earlier metadata files listed in `metadata-log`, if available.
+
+If the outcome is still uncertain, keep the files and do not repeat the write. If the original
+append succeeded, repeating it with a new snapshot ID can add the same data files twice.
