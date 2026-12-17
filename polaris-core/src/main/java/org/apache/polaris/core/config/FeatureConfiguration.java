@@ -782,6 +782,15 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .defaultValue(false)
           .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Boolean> ENABLE_STAGED_CREDENTIAL_REFRESH =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ENABLE_STAGED_CREDENTIAL_REFRESH")
+          .catalogConfig("polaris.config.staged-credential-refresh.enabled")
+          .description(
+              "Enables S3 STS credential renewal for staged creates with randomized locations.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Boolean> ENABLE_CREDENTIAL_RESET =
       PolarisConfiguration.<Boolean>builder()
           .key("ENABLE_CREDENTIAL_RESET")

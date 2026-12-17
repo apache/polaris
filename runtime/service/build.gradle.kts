@@ -92,6 +92,7 @@ dependencies {
   implementation(libs.hadoop.client.runtime)
 
   implementation(libs.auth0.jwt)
+  implementation("org.bitbucket.b_c:jose4j")
 
   implementation(libs.smallrye.common.annotation)
   implementation(libs.microprofile.fault.tolerance.api)
@@ -241,6 +242,7 @@ val buildDir = project.layout.buildDirectory
 val quarkusTestArgLine = providers.systemProperty("quarkus.test.arg-line").orElse("").get()
 
 val quarkusProperties = providers.systemPropertiesPrefixedBy("quarkus.")
+val stagedS3Expiry = providers.environmentVariable("POLARIS_TEST_STAGED_S3_EXPIRY").orElse("false")
 
 tasks.withType(Test::class.java).configureEach {
   environment("AWS_REGION", providers.environmentVariable("AWS_REGION").getOrElse("us-west-2"))
@@ -259,6 +261,11 @@ tasks.withType(Test::class.java).configureEach {
   forkEvery = 1
   // enlarge the max heap size to avoid out of memory error
   maxHeapSize = "4g"
+
+  if ("intTest" == name) {
+    inputs.property("POLARIS_TEST_STAGED_S3_EXPIRY", stagedS3Expiry)
+    environment("POLARIS_TEST_STAGED_S3_EXPIRY", stagedS3Expiry.get())
+  }
 
   if ("intTest" == name || "cloutTest" == name) {
     val logsDir = buildDir.map { b -> b.asFile.resolve("logs") }

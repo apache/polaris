@@ -23,6 +23,7 @@ import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -44,6 +45,8 @@ import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.PolarisStorageIntegration;
 import org.apache.polaris.core.storage.PolarisStorageIntegrationProvider;
 import org.apache.polaris.core.storage.StorageAccessConfig;
+import org.apache.polaris.core.storage.aws.AwsCredentialsStorageIntegration;
+import org.apache.polaris.core.storage.aws.AwsCredentialsStorageIntegration.StagedCredentialRequest;
 import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -64,17 +67,20 @@ public class StorageAccessConfigProvider {
   private final PolarisPrincipal polarisPrincipal;
   private final RealmContext realmContext;
   private final PolarisStorageIntegrationProvider storageIntegrationProvider;
+  private final Clock clock;
 
   @Inject
   public StorageAccessConfigProvider(
       CallContext callContext,
       PolarisPrincipal polarisPrincipal,
       RealmContext realmContext,
-      PolarisStorageIntegrationProvider storageIntegrationProvider) {
+      PolarisStorageIntegrationProvider storageIntegrationProvider,
+      Clock clock) {
     this.callContext = callContext;
     this.polarisPrincipal = polarisPrincipal;
     this.realmContext = realmContext;
     this.storageIntegrationProvider = storageIntegrationProvider;
+    this.clock = clock;
   }
 
   public StorageAccessConfig getStorageAccessConfig(
@@ -91,6 +97,35 @@ public class StorageAccessConfigProvider {
         storageActions,
         refreshCredentialsEndpoint,
         buildCredentialVendingContext(resolvedEntityPath));
+  }
+
+  public StorageAccessConfig getStagedStorageAccessConfig(
+      TableIdentifier identifier,
+      String location,
+      PolarisResolvedPathWrapper resolvedPath,
+      StagedCredentialRequest request) {
+    if (callContext
+        .getRealmConfig()
+        .getConfig(FeatureConfiguration.SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION)) {
+      throw new UnsupportedOperationException("Staged refresh requires scoped credential vending");
+    }
+    List<PolarisEntity> path = resolvedPath.getRawFullPath();
+    if (!(storageIntegrationProvider.getStorageIntegration(path)
+        instanceof AwsCredentialsStorageIntegration integration)) {
+      throw new UnsupportedOperationException(
+          "Staged refresh requires an S3 STS storage integration");
+    }
+    Optional<String> catalogName =
+        path.stream()
+            .findFirst()
+            .filter(entity -> entity.getType() == PolarisEntityType.CATALOG)
+            .map(PolarisEntity::getName);
+    return integration.getStagedStorageAccessConfig(
+        new LocationGrant(Set.of(location), Set.of(PolarisStorageActions.ALL)),
+        buildCredentialVendingContext(
+            catalogName, identifier.namespace(), Optional.of(identifier.name())),
+        request,
+        clock);
   }
 
   /**

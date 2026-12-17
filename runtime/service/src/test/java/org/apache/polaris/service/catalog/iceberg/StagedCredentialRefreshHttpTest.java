@@ -21,28 +21,46 @@ package org.apache.polaris.service.catalog.iceberg;
 
 import static io.restassured.RestAssured.given;
 import static org.apache.polaris.service.admin.PolarisAuthzTestBase.SCHEMA;
+import static org.apache.polaris.service.catalog.iceberg.StagedCredentialTokens.HEADER_CONFIG;
+import static org.apache.polaris.service.catalog.iceberg.StagedCredentialTokens.HEADER_NAME;
+import static org.apache.polaris.service.events.PolarisEventType.AFTER_CREATE_TABLE;
+import static org.apache.polaris.service.events.PolarisEventType.BEFORE_CREATE_TABLE;
+import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.CoreMatchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.http.ContentType;
 import java.util.EnumSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.apache.iceberg.PartitionSpec;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.NoSuchTableException;
+import org.apache.iceberg.exceptions.ServiceUnavailableException;
 import org.apache.iceberg.rest.credentials.ImmutableCredential;
 import org.apache.iceberg.rest.responses.ImmutableLoadCredentialsResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
+import org.apache.polaris.core.storage.StagedCredentialDeadlineException;
 import org.apache.polaris.service.catalog.AccessDelegationMode;
+import org.apache.polaris.service.events.PolarisEventDispatcher;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @QuarkusTest
 class StagedCredentialRefreshHttpTest {
@@ -60,14 +78,20 @@ class StagedCredentialRefreshHttpTest {
       """;
 
   @InjectMock IcebergCatalogHandlerFactory handlers;
+  @InjectMock PolarisEventDispatcher events;
 
   @Test
   void testCredentialsGetRequiresCatalogAuthentication() {
-    given().queryParam("polaris.staging.token", "staged-token").get(PATH).then().statusCode(401);
+    given()
+        .header(HEADER_NAME, "staged-token")
+        .get(PATH)
+        .then()
+        .statusCode(401)
+        .header("Cache-Control", "no-store");
   }
 
   @Test
-  void testCredentialsGetForMissingTableReturns404WithOrWithoutToken() {
+  void testCredentialsGetForMissingTableWithoutTokenReturns404() {
     var handler = mock(IcebergCatalogHandler.class);
     when(handlers.createHandler(eq("catalog"), any())).thenReturn(handler);
     when(handler.loadCredentials(eq(TableIdentifier.of("ns", "tbl")), any()))
@@ -75,14 +99,6 @@ class StagedCredentialRefreshHttpTest {
     String authorization = obtainBearerToken();
 
     given().auth().oauth2(authorization).get(PATH).then().statusCode(404);
-    given()
-        .auth()
-        .oauth2(authorization)
-        .queryParam("polaris.staging.token", "staged-token")
-        .get(PATH)
-        .then()
-        .statusCode(404)
-        .body("error.type", is("NoSuchTableException"));
   }
 
   @Test
@@ -93,7 +109,9 @@ class StagedCredentialRefreshHttpTest {
     when(handlers.createHandler(eq("catalog"), any())).thenReturn(handler);
     when(handler.loadCredentials(
             eq(TableIdentifier.of(Namespace.of("parent", "child"), "tbl")),
-            eq(Optional.of(endpoint))))
+            eq(Optional.of(endpoint)),
+            eq(List.of("staged-token")),
+            any(StagedCredentialTokens.class)))
         .thenReturn(
             ImmutableLoadCredentialsResponse.builder()
                 .addCredentials(
@@ -107,26 +125,62 @@ class StagedCredentialRefreshHttpTest {
         .auth()
         .oauth2(obtainBearerToken())
         .urlEncodingEnabled(false)
-        .get("/api/catalog/" + endpoint + "?polaris.staging.token=staged-token&planId=plan")
+        .header(HEADER_NAME.toLowerCase(Locale.ROOT), "staged-token")
+        .get("/api/catalog/" + endpoint + "?planId=plan&referenced-by=branch")
         .then()
         .statusCode(200)
+        .header("Cache-Control", "no-store")
         .body("storage-credentials[0].prefix", is(location));
   }
 
-  @Test
-  void testStagedCreateWithVendedCredentialsUsesExistingPath() {
+  @ParameterizedTest
+  @MethodSource("stagedVendingErrors")
+  void testStagedCredentialErrorsAreTypedAndNotCached(RuntimeException failure, int status) {
     var handler = mock(IcebergCatalogHandler.class);
     when(handlers.createHandler(eq("catalog"), any())).thenReturn(handler);
+    when(handler.loadCredentials(
+            eq(TableIdentifier.of("ns", "tbl")),
+            any(),
+            eq(List.of("staged-token")),
+            any(StagedCredentialTokens.class)))
+        .thenThrow(failure);
+
+    given()
+        .auth()
+        .oauth2(obtainBearerToken())
+        .header(HEADER_NAME, "staged-token")
+        .get(PATH)
+        .then()
+        .statusCode(status)
+        .header("Cache-Control", "no-store")
+        .body("error.type", is(failure.getClass().getSimpleName()))
+        .body("error.message", not(containsString("staged-token")));
+  }
+
+  static Stream<Arguments> stagedVendingErrors() {
+    return Stream.of(
+        Arguments.of(new StagedCredentialDeadlineException("Too little time for STS"), 400),
+        Arguments.of(new ServiceUnavailableException("STS is temporarily unavailable"), 503));
+  }
+
+  @Test
+  void testStagedCreateReturnsTokenWithoutCachingOrDispatchingIt() {
+    var handler = mock(IcebergCatalogHandler.class);
+    when(handlers.createHandler(eq("catalog"), any())).thenReturn(handler);
+    when(events.hasListeners(BEFORE_CREATE_TABLE)).thenReturn(true);
+    when(events.hasListeners(AFTER_CREATE_TABLE)).thenReturn(true);
     when(handler.createTableStaged(
             eq(Namespace.of("ns")),
             any(),
             eq(EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS)),
-            any()))
+            any(),
+            any(StagedCredentialTokens.class)))
         .thenReturn(
             LoadTableResponse.builder()
                 .withTableMetadata(
                     TableMetadata.newTableMetadata(
                         SCHEMA, PartitionSpec.unpartitioned(), "s3://bucket/ns/tbl", Map.of()))
+                .addAllConfig(Map.of(HEADER_CONFIG, "staged-token"))
                 .build());
     given()
         .auth()
@@ -137,7 +191,11 @@ class StagedCredentialRefreshHttpTest {
         .post(TABLES)
         .then()
         .statusCode(200)
-        .body("metadata.location", is("s3://bucket/ns/tbl"));
+        .header("Cache-Control", "no-store")
+        .body("metadata.location", is("s3://bucket/ns/tbl"))
+        .body("config.'" + HEADER_CONFIG + "'", is("staged-token"));
+    verify(events).dispatch(argThat(event -> event.type() == BEFORE_CREATE_TABLE));
+    verify(events, never()).dispatch(argThat(event -> event.type() == AFTER_CREATE_TABLE));
   }
 
   private static String obtainBearerToken() {

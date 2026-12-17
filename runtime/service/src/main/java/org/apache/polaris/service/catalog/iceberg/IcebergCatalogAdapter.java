@@ -67,6 +67,7 @@ import org.apache.polaris.service.http.IfNoneMatch;
 import org.apache.polaris.service.types.CommitTableRequest;
 import org.apache.polaris.service.types.CommitViewRequest;
 import org.apache.polaris.service.types.NotificationRequest;
+import org.jboss.resteasy.reactive.server.core.CurrentRequestManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -85,6 +86,8 @@ public class IcebergCatalogAdapter
   private final ReservedProperties reservedProperties;
   private final IcebergCatalogHandlerFactory handlerFactory;
   private final CatalogConfigHandler configHandler;
+
+  @Inject StagedCredentialTokens stagedCredentialTokens;
 
   @Inject
   public IcebergCatalogAdapter(
@@ -280,7 +283,8 @@ public class IcebergCatalogAdapter
         AccessDelegationMode.fromProtocolValuesList(accessDelegationModes);
     Namespace ns =
         NamespaceUtils.splitNamespace(namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR);
-    EntityNameValidator.validateIdentifier(TableIdentifier.of(ns, createTableRequest.name()));
+    TableIdentifier identifier = TableIdentifier.of(ns, createTableRequest.name());
+    EntityNameValidator.validateIdentifier(identifier);
     return withCatalog(
         securityContext,
         prefix,
@@ -292,7 +296,11 @@ public class IcebergCatalogAdapter
           if (createTableRequest.stageCreate()) {
             return Response.ok(
                     catalog.createTableStaged(
-                        ns, createTableRequest, delegationModes, refreshCredentialsEndpoint))
+                        ns,
+                        createTableRequest,
+                        delegationModes,
+                        Optional.of(getRefreshCredentialsEndpoint(prefix, identifier)),
+                        stagedCredentialTokens))
                 .build();
           } else {
             LoadTableResponse response =
@@ -577,10 +585,24 @@ public class IcebergCatalogAdapter
     TableIdentifier tableIdentifier = TableIdentifier.of(ns, table);
     Optional<String> refreshEndpoint =
         Optional.of(getRefreshCredentialsEndpoint(prefix, tableIdentifier));
+    var context = CurrentRequestManager.get();
+    List<String> stagedTokens =
+        context == null
+            ? List.of()
+            : context
+                .getContainerRequestContext()
+                .getHeaders()
+                .getOrDefault(StagedCredentialTokens.HEADER_NAME, List.of());
     return withCatalog(
         securityContext,
         prefix,
-        catalog -> Response.ok(catalog.loadCredentials(tableIdentifier, refreshEndpoint)).build());
+        catalog ->
+            Response.ok(
+                    stagedTokens.isEmpty()
+                        ? catalog.loadCredentials(tableIdentifier, refreshEndpoint)
+                        : catalog.loadCredentials(
+                            tableIdentifier, refreshEndpoint, stagedTokens, stagedCredentialTokens))
+                .build());
   }
 
   @Override

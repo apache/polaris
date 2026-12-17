@@ -44,4 +44,10 @@ public interface StagedCredentialConfiguration {
 
   /** Paths to PEM files for the RSA public keys, indexed by key ID. */
   Map<String, Path> publicKeyFiles();
+
+  /** ID of the AES key that encrypts new staged location tokens. */
+  Optional<String> activeEncryptionKeyId();
+
+  /** Paths to files containing exactly 32 raw AES key bytes, indexed by key ID. */
+  Map<String, Path> encryptionKeyFiles();
 }

@@ -1420,6 +1420,13 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         : defaultWarehouseLocation(tableIdentifier);
   }
 
+  void validateStagedCredentialLocation(
+      TableIdentifier identifier, String location, PolarisResolvedPathWrapper namespace) {
+    List<PolarisEntity> path = namespace.getRawFullPath();
+    validateLocationsForTableLike(identifier, location, Set.of(location), namespace);
+    locationOverlapValidator.validateStagedLocation(getMetaStoreManager(), location, path);
+  }
+
   void validateStagedTableCreate(TableIdentifier tableIdentifier, TableMetadata tableMetadata) {
     PolarisResolvedPathWrapper resolvedStorageEntity =
         CatalogUtils.findResolvedStorageEntity(resolvedEntityView, tableIdentifier);

@@ -30,3 +30,5 @@ build:
 | `polaris.staged-credential-refresh.active-key-id` |  | `string` | ID of the key that signs new staged location tokens.  |
 | `polaris.staged-credential-refresh.private-key-file` |  | `path` | Path to the PKCS#8 PEM file for the active RSA private key.  |
 | `polaris.staged-credential-refresh.public-key-files.`_`<name>`_ |  | `path` | Paths to PEM files for the RSA public keys, indexed by key ID.  |
+| `polaris.staged-credential-refresh.active-encryption-key-id` |  | `string` | ID of the AES key that encrypts new staged location tokens.  |
+| `polaris.staged-credential-refresh.encryption-key-files.`_`<name>`_ |  | `path` | Paths to files containing exactly 32 raw AES key bytes, indexed by key ID.  |

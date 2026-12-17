@@ -20,7 +20,10 @@
 package org.apache.polaris.service.catalog.iceberg;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.jose4j.jwe.ContentEncryptionAlgorithmIdentifiers.AES_256_GCM;
+import static org.jose4j.jwe.KeyManagementAlgorithmIdentifiers.A256KW;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -39,8 +42,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import javax.crypto.KeyGenerator;
+import javax.crypto.spec.SecretKeySpec;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.polaris.service.auth.internal.broker.PemUtils;
+import org.jose4j.jwe.JsonWebEncryption;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -49,25 +55,66 @@ class StagedCredentialTokensTest {
 
   @Test
   void testSigningKeyPairValidatedOnStartup() throws Exception {
-    var first = signingConfiguration("a", Map.of());
-    var second = signingConfiguration("b", Map.of());
+    var first = tokenConfiguration("a", Map.of(), Map.of());
+    var second = tokenConfiguration("b", Map.of(), Map.of());
     var mismatched =
-        configuration("a", second.privateKeyFile().orElseThrow(), first.publicKeyFiles());
+        configuration(
+            "a",
+            second.privateKeyFile().orElseThrow(),
+            first.publicKeyFiles(),
+            first.encryptionKeyFiles());
     assertThatThrownBy(() -> new StagedCredentialTokens(Clock.systemUTC(), mismatched))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("signing key pair does not match");
   }
 
   @Test
+  void testIssuanceRequiresAValidActiveEncryptionKey() throws Exception {
+    var config = tokenConfiguration("a", Map.of(), Map.of());
+    when(config.activeEncryptionKeyId()).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> new StagedCredentialTokens(Clock.systemUTC(), config))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("active encryption key");
+
+    when(config.activeEncryptionKeyId()).thenReturn(Optional.of("unknown"));
+    assertThatThrownBy(() -> new StagedCredentialTokens(Clock.systemUTC(), config))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("active encryption key");
+
+    when(config.activeEncryptionKeyId()).thenReturn(Optional.of("a"));
+    Files.write(config.encryptionKeyFiles().get("a"), new byte[16]);
+    assertThatThrownBy(() -> new StagedCredentialTokens(Clock.systemUTC(), config))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("32 raw bytes");
+  }
+
+  @Test
+  void testSigningRequiresLifetimeForInitialStsSession() throws Exception {
+    var config = tokenConfiguration("a", Map.of(), Map.of());
+    when(config.maxTokenLifetime()).thenReturn(Duration.parse("PT15M5S"));
+    assertThatThrownBy(() -> new StagedCredentialTokens(Clock.systemUTC(), config))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("max-token-lifetime must be at least 906 seconds");
+
+    when(config.maxTokenLifetime()).thenReturn(Duration.parse("PT15M6S"));
+    assertThatCode(() -> new StagedCredentialTokens(Clock.systemUTC(), config))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
   void testRequiresSupportedTokenVersion() throws Exception {
-    var config = signingConfiguration("a", Map.of());
+    var config = tokenConfiguration("a", Map.of(), Map.of());
     var tokens = new StagedCredentialTokens(Clock.systemUTC(), config);
     var target =
         new StagedCredentialTokens.Target("realm", 1, 2, "table", List.of("principal", "3"));
     String location = "s3://bucket/namespace/table";
     UUID attemptId = UUID.randomUUID();
     Instant deadline = tokens.deadline();
-    var issued = JWT.decode(tokens.issue(target, location, attemptId, deadline));
+    var key = new SecretKeySpec(Files.readAllBytes(config.encryptionKeyFiles().get("a")), "AES");
+    var encrypted = new JsonWebEncryption();
+    encrypted.setCompactSerialization(tokens.issue(target, location, attemptId, deadline));
+    encrypted.setKey(key);
+    var issued = JWT.decode(encrypted.getPayload());
     assertThat(issued.getClaim("version").asString()).isEqualTo("1");
 
     var signingKey =
@@ -88,22 +135,31 @@ class StagedCredentialTokensTest {
             .withIssuedAt(issued.getIssuedAtAsInstant())
             .withExpiresAt(deadline);
 
-    assertThatThrownBy(() -> tokens.verify(token.sign(signer), target))
+    assertThatThrownBy(() -> tokens.verify(encrypt(token.sign(signer), key), target))
         .isInstanceOf(ForbiddenException.class);
-    assertThatThrownBy(() -> tokens.verify(token.withClaim("version", "2").sign(signer), target))
+    assertThatThrownBy(
+            () -> tokens.verify(encrypt(token.withClaim("version", "2").sign(signer), key), target))
         .isInstanceOf(ForbiddenException.class);
-    assertThat(tokens.verify(token.withClaim("version", "1").sign(signer), target))
+    String signed = token.withClaim("version", "1").sign(signer);
+    assertThat(tokens.verify(encrypt(signed, key), target))
         .isEqualTo(new StagedCredentialTokens.Grant(location, attemptId, deadline));
+    assertThatThrownBy(() -> tokens.verify(signed, target)).isInstanceOf(ForbiddenException.class);
+    assertThatThrownBy(() -> tokens.verify(encrypt(tamperLastPart(signed), key), target))
+        .isInstanceOf(ForbiddenException.class);
   }
 
   @Test
   void testRotationPreservesOutstandingTokensAndRejectsExpiry() throws Exception {
-    var first = signingConfiguration("a", Map.of());
-    var second = signingConfiguration("b", first.publicKeyFiles());
+    var first = tokenConfiguration("a", Map.of(), Map.of());
+    var second = tokenConfiguration("b", first.publicKeyFiles(), first.encryptionKeyFiles());
     var old =
         new StagedCredentialTokens(
             Clock.systemUTC(),
-            configuration("a", first.privateKeyFile().orElseThrow(), second.publicKeyFiles()));
+            configuration(
+                "a",
+                first.privateKeyFile().orElseThrow(),
+                second.publicKeyFiles(),
+                second.encryptionKeyFiles()));
     var current = new StagedCredentialTokens(Clock.systemUTC(), second);
     var target =
         new StagedCredentialTokens.Target("realm", 1, 2, "table", List.of("principal", "3"));
@@ -111,6 +167,8 @@ class StagedCredentialTokensTest {
     Instant deadline = old.deadline();
     String location = "s3://bucket/namespace/table";
     String oldToken = old.issue(target, location, attemptId, deadline);
+    assertThatThrownBy(() -> current.verify(tamperLastPart(oldToken), target))
+        .isInstanceOf(ForbiddenException.class);
     assertThat(current.verify(oldToken, target))
         .isEqualTo(new StagedCredentialTokens.Grant(location, attemptId, deadline));
     assertThat(old.verify(current.issue(target, location, attemptId, deadline), target).location())
@@ -137,14 +195,25 @@ class StagedCredentialTokensTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("exceeds the maximum lifetime");
 
-    var retired =
+    var retiredEncryptionKey =
         new StagedCredentialTokens(
             Clock.systemUTC(),
             configuration(
                 "b",
                 second.privateKeyFile().orElseThrow(),
-                Map.of("b", second.publicKeyFiles().get("b"))));
-    assertThatThrownBy(() -> retired.verify(oldToken, target))
+                second.publicKeyFiles(),
+                Map.of("b", second.encryptionKeyFiles().get("b"))));
+    assertThatThrownBy(() -> retiredEncryptionKey.verify(oldToken, target))
+        .isInstanceOf(ForbiddenException.class);
+    var retiredSigningKey =
+        new StagedCredentialTokens(
+            Clock.systemUTC(),
+            configuration(
+                "b",
+                second.privateKeyFile().orElseThrow(),
+                Map.of("b", second.publicKeyFiles().get("b")),
+                second.encryptionKeyFiles()));
+    assertThatThrownBy(() -> retiredSigningKey.verify(oldToken, target))
         .isInstanceOf(ForbiddenException.class);
     var expired =
         new StagedCredentialTokens(Clock.offset(Clock.systemUTC(), Duration.ofHours(25)), second);
@@ -152,7 +221,8 @@ class StagedCredentialTokensTest {
         .isInstanceOf(ForbiddenException.class);
   }
 
-  private StagedCredentialConfiguration signingConfiguration(String id, Map<String, Path> otherKeys)
+  private StagedCredentialConfiguration tokenConfiguration(
+      String id, Map<String, Path> otherSigningKeys, Map<String, Path> otherEncryptionKeys)
       throws Exception {
     var generator = KeyPairGenerator.getInstance("RSA");
     generator.initialize(2048);
@@ -161,19 +231,45 @@ class StagedCredentialTokensTest {
     Path publicKey = tempDir.resolve(id + ".pub");
     writePem(privateKey, "PRIVATE KEY", pair.getPrivate().getEncoded());
     writePem(publicKey, "PUBLIC KEY", pair.getPublic().getEncoded());
-    var keys = new HashMap<>(otherKeys);
+    var keys = new HashMap<>(otherSigningKeys);
     keys.put(id, publicKey);
-    return configuration(id, privateKey, Map.copyOf(keys));
+    var aes = KeyGenerator.getInstance("AES");
+    aes.init(256);
+    var encryptionKey = tempDir.resolve(id + ".aes");
+    Files.write(encryptionKey, aes.generateKey().getEncoded());
+    var encryptionKeys = new HashMap<>(otherEncryptionKeys);
+    encryptionKeys.put(id, encryptionKey);
+    return configuration(id, privateKey, Map.copyOf(keys), Map.copyOf(encryptionKeys));
   }
 
   private static StagedCredentialConfiguration configuration(
-      String id, Path privateKey, Map<String, Path> publicKeys) {
+      String id, Path privateKey, Map<String, Path> publicKeys, Map<String, Path> encryptionKeys) {
     StagedCredentialConfiguration config = mock(StagedCredentialConfiguration.class);
     when(config.activeKeyId()).thenReturn(Optional.of(id));
     when(config.privateKeyFile()).thenReturn(Optional.of(privateKey));
     when(config.publicKeyFiles()).thenReturn(publicKeys);
+    when(config.activeEncryptionKeyId()).thenReturn(Optional.of(id));
+    when(config.encryptionKeyFiles()).thenReturn(encryptionKeys);
     when(config.maxTokenLifetime()).thenReturn(Duration.ofHours(24));
     return config;
+  }
+
+  private static String encrypt(String signed, SecretKeySpec key) throws Exception {
+    var jwe = new JsonWebEncryption();
+    jwe.setKeyIdHeaderValue("a");
+    jwe.setAlgorithmHeaderValue(A256KW);
+    jwe.setEncryptionMethodHeaderParameter(AES_256_GCM);
+    jwe.setContentTypeHeaderValue("JWT");
+    jwe.setKey(key);
+    jwe.setPayload(signed);
+    return jwe.getCompactSerialization();
+  }
+
+  private static String tamperLastPart(String token) {
+    int start = token.lastIndexOf('.') + 1;
+    return token.substring(0, start)
+        + (token.charAt(start) == 'A' ? 'B' : 'A')
+        + token.substring(start + 1);
   }
 
   private static void writePem(Path file, String type, byte[] key) throws Exception {

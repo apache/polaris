@@ -28,7 +28,6 @@ import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.sdk.testing.exporter.InMemorySpanExporter;
 import io.opentelemetry.sdk.trace.data.SpanData;
-import io.quarkus.test.common.http.TestHTTPEndpoint;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
@@ -39,12 +38,10 @@ import jakarta.inject.Singleton;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import org.apache.polaris.service.catalog.api.IcebergRestOAuth2Api;
 import org.junit.jupiter.api.Test;
 
 @QuarkusTest
 @TestProfile(TracingFilterTest.Profile.class)
-@TestHTTPEndpoint(IcebergRestOAuth2Api.class)
 public class TracingFilterTest {
 
   public static class Profile implements QuarkusTestProfile {
@@ -88,7 +85,7 @@ public class TracingFilterTest {
         // Polaris request ID
         .header("X-Request-ID", "12345")
         .when()
-        .post()
+        .post("/api/catalog/v1/oauth/tokens")
         .then()
         .statusCode(200)
         .header("X-Request-ID", "12345");
@@ -96,9 +93,15 @@ public class TracingFilterTest {
     List<SpanData> spans =
         await()
             .atMost(Duration.ofSeconds(30))
-            .until(inMemorySpanExporter::getFinishedSpanItems, sp -> !sp.isEmpty());
+            .until(
+                inMemorySpanExporter::getFinishedSpanItems,
+                sp -> sp.stream().anyMatch(span -> span.getTraceId().equals(traceId)));
 
-    SpanData span = spans.getFirst();
+    SpanData span =
+        spans.stream()
+            .filter(candidate -> candidate.getTraceId().equals(traceId))
+            .findFirst()
+            .orElseThrow();
 
     Map<AttributeKey<?>, Object> attributes = span.getAttributes().asMap();
     assertThat(attributes)
@@ -113,5 +116,36 @@ public class TracingFilterTest {
     assertThat(parent.getTraceState().asMap())
         .containsEntry("rojo", rojoState)
         .containsEntry("congo", congoState);
+  }
+
+  @Test
+  void testStagedCredentialTokenIsRedactedFromServerSpan() {
+    String traceId = "9a7ef88474914bdc85965d848a910098";
+    String stagedToken = "test-staging-token";
+    String credentialsPath = "/api/catalog/v1/catalog/namespaces/ns/tables/table/credentials";
+
+    given()
+        .header("traceparent", "00-" + traceId + "-00f067aa0ba902b7-01")
+        .header("X-Polaris-Staging-Token", stagedToken)
+        .queryParam("planId", "staged-plan")
+        .get(credentialsPath)
+        .then()
+        .statusCode(401);
+
+    var spans =
+        await()
+            .atMost(Duration.ofSeconds(30))
+            .until(
+                () ->
+                    inMemorySpanExporter.getFinishedSpanItems().stream()
+                        .filter(span -> span.getTraceId().equals(traceId))
+                        .toList(),
+                matching -> !matching.isEmpty());
+    assertThat(spans)
+        .allSatisfy(span -> {
+          assertThat(span.getName()).doesNotContain(stagedToken);
+          assertThat(span.getAttributes().asMap().values())
+              .allSatisfy(value -> assertThat(value.toString()).doesNotContain(stagedToken));
+        });
   }
 }
