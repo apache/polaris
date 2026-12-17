@@ -303,7 +303,7 @@ public interface ModelScanMetricsReport extends Converter<ModelScanMetricsReport
                     return java.util.stream.Stream.empty();
                   }
                 })
-                .collect(Collectors.toList());
+                .toList();
     List<String> fieldNames = MetricsModelUtils.parseJsonArray(rawFieldNames);
     return ScanMetricsRecord.builder()
         .reportId(getReportId())

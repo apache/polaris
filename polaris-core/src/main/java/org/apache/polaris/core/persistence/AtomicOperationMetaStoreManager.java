@@ -1434,14 +1434,12 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
             .map(grantRecord ->
                 new PolarisEntityId(grantRecord.getGranteeCatalogId(), grantRecord.getGranteeId()))
             .distinct()
-            .collect(Collectors.toList());
+            .toList();
     List<PolarisBaseEntity> entities = ms.lookupEntities(callCtx, entityIds);
 
     // done, return the list of grants and their version
     return new LoadGrantsResult(
-        grantsVersion,
-        returnGrantRecords,
-        entities.stream().filter(Objects::nonNull).collect(Collectors.toList()));
+        grantsVersion, returnGrantRecords, entities.stream().filter(Objects::nonNull).toList());
   }
 
   /** {@inheritDoc} */
@@ -1478,14 +1476,12 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
                 new PolarisEntityId(
                     grantRecord.getSecurableCatalogId(), grantRecord.getSecurableId()))
             .distinct()
-            .collect(Collectors.toList());
+            .toList();
     List<PolarisBaseEntity> entities = ms.lookupEntities(callCtx, entityIds);
 
     // done, return the list of grants and their version
     return new LoadGrantsResult(
-        grantsVersion,
-        returnGrantRecords,
-        entities.stream().filter(Objects::nonNull).collect(Collectors.toList()));
+        grantsVersion, returnGrantRecords, entities.stream().filter(Objects::nonNull).toList());
   }
 
   /** {@inheritDoc} */
@@ -1730,7 +1726,7 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
               }
             })
             .map(e -> toResolvedPolarisEntity(callCtx, e, ms))
-            .collect(Collectors.toList());
+            .toList();
     return new ResolvedEntitiesResult(ret);
   }
 
@@ -1971,7 +1967,7 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
                 new PolarisEntityId(
                     policyMappingRecord.getPolicyCatalogId(), policyMappingRecord.getPolicyId()))
             .distinct()
-            .collect(Collectors.toList());
+            .toList();
     return ms.lookupEntities(callCtx, policyEntityIds);
   }
 }

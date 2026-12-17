@@ -30,7 +30,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.config.FeatureConfiguration;
@@ -465,7 +464,7 @@ public class InMemoryEntityCache implements EntityCache {
           ResolvedPolarisEntity entity = resolvedEntities.get(id);
           return entity == null ? null : new EntityCacheLookupResult(entity, true);
         })
-        .collect(Collectors.toList());
+        .toList();
   }
 
   private boolean isCacheStateValid(

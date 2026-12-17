@@ -25,7 +25,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDiagnostics;
@@ -248,7 +247,7 @@ public class TreeMapTransactionalPersistenceImpl extends AbstractTransactionalPe
             this.store
                 .getSliceEntities()
                 .read(this.store.buildKeyComposite(id.catalogId(), id.id())))
-        .collect(Collectors.toList());
+        .toList();
   }
 
   /** {@inheritDoc} */
@@ -266,7 +265,7 @@ public class TreeMapTransactionalPersistenceImpl extends AbstractTransactionalPe
                 ? new PolarisChangeTrackingVersions(
                     entity.getEntityVersion(), entity.getGrantRecordsVersion())
                 : null)
-        .collect(Collectors.toList());
+        .toList();
   }
 
   /** {@inheritDoc} */
@@ -298,7 +297,7 @@ public class TreeMapTransactionalPersistenceImpl extends AbstractTransactionalPe
     // now build a list to quickly verify that nothing has changed
     return entityActiveKeys.stream()
         .map(entityActiveKey -> this.lookupEntityActiveInCurrentTxn(callCtx, entityActiveKey))
-        .collect(Collectors.toList());
+        .toList();
   }
 
   @Override
