@@ -98,7 +98,13 @@ class StagedCredentialRefreshHttpTest {
         .thenThrow(new NoSuchTableException("Table does not exist: ns.tbl"));
     String authorization = obtainBearerToken();
 
-    given().auth().oauth2(authorization).get(PATH).then().statusCode(404);
+    given()
+        .auth()
+        .oauth2(authorization)
+        .get(PATH)
+        .then()
+        .statusCode(404)
+        .body("error.type", is("NoSuchTableException"));
   }
 
   @Test
