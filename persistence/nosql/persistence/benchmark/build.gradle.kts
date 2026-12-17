@@ -39,12 +39,9 @@ dependencies {
   annotationProcessor(project(":polaris-immutables", configuration = "processor"))
 
   compileOnly(platform(libs.jackson3.bom))
-  compileOnly("com.fasterxml.jackson.core:jackson-annotations")
   compileOnly("tools.jackson.core:jackson-databind")
 
-  compileOnly(libs.jakarta.annotation.api)
   compileOnly(libs.jspecify)
-  compileOnly(libs.jakarta.validation.api)
 
   jmhImplementation(libs.jmh.core)
   jmhAnnotationProcessor(libs.jmh.generator.annprocess)

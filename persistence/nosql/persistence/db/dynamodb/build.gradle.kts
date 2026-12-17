@@ -77,11 +77,9 @@ dependencies {
   annotationProcessor(project(":polaris-immutables", configuration = "processor"))
 
   compileOnly(platform(libs.jackson.bom))
-  compileOnly("com.fasterxml.jackson.core:jackson-annotations")
   compileOnly("com.fasterxml.jackson.core:jackson-databind")
 
   compileOnly(libs.jakarta.annotation.api)
-  compileOnly(libs.jakarta.validation.api)
   compileOnly(libs.jakarta.inject.api)
   compileOnly(libs.jakarta.enterprise.cdi.api)
   compileOnly(libs.smallrye.config.core)
@@ -93,9 +91,6 @@ dependencies {
   add("quarkusRuntimeOnly", platform(libs.quarkus.amazon.services.bom))
   add("quarkusRuntimeOnly", "io.quarkiverse.amazonservices:quarkus-amazon-dynamodb")
   add("quarkusRuntimeOnly", "software.amazon.awssdk:url-connection-client")
-
-  compileOnly(platform(libs.jackson.bom))
-  compileOnly("com.fasterxml.jackson.core:jackson-annotations")
 
   testFixturesApi(testFixtures(project(":polaris-persistence-nosql-impl")))
   testFixturesApi(project(":polaris-persistence-nosql-testextension"))
@@ -111,6 +106,9 @@ dependencies {
   testFixturesImplementation(platform(libs.awssdk.bom))
   testFixturesImplementation("software.amazon.awssdk:dynamodb")
   testFixturesImplementation("software.amazon.awssdk:apache-client")
+
+  testCompileOnly(platform(libs.jackson3.bom))
+  testCompileOnly("com.fasterxml.jackson.core:jackson-annotations")
 }
 
 testing {

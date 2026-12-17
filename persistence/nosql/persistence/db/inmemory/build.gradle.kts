@@ -66,12 +66,8 @@ dependencies {
   implementation(platform(libs.micrometer.bom))
   implementation("io.micrometer:micrometer-core")
   compileOnly(platform(libs.opentelemetry.instrumentation.bom.alpha))
-  compileOnly("io.opentelemetry.instrumentation:opentelemetry-instrumentation-annotations")
 
-  compileOnly(libs.jakarta.annotation.api)
   compileOnly(libs.jspecify)
-  compileOnly(libs.jakarta.validation.api)
-  compileOnly(libs.jakarta.inject.api)
   compileOnly(libs.jakarta.enterprise.cdi.api)
   compileOnly(libs.smallrye.config.core)
 

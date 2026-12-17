@@ -43,17 +43,18 @@ dependencies {
   implementation("org.apache.iceberg:iceberg-api")
   implementation("org.apache.iceberg:iceberg-core")
 
-  compileOnly(platform(libs.jackson.bom))
-  compileOnly("com.fasterxml.jackson.core:jackson-annotations")
+  compileOnlyApi(platform(libs.jackson.bom))
+  compileOnlyApi("com.fasterxml.jackson.core:jackson-annotations")
 
-  compileOnly(libs.jakarta.annotation.api)
-  compileOnly(libs.jakarta.inject.api)
-  compileOnly(libs.jakarta.validation.api)
-  compileOnly(libs.microprofile.fault.tolerance.api)
-  compileOnly(libs.swagger.annotations)
+  compileOnlyApi(libs.jakarta.annotation.api)
+  compileOnlyApi(libs.jakarta.validation.api)
+  compileOnlyApi(libs.swagger.annotations)
 
   implementation(libs.jakarta.servlet.api)
   implementation(libs.jakarta.ws.rs.api)
+
+  compileOnly(libs.jakarta.inject.api)
+  compileOnly(libs.microprofile.fault.tolerance.api)
 
   compileOnly(platform(libs.micrometer.bom))
   compileOnly("io.micrometer:micrometer-core")
