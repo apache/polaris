@@ -369,8 +369,10 @@ class StagedCredentialRefreshS3IT {
     var schema = AvroSchemaUtil.convert(metadata.schema(), "row");
     var row = new GenericData.Record(schema);
     row.put("id", id);
+    // A HEAD on the new key can return 403 with prefix-scoped credentials.
     try (var writer =
         Avro.write(io.newOutputFile(location))
+            .overwrite()
             .schema(metadata.schema())
             .named("row")
             .createWriterFunc(GenericDatumWriter<GenericRecord>::new)
