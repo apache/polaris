@@ -801,10 +801,10 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     PolarisResolvedPathWrapper parent = stagedTargetNamespace(identifier);
     rejectOccupiedStagedTarget(identifier);
     StagedCredentialTokens.Target target = stagedTokenTarget(identifier, parent, actor);
-    StagedCredentialRequest vendingRequest =
-        new StagedCredentialRequest(UUID.randomUUID(), target.actor(), tokens.deadline());
     String location = metadata.location();
     localCatalog.validateStagedCredentialLocation(identifier, location, parent);
+    StagedCredentialRequest vendingRequest =
+        new StagedCredentialRequest(UUID.randomUUID(), target.actor(), tokens.deadline());
     StorageAccessConfig access =
         storageAccessConfigProvider()
             .getStagedStorageAccessConfig(identifier, location, parent, vendingRequest);

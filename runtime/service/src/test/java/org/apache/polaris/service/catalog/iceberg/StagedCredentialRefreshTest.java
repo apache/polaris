@@ -27,10 +27,13 @@ import static org.apache.polaris.service.admin.PolarisAuthzTestBase.SCHEMA;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -44,6 +47,8 @@ import java.security.KeyPairGenerator;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.EnumSet;
@@ -54,6 +59,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import javax.crypto.KeyGenerator;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.TableProperties;
@@ -83,7 +89,11 @@ import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.entity.PolarisEntity;
+import org.apache.polaris.core.entity.PolarisEntityCore;
+import org.apache.polaris.core.entity.PolarisEntitySubType;
+import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.table.GenericTableEntity;
+import org.apache.polaris.core.persistence.pagination.PageToken;
 import org.apache.polaris.core.persistence.resolver.ResolvedPathKey;
 import org.apache.polaris.core.storage.CredentialVendingContext;
 import org.apache.polaris.core.storage.StorageAccessProperty;
@@ -94,7 +104,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
+import org.threeten.extra.MutableClock;
 import software.amazon.awssdk.services.sts.StsClient;
 import software.amazon.awssdk.services.sts.model.AssumeRoleRequest;
 import software.amazon.awssdk.services.sts.model.AssumeRoleResponse;
@@ -104,6 +117,7 @@ import software.amazon.awssdk.services.sts.model.Tag;
 class StagedCredentialRefreshTest {
   private static final String CATALOG = "warehouse";
   private static final Namespace NAMESPACE = Namespace.of("db");
+  private static final Namespace SIBLING_NAMESPACE = Namespace.of("sibling");
   private static final Map<String, Object> STAGED_REFRESH_CONFIG =
       Map.of(
           FeatureConfiguration.ENABLE_STAGED_CREDENTIAL_REFRESH.key(), "true",
@@ -113,14 +127,24 @@ class StagedCredentialRefreshTest {
 
   @TempDir Path tempDir;
 
-  @Test
-  void testStagedCredentialRefreshDefaultsToOff() throws Exception {
-    var config = new HashMap<>(STAGED_REFRESH_CONFIG);
-    config.remove(FeatureConfiguration.ENABLE_STAGED_CREDENTIAL_REFRESH.key());
+  static List<Map<String, Object>> ineligibleRefreshConfigurations() {
+    var refreshOffByDefault = new HashMap<>(STAGED_REFRESH_CONFIG);
+    refreshOffByDefault.remove(FeatureConfiguration.ENABLE_STAGED_CREDENTIAL_REFRESH.key());
+    var uniqueLocationsDisabled = new HashMap<>(STAGED_REFRESH_CONFIG);
+    uniqueLocationsDisabled.put(
+        FeatureConfiguration.DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED.key(), "false");
+    return List.of(refreshOffByDefault, uniqueLocationsDisabled);
+  }
+
+  @ParameterizedTest
+  @MethodSource("ineligibleRefreshConfigurations")
+  void testStagedRefreshRequiresOptInAndUniqueLocations(Map<String, Object> config)
+      throws Exception {
     var services = TestServices.builder().config(config).stsClient(mockSts()).build();
     createCatalog(services);
     var request =
         CreateTableRequest.builder().withName("table").withSchema(SCHEMA).stageCreate().build();
+    var tokens = mock(StagedCredentialTokens.class);
     try (var handler = services.catalogAdapter().newHandler(services.securityContext(), CATALOG)) {
       var staged =
           handler.createTableStaged(
@@ -128,7 +152,7 @@ class StagedCredentialRefreshTest {
               request,
               EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS),
               Optional.of("renewal-path"),
-              mock(StagedCredentialTokens.class));
+              tokens);
       assertThat(staged.config())
           .containsKey(StorageAccessProperty.AWS_TOKEN.getPropertyName())
           .doesNotContainKey(StagedCredentialTokens.HEADER_CONFIG)
@@ -136,6 +160,59 @@ class StagedCredentialRefreshTest {
               StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName(),
               "renewal-path");
     }
+    verifyNoInteractions(tokens);
+  }
+
+  @Test
+  void testStagedDeadlineStartsAfterLocationValidation() throws Exception {
+    var start = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusMillis(500);
+    var validationFinished = start.plusSeconds(2);
+    var clock = MutableClock.of(start, ZoneOffset.UTC);
+    var sts = mockSts(() -> clock.instant().plusSeconds(900));
+    var services =
+        TestServices.builder()
+            .config(STAGED_REFRESH_CONFIG)
+            .clock(clock)
+            .stsClient(sts)
+            .metaStoreManagerDecorator(Mockito::spy)
+            .build();
+    createCatalog(services);
+    doAnswer(
+            invocation -> {
+              var page = invocation.callRealMethod();
+              clock.setInstant(validationFinished);
+              return page;
+            })
+        .when(services.metaStoreManager())
+        .listFullEntities(
+            any(),
+            any(),
+            eq(PolarisEntityType.NAMESPACE),
+            any(),
+            argThat(PageToken::paginationRequested));
+    var config = signingConfiguration("a", Map.of());
+    when(config.maxTokenLifetime()).thenReturn(Duration.ofSeconds(906));
+    var tokens = new StagedCredentialTokens(clock, config);
+    var request =
+        CreateTableRequest.builder().withName("table").withSchema(SCHEMA).stageCreate().build();
+    clearInvocations(sts);
+
+    try (var handler = services.catalogAdapter().newHandler(services.securityContext(), CATALOG)) {
+      var staged =
+          handler.createTableStaged(
+              NAMESPACE,
+              request,
+              EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS),
+              Optional.of("renewal-path"),
+              tokens);
+      assertThat(stagedToken(staged)).isNotBlank();
+      assertThat(staged.config())
+          .containsEntry(
+              StorageAccessProperty.AWS_SESSION_TOKEN_EXPIRES_AT_MS.getPropertyName(),
+              String.valueOf(validationFinished.plusSeconds(900).toEpochMilli()));
+    }
+    verify(sts)
+        .assumeRole(argThat((AssumeRoleRequest assumeRole) -> assumeRole.durationSeconds() == 900));
   }
 
   @Test
@@ -463,11 +540,13 @@ class StagedCredentialRefreshTest {
         });
 
     StsClient sts = mockSts();
+    var config = new HashMap<>(STAGED_REFRESH_CONFIG);
     var services =
         TestServices.builder()
-            .config(STAGED_REFRESH_CONFIG)
+            .config(config)
             .authorizer(authorizer)
             .stsClient(sts)
+            .metaStoreManagerDecorator(Mockito::spy)
             .build();
     createCatalog(services);
     var adapter = services.catalogAdapter();
@@ -491,7 +570,9 @@ class StagedCredentialRefreshTest {
     switch (change) {
       case REVOKED_DELEGATION -> denyDelegatedCreate.set(true);
       case RESTRICTED_ALLOWLIST -> narrowAllowedLocations(services);
-      case PERSISTED_OVERLAP -> addOverlappingEntity(services, staged.tableMetadata().location());
+      case PAGINATED_OVERLAP -> addPaginatedOverlap(services, staged.tableMetadata().location());
+      case DISABLED_REFRESH ->
+          config.put(FeatureConfiguration.ENABLE_STAGED_CREDENTIAL_REFRESH.key(), "false");
     }
     services.storageCredentialCache().invalidateAll();
     clearInvocations(sts);
@@ -502,9 +583,24 @@ class StagedCredentialRefreshTest {
                   Optional.empty(),
                   List.of(stagedToken(staged)),
                   adapter.stagedCredentialTokens))
-          .isInstanceOf(ForbiddenException.class);
+          .isInstanceOf(
+              change == EligibilityChange.DISABLED_REFRESH
+                  ? UnsupportedOperationException.class
+                  : ForbiddenException.class);
     }
     verifyNoInteractions(sts);
+    if (change == EligibilityChange.PAGINATED_OVERLAP) {
+      verify(services.metaStoreManager())
+          .listFullEntities(
+              any(),
+              argThat(path ->
+                  path != null
+                      && !path.isEmpty()
+                      && path.getLast().getName().equals(SIBLING_NAMESPACE.level(0))),
+              eq(PolarisEntityType.TABLE_LIKE),
+              eq(PolarisEntitySubType.ANY_SUBTYPE),
+              argThat(page -> page.value().isPresent()));
+    }
   }
 
   private static PolarisAuthorizer resolvingAuthorizer() {
@@ -528,7 +624,8 @@ class StagedCredentialRefreshTest {
   private enum EligibilityChange {
     REVOKED_DELEGATION,
     RESTRICTED_ALLOWLIST,
-    PERSISTED_OVERLAP
+    PAGINATED_OVERLAP,
+    DISABLED_REFRESH
   }
 
   private static void narrowAllowedLocations(TestServices services) {
@@ -555,30 +652,56 @@ class StagedCredentialRefreshTest {
     }
   }
 
-  private static void addOverlappingEntity(TestServices services, String location) {
+  private static void addPaginatedOverlap(TestServices services, String location) {
+    createNamespace(services, SIBLING_NAMESPACE);
     var view =
         new PolarisPassthroughResolutionView(
             services.resolutionManifestFactory(), services.principal(), CATALOG);
-    var path = view.getResolvedPath(ResolvedPathKey.ofNamespace(NAMESPACE));
+    var path = view.getResolvedPath(ResolvedPathKey.ofNamespace(SIBLING_NAMESPACE));
+    var siblingPath = PolarisEntity.toCoreList(path.getRawFullPath());
+    addGenericTable(services, siblingPath, "first", "s3://bucket/warehouse/sibling/first");
+    addGenericTable(services, siblingPath, "overlap", location);
+
+    var metastore = services.metaStoreManager();
+    var firstPage =
+        metastore.listFullEntities(
+            services.newCallContext(),
+            siblingPath,
+            PolarisEntityType.TABLE_LIKE,
+            PolarisEntitySubType.ANY_SUBTYPE,
+            PageToken.fromLimit(1));
+    assertThat(firstPage.items()).extracting(PolarisEntityCore::getName).containsExactly("first");
+    assertThat(firstPage.encodedResponseToken()).isNotBlank();
+    doReturn(firstPage)
+        .when(metastore)
+        .listFullEntities(
+            any(),
+            eq(siblingPath),
+            eq(PolarisEntityType.TABLE_LIKE),
+            eq(PolarisEntitySubType.ANY_SUBTYPE),
+            argThat(page -> page.paginationRequested() && page.value().isEmpty()));
+  }
+
+  private static void addGenericTable(
+      TestServices services, List<PolarisEntityCore> parentPath, String name, String location) {
     var metastore = services.metaStoreManager();
     var context = services.newCallContext();
     var other =
-        new GenericTableEntity.Builder(TableIdentifier.of(NAMESPACE, "other"), "delta")
+        new GenericTableEntity.Builder(TableIdentifier.of(SIBLING_NAMESPACE, name), "delta")
             .setId(metastore.generateNewEntityId(context).getId())
-            .setCatalogId(path.getRawFullPath().getFirst().getId())
-            .setParentId(path.getRawLeafEntity().getId())
+            .setCatalogId(parentPath.getFirst().getId())
+            .setParentId(parentPath.getLast().getId())
             .setBaseLocation(location)
             .setCreateTimestamp(services.clock().millis())
             .build();
-    assertThat(
-            metastore
-                .createEntityIfNotExists(
-                    context, PolarisEntity.toCoreList(path.getRawFullPath()), other)
-                .isSuccess())
-        .isTrue();
+    assertThat(metastore.createEntityIfNotExists(context, parentPath, other).isSuccess()).isTrue();
   }
 
   private static StsClient mockSts() {
+    return mockSts(() -> Instant.now().plusSeconds(1000));
+  }
+
+  private static StsClient mockSts(Supplier<Instant> expiration) {
     StsClient sts = mock(StsClient.class);
     when(sts.assumeRole(isA(AssumeRoleRequest.class)))
         .thenAnswer(invocation ->
@@ -588,7 +711,7 @@ class StagedCredentialRefreshTest {
                         .accessKeyId("key")
                         .secretAccessKey("secret")
                         .sessionToken(UUID.randomUUID().toString())
-                        .expiration(Instant.now().plusSeconds(1000))
+                        .expiration(expiration.get())
                         .build())
                 .build());
     return sts;
