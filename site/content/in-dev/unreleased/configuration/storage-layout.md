@@ -108,38 +108,6 @@ s3://bucket/warehouse/sales/emea/orders-<32 hexadecimal characters>/
 The suffix is only added when Polaris generates the location. Client-supplied locations are used
 as given.
 
-## Staged credential refresh
-
-Staged credential refresh is planned for a follow-up. The credentials endpoint currently uses
-ordinary table lookup and authorization for all requests.
-
-Long-running staged creates can outlive their initial storage credentials. The planned initial
-rollout will reuse the Iceberg table credentials endpoint for S3 catalogs that vend credentials
-through AWS STS.
-
-```http
-GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials
-X-Polaris-Staging-Token: <token>
-```
-
-A catalog setting will enable staged credential refresh and default to off. On an enabled
-catalog, staged creates that request vended credentials and receive a unique Polaris-assigned
-location will receive a staging token as `header.X-Polaris-Staging-Token` in
-`LoadTableResponse.config`. Java S3 FileIO sends it as the `X-Polaris-Staging-Token` request
-header when refreshing credentials. It uses the standard credentials URL from
-`client.refresh-credentials-endpoint` and its normal catalog authentication. Staged creates with
-explicit locations retain their ordinary behavior.
-
-Before commit, a tokenless request for the missing table returns `404`. Staged renewal will
-require the bound principal, current delegated staged-create authorization, and a target name
-that is free of both tables and views. On each renewal, Polaris will revalidate the location in
-the staging token against current storage policy and reject overlap with persisted catalog
-entities. It will vend credentials only for that location.
-
-Once a table exists, the credentials endpoint will use normal table authorization and the persisted
-table's locations. Polaris will ignore the staged token. Keep staged tokens out of access logs,
-traces, and diagnostics.
-
 ## Custom namespace locations
 
 To create or update a namespace with a `location` property that is different from its default
