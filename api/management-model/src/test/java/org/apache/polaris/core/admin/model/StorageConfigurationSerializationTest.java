@@ -77,6 +77,29 @@ public class StorageConfigurationSerializationTest {
   }
 
   @Test
+  public void testUpdateRequestJsonFormat() {
+    UpdateStorageConfigurationRequest update =
+        new UpdateStorageConfigurationRequest(
+            3,
+            FileStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.FILE)
+                .setAllowedLocations(List.of("file:///tmp/finance/"))
+                .build());
+
+    String json = mapper.writeValueAsString(update);
+
+    assertThat(json)
+        .isEqualTo(
+            "{\"currentEntityVersion\":3,"
+                + "\"storageConfigInfo\":{"
+                + "\"storageType\":\"FILE\","
+                + "\"allowedLocations\":[\"file:///tmp/finance/\"]"
+                + "}}");
+    assertThat(mapper.readValue(json, UpdateStorageConfigurationRequest.class))
+        .usingRecursiveComparison()
+        .isEqualTo(update);
+  }
+
+  @Test
   public void testListJsonFormat() {
     StorageConfiguration storageConfiguration =
         new StorageConfiguration(
@@ -112,7 +135,7 @@ public class StorageConfigurationSerializationTest {
   private static Stream<Arguments> storageConfigurationTestCases() {
     return Stream.of(
         Arguments.of(
-            "S3 with base location and create timestamp",
+            "S3 with base location, create timestamp and entity version",
             StorageConfiguration.builder(
                     "finance",
                     AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
@@ -122,6 +145,7 @@ public class StorageConfigurationSerializationTest {
                         .build())
                 .setBaseLocation("s3://finance/lake/")
                 .setCreateTimestamp(1761868800000L)
+                .setEntityVersion(2)
                 .build()),
         Arguments.of(
             "Azure without base location",

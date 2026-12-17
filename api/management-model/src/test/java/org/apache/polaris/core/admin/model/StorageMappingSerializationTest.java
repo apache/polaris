@@ -58,27 +58,20 @@ public class StorageMappingSerializationTest {
   }
 
   @Test
-  public void testCreateAndRemoveRequestJsonFormat() {
+  public void testCreateRequestJsonFormat() {
     StorageMappingTarget target =
         new StorageMappingTarget(StorageMappingTarget.TypeEnum.NAMESPACE, List.of("eu", "gdpr"));
     CreateStorageMappingRequest create = new CreateStorageMappingRequest(target, "gdpr-vault");
-    RemoveStorageMappingRequest remove = new RemoveStorageMappingRequest(target);
 
     String createJson = mapper.writeValueAsString(create);
-    String removeJson = mapper.writeValueAsString(remove);
 
     assertThat(createJson)
         .isEqualTo(
             "{\"target\":{\"type\":\"namespace\",\"path\":[\"eu\",\"gdpr\"]},"
                 + "\"storageConfigurationName\":\"gdpr-vault\"}");
-    assertThat(removeJson)
-        .isEqualTo("{\"target\":{\"type\":\"namespace\",\"path\":[\"eu\",\"gdpr\"]}}");
     assertThat(mapper.readValue(createJson, CreateStorageMappingRequest.class))
         .usingRecursiveComparison()
         .isEqualTo(create);
-    assertThat(mapper.readValue(removeJson, RemoveStorageMappingRequest.class))
-        .usingRecursiveComparison()
-        .isEqualTo(remove);
   }
 
   @Test
