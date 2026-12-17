@@ -786,6 +786,31 @@ public class PolarisManagementServiceIntegrationTest {
           .isNotNull()
           .returns("Unsupported connection type: HADOOP", ErrorResponse::message);
     }
+
+    // a connection property whose value is a JSON null
+    String nullConnectionProperty =
+        "{\"catalog\":{\"type\":\"EXTERNAL\",\"name\":\""
+            + client.newEntityName("ext-null-property")
+            + "\","
+            + properties
+            + ","
+            + storage
+            + ",\"connectionConfigInfo\":{\"connectionType\":\"ICEBERG_REST\","
+            + "\"uri\":\"http://localhost:8182/api/catalog\",\"remoteCatalogName\":\"x\","
+            + "\"properties\":{\"header.x-goog-user-project\":null},"
+            + "\"authenticationParameters\":{\"authenticationType\":\"OAUTH\","
+            + "\"clientId\":\"client\",\"clientSecret\":\"secret\"}}}}";
+    try (Response response =
+        managementApi.request("v1/catalogs").post(Entity.json(nullConnectionProperty))) {
+      assertThat(response)
+          .returns(Response.Status.BAD_REQUEST.getStatusCode(), Response::getStatus);
+      ErrorResponse error = response.readEntity(ErrorResponse.class);
+      assertThat(error)
+          .isNotNull()
+          .returns(
+              "Connection property 'header.x-goog-user-project' must not be null",
+              ErrorResponse::message);
+    }
   }
 
   @Test
