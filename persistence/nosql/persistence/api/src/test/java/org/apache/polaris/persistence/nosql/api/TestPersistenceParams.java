@@ -24,23 +24,59 @@ import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
 import java.time.Duration;
 import java.util.Map;
+import org.apache.polaris.misc.types.memorysize.MemorySize;
 import org.apache.polaris.persistence.nosql.api.commit.RetryConfig.BuildableRetryConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class TestPersistenceParams {
-  @Test
-  public void retryConfig() {
-    var params =
-        new SmallRyeConfigBuilder()
-            .withMapping(PersistenceParams.class)
-            .addDiscoveredConverters()
-            .withSources(
-                new PropertiesConfigSource(
-                    Map.of("polaris.persistence.retry.timeout", "PT45S"), "configMap"))
-            .build()
-            .getConfigMapping(PersistenceParams.class);
+  private static PersistenceParams mapping(Map<String, String> properties) {
+    return new SmallRyeConfigBuilder()
+        .withMapping(PersistenceParams.class)
+        .addDiscoveredConverters()
+        .addDiscoveredInterceptors()
+        .withSources(new PropertiesConfigSource(properties, "configMap"))
+        .build()
+        .getConfigMapping(PersistenceParams.class);
+  }
+
+  /** Current names, and the legacy names handled by {@link LegacyPersistenceParamsInterceptor}. */
+  @ParameterizedTest
+  @ValueSource(strings = {"polaris.persistence.nosql.", "polaris.persistence."})
+  public void retryConfig(String prefix) {
+    var params = mapping(Map.of(prefix + "retry.timeout", "PT45S"));
 
     assertThat(BuildableRetryConfig.builder().from(params.retryConfig()).build())
         .isEqualTo(BuildableRetryConfig.builder().timeout(Duration.ofSeconds(45)).build());
+  }
+
+  /** Current names, and the legacy names handled by {@link LegacyPersistenceParamsInterceptor}. */
+  @ParameterizedTest
+  @ValueSource(strings = {"polaris.persistence.nosql.", "polaris.persistence."})
+  public void params(String prefix) {
+    var params =
+        mapping(
+            Map.of(
+                prefix + "reference-previous-head-count", "7",
+                prefix + "max-index-stripes", "8",
+                prefix + "bucketized-bulk-fetch-size", "9",
+                prefix + "max-serialized-value-size", "100k"));
+
+    assertThat(params.referencePreviousHeadCount()).isEqualTo(7);
+    assertThat(params.maxIndexStripes()).isEqualTo(8);
+    assertThat(params.bucketizedBulkFetchSize()).isEqualTo(9);
+    assertThat(params.maxSerializedValueSize()).isEqualTo(MemorySize.valueOf("100k"));
+  }
+
+  @Test
+  public void currentNameTakesPrecedenceOverLegacyName() {
+    var params =
+        mapping(
+            Map.of(
+                "polaris.persistence.nosql.bucketized-bulk-fetch-size", "42",
+                "polaris.persistence.bucketized-bulk-fetch-size", "24"));
+
+    assertThat(params.bucketizedBulkFetchSize()).isEqualTo(42);
   }
 }

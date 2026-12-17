@@ -31,7 +31,7 @@ import org.immutables.value.Value;
 import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.annotation.JsonSerialize;
 
-@ConfigMapping(prefix = "polaris.persistence")
+@ConfigMapping(prefix = "polaris.persistence.nosql")
 @JsonSerialize(as = ImmutableBuildablePersistenceParams.class)
 @JsonDeserialize(as = ImmutableBuildablePersistenceParams.class)
 public interface PersistenceParams {

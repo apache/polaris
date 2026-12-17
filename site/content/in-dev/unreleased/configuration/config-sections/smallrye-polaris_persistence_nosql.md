@@ -28,3 +28,15 @@ Polaris persistence backend configuration.
 | Property | Default Value | Type | Description |
 |----------|---------------|------|-------------|
 | `polaris.persistence.nosql.backend` |  | `string` | Name of the persistence backend to use.  |
+| `polaris.persistence.nosql.reference-previous-head-count` | `20` | `int` |  |
+| `polaris.persistence.nosql.max-index-stripes` | `20` | `int` |  |
+| `polaris.persistence.nosql.max-embedded-index-size` | `32k` | `MemorySize` |  |
+| `polaris.persistence.nosql.max-index-stripe-size` | `128k` | `MemorySize` |  |
+| `polaris.persistence.nosql.retry.timeout` | `PT15S` | `duration` | Maximum allowed time until a retry-loop and commits (Committer#commit(CommitRetryable)) fails with a (`RetryTimeoutException`), defaults to "PT15S".  |
+| `polaris.persistence.nosql.retry.retries` | `10000` | `int` | Maximum number of allowed retries, defaults to "10000".  |
+| `polaris.persistence.nosql.retry.initial-sleep-lower` | `PT0.010S` | `duration` | Initial lower bound for a retry-sleep duration for the retry-loop, defaults to (`PT0.010S`). This value will be doubled after each retry, as long as (`#maxSleep()`) is not exceeded. A concrete sleep duration will be randomly chosen between the current lower and upper bounds. |
+| `polaris.persistence.nosql.retry.initial-sleep-upper` | `PT0.020S` | `duration` | Initial upper bound for a retry-sleep duration for the retry-loop, defaults to (`PT0.020S`). This value will be doubled after each retry, as long as (`#maxSleep()`) is not exceeded. A concrete sleep duration will be randomly chosen between the current lower and upper bounds. |
+| `polaris.persistence.nosql.retry.max-sleep` | `PT0.250S` | `duration` | Maximum retry-sleep duration, defaults to (`PT0.250S`).  |
+| `polaris.persistence.nosql.retry.fair-retries` | `SLEEPING` | `enum (UNFAIR, SLEEPING)` | Without mitigation, very frequently started retry-loops running against highly contended resources can result in some retry-loops invocations never making any progress and eventually time out. <br><br>The default "fair retries type" helps in these scenarios with sacrificing the overall throughput too much. <br><br>Locally synchronized commits use a fair semaphore instead of fairness sleeps; conflict retry backoff still applies. |
+| `polaris.persistence.nosql.bucketized-bulk-fetch-size` | `16` | `int` | The number of objects to fetch at once via (`Persistence#bucketizedBulkFetches(Stream,<br>Class)`).  |
+| `polaris.persistence.nosql.max-serialized-value-size` | `350k` | `MemorySize` | The maximum size of a serialized value in a persisted database row.  |

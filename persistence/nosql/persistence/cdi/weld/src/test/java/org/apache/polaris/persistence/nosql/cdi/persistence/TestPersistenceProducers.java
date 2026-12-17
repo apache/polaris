@@ -39,7 +39,7 @@ class TestPersistenceProducers {
 
   @Test
   void validatedCopiesConfiguredParams() {
-    var params = mapping(Map.of("polaris.persistence.bucketized-bulk-fetch-size", "42"));
+    var params = mapping(Map.of("polaris.persistence.nosql.bucketized-bulk-fetch-size", "42"));
 
     var validated = PersistenceProducers.validated(params);
 
@@ -50,7 +50,7 @@ class TestPersistenceProducers {
 
   @Test
   void validatedRejectsInvalidConfiguredParams() {
-    var params = mapping(Map.of("polaris.persistence.bucketized-bulk-fetch-size", "0"));
+    var params = mapping(Map.of("polaris.persistence.nosql.bucketized-bulk-fetch-size", "0"));
 
     assertThatIllegalStateException()
         .isThrownBy(() -> PersistenceProducers.validated(params))
