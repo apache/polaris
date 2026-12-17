@@ -70,13 +70,12 @@ Global Options:
 6. privileges
 7. profiles
 8. policies
-9. repair
-10. setup
-11. find
-12. tables
-13. views
-14. generic-tables
-15. repl
+9. setup
+10. find
+11. tables
+12. views
+13. generic-tables
+14. repl
 
 Each _command_ supports several _subcommands_, and some _subcommands_ have _actions_ that come after the subcommand in turn. Finally, _arguments_ follow to form a full invocation. Within a set of named arguments at the end of an invocation ordering is generally not important. Many invocations also have a required positional argument of the type that the _command_ refers to. Again, the ordering of this positional argument relative to named arguments is not important.
 
@@ -90,7 +89,6 @@ polaris catalogs update another_catalog --set-property k=v
 polaris privileges namespace grant --namespace some.schema --catalog fourth_catalog --catalog-role some_catalog_role TABLE_READ_DATA
 polaris profiles list
 polaris policies list --catalog some_catalog --namespace some.schema
-polaris repair
 polaris setup apply setup-config.yaml
 polaris find some_table
 polaris tables list --catalog my_catalog --namespace ns1
@@ -1722,10 +1720,6 @@ polaris policies update --catalog some_catalog --namespace some.schema --policy-
 
 polaris policies update --catalog some_catalog --namespace some.schema --policy-file my_updated_policy.json --policy-description "Updated policy description" my_policy
 ```
-
-### Repair
-
-The `repair` command is a bash script wrapper used to regenerate Python client code and update necessary dependencies, ensuring the Polaris client remains up-to-date and functional. **Please note that this command does not support any options and its usage information is not available via a `--help` flag.**
 
 ### Setup
 
