@@ -44,8 +44,10 @@ import tools.jackson.databind.annotation.JsonSerialize;
  * and {@code long} as keys are provided this type.
  *
  * <p>The serialized representation of an {@link IndexKey} is its binary representation terminated
- * by a {@code 0x01} byte. {@code 0x01} appearing in the value is escaped as {@code 0x02 0x01},
- * {@code 0x02} appearing in the value is escaped as {@code 0x02 0x02},
+ * by a {@code 0x01} byte. {@code 0x01} appearing in the value is escaped as {@code 0x02 0x03},
+ * {@code 0x02} appearing in the value is escaped as {@code 0x02 0x04}. When an {@link IndexKey} is
+ * used as an index value, via {@link #INDEX_KEY_SERIALIZER}, {@code null} is serialized as {@code
+ * 0x02 0x05}.
  *
  * <p>The implementation assumes that {@code 0x00} byte values appear more often, for example, when
  * serializing plain {@code long} keys, hence the choice to use {@code 0x01}/{@code 0x02}.
@@ -115,7 +117,6 @@ public final class IndexKey implements Comparable<IndexKey> {
 
   private final byte[] key;
 
-  private boolean hasHash;
   private int hash;
 
   private IndexKey(byte[] key) {
@@ -407,11 +408,12 @@ public final class IndexKey implements Comparable<IndexKey> {
 
   @Override
   public int hashCode() {
-    if (!hasHash) {
-      hash = Arrays.hashCode(key);
-      hasHash = true;
+    var h = hash;
+    if (h == 0) {
+      h = Arrays.hashCode(key);
+      hash = h;
     }
-    return hash;
+    return h;
   }
 
   @Override
@@ -432,11 +434,18 @@ public final class IndexKey implements Comparable<IndexKey> {
     '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'
   };
 
+  /**
+   * Printable staging key for persisting an index stripe. Non-printable bytes (and {@code 'x'}) are
+   * encoded as {@code x} plus two hex digits so the mapping is injective. {@code 'x'} is escaped
+   * because it is the escape prefix: otherwise {@code "a b"} and {@code "ax20b"} both become {@code
+   * ax20b} and two stripes in one commit can replace each other.
+   */
   public String toSafeString(String prefix) {
     var sb = new StringBuilder(prefix.length() + key.length);
     sb.append(prefix);
     for (byte b : key) {
-      if (b > 32 && b < 127) {
+      // 'x' is the escape marker; leaving it unescaped is not injective.
+      if (b > 32 && b < 127 && b != 'x') {
         sb.append((char) b);
       } else {
         sb.append('x');

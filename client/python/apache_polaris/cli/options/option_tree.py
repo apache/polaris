@@ -948,6 +948,47 @@ class OptionTree:
                         ),
                     ],
                 ),
+                Option(
+                    Subcommands.POLICY,
+                    hint="Manage policy-level privileges",
+                    children=[
+                        Option(
+                            Actions.GRANT,
+                            hint="Grant a policy-level privilege",
+                            args=[
+                                Argument(
+                                    Arguments.NAMESPACE,
+                                    str,
+                                    Hints.NAMESPACE,
+                                ),
+                                Argument(Arguments.POLICY, str, Hints.POLICY),
+                            ]
+                            + OptionTree._CATALOG_ROLE_AND_CATALOG,
+                            input_name=Arguments.PRIVILEGE,
+                            input_metavar="PRIVILEGE_NAME",
+                        ),
+                        Option(
+                            Actions.REVOKE,
+                            hint="Revoke a policy-level privilege",
+                            args=[
+                                Argument(
+                                    Arguments.NAMESPACE,
+                                    str,
+                                    Hints.NAMESPACE,
+                                ),
+                                Argument(Arguments.POLICY, str, Hints.POLICY),
+                                Argument(
+                                    Arguments.CASCADE,
+                                    bool,
+                                    "Cascade the revocation to dependent privileges",
+                                ),
+                            ]
+                            + OptionTree._CATALOG_ROLE_AND_CATALOG,
+                            input_name=Arguments.PRIVILEGE,
+                            input_metavar="PRIVILEGE_NAME",
+                        ),
+                    ],
+                ),
             ],
         )
 
@@ -1043,25 +1084,25 @@ class OptionTree:
                 Option(
                     Subcommands.CREATE,
                     hint="Create a new profile",
-                    input_name=Arguments.PROFILE,
+                    input_name=Arguments.PROFILE_NAME,
                     input_metavar="PROFILE_NAME",
                 ),
                 Option(
                     Subcommands.DELETE,
                     hint="Delete a profile",
-                    input_name=Arguments.PROFILE,
+                    input_name=Arguments.PROFILE_NAME,
                     input_metavar="PROFILE_NAME",
                 ),
                 Option(
                     Subcommands.UPDATE,
                     hint="Update properties of a profile",
-                    input_name=Arguments.PROFILE,
+                    input_name=Arguments.PROFILE_NAME,
                     input_metavar="PROFILE_NAME",
                 ),
                 Option(
                     Subcommands.GET,
                     hint="Retrieve metadata for a profile",
-                    input_name=Arguments.PROFILE,
+                    input_name=Arguments.PROFILE_NAME,
                     input_metavar="PROFILE_NAME",
                 ),
                 Option(Subcommands.LIST, hint="List profiles"),
@@ -1161,7 +1202,7 @@ class OptionTree:
                         Argument(
                             Arguments.POLICY_DESCRIPTION,
                             str,
-                            "An optional description for the policy",
+                            "An optional description for the policy. If not given, the current description is kept",
                         ),
                     ],
                     input_name=Arguments.POLICY,

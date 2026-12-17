@@ -56,7 +56,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 public class PolarisRestCatalogFlociS3IT extends PolarisRestCatalogIntegrationBase {
 
   protected static final String BUCKET_URI_PREFIX = "/floci-s3-test-polaris";
-  protected static final String TEST_REGION = "us-east-1";
+  protected static final String TEST_REGION = "us-west-2";
 
   @FlociAws static FlociAwsAccess flociAwsAccess;
 
@@ -138,7 +138,8 @@ public class PolarisRestCatalogFlociS3IT extends PolarisRestCatalogIntegrationBa
           "Action": [
             "s3:GetObject",
             "s3:PutObject",
-            "s3:DeleteObject"
+            "s3:DeleteObject",
+            "s3:AbortMultipartUpload"
           ],
           "Resource": "arn:aws:s3:::%s/*"
         },

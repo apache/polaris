@@ -94,7 +94,7 @@ pass:[<a href="https://lists.apache.org/list.html?commits@polaris.apache.org" ta
 | https://github.com/collado-mike[Michael Collado] | PMC Member | link:https://www.snowflake.com/[Snowflake]
 | https://github.com/nandorKollar[Nándor Kollár] | Committer |
 | https://github.com/pingtimeout[Pierre Laporte] | Committer | link:https://www.dremio.com/[Dremio]
-| https://github.com/singhpk234[Prashant Singh] | Committer | link:https://www.snowflake.com/[Snowflake]
+| https://github.com/singhpk234[Prashant Singh] | PMC Member | link:https://www.snowflake.com/[Snowflake]
 | https://github.com/snazy[Robert Stupp] | PMC Member | link:https://www.dremio.com/[Dremio]
 | https://github.com/russellspitzer[Russell Spitzer] | PMC Member | link:https://www.snowflake.com/[Snowflake]
 | Ryan Blue | PMC Member | link:https://www.databricks.com/[Databricks]

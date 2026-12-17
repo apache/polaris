@@ -144,6 +144,8 @@ import org.slf4j.LoggerFactory;
 class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCatalogChangeCommit {
   private static final Logger LOGGER = LoggerFactory.getLogger(NoSqlMetaStore.class);
 
+  static final String INVALID_PAGINATION_TOKEN = "Invalid or expired NoSQL pagination token";
+
   private final Persistence persistence;
   private final Privileges privileges;
   private final MemoizedIndexedAccess memoizedIndexedAccess;
@@ -869,7 +871,6 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
     }
 
     var paginationToken = pageToken.valueAs(NoSqlPaginationToken.class);
-    var pageTokenOffset = paginationToken.map(NoSqlPaginationToken::key);
 
     var catalogContent = isCatalogContent(entityType);
     var access =
@@ -880,8 +881,14 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
                 ? memoizedIndexedAccess.catalogContent(catalogStableId)
                 : memoizedIndexedAccess.indexedAccess(catalogStableId, entityType.getCode());
     if (paginationToken.isPresent() && access.refObj().isEmpty()) {
-      throw new IllegalArgumentException("Invalid or expired NoSQL pagination token");
+      throw new IllegalArgumentException(INVALID_PAGINATION_TOKEN);
     }
+    // Resolve the entity ID against the container snapshot the token was issued for.
+    var pageTokenOffset =
+        paginationToken.map(token ->
+            access
+                .nameKeyById(token.entityId())
+                .orElseThrow(() -> new IllegalArgumentException(INVALID_PAGINATION_TOKEN)));
     var nameIndex = access.nameIndex().orElse(null);
 
     if (nameIndex == null) {
@@ -1033,7 +1040,7 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
 
       if (result.size() == limit) {
         return NoSqlPaginationToken.paginationToken(
-            ObjRef.objRef(access.refObj().orElseThrow()), fetchBuffer.get(i).key());
+            ObjRef.objRef(access.refObj().orElseThrow()), obj.stableId());
       }
 
       result.add(transformed);

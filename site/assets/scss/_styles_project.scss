@@ -38,7 +38,7 @@
 
 // Screenshot styling for better visual separation
 img[alt*="Screenshot"] {
-  border: 1px solid #dee2e6;
+  border: 1px solid $polaris-line;
   border-radius: 4px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3) !important;
   margin: 1rem 0;
@@ -66,27 +66,264 @@ h6:hover .heading-anchor {
 :root {
   --bs-body-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
 }
-.nav-link {
-  --bs-nav-link-color: rgba(255, 255, 255, 0.55);
-  --bs-nav-link-hover-color: rgba(255, 255, 255, 0.75);
-  --bs-navbar-active-color: rgba(255, 255, 255, 0.75);
-}
-.td-navbar .td-search {
-  color: rgba(255, 255, 255, 0.55);
-}
-.td-navbar .td-search__input:focus {
-  color: rgb(0,0,0);
+.td-navbar {
+  .navbar-nav {
+    --bs-nav-link-color: #{$polaris-line};
+    --bs-nav-link-hover-color: #fff;
+    --bs-navbar-active-color: #fff;
+  }
+
+  .nav-link {
+    position: relative;
+
+    &.active::before {
+      position: absolute;
+      inset-inline: var(--bs-navbar-nav-link-padding-x);
+      inset-block-end: 0.125rem;
+      height: 2px;
+      border-radius: 1px;
+      background-color: $polaris-accent;
+      content: "";
+    }
+
+    &:focus-visible {
+      outline: 2px solid $polaris-accent;
+      outline-offset: -2px;
+    }
+  }
+
+  .td-search {
+    color: $polaris-line;
+  }
+
+  .td-search__input {
+    border-color: rgba($polaris-line, 0.35);
+    border-radius: 0.6rem;
+    color: #fff;
+    background-color: rgba(#fff, 0.07);
+
+    &::placeholder {
+      color: $polaris-line;
+    }
+
+    &:hover {
+      border-color: rgba($polaris-line, 0.65);
+    }
+
+    &:focus {
+      border-color: $polaris-accent;
+      color: #fff;
+      background-color: $polaris-teal;
+      box-shadow: 0 0 0 2px rgba($polaris-accent, 0.3);
+    }
+  }
+
+  .td-search:focus-within .td-search__icon {
+    color: $polaris-accent;
+  }
 }
 .td-navbar.td-navbar-cover.td-navbar-transparent {
   background-color: transparent;
 }
 .-bg-primary {
-  background-color: #30638e;
+  background-color: $polaris-teal;
+}
+
+// Chroma emits an inline background on fenced code blocks.
+.highlight > pre {
+  background-color: var(--td-pre-bg) !important;
+}
+
+// Reading pages share the same typography and compact header.
+main {
+  min-width: 0;
+
+  :is(h1, h2, h3) {
+    font-family: "Avenir Next", var(--bs-body-font-family);
+    letter-spacing: -0.025em;
+    line-height: 1.12;
+  }
+}
+
+main .td-content {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+
+  > :is(p, ul, ol) {
+    max-width: 70ch;
+  }
+
+  > h1 {
+    margin: 1.25rem 0 1.75rem;
+    padding-inline-start: 1rem;
+    border-inline-start: 4px solid $polaris-accent-strong;
+    font-size: clamp(1.85rem, 4vw, 2.75rem);
+    font-weight: 700;
+
+    &:has(+ .lead) {
+      margin-bottom: 0.75rem;
+    }
+  }
+
+  > .lead {
+    max-width: 70ch;
+    margin-bottom: 1.75rem;
+    color: $polaris-muted;
+    font-size: 1.05rem;
+  }
+
+  > h2 {
+    margin: 2.75rem 0 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid $polaris-line;
+    font-size: clamp(1.45rem, 3vw, 1.9rem);
+    font-weight: 700;
+  }
+
+  > h5 {
+    margin-top: 1.5rem;
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+
+  pre {
+    overflow-x: auto;
+    font-size: 0.875rem;
+  }
+
+  table {
+    width: 100%;
+    font-size: 0.925rem;
+  }
+
+  th {
+    background-color: $polaris-surface;
+  }
+}
+
+:is(a, button, pre):focus-visible {
+  outline: 2px solid $polaris-accent-strong;
+  outline-offset: 3px;
+}
+
+:is(.td-navbar, .td-footer) :is(a, button):focus-visible {
+  outline-color: $polaris-accent;
+}
+
+:is(.td-sidebar-nav a.active, #TableOfContents a.active) {
+  padding-inline-start: 0.4rem !important;
+  border-inline-start: 2px solid $polaris-accent-strong;
+  color: $polaris-deep;
+  background-color: $polaris-surface;
+  font-weight: 700;
+}
+
+main .td-content .highlight:has(> pre > code[data-lang]) {
+  border-radius: 1rem;
+
+  > pre {
+    &:has(> .click-to-copy) {
+      padding-inline-end: 5.5rem;
+    }
+
+    > code {
+      display: block;
+      overflow-x: auto;
+    }
+
+    button.td-click-to-copy {
+      position: absolute;
+      top: 0.5rem;
+      inset-inline-end: 0.5rem;
+      color: $polaris-deep;
+      background-color: $polaris-accent;
+
+      &::after {
+        margin-inline-start: 0.35rem;
+        content: "Copy";
+      }
+
+      &:hover,
+      &:active {
+        background-color: $polaris-accent-hover;
+      }
+
+      &:focus-visible {
+        outline: 2px solid $polaris-accent-strong;
+        outline-offset: 2px;
+      }
+    }
+  }
+}
+
+// Quickstart keeps a distinct header for its setup action.
+.quickstart-hero {
+  margin: 1.25rem 0 1.75rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 0;
+  border-top: 4px solid $polaris-accent;
+  border-radius: 0 0 1rem 1rem;
+  color: #fff;
+  background:
+    radial-gradient(ellipse at 100% 0, rgba($polaris-accent, 0.2), transparent 65%),
+    linear-gradient(135deg, $polaris-deep, $polaris-teal);
+
+  h1 {
+    margin: 0;
+    color: inherit;
+    font-size: clamp(1.85rem, 4vw, 2.75rem);
+    font-weight: 700;
+    letter-spacing: -0.045em;
+  }
+
+  p {
+    max-width: 60ch;
+    margin: 0.75rem 0 0;
+    font-size: clamp(1.05rem, 2vw, 1.25rem);
+  }
+
+  .btn {
+    --bs-btn-color: #{$polaris-deep};
+    --bs-btn-bg: #{$polaris-accent};
+    --bs-btn-border-color: #{$polaris-accent};
+    --bs-btn-hover-color: #{$polaris-deep};
+    --bs-btn-hover-bg: #{$polaris-accent-hover};
+    --bs-btn-hover-border-color: #{$polaris-accent-hover};
+    --bs-btn-active-color: #{$polaris-deep};
+    --bs-btn-active-bg: #{$polaris-accent-hover};
+    --bs-btn-active-border-color: #{$polaris-accent-hover};
+    margin-top: 1.5rem;
+    padding: 0.7rem 1rem;
+    font-weight: 700;
+    text-decoration: none;
+
+    span {
+      margin-inline-start: 0.5rem;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $polaris-accent;
+      outline-offset: 3px;
+    }
+  }
+}
+
+.alert-info {
+  --bs-alert-color: #{$polaris-ink};
+  --bs-alert-bg: #{$polaris-surface};
+  --bs-alert-border-color: #{$polaris-accent-strong};
+  --bs-alert-link-color: #{$polaris-accent-strong};
+  border-color: var(--bs-alert-border-color);
+}
+
+.td-blog-posts-list__item {
+  padding-block: 1.25rem;
+  border-bottom: 1px solid $polaris-line;
 }
 
 // Homepage
 .td-home {
-  background: #f6f8f7;
+  background: $polaris-surface;
 
   .td-navbar {
     border-bottom-color: transparent;
@@ -104,7 +341,7 @@ h6:hover .heading-anchor {
 .polaris-landing {
   width: 100vw;
   margin-left: calc(50% - 50vw);
-  color: #0b333d;
+  color: $polaris-ink;
 
   *,
   *::before,
@@ -145,7 +382,6 @@ h6:hover .heading-anchor {
   width: calc(100% - 2rem);
   max-width: 72rem;
   padding: 6rem 1rem 10rem;
-  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
   text-align: center;
   text-shadow: 0 0.2rem 1rem rgba(0, 0, 0, 0.58);
 
@@ -157,8 +393,8 @@ h6:hover .heading-anchor {
     margin: 0;
     color: #fff;
     font-size: clamp(4rem, 5.75vw, 5.75rem);
-    font-weight: 400;
-    letter-spacing: 0;
+    font-weight: 700;
+    letter-spacing: -0.045em;
     line-height: 1;
 
     > img {
@@ -231,14 +467,14 @@ h6:hover .heading-anchor {
 }
 
 .polaris-landing-button--primary {
-  color: #052f39;
-  border-color: #72e8dd;
-  background: #72e8dd;
+  color: $polaris-on-accent;
+  border-color: $polaris-accent;
+  background: $polaris-accent;
 
   &:hover {
-    color: #052f39;
-    border-color: #a1f5ed;
-    background: #a1f5ed;
+    color: $polaris-on-accent;
+    border-color: $polaris-accent-hover;
+    background: $polaris-accent-hover;
   }
 }
 
@@ -260,8 +496,8 @@ h6:hover .heading-anchor {
 .polaris-landing-about {
   padding: 5.5rem 0;
   background:
-    radial-gradient(circle at 50% 0, rgba(114, 232, 221, 0.1), rgba(114, 232, 221, 0) 48%),
-    #073b47;
+    radial-gradient(circle at 50% 0, rgba($polaris-accent, 0.1), rgba($polaris-accent, 0) 48%),
+    $polaris-teal;
   text-align: center;
 
   h2 {
@@ -285,7 +521,7 @@ h6:hover .heading-anchor {
 .polaris-landing .polaris-landing-trademarks {
   padding: 1rem 0;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: linear-gradient(to bottom, #073b47, #212529);
+  background: linear-gradient(to bottom, $polaris-teal, $polaris-deep);
 
   p {
     margin: 0;

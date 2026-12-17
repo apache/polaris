@@ -51,6 +51,7 @@ import org.apache.polaris.persistence.nosql.api.index.IndexStripe;
 import org.apache.polaris.persistence.nosql.api.index.IndexValueSerializer;
 import org.apache.polaris.persistence.nosql.api.obj.Obj;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
+import org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.IndexAccess;
 import org.apache.polaris.persistence.nosql.testextension.BackendSpec;
 import org.apache.polaris.persistence.nosql.testextension.PersistenceTestExtension;
 import org.apache.polaris.persistence.nosql.testextension.PolarisPersistence;
@@ -326,6 +327,71 @@ public class TestUpdatableIndexImpl {
   }
 
   @Test
+  public void noSpillKeepsOnlyRemovalMarkersThatShadowReference() {
+    var shadowing = key("shadowing");
+    var obsolete = key("obsolete");
+    var kept = key("kept");
+    var referenced = randomObjId();
+    var value = randomObjId();
+
+    var updatable =
+        updatableIndexForTest(
+            List.of(indexElement(shadowing, referenced)),
+            List.of(
+                indexElement(shadowing, null),
+                indexElement(obsolete, null),
+                indexElement(kept, value)),
+            OBJ_REF_SERIALIZER);
+    updatable.put(key("added"), value);
+
+    var indexed = updatable.toIndexed("idx-", (name, obj) -> soft.fail("Unexpected obj persist"));
+    var embedded =
+        IndexesInternal.deserializeStoreIndex(
+            indexed.embedded(), OBJ_REF_SERIALIZER, IndexAccess.READ_ONLY);
+
+    soft.assertThat(embedded.asKeyList()).containsExactly(key("added"), kept, shadowing);
+    soft.assertThat(embedded.get(kept)).isEqualTo(value);
+    soft.assertThat(embedded.getElement(shadowing))
+        .isNotNull()
+        .extracting(InternalIndexElement::hasValue)
+        .isEqualTo(false);
+  }
+
+  @Test
+  public void updatesVersion2EmbeddedIndex() {
+    var kept = key("kept");
+    var obsolete = key("obsolete");
+    var added = key("added");
+    var value = randomObjId();
+
+    var source = newStoreIndex(OBJ_REF_SERIALIZER);
+    source.add(indexElement(kept, value));
+    source.add(indexElement(obsolete, null));
+    var container =
+        ImmutableIndexContainer.<ObjRef>builder()
+            .embedded(V2IndexWriter.write(source, OBJ_REF_SERIALIZER))
+            .build();
+
+    var updatable =
+        IndexesProvider.buildEagerWriteIndex(container, persistence, OBJ_REF_SERIALIZER);
+    soft.assertThat(updatable.embedded).isInstanceOf(MutableV2IndexImpl.class);
+    updatable.put(added, value);
+
+    var indexed = updatable.toIndexed("idx-", (name, obj) -> soft.fail("Unexpected obj persist"));
+    soft.assertThat(indexed.embedded().get(indexed.embedded().position()))
+        .isEqualTo((byte) V2IndexFormat.VERSION);
+    var embedded =
+        IndexesInternal.deserializeStoreIndex(
+            indexed.embedded(), OBJ_REF_SERIALIZER, IndexAccess.READ_ONLY);
+    soft.assertThat(embedded.asKeyList()).containsExactly(added, kept);
+
+    var read = IndexesProvider.buildReadIndex(indexed, persistence, OBJ_REF_SERIALIZER);
+    soft.assertThat(read.get(kept)).isEqualTo(value);
+    soft.assertThat(read.get(added)).isEqualTo(value);
+    soft.assertThat(read.contains(obsolete)).isFalse();
+  }
+
+  @Test
   public void removeExistsInReferenceAndUpdates() {
     var foo = key("foo");
     var bar = key("bar");
@@ -466,7 +532,8 @@ public class TestUpdatableIndexImpl {
         deserializeStoreIndex(
             requireNonNull(persistence.fetch(stripeToEmpty.segment(), IndexStripeObj.class))
                 .index(),
-            OBJ_TEST_SERIALIZER);
+            OBJ_TEST_SERIALIZER,
+            IndexAccess.MUTABLE);
     stripeObj.asKeyList().forEach(updatable::remove);
 
     // Index was NOT spilled-out yet.

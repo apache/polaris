@@ -18,26 +18,41 @@
  */
 package org.apache.polaris.service.admin;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import jakarta.ws.rs.core.Response;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.exceptions.ForbiddenException;
+import org.apache.iceberg.rest.responses.ErrorResponse;
+import org.apache.polaris.core.admin.model.AddGrantRequest;
 import org.apache.polaris.core.admin.model.AuthenticationParameters;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogProperties;
 import org.apache.polaris.core.admin.model.ConnectionConfigInfo;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
+import org.apache.polaris.core.admin.model.CreateCatalogRoleRequest;
+import org.apache.polaris.core.admin.model.CreatePrincipalRequest;
+import org.apache.polaris.core.admin.model.CreatePrincipalRoleRequest;
 import org.apache.polaris.core.admin.model.ExternalCatalog;
 import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
+import org.apache.polaris.core.admin.model.GrantCatalogRoleRequest;
+import org.apache.polaris.core.admin.model.GrantPrincipalRoleRequest;
 import org.apache.polaris.core.admin.model.PolarisCatalog;
+import org.apache.polaris.core.admin.model.RevokeGrantRequest;
+import org.apache.polaris.core.admin.model.SigV4AuthenticationParameters;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.core.auth.AuthorizationDecision;
 import org.apache.polaris.core.auth.AuthorizationRequest;
@@ -48,14 +63,21 @@ import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.identity.provider.ServiceIdentityProvider;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
+import org.apache.polaris.core.persistence.dao.entity.BaseResult;
+import org.apache.polaris.core.persistence.dao.entity.PrivilegeResult;
 import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactory;
 import org.apache.polaris.core.secrets.UserSecretsManager;
 import org.apache.polaris.core.storage.aws.S3CredentialVendingMechanism;
 import org.apache.polaris.service.config.ReservedProperties;
 import org.apache.polaris.service.storage.S3CredentialVendingMechanisms;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 
 public class PolarisServiceImplTest {
@@ -150,6 +172,91 @@ public class PolarisServiceImplTest {
     verify(realmConfig, never())
         .getConfig(FeatureConfiguration.SUPPORTED_S3_CREDENTIAL_VENDING_MECHANISMS);
     verify(metaStoreManager, never()).createCatalog(any(), any(), any());
+  }
+
+  /**
+   * A grant change that failed because of a concurrent modification is reported as a conflict, so
+   * that clients can retry it; other failures remain bad requests.
+   */
+  @ParameterizedTest
+  @CsvSource({"TARGET_ENTITY_CONCURRENTLY_MODIFIED, 409", "GRANT_NOT_FOUND, 400"})
+  void failedGrantChangeResponseStatus(BaseResult.ReturnStatus returnStatus, int httpStatus) {
+    PolarisAdminService mockAdminService = Mockito.mock(PolarisAdminService.class);
+    when(mockAdminService.revokePrincipalRole("principal", "principalRole"))
+        .thenReturn(new PrivilegeResult(returnStatus, null));
+    PolarisServiceImpl service =
+        new PolarisServiceImpl(
+            realmConfig, reservedProperties, mockAdminService, serviceIdentityProvider);
+
+    Response response = service.revokePrincipalRole("principal", "principalRole", null, null);
+
+    assertThat(response.getStatus()).isEqualTo(httpStatus);
+    assertThat(response.getEntity())
+        .asInstanceOf(InstanceOfAssertFactories.type(ErrorResponse.class))
+        .satisfies(error -> {
+          assertThat(error.code()).isEqualTo(httpStatus);
+          assertThat(error.type()).isEqualTo(returnStatus.toString());
+        });
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("requestsMissingWrappedField")
+  void requestMissingWrappedFieldIsBadRequest(
+      String operation, Consumer<PolarisServiceImpl> call, String missingField) {
+    assertThatThrownBy(() -> call.accept(polarisService))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining(missingField);
+  }
+
+  static Stream<Arguments> requestsMissingWrappedField() {
+    return Stream.of(
+        arguments(
+            "createPrincipal",
+            (Consumer<PolarisServiceImpl>)
+                service ->
+                    service.createPrincipal(new CreatePrincipalRequest(null, null), null, null),
+            "principal"),
+        arguments(
+            "createPrincipalRole",
+            (Consumer<PolarisServiceImpl>)
+                service ->
+                    service.createPrincipalRole(new CreatePrincipalRoleRequest(null), null, null),
+            "principalRole"),
+        arguments(
+            "createCatalogRole",
+            (Consumer<PolarisServiceImpl>)
+                service ->
+                    service.createCatalogRole(
+                        "cat", new CreateCatalogRoleRequest(null), null, null),
+            "catalogRole"),
+        arguments(
+            "assignPrincipalRole",
+            (Consumer<PolarisServiceImpl>)
+                service ->
+                    service.assignPrincipalRole(
+                        "principal", new GrantPrincipalRoleRequest(null), null, null),
+            "principalRole"),
+        arguments(
+            "assignCatalogRoleToPrincipalRole",
+            (Consumer<PolarisServiceImpl>)
+                service ->
+                    service.assignCatalogRoleToPrincipalRole(
+                        "principalRole", "cat", new GrantCatalogRoleRequest(null), null, null),
+            "catalogRole"),
+        arguments(
+            "addGrantToCatalogRole",
+            (Consumer<PolarisServiceImpl>)
+                service ->
+                    service.addGrantToCatalogRole(
+                        "cat", "catalogRole", new AddGrantRequest(null), null, null),
+            "grant"),
+        arguments(
+            "revokeGrantFromCatalogRole",
+            (Consumer<PolarisServiceImpl>)
+                service ->
+                    service.revokeGrantFromCatalogRole(
+                        "cat", "catalogRole", null, new RevokeGrantRequest(null), null, null),
+            "grant"));
   }
 
   @Test
@@ -303,6 +410,41 @@ public class PolarisServiceImplTest {
     assertThatThrownBy(() -> invokeValidateExternalCatalog(polarisService, externalCatalog))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("authenticationParameters is required for an external catalog");
+  }
+
+  @Test
+  void testValidateExternalCatalog_SigV4Allowed() {
+    when(realmConfig.getConfig(
+            FeatureConfiguration.SUPPORTED_EXTERNAL_CATALOG_AUTHENTICATION_TYPES))
+        .thenReturn(List.of("SIGV4"));
+
+    assertThatCode(() -> invokeValidateExternalCatalog(polarisService, sigV4ExternalCatalog()))
+        .doesNotThrowAnyException();
+  }
+
+  private ExternalCatalog sigV4ExternalCatalog() {
+    StorageConfigInfo storageConfig =
+        FileStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.FILE)
+            .setAllowedLocations(List.of("file://tmp"))
+            .build();
+    SigV4AuthenticationParameters authenticationParameters =
+        SigV4AuthenticationParameters.builder()
+            .setAuthenticationType(AuthenticationParameters.AuthenticationTypeEnum.SIGV4)
+            .setRoleArn("arn:aws:iam::123456789012:role/customer-role")
+            .setSigningRegion("us-west-2")
+            .build();
+    ConnectionConfigInfo connectionConfigInfo = Mockito.mock(ConnectionConfigInfo.class);
+    when(connectionConfigInfo.getConnectionType())
+        .thenReturn(ConnectionConfigInfo.ConnectionTypeEnum.ICEBERG_REST);
+    when(connectionConfigInfo.getAuthenticationParameters()).thenReturn(authenticationParameters);
+
+    return ExternalCatalog.builder()
+        .setType(Catalog.TypeEnum.EXTERNAL)
+        .setName("test-catalog")
+        .setProperties(new CatalogProperties("file://tmp"))
+        .setStorageConfigInfo(storageConfig)
+        .setConnectionConfigInfo(connectionConfigInfo)
+        .build();
   }
 
   private void invokeValidateExternalCatalog(PolarisServiceImpl service, Catalog catalog)

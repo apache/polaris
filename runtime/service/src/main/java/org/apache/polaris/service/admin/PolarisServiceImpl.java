@@ -28,11 +28,11 @@ import java.util.Locale;
 import java.util.Map;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.rest.responses.ErrorResponse;
 import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.admin.model.AddGrantRequest;
 import org.apache.polaris.core.admin.model.AuthenticationParameters;
-import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogGrant;
 import org.apache.polaris.core.admin.model.CatalogRole;
@@ -108,15 +108,27 @@ public class PolarisServiceImpl
     this.serviceIdentityProvider = serviceIdentityProvider;
   }
 
+  private static <T> T requireField(T value, String fieldName) {
+    if (value == null) {
+      throw new BadRequestException("%s is required", fieldName);
+    }
+    return value;
+  }
+
   private static Response toResponse(BaseResult result, Response.Status successStatus) {
     if (!result.isSuccess()) {
+      // a concurrent modification is transient: report it as a conflict, so clients can retry
+      Response.Status errorStatus =
+          result.getReturnStatus() == BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED
+              ? Response.Status.CONFLICT
+              : Response.Status.BAD_REQUEST;
       ErrorResponse icebergErrorResponse =
           ErrorResponse.builder()
-              .responseCode(Response.Status.BAD_REQUEST.getStatusCode())
+              .responseCode(errorStatus.getStatusCode())
               .withType(result.getReturnStatus().toString())
               .withMessage("Operation failed: " + result.getReturnStatus().toString())
               .build();
-      return Response.status(Response.Status.BAD_REQUEST)
+      return Response.status(errorStatus)
           .type(MediaType.APPLICATION_JSON_TYPE)
           .entity(icebergErrorResponse)
           .build();
@@ -148,20 +160,6 @@ public class PolarisServiceImpl
           .log("Disallowed storage type in catalog");
       throw new IllegalArgumentException(
           "Unsupported storage type: " + storageConfigInfo.getStorageType());
-    }
-
-    if (!realmConfig.getConfig(FeatureConfiguration.ALLOW_SETTING_S3_ENDPOINTS)) {
-      if (storageConfigInfo instanceof AwsStorageConfigInfo s3Config) {
-        if (s3Config.getEndpoint() != null
-            || s3Config.getStsEndpoint() != null
-            || s3Config.getEndpointInternal() != null) {
-          throw new IllegalArgumentException("Explicitly setting S3 endpoints is not allowed.");
-        }
-
-        if (s3Config.getStsUnavailable() != null) {
-          throw new IllegalArgumentException("Explicitly disabling STS is not allowed.");
-        }
-      }
     }
   }
 
@@ -270,12 +268,13 @@ public class PolarisServiceImpl
   @Override
   public Response createPrincipal(
       CreatePrincipalRequest request, RealmContext realmContext, SecurityContext securityContext) {
+    Principal principalModel = requireField(request.getPrincipal(), "principal");
     PrincipalEntity principal =
         new PrincipalEntity.Builder()
-            .setName(request.getPrincipal().getName())
-            .setClientId(request.getPrincipal().getClientId())
+            .setName(principalModel.getName())
+            .setClientId(principalModel.getClientId())
             .setProperties(
-                reservedProperties.removeReservedProperties(request.getPrincipal().getProperties()))
+                reservedProperties.removeReservedProperties(principalModel.getProperties()))
             .build();
     if (Boolean.TRUE.equals(request.getCredentialRotationRequired())) {
       principal =
@@ -349,13 +348,13 @@ public class PolarisServiceImpl
       CreatePrincipalRoleRequest request,
       RealmContext realmContext,
       SecurityContext securityContext) {
+    PrincipalRole principalRole = requireField(request.getPrincipalRole(), "principalRole");
     PrincipalRoleEntity entity =
         new PrincipalRoleEntity.Builder()
-            .setName(request.getPrincipalRole().getName())
+            .setName(principalRole.getName())
             .setProperties(
-                reservedProperties.removeReservedProperties(
-                    request.getPrincipalRole().getProperties()))
-            .setFederated(request.getPrincipalRole().getFederated())
+                reservedProperties.removeReservedProperties(principalRole.getProperties()))
+            .setFederated(principalRole.getFederated())
             .build();
     PrincipalRole newPrincipalRole =
         new PrincipalRoleEntity(adminService.createPrincipalRole(entity)).asPrincipalRole();
@@ -406,12 +405,11 @@ public class PolarisServiceImpl
       CreateCatalogRoleRequest request,
       RealmContext realmContext,
       SecurityContext securityContext) {
+    CatalogRole catalogRole = requireField(request.getCatalogRole(), "catalogRole");
     CatalogRoleEntity entity =
         new CatalogRoleEntity.Builder()
-            .setName(request.getCatalogRole().getName())
-            .setProperties(
-                reservedProperties.removeReservedProperties(
-                    request.getCatalogRole().getProperties()))
+            .setName(catalogRole.getName())
+            .setProperties(reservedProperties.removeReservedProperties(catalogRole.getProperties()))
             .build();
     CatalogRole newCatalogRole =
         new CatalogRoleEntity(adminService.createCatalogRole(catalogName, entity)).asCatalogRole();
@@ -473,12 +471,11 @@ public class PolarisServiceImpl
       GrantPrincipalRoleRequest request,
       RealmContext realmContext,
       SecurityContext securityContext) {
+    PrincipalRole principalRole = requireField(request.getPrincipalRole(), "principalRole");
     LOGGER.info(
-        "Assigning principalRole {} to principal {}",
-        request.getPrincipalRole().getName(),
-        principalName);
+        "Assigning principalRole {} to principal {}", principalRole.getName(), principalName);
     PrivilegeResult result =
-        adminService.assignPrincipalRole(principalName, request.getPrincipalRole().getName());
+        adminService.assignPrincipalRole(principalName, principalRole.getName());
     return toResponse(result, Response.Status.CREATED);
   }
 
@@ -516,14 +513,15 @@ public class PolarisServiceImpl
       GrantCatalogRoleRequest request,
       RealmContext realmContext,
       SecurityContext securityContext) {
+    CatalogRole catalogRole = requireField(request.getCatalogRole(), "catalogRole");
     LOGGER.info(
         "Assigning catalogRole {} in catalog {} to principalRole {}",
-        request.getCatalogRole().getName(),
+        catalogRole.getName(),
         catalogName,
         principalRoleName);
     PrivilegeResult result =
         adminService.assignCatalogRoleToPrincipalRole(
-            principalRoleName, catalogName, request.getCatalogRole().getName());
+            principalRoleName, catalogName, catalogRole.getName());
     return toResponse(result, Response.Status.CREATED);
   }
 
@@ -591,7 +589,10 @@ public class PolarisServiceImpl
         catalogRoleName,
         catalogName);
     return processGrantOperation(
-        grantRequest.getGrant(), catalogName, catalogRoleName, GrantDirection.GRANT);
+        requireField(grantRequest.getGrant(), "grant"),
+        catalogName,
+        catalogRoleName,
+        GrantDirection.GRANT);
   }
 
   /** From PolarisCatalogsApiService */
@@ -614,7 +615,10 @@ public class PolarisServiceImpl
     }
 
     return processGrantOperation(
-        grantRequest.getGrant(), catalogName, catalogRoleName, GrantDirection.REVOKE);
+        requireField(grantRequest.getGrant(), "grant"),
+        catalogName,
+        catalogRoleName,
+        GrantDirection.REVOKE);
   }
 
   private enum GrantDirection {

@@ -133,6 +133,7 @@ class Subcommands:
     NAMESPACE = "namespace"
     TABLE = "table"
     VIEW = "view"
+    POLICY = "policy"
     GRANT = "grant"
     REVOKE = "revoke"
     ACCESS = "access"
@@ -204,6 +205,7 @@ class Arguments:
     LOCATION = "location"
     REGION = "region"
     PROFILE = "profile"
+    PROFILE_NAME = "profile_name"
     PROXY = "proxy"
     SSL_CA_CERT = "ssl_ca_cert"
     INSECURE = "insecure"
@@ -302,6 +304,7 @@ class Hints:
     NAMESPACE = "A period-delimited namespace"
     TABLE = "The name of a table"
     VIEW = "The name of a view"
+    POLICY = "The name of a policy"
 
     # Tables/Views Registration Hints
     METADATA_LOCATION = "The absolute location of the Iceberg metadata file"

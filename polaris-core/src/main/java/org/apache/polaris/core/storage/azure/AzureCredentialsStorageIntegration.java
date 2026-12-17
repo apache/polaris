@@ -25,8 +25,8 @@ import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_TIMEOUT_
 import static org.apache.polaris.core.config.FeatureConfiguration.STORAGE_CREDENTIAL_DURATION_SECONDS;
 
 import com.azure.core.credential.AccessToken;
+import com.azure.core.credential.TokenCredential;
 import com.azure.core.credential.TokenRequestContext;
-import com.azure.identity.DefaultAzureCredential;
 import com.azure.identity.DefaultAzureCredentialBuilder;
 import com.azure.storage.blob.BlobContainerClientBuilder;
 import com.azure.storage.blob.BlobServiceClient;
@@ -64,6 +64,7 @@ import org.apache.polaris.core.storage.LocationGrant;
 import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageAccessProperty;
+import org.apache.polaris.core.storage.cache.StorageCredentialCache;
 import org.apache.polaris.core.storage.cache.StorageCredentialCacheKey;
 import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
@@ -83,7 +84,7 @@ public class AzureCredentialsStorageIntegration
   // https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-user-delegation-sas-create-java.
   private static final long SAS_CLOCK_SKEW_BUFFER_SECONDS = Duration.ofMinutes(5).toSeconds();
 
-  final DefaultAzureCredential defaultAzureCredential;
+  final TokenCredential credential;
 
   public AzureCredentialsStorageIntegration(
       AzureStorageConfigurationInfo storageConfig, RealmConfig realmConfig) {
@@ -91,13 +92,21 @@ public class AzureCredentialsStorageIntegration
   }
 
   public AzureCredentialsStorageIntegration(
-      org.apache.polaris.core.storage.cache.StorageCredentialCache cache,
+      StorageCredentialCache cache,
+      AzureStorageConfigurationInfo storageConfig,
+      RealmConfig realmConfig) {
+    // The DefaultAzureCredential will by default load the environment variables for client id,
+    // client secret, tenant id
+    this(new DefaultAzureCredentialBuilder().build(), cache, storageConfig, realmConfig);
+  }
+
+  public AzureCredentialsStorageIntegration(
+      TokenCredential credential,
+      StorageCredentialCache cache,
       AzureStorageConfigurationInfo storageConfig,
       RealmConfig realmConfig) {
     super(cache, realmConfig, storageConfig);
-    // The DefaultAzureCredential will by default load the environment variables for client id,
-    // client secret, tenant id
-    defaultAzureCredential = new DefaultAzureCredentialBuilder().build();
+    this.credential = credential;
   }
 
   @Override
@@ -147,7 +156,7 @@ public class AzureCredentialsStorageIntegration
         allowList,
         locations,
         writeLocations,
-        defaultAzureCredential,
+        credential,
         realmConfig());
   }
 
@@ -155,10 +164,19 @@ public class AzureCredentialsStorageIntegration
   static StorageAccessConfig compute(AzureStorageCredentialCacheKey key) {
     RealmConfig realmConfig = key.realmConfig();
     AzureStorageConfigurationInfo azureStorageConfig = key.storageConfig();
-    DefaultAzureCredential defaultAzureCredential = key.defaultAzureCredential();
+    TokenCredential credential = key.credential();
     boolean allowList = key.allowedListAction();
     Set<String> locations = key.allowedReadLocations();
     Set<String> writeLocations = key.allowedWriteLocations();
+    boolean hierarchical = Boolean.TRUE.equals(azureStorageConfig.isHierarchical());
+    if (hierarchical) {
+      // A SAS token can be scoped to at most one directory path.
+      Preconditions.checkArgument(
+          locations.size() <= 1, "Allowed read locations must not have more that one entry");
+      Preconditions.checkArgument(
+          writeLocations.size() <= 1, "Allowed write locations must not have more that one entry");
+    }
+
     String loc =
         !writeLocations.isEmpty()
             ? writeLocations.stream().findAny().orElse(null)
@@ -168,6 +186,11 @@ public class AzureCredentialsStorageIntegration
     }
     // schema://<container_name>@<account_name>.<endpoint>/<file_path>
     AzureLocation location = new AzureLocation(loc);
+    if (!location.isBlob() && !location.isAdls()) {
+      throw new RuntimeException(
+          String.format("Endpoint %s not supported", location.getEndpoint()));
+    }
+
     validateAccountAndContainer(location, locations, writeLocations);
 
     String storageDnsName = location.getStorageDnsName();
@@ -198,7 +221,7 @@ public class AzureCredentialsStorageIntegration
     Instant start = Instant.now();
 
     AccessToken accessToken =
-        getAccessToken(defaultAzureCredential, realmConfig, azureStorageConfig.getTenantId());
+        getAccessToken(credential, realmConfig, azureStorageConfig.getTenantId());
     // Backdate the user delegation key start time by five minutes, following Microsoft's Java
     // user-delegation SAS example, to prevent authorization failures caused by clock skew.
     // Microsoft's general SAS guidance recommends a 15-minute backdate for an explicit SAS start
@@ -227,7 +250,7 @@ public class AzureCredentialsStorageIntegration
         .addKeyValue(StructuredLogKeys.FILE_PATH, filePath)
         .log("Subscope Azure SAS");
     String sasToken;
-    if (location.getEndpoint().equalsIgnoreCase(AzureLocation.BLOB_ENDPOINT)) {
+    if (location.isBlob() && !hierarchical) {
       sasToken =
           getBlobUserDelegationSas(
               startTime,
@@ -237,16 +260,10 @@ public class AzureCredentialsStorageIntegration
               location.getContainer(),
               blobSasPermission,
               Mono.just(accessToken));
-    } else if (location.getEndpoint().equalsIgnoreCase(AzureLocation.ADLS_ENDPOINT)) {
-      String path = null;
-      if (Boolean.TRUE.equals(azureStorageConfig.isHierarchical())) {
-        Preconditions.checkArgument(
-            locations.size() <= 1, "Allowed read locations must not have more that one entry");
-        Preconditions.checkArgument(
-            writeLocations.size() <= 1,
-            "Allowed write locations must not have more that one entry");
-        path = location.getFilePath();
-      }
+    } else {
+      // Directory-scoped SAS tokens are valid for both the BLOB and ADLS endpoints of a
+      // hierarchical namespace account.
+      String path = hierarchical ? location.getFilePath() : null;
 
       sasToken =
           getAdlsUserDelegationSas(
@@ -258,9 +275,6 @@ public class AzureCredentialsStorageIntegration
               pathSasPermission,
               path,
               Mono.just(accessToken));
-    } else {
-      throw new RuntimeException(
-          String.format("Endpoint %s not supported", location.getEndpoint()));
     }
 
     return toAccessConfig(sasToken, location, sanitizedEndTime.toInstant());
@@ -444,7 +458,7 @@ public class AzureCredentialsStorageIntegration
    * @throws RuntimeException if token fetch fails after all retries or times out
    */
   private static AccessToken getAccessToken(
-      DefaultAzureCredential defaultAzureCredential, RealmConfig realmConfig, String tenantId) {
+      TokenCredential credential, RealmConfig realmConfig, String tenantId) {
     int timeoutMillis = realmConfig.getConfig(AZURE_TIMEOUT_MILLIS);
     int retryCount = realmConfig.getConfig(AZURE_RETRY_COUNT);
     int initialDelayMillis = realmConfig.getConfig(AZURE_RETRY_DELAY_MILLIS);
@@ -453,7 +467,7 @@ public class AzureCredentialsStorageIntegration
 
     String scope = "https://storage.azure.com/.default";
     AccessToken accessToken =
-        defaultAzureCredential
+        credential
             .getToken(new TokenRequestContext().addScopes(scope).setTenantId(tenantId))
             .timeout(Duration.ofMillis(timeoutMillis))
             .doOnError(error ->

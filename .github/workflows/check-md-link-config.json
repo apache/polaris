@@ -19,6 +19,11 @@
     },
     {
       "pattern": "https://github.com/apache/polaris-tools/settings/secrets"
+    },
+    {
+      "_comment": "dist.apache.org intermittently drops connections from GitHub Actions",
+      "pattern": "https://dist.apache.org/"
     }
-  ]
+  ],
+  "aliveStatusCodes": [200, 503]
 }

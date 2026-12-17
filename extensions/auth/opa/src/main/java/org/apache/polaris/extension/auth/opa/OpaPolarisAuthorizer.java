@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
@@ -75,10 +76,6 @@ import org.slf4j.LoggerFactory;
  * <p>This authorizer delegates authorization decisions to an Open Policy Agent (OPA) server using a
  * configurable REST API endpoint and policy path. The input to OPA is constructed from the
  * principal, entities, operation, and resource context.
- *
- * <p><strong>Beta Feature:</strong> This implementation is currently in Beta and is not a stable
- * release. It may undergo breaking changes in future versions. Use with caution in production
- * environments.
  */
 class OpaPolarisAuthorizer implements PolarisAuthorizer {
   private static final Logger LOGGER = LoggerFactory.getLogger(OpaPolarisAuthorizer.class);
@@ -89,6 +86,7 @@ class OpaPolarisAuthorizer implements PolarisAuthorizer {
   private final ObjectMapper objectMapper;
   private final String requestId;
   private final String realm;
+  private final Map<String, String> contextProperties;
 
   /**
    * Public constructor that accepts a complete policy URI and the current realm identifier.
@@ -104,6 +102,8 @@ class OpaPolarisAuthorizer implements PolarisAuthorizer {
    *     the originating HTTP request. Resolved once by the caller since this authorizer is
    *     constructed fresh per request.
    * @param realm The realm identifier (from RealmContext) for isolation in OPA policies.
+   * @param contextProperties Operator-defined static properties emitted verbatim under {@code
+   *     context.properties} in the OPA input. Empty when none are configured.
    */
   public OpaPolarisAuthorizer(
       @NonNull URI policyUri,
@@ -111,7 +111,8 @@ class OpaPolarisAuthorizer implements PolarisAuthorizer {
       @NonNull ObjectMapper objectMapper,
       @Nullable BearerTokenProvider tokenProvider,
       @Nullable String requestId,
-      @NonNull String realm) {
+      @NonNull String realm,
+      @NonNull Map<String, String> contextProperties) {
 
     this.policyUri = policyUri;
     this.tokenProvider = tokenProvider;
@@ -119,6 +120,7 @@ class OpaPolarisAuthorizer implements PolarisAuthorizer {
     this.objectMapper = objectMapper;
     this.requestId = requestId;
     this.realm = realm;
+    this.contextProperties = contextProperties;
   }
 
   /**
@@ -298,6 +300,7 @@ class OpaPolarisAuthorizer implements PolarisAuthorizer {
     return ImmutableContext.builder()
         .requestId(requestId != null ? requestId : UUID.randomUUID().toString())
         .realm(realm)
+        .putAllProperties(contextProperties)
         .build();
   }
 

@@ -365,6 +365,60 @@ public class CommitTransactionTest {
     assertThat(metadata.properties()).containsEntry(propertyName, "value2");
   }
 
+  @Test
+  void afterUpdateTableEventsCarryEachTablesOwnMetadataWhenATableIsUpdatedTwice() {
+    TestServices testServices = createTestServices();
+    createCatalogAndNamespace(testServices, Map.of(), catalogLocation);
+
+    String tableA = "repeated-table";
+    String tableB = "other-table";
+    createTable(testServices, tableA, catalogLocation);
+    createTable(testServices, tableB, catalogLocation);
+
+    // A transaction that updates table A twice and table B once. Changes are grouped by identifier
+    // into one metadata object per distinct table, so each AfterUpdateTable event must be matched
+    // to its change by identifier rather than by position in the request.
+    CommitTransactionRequest request =
+        new CommitTransactionRequest(
+            List.of(
+                UpdateTableRequest.create(
+                    TableIdentifier.of(namespace, tableA),
+                    List.of(),
+                    List.of(new MetadataUpdate.SetProperties(Map.of(propertyName, "a1")))),
+                UpdateTableRequest.create(
+                    TableIdentifier.of(namespace, tableA),
+                    List.of(),
+                    List.of(new MetadataUpdate.SetProperties(Map.of(propertyName, "a2")))),
+                UpdateTableRequest.create(
+                    TableIdentifier.of(namespace, tableB),
+                    List.of(),
+                    List.of(new MetadataUpdate.SetProperties(Map.of(propertyName, "b1"))))));
+
+    testServices
+        .restApi()
+        .commitTransaction(
+            catalog,
+            request,
+            IDEMPOTENCY_KEY,
+            testServices.realmContext(),
+            testServices.securityContext());
+
+    InMemoryEventCollector testPolarisEventDispatcher =
+        (InMemoryEventCollector) testServices.polarisEventDispatcher();
+    List<PolarisEvent> afterUpdateEvents =
+        testPolarisEventDispatcher.getAll(PolarisEventType.AFTER_UPDATE_TABLE);
+    assertThat(afterUpdateEvents).hasSize(3);
+
+    // Every event must carry the metadata of the table named in that same change: both events for
+    // table A see A's coalesced final value, and table B's event sees B's value (never null).
+    for (PolarisEvent event : afterUpdateEvents) {
+      String tableName = event.attributes().getRequired(EventAttributes.TABLE_NAME);
+      TableMetadata metadata = event.attributes().getRequired(EventAttributes.TABLE_METADATA);
+      String expectedValue = tableName.equals(tableA) ? "a2" : "b1";
+      assertThat(metadata.properties()).containsEntry(propertyName, expectedValue);
+    }
+  }
+
   private void createCatalogAndNamespace(
       TestServices services, Map<String, String> catalogConfig, String catalogLocation) {
     CatalogProperties.Builder propertiesBuilder =

@@ -17,8 +17,6 @@
  * under the License.
  */
 
-pluginManagement { repositories { gradlePluginPortal() } }
-
 dependencyResolutionManagement { repositories { mavenCentral() } }
 
 rootProject.name = "polaris-server-test-runner"

@@ -232,6 +232,45 @@ class TestPoliciesCommand(CLITestBase):
             )
             self.assertEqual(kwargs["update_policy_request"].current_policy_version, 1)
 
+    @patch("apache_polaris.cli.command.policies.PolicyAPI")
+    def test_policy_update_description(self, mock_policy_api_class: MagicMock) -> None:
+        mock_client = self.build_mock_client()
+        mock_policy_api = mock_policy_api_class.return_value
+        mock_policy_api.load_policy.return_value.policy.version = 1
+        mock_policy_api.load_policy.return_value.policy.description = (
+            "existing description"
+        )
+        cases = [
+            ("not given keeps it", [], "existing description"),
+            ("empty clears it", ["--policy-description", ""], ""),
+        ]
+
+        for case, description_args, expected_description in cases:
+            with self.subTest(case=case):
+                mock_policy_api.update_policy.reset_mock()
+                with patch(
+                    "builtins.open",
+                    unittest.mock.mock_open(read_data='{"enable": true}'),
+                ):
+                    self.mock_execute(
+                        mock_client,
+                        [
+                            "policies",
+                            "update",
+                            "my-policy",
+                            "--catalog",
+                            "my-catalog",
+                            "--policy-file",
+                            "dummy.json",
+                            *description_args,
+                        ],
+                    )
+                mock_policy_api.update_policy.assert_called_once()
+                _, kwargs = mock_policy_api.update_policy.call_args
+                self.assertEqual(
+                    kwargs["update_policy_request"].description, expected_description
+                )
+
     def test_policy_create_requires_policy_type(self) -> None:
         mock_client = self.build_mock_client()
         with patch(

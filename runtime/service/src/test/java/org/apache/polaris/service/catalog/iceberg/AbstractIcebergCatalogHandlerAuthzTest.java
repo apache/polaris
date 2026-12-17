@@ -665,6 +665,27 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         .createTests();
   }
 
+  /**
+   * A register with overwrite into a namespace that does not exist must report the missing
+   * namespace rather than failing while reading the results of a resolution that did not succeed.
+   */
+  @Test
+  public void testRegisterTableOverwriteIntoMissingNamespace() {
+    RegisterTableRequest registerRequest = Mockito.mock(RegisterTableRequest.class);
+    Mockito.when(registerRequest.name()).thenReturn("tbl");
+    Mockito.when(registerRequest.overwrite()).thenReturn(true);
+
+    Assertions.assertThatThrownBy(() ->
+            newHandler()
+                .registerTable(
+                    Namespace.of("nonexistent_ns"),
+                    registerRequest,
+                    EnumSet.noneOf(AccessDelegationMode.class),
+                    Optional.empty()))
+        .isInstanceOf(NoSuchNamespaceException.class)
+        .hasMessageContaining("Namespace does not exist: nonexistent_ns");
+  }
+
   @TestFactory
   Stream<DynamicNode> testRegisterTableOverwriteNonExistentTable() {
     // When overwrite is specified and the table does not exist, the authorization should
@@ -1333,6 +1354,17 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         .createTests();
   }
 
+  @Test
+  public void testTableExistsWithListGrantedOnOneTable() {
+    assertSuccess(
+        adminService.grantPrivilegeOnTableToRole(
+            CATALOG_NAME, CATALOG_ROLE1, TABLE_NS1A_1, PolarisPrivilege.TABLE_LIST));
+
+    newHandler().tableExists(TABLE_NS1A_1);
+    Assertions.assertThatThrownBy(() -> newHandler().tableExists(TABLE_NS1A_2))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
   /**
    * A table or view renamed into another namespace keeps its location, outside the destination
    * namespace, which is only allowed with unstructured table locations.
@@ -1628,6 +1660,17 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         .shouldPassWith(PolarisPrivilege.CATALOG_MANAGE_CONTENT)
         .shouldPassWith(PolarisPrivilege.CATALOG_MANAGE_METADATA)
         .createTests();
+  }
+
+  @Test
+  public void testViewExistsWithListGrantedOnOneView() {
+    assertSuccess(
+        adminService.grantPrivilegeOnViewToRole(
+            CATALOG_NAME, CATALOG_ROLE1, VIEW_NS1A_1, PolarisPrivilege.VIEW_LIST));
+
+    newHandler().viewExists(VIEW_NS1A_1);
+    Assertions.assertThatThrownBy(() -> newHandler().viewExists(VIEW_NS1A_2))
+        .isInstanceOf(ForbiddenException.class);
   }
 
   @TestFactory

@@ -25,18 +25,34 @@ Ranger authorizer for Polaris requires Apache Ranger version 2.8.0 or later.
 # Setup instructions
 1. Enable Ranger authorizer by setting the following property in application.properties:
 ```
-polaris.authorization.type=ranger
+polaris.authorization.authorizer.type=ranger
 ```
 
-2. Configure Ranger authorizer by setting configurations having name that start with "polaris.authorization.ranger." in application.properties, for example:
+2. Configure Ranger authorizer by setting the Ranger service name, and the Ranger properties with names prefixed by "polaris.authorization.ranger.properties." in application.properties, for example:
 ```
 polaris.authorization.ranger.service-name=dev_polaris
-polaris.authorization.ranger.authz.default.policy.source.impl=org.apache.ranger.admin.client.RangerAdminRESTClient
-polaris.authorization.ranger.authz.default.policy.rest.url=http://ranger-admin:6080
-polaris.authorization.ranger.authz.audit.destination.solr=enabled
-polaris.authorization.ranger.authz.audit.destination.solr.urls=http://solr-service:8983/solr/ranger_audits
+polaris.authorization.ranger.properties.authz.default.policy.source.impl=org.apache.ranger.admin.client.RangerAdminRESTClient
+polaris.authorization.ranger.properties.authz.default.policy.rest.url=http://ranger-admin:6080
+polaris.authorization.ranger.properties.authz.audit.destination.solr=enabled
+polaris.authorization.ranger.properties.authz.audit.destination.solr.urls=http://solr-service:8983/solr/ranger_audits
 
 ```
+
+   Ranger properties set directly under "polaris.authorization.ranger.authz.",
+   "polaris.authorization.ranger.plugin." or "polaris.authorization.ranger.xasecure." (e.g.
+   `polaris.authorization.ranger.authz.default.policy.rest.url`) are deprecated, but still supported;
+   when a property is set both ways, the "polaris.authorization.ranger.properties." one wins.
+
+   The Ranger authorizer can also be configured per realm, using a different Ranger service for
+   each realm. Define a named "tenant" with its own service name, then select it for a realm via
+   the realm's authorizer `tenant-key` (Ranger connection properties remain shared across tenants):
+```
+polaris.authorization.authorizer.realm1.type=ranger
+polaris.authorization.authorizer.realm1.tenant-key=tenant1
+polaris.authorization.ranger.tenant1.service-name=realm1_polaris
+```
+   The names `service-name`, `properties`, `authz`, `plugin` and `xasecure` are reserved and cannot be
+   used as tenant keys.
 
 3. Register the Polaris service type with Ranger Admin using the service definition shipped at
    `src/main/resources/polaris-ranger-servicedef.json` (packaged as `polaris-ranger-servicedef.json`
@@ -52,6 +68,15 @@ curl -u <ranger-admin-user>:<ranger-admin-password> -X POST \
    unit test, and the `generateAuthzItTestFixture` Gradle task for the integration test), so any
    access type available to grant through Ranger policies is guaranteed to be understood by the
    authorizer.
+
+   To add or change access types / `impliedGrants` on an already-registered service type, PUT the
+   same file (a Polaris upgrade does not update Ranger Admin):
+```
+curl -u <ranger-admin-user>:<ranger-admin-password> -X PUT \
+  -H "Content-Type: application/json" \
+  -d @polaris-ranger-servicedef.json \
+  http://ranger-admin:6080/service/public/v2/api/servicedef/name/polaris
+```
 
 4. Create a Ranger service instance of type `polaris` (matching the `service-name` configured
    above), then define policies against it.

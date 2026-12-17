@@ -25,7 +25,6 @@ import java.time.Clock;
 import java.util.List;
 import org.apache.polaris.core.PolarisDefaultDiagServiceImpl;
 import org.apache.polaris.core.PolarisDiagnostics;
-import org.apache.polaris.core.config.BehaviorChangeConfiguration;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.RealmContext;
@@ -78,7 +77,7 @@ class LocalPolarisMetaStoreManagerFactoryTest {
     RealmConfig realmConfig = Mockito.mock(RealmConfig.class);
     Mockito.when(realmConfig.getConfig(FeatureConfiguration.ENTITY_CACHE_WEIGHER_TARGET))
         .thenReturn(100_000L);
-    Mockito.when(realmConfig.getConfig(BehaviorChangeConfiguration.ENTITY_CACHE_SOFT_VALUES))
+    Mockito.when(realmConfig.getConfig(FeatureConfiguration.ENTITY_CACHE_SOFT_VALUES))
         .thenReturn(false);
 
     // Get the entity cache — this populates entityCacheMap

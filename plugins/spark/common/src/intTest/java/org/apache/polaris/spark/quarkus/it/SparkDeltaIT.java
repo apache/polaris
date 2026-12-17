@@ -25,9 +25,16 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.apache.commons.io.FileUtils;
+import org.apache.iceberg.CatalogProperties;
+import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.rest.auth.AuthProperties;
+import org.apache.iceberg.rest.auth.OAuth2Properties;
 import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
+import org.apache.polaris.spark.PolarisRESTCatalog;
+import org.apache.polaris.spark.rest.GenericTable;
 import org.apache.spark.sql.Dataset;
 import org.apache.spark.sql.Row;
 import org.apache.spark.sql.RowFactory;
@@ -175,6 +182,70 @@ public class SparkDeltaIT extends SparkIntegrationBase {
       }
     }
     assertThat(properties).contains("description=people table,test-owner=test-user");
+    sql("DROP TABLE %s", deltatb);
+  }
+
+  @Test
+  public void testCreateTablePropertiesPersistedInPolaris() throws Exception {
+    String deltatb = getTableNameWithRandomSuffix();
+    sql(
+        "CREATE TABLE %s (id INT, name STRING) USING DELTA LOCATION '%s' "
+            + "TBLPROPERTIES ('test-owner' = 'test-user', 'enabled-read-table-formats' = 'ICEBERG')",
+        deltatb, getTableLocation(deltatb));
+
+    // Read the generic table directly from the Polaris server. DESCRIBE TABLE EXTENDED reads the
+    // properties from the Delta log and would not reveal whether Polaris stored them.
+    try (PolarisRESTCatalog polarisCatalog = new PolarisRESTCatalog()) {
+      polarisCatalog.initialize(
+          catalogName,
+          Map.of(
+              CatalogProperties.URI,
+              endpoints.catalogApiEndpoint().toString(),
+              CatalogProperties.WAREHOUSE_LOCATION,
+              catalogName,
+              AuthProperties.AUTH_TYPE,
+              AuthProperties.AUTH_TYPE_OAUTH2,
+              OAuth2Properties.TOKEN,
+              sparkToken,
+              OAuth2Properties.OAUTH2_SERVER_URI,
+              endpoints.catalogApiEndpoint() + "/v1/oauth/tokens"));
+      GenericTable table =
+          polarisCatalog.loadGenericTable(TableIdentifier.of(defaultNs, deltatb));
+
+      assertThat(table.format()).isEqualTo("delta");
+      assertThat(table.properties())
+          .containsEntry("test-owner", "test-user")
+          .containsEntry("enabled-read-table-formats", "ICEBERG");
+    } finally {
+      sql("DROP TABLE %s", deltatb);
+    }
+  }
+
+  @Test
+  public void testDmlOperations() {
+    String deltatb = getTableNameWithRandomSuffix();
+    sql(
+        "CREATE TABLE %s (id INT, name STRING) USING DELTA LOCATION '%s'",
+        deltatb, getTableLocation(deltatb));
+    sql("INSERT INTO %s VALUES (1, 'anna'), (2, 'bob'), (3, 'carl')", deltatb);
+
+    // UPDATE is not covered: with IcebergSparkSessionExtensions loaded, Iceberg's row lineage
+    // rewrite rule fails with a scala.MatchError on any non-Iceberg V2 table, including Delta
+    // tables in spark_catalog.
+    sql("DELETE FROM %s WHERE id = 3", deltatb);
+    assertThat(sql("SELECT * FROM %s ORDER BY id", deltatb))
+        .containsExactly(new Object[] {1, "anna"}, new Object[] {2, "bob"});
+
+    sql(
+        "MERGE INTO %s t USING (SELECT 2 AS id, 'bobby' AS name UNION ALL SELECT 4, 'dan') s "
+            + "ON t.id = s.id "
+            + "WHEN MATCHED THEN UPDATE SET t.name = s.name "
+            + "WHEN NOT MATCHED THEN INSERT *",
+        deltatb);
+    assertThat(sql("SELECT * FROM %s ORDER BY id", deltatb))
+        .containsExactly(
+            new Object[] {1, "anna"}, new Object[] {2, "bobby"}, new Object[] {4, "dan"});
+
     sql("DROP TABLE %s", deltatb);
   }
 

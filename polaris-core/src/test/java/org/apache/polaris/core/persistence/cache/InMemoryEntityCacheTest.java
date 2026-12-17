@@ -36,7 +36,6 @@ import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDefaultDiagServiceImpl;
 import org.apache.polaris.core.PolarisDiagnostics;
-import org.apache.polaris.core.config.BehaviorChangeConfiguration;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
@@ -1098,7 +1097,7 @@ public class InMemoryEntityCacheTest {
     RealmConfig realmConfig = Mockito.mock(RealmConfig.class);
     Mockito.when(realmConfig.getConfig(FeatureConfiguration.ENTITY_CACHE_WEIGHER_TARGET))
         .thenReturn(weigherTarget);
-    Mockito.when(realmConfig.getConfig(BehaviorChangeConfiguration.ENTITY_CACHE_SOFT_VALUES))
+    Mockito.when(realmConfig.getConfig(FeatureConfiguration.ENTITY_CACHE_SOFT_VALUES))
         .thenReturn(false);
     return new InMemoryEntityCache(diagServices, realmConfig, this.metaStoreManager);
   }

@@ -216,7 +216,13 @@ record NoSqlMetaStoreManager(
       @NonNull PolarisEntityType entityType,
       @NonNull PolarisEntitySubType entitySubType,
       @NonNull String name) {
-    return readEntityByName(ms(callCtx), catalogPath, entityType, name);
+    var result = readEntityByName(ms(callCtx), catalogPath, entityType, name);
+    if (result.isSuccess()
+        && entitySubType != PolarisEntitySubType.ANY_SUBTYPE
+        && result.getEntity().getSubTypeCode() != entitySubType.getCode()) {
+      return new EntityResult(ENTITY_NOT_FOUND, null);
+    }
+    return result;
   }
 
   EntityResult readEntityByName(
@@ -645,13 +651,12 @@ record NoSqlMetaStoreManager(
       @NonNull PolarisCallContext callCtx,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
       @NonNull String oldSecretHash) {
-    return rotatePrincipalSecrets(ms(callCtx), principalId, reset, oldSecretHash);
+    return rotatePrincipalSecrets(ms(callCtx), principalId, oldSecretHash);
   }
 
   PrincipalSecretsResult rotatePrincipalSecrets(
-      NoSqlMetaStore ms, long principalId, boolean reset, String oldSecretHash) {
+      NoSqlMetaStore ms, long principalId, String oldSecretHash) {
     try {
       return ms.updatePrincipalSecrets(
           PrincipalSecretsResult.class,
@@ -663,15 +668,15 @@ record NoSqlMetaStoreManager(
             // rotate the secrets, dropping the previous secret when the principal is required to
             // rotate its credentials, so the secret issued before does not remain usable as the
             // secondary secret
-            var doReset = reset || principal.credentialRotationRequired();
+            var discardPreviousSecret = principal.credentialRotationRequired();
             principalSecrets.rotateSecrets(oldSecretHash);
-            if (doReset) {
+            if (discardPreviousSecret) {
               principalSecrets.rotateSecrets(principalSecrets.getMainSecretHash());
             }
 
             updatedPrincipalBuilder
                 .entityVersion(principal.entityVersion() + 1)
-                .credentialRotationRequired(reset && !principal.credentialRotationRequired())
+                .credentialRotationRequired(false)
                 .clientId(principalSecrets.getPrincipalClientId())
                 .mainSecretHash(principalSecrets.getMainSecretHash())
                 .secondarySecretHash(principalSecrets.getSecondarySecretHash())

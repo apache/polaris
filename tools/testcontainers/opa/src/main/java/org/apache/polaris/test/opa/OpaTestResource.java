@@ -24,8 +24,8 @@ import java.util.Map;
 /**
  * A {@link QuarkusTestResourceLifecycleManager} that starts an <a
  * href="https://www.openpolicyagent.org/">Open Policy Agent</a> (OPA) container, uploads a Rego
- * policy, and points Polaris at it by returning {@code polaris.authorization.type=opa} and {@code
- * polaris.authorization.opa.policy-uri}.
+ * policy, and points Polaris at it by returning {@code polaris.authorization.authorizer.type=opa}
+ * and {@code polaris.authorization.opa.policy-uri}.
  *
  * <p>The Rego policy can be supplied via the {@value #REGO_POLICY_ARG} init argument; otherwise a
  * default policy that denies everything is used. The policy must declare {@code package
@@ -61,7 +61,7 @@ public class OpaTestResource implements QuarkusTestResourceLifecycleManager {
     opa.start();
     opa.uploadRegoPolicy(POLICY_NAME, regoPolicy);
     return Map.of(
-        "polaris.authorization.type",
+        "polaris.authorization.authorizer.type",
         "opa",
         "polaris.authorization.opa.policy-uri",
         opa.getExternalUrl() + "v1/data/" + POLICY_NAME);

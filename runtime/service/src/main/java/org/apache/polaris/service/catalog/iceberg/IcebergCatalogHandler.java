@@ -479,7 +479,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
     authorizeCreateTableDirect(
         namespace, request, AccessDelegationMode.requiresDelegation(delegationModes));
-    Optional<AccessDelegationMode> resolvedMode = resolveAccessDelegationModes(delegationModes);
+    AccessDelegationMode resolvedMode = resolveAccessDelegationModes(delegationModes);
 
     TableIdentifier tableIdentifier = TableIdentifier.of(namespace, request.name());
 
@@ -685,26 +685,21 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     properties.putAll(reservedProperties().removeReservedProperties(request.properties()));
 
     String location;
-    if (request.location() != null) {
-      // Even if the request provides a location, run it through the catalog's TableBuilder
-      // to inherit any override behaviors if applicable.
-      if (isFederated) {
-        location = request.location();
-      } else {
-        location =
-            ((LocalIcebergCatalog) baseCatalog)
-                .transformTableLikeLocation(ident, request.location());
-      }
+    if (isFederated) {
+      location =
+          request.location() != null
+              ? request.location()
+              : baseCatalog
+                  .buildTable(ident, request.schema())
+                  .withPartitionSpec(request.spec())
+                  .withSortOrder(request.writeOrder())
+                  .withProperties(properties)
+                  .createTransaction()
+                  .table()
+                  .location();
     } else {
       location =
-          baseCatalog
-              .buildTable(ident, request.schema())
-              .withPartitionSpec(request.spec())
-              .withSortOrder(request.writeOrder())
-              .withProperties(properties)
-              .createTransaction()
-              .table()
-              .location();
+          ((LocalIcebergCatalog) baseCatalog).resolveTableLikeLocation(ident, request.location());
     }
 
     TableMetadata metadata =
@@ -751,7 +746,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       polarisCatalog.validateStagedTableCreate(ident, metadata);
     }
 
-    Optional<AccessDelegationMode> resolvedMode = resolveAccessDelegationModes(delegationModes);
+    AccessDelegationMode resolvedMode = resolveAccessDelegationModes(delegationModes);
 
     return buildLoadTableResponseWithDelegationCredentials(
             ident,
@@ -796,7 +791,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
     // Resolve the mode before registering the table to avoid registering a table and then failing
     // to return credentials if the mode is invalid
-    Optional<AccessDelegationMode> resolvedMode = resolveAccessDelegationModes(delegationModes);
+    AccessDelegationMode resolvedMode = resolveAccessDelegationModes(delegationModes);
 
     Table table = baseCatalog.registerTable(identifier, request.metadataLocation(), overwrite);
 
@@ -1173,7 +1168,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     Set<PolarisStorageActions> actionsRequested =
         authorizeLoadTable(
             tableIdentifier, AccessDelegationMode.requiresDelegation(delegationModes));
-    Optional<AccessDelegationMode> resolvedMode = resolveAccessDelegationModes(delegationModes);
+    AccessDelegationMode resolvedMode = resolveAccessDelegationModes(delegationModes);
 
     return loadTableWithResolvedAuthorization(
         tableIdentifier,
@@ -1189,7 +1184,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       String snapshots,
       IfNoneMatch ifNoneMatch,
       Set<PolarisStorageActions> actionsRequested,
-      Optional<AccessDelegationMode> resolvedMode,
+      AccessDelegationMode resolvedMode,
       Optional<String> refreshCredentialsEndpoint) {
     if (ifNoneMatch != null) {
       // Perform freshness-aware table loading if caller specified ifNoneMatch.
@@ -1238,7 +1233,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   private LoadTableResponse.Builder buildLoadTableResponseWithDelegationCredentials(
       TableIdentifier tableIdentifier,
       TableMetadata tableMetadata,
-      Optional<AccessDelegationMode> delegationMode,
+      AccessDelegationMode delegationMode,
       Set<PolarisStorageActions> actions,
       Optional<String> refreshCredentialsEndpoint) {
     LoadTableResponse.Builder responseBuilder =
@@ -1262,22 +1257,25 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       // allowedLocations before vending credentials. This protects against cases where
       // allowedLocations were tightened after the table was created.
       validateTableLocations(tableIdentifier, tableLocations, resolvedStoragePath);
-      if (VENDED_CREDENTIALS.equals(delegationMode.orElse(null))
-          && baseCatalog instanceof LocalIcebergCatalog localCatalog) {
+      boolean vendingCredentials = delegationMode == VENDED_CREDENTIALS;
+      if (vendingCredentials && baseCatalog instanceof LocalIcebergCatalog localCatalog) {
         localCatalog.validateNoLocationOverlapForCredentialVending(
             tableIdentifier, tableMetadata.location(), tableLocations, resolvedStoragePath);
       }
 
+      // The storage integration decides whether the refresh endpoint ends up in the response, based
+      // on whether it vended credentials. Only offer it when this request resolves to credential
+      // vending, so a plain metadata load never advertises the credentials endpoint.
       StorageAccessConfig storageAccessConfig =
           storageAccessConfigProvider()
               .getStorageAccessConfig(
                   tableIdentifier,
                   tableLocations,
                   actions,
-                  refreshCredentialsEndpoint,
+                  vendingCredentials ? refreshCredentialsEndpoint : Optional.empty(),
                   resolvedStoragePath);
       Map<String, String> credentialConfig = storageAccessConfig.credentials();
-      if (VENDED_CREDENTIALS.equals(delegationMode.orElse(null))) {
+      if (vendingCredentials) {
         if (!credentialConfig.isEmpty()) {
           responseBuilder.addAllConfig(credentialConfig);
           responseBuilder.addCredential(
@@ -1549,83 +1547,82 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     // against the evolving metadata, so conflicts are detected correctly.
     // See also the TODO in TransactionWorkspaceMetaStoreManager for a more general (but more
     // complex) alternative that would intercept at the MetaStoreManager layer.
-    List<TableMetadata> tableMetadataObjs = new ArrayList<>();
+    Map<TableIdentifier, TableMetadata> tableMetadataByIdentifier = new LinkedHashMap<>();
     Map<TableIdentifier, FileIO> tableFileIOs = new HashMap<>();
-    changesByTable.forEach((tableIdentifier, changes) -> {
-      Table table = baseCatalog.loadTable(tableIdentifier);
-      if (!(table instanceof BaseTable baseTable)) {
-        throw new IllegalStateException("Cannot wrap catalog that does not produce BaseTable");
-      }
-
-      TableOperations tableOps = baseTable.operations();
-      TableMetadata baseMetadata = tableOps.current();
-
-      // Apply each change sequentially: validate requirements against current state,
-      // then apply updates. This ensures conflicts are detected (e.g., if two changes
-      // both expect schema ID 0, the second will fail after the first increments it).
-      TableMetadata currentMetadata = baseMetadata;
-      for (UpdateTableRequest change : changes) {
-        // A multi-table transaction must not be a way to bypass the caller-specified-location
-        // gate enforced on the single-table updateTable path.
-        rejectClientSpecifiedLocationIfDisallowed(change);
-
-        // Validate requirements against the current metadata state
-        final TableMetadata metadataForValidation = currentMetadata;
-        change.requirements().forEach(requirement -> requirement.validate(metadataForValidation));
-
-        // TODO: Refactor to share/reconcile the update-application logic below with
-        // CatalogHandlerUtils to avoid divergence as complexity grows.
-        TableMetadata.Builder metadataBuilder = TableMetadata.buildFrom(currentMetadata);
-        for (MetadataUpdate singleUpdate : change.updates()) {
-          // Apply updates to builder
-          try {
-            singleUpdate.applyTo(metadataBuilder);
-          } catch (RetryableValidationException e) {
-            // Surface as a retryable 409, matching CatalogHandlerUtils.commit.
-            throw new CommitFailedException(
-                e, "Validation failed, please retry: %s", e.getMessage());
-          }
+    boolean persistenceAttempted = false;
+    try {
+      changesByTable.forEach((tableIdentifier, changes) -> {
+        Table table = baseCatalog.loadTable(tableIdentifier);
+        if (!(table instanceof BaseTable baseTable)) {
+          throw new IllegalStateException("Cannot wrap catalog that does not produce BaseTable");
         }
 
-        // Update currentMetadata to reflect this change for subsequent requirement validation
-        currentMetadata = metadataBuilder.build();
+        TableOperations tableOps = baseTable.operations();
+        TableMetadata baseMetadata = tableOps.current();
+
+        // Apply each change sequentially: validate requirements against current state,
+        // then apply updates. This ensures conflicts are detected (e.g., if two changes
+        // both expect schema ID 0, the second will fail after the first increments it).
+        TableMetadata currentMetadata = baseMetadata;
+        for (UpdateTableRequest change : changes) {
+          // A multi-table transaction must not be a way to bypass the caller-specified-location
+          // gate enforced on the single-table updateTable path.
+          rejectClientSpecifiedLocationIfDisallowed(change);
+
+          // Validate requirements against the current metadata state
+          final TableMetadata metadataForValidation = currentMetadata;
+          change.requirements().forEach(requirement -> requirement.validate(metadataForValidation));
+
+          // TODO: Refactor to share/reconcile the update-application logic below with
+          // CatalogHandlerUtils to avoid divergence as complexity grows.
+          TableMetadata.Builder metadataBuilder = TableMetadata.buildFrom(currentMetadata);
+          for (MetadataUpdate singleUpdate : change.updates()) {
+            // Apply updates to builder
+            try {
+              singleUpdate.applyTo(metadataBuilder);
+            } catch (RetryableValidationException e) {
+              // Surface as a retryable 409, matching CatalogHandlerUtils.commit.
+              throw new CommitFailedException(
+                  e, "Validation failed, please retry: %s", e.getMessage());
+            }
+          }
+
+          // Update currentMetadata to reflect this change for subsequent requirement validation
+          currentMetadata = metadataBuilder.build();
+        }
+
+        // Commit all accumulated changes for this table in a single atomic operation.
+        // The delete logic (set above to collectCleanup) will record instead of delete.
+        if (!currentMetadata.changes().isEmpty()) {
+          tableOps.commit(baseMetadata, currentMetadata);
+          tableFileIOs.put(tableIdentifier, tableOps.io());
+        }
+
+        tableMetadataByIdentifier.put(tableIdentifier, currentMetadata);
+      });
+
+      List<EntityWithPath> pendingUpdates = transactionMetaStoreManager.getPendingUpdates();
+      persistenceAttempted = true;
+      EntitiesResult result =
+          metaStoreManager()
+              .updateEntitiesPropertiesIfNotChanged(
+                  callContext().getPolarisCallContext(), pendingUpdates);
+      if (!result.isSuccess()) {
+        // TODO: Retries on failure
+        throw new CommitFailedException(
+            "Transaction commit failed with status: %s, extraInfo: %s",
+            result.getReturnStatus(), result.getExtraInformation());
       }
-
-      // Commit all accumulated changes for this table in a single atomic operation.
-      // The delete logic (set above to collectCleanup) will record instead of delete.
-      if (!currentMetadata.changes().isEmpty()) {
-        tableOps.commit(baseMetadata, currentMetadata);
-        tableFileIOs.put(tableIdentifier, tableOps.io());
+    } catch (RuntimeException e) {
+      // No catalog entity is persisted until updateEntitiesPropertiesIfNotChanged is reached, so a
+      // failure before it leaves a definite orphan whatever its type. Once it has been attempted,
+      // only delete on known failures: an ambiguous outcome must leave the files in place. Same
+      // rule as doCommit.
+      if (!persistenceAttempted || LocalIcebergCatalog.shouldCleanupMetadataOnCommitFailure(e)) {
+        cleanupWrittenMetadataFiles(
+            writtenMetadataFiles(transactionMetaStoreManager.getPendingUpdates(), tableFileIOs));
       }
-
-      tableMetadataObjs.add(currentMetadata);
-    });
-
-    List<EntityWithPath> pendingUpdates = transactionMetaStoreManager.getPendingUpdates();
-    EntitiesResult result =
-        metaStoreManager()
-            .updateEntitiesPropertiesIfNotChanged(
-                callContext().getPolarisCallContext(), pendingUpdates);
-    if (!result.isSuccess()) {
-      // TODO: Retries on failure
-
-      // Clean up metadata files written during doCommit() since the transaction failed.
-      // We derive locations from pendingUpdates (not tableOps.current()) because
-      // requestRefresh() triggers doRefresh() against the store where the entity
-      // hasn't been persisted yet.
-      List<FileToDelete> writtenMetadataFiles =
-          pendingUpdates.stream()
-              .map(ewp -> IcebergTableLikeEntity.of(ewp.entity()))
-              .filter(entity -> entity != null && entity.getMetadataLocation() != null)
-              .filter(entity -> tableFileIOs.containsKey(entity.getTableIdentifier()))
-              .map(entity ->
-                  new FileToDelete(
-                      tableFileIOs.get(entity.getTableIdentifier()), entity.getMetadataLocation()))
-              .toList();
-      cleanupWrittenMetadataFiles(writtenMetadataFiles);
-      throw new CommitFailedException(
-          "Transaction commit failed with status: %s, extraInfo: %s",
-          result.getReturnStatus(), result.getExtraInformation());
+      throw e;
     }
 
     // It is now safe to delete removed metadata files for all tables that were part of
@@ -1635,7 +1632,24 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       cleanup.deleteRemovedMetadataFiles();
     }
 
-    eventAttributeMap().put(EventAttributes.TABLE_METADATAS, tableMetadataObjs);
+    eventAttributeMap().put(EventAttributes.TABLE_METADATAS, tableMetadataByIdentifier);
+  }
+
+  /**
+   * Returns the metadata files written during a transaction, derived from the buffered entity
+   * updates rather than from {@code tableOps.current()}: {@code requestRefresh()} triggers {@code
+   * doRefresh()} against the store, where the entity has not been persisted yet.
+   */
+  private static List<FileToDelete> writtenMetadataFiles(
+      List<EntityWithPath> pendingUpdates, Map<TableIdentifier, FileIO> tableFileIOs) {
+    return pendingUpdates.stream()
+        .map(ewp -> IcebergTableLikeEntity.of(ewp.entity()))
+        .filter(entity -> entity != null && entity.getMetadataLocation() != null)
+        .filter(entity -> tableFileIOs.containsKey(entity.getTableIdentifier()))
+        .map(entity ->
+            new FileToDelete(
+                tableFileIOs.get(entity.getTableIdentifier()), entity.getMetadataLocation()))
+        .toList();
   }
 
   record FileToDelete(FileIO io, String location) {
@@ -1657,24 +1671,22 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     boolean filter = authorizeListOrRequireFiltering(op, namespace);
 
     if (isFederated) {
-      if (baseCatalog instanceof ViewCatalog viewCatalog) {
-        ListTablesResponse response =
-            catalogHandlerUtils()
-                .listViews(
-                    viewCatalog, namespace, boundedPageToken(pageToken), boundedPageSize(pageSize));
-        rejectIncompleteListing(pageToken, pageSize, response.nextPageToken());
-        if (!filter) {
-          return response;
-        }
-        List<TableIdentifier> visible = filterTableIdentifiers(response.identifiers(), op);
-        return ListTablesResponse.builder()
-            .addAll(visible)
-            .nextPageToken(response.nextPageToken())
-            .build();
+      ListTablesResponse response =
+          catalogHandlerUtils()
+              .listViews(
+                  viewCatalogOrThrow("listViews"),
+                  namespace,
+                  boundedPageToken(pageToken),
+                  boundedPageSize(pageSize));
+      rejectIncompleteListing(pageToken, pageSize, response.nextPageToken());
+      if (!filter) {
+        return response;
       }
-      throw new BadRequestException(
-          "Unsupported operation: listViews with baseCatalog type: %s",
-          baseCatalog.getClass().getName());
+      List<TableIdentifier> visible = filterTableIdentifiers(response.identifiers(), op);
+      return ListTablesResponse.builder()
+          .addAll(visible)
+          .nextPageToken(response.nextPageToken())
+          .build();
     } else {
       PageToken pageRequest =
           PageToken.build(pageToken, pageSize, maxPageSize(), this::shouldDecodeToken);
@@ -1689,6 +1701,15 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     }
   }
 
+  private ViewCatalog viewCatalogOrThrow(String operation) {
+    if (viewCatalog == null) {
+      throw new BadRequestException(
+          "Unsupported operation: %s with baseCatalog type: %s",
+          operation, baseCatalog.getClass().getName());
+    }
+    return viewCatalog;
+  }
+
   public LoadViewResponse createView(Namespace namespace, CreateViewRequest request) {
     PolarisAuthorizableOperation op = PolarisAuthorizableOperation.CREATE_VIEW;
     authorizeCreateTableLikeUnderNamespaceOperationOrThrow(
@@ -1700,7 +1721,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     if (catalog.isStaticFacade()) {
       throw new BadRequestException("Cannot create view on static-facade external catalogs.");
     }
-    return catalogHandlerUtils().createView(viewCatalog, namespace, request);
+    return catalogHandlerUtils().createView(viewCatalogOrThrow("createView"), namespace, request);
   }
 
   public LoadViewResponse registerView(Namespace namespace, RegisterViewRequest request) {
@@ -1708,7 +1729,8 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     authorizeCreateTableLikeUnderNamespaceOperationOrThrow(
         op, TableIdentifier.of(namespace, request.name()));
 
-    return catalogHandlerUtils().registerView(viewCatalog, namespace, request);
+    return catalogHandlerUtils()
+        .registerView(viewCatalogOrThrow("registerView"), namespace, request);
   }
 
   public LoadViewResponse loadView(TableIdentifier viewIdentifier) {
@@ -1716,7 +1738,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     resolveAndAuthorizeBasicTableLikeOperationOrThrow(
         op, PolarisEntitySubType.ICEBERG_VIEW, viewIdentifier);
 
-    return catalogHandlerUtils().loadView(viewCatalog, viewIdentifier);
+    return catalogHandlerUtils().loadView(viewCatalogOrThrow("loadView"), viewIdentifier);
   }
 
   public LoadViewResponse replaceView(TableIdentifier viewIdentifier, UpdateTableRequest request) {
@@ -1730,7 +1752,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     }
     rejectClientSpecifiedLocationIfDisallowed(request);
     return catalogHandlerUtils()
-        .updateView(viewCatalog, viewIdentifier, applyUpdateFilters(request));
+        .updateView(viewCatalogOrThrow("replaceView"), viewIdentifier, applyUpdateFilters(request));
   }
 
   public void dropView(TableIdentifier viewIdentifier) {
@@ -1738,7 +1760,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     resolveAndAuthorizeBasicTableLikeOperationOrThrow(
         op, PolarisEntitySubType.ICEBERG_VIEW, viewIdentifier);
 
-    catalogHandlerUtils().dropView(viewCatalog, viewIdentifier);
+    catalogHandlerUtils().dropView(viewCatalogOrThrow("dropView"), viewIdentifier);
   }
 
   public void viewExists(TableIdentifier viewIdentifier) {
@@ -1750,7 +1772,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     // further check. A federated catalog serves it from the remote system, which therefore has
     // to answer.
     if (!(baseCatalog instanceof LocalIcebergCatalog)) {
-      if (!viewCatalog.viewExists(viewIdentifier)) {
+      if (!viewCatalogOrThrow("viewExists").viewExists(viewIdentifier)) {
         throw notFoundExceptionForTableLikeEntity(
             viewIdentifier, PolarisEntitySubType.ICEBERG_VIEW);
       }
@@ -1766,7 +1788,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     if (catalog.isStaticFacade()) {
       throw new BadRequestException("Cannot rename view on static-facade external catalogs.");
     }
-    catalogHandlerUtils().renameView(viewCatalog, request);
+    catalogHandlerUtils().renameView(viewCatalogOrThrow("renameView"), request);
   }
 
   @VisibleForTesting
@@ -1779,10 +1801,15 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
       // suppressHistoricalSnapshots() preserves metadataLocation() while dropping unreferenced
       // snapshots, matching org.apache.iceberg.rest.CatalogHandlers#loadTable's REFS case.
+      // Dropping a snapshot also drops its statistics and partition statistics, which the builder
+      // records as RemoveStatistics/RemovePartitionStatistics changes; build() rejects any change
+      // alongside a metadata location. The response is a view of the already-committed metadata
+      // file, not a new commit, so the change log is discarded.
       TableMetadata filteredMetadata =
           TableMetadata.buildFrom(metadata)
               .withMetadataLocation(metadata.metadataFileLocation())
               .suppressHistoricalSnapshots()
+              .discardChanges()
               .build();
 
       return LoadTableResponse.builder()
@@ -1872,17 +1899,18 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
    * matches how a vended-credentials-only request behaves when no credentials can be vended.
    *
    * @param requestedModes The non-empty set of delegation modes requested by the client
-   * @return The resolved access delegation mode, or empty if no delegation mode was resolved
+   * @return The resolved access delegation mode, or {@link AccessDelegationMode#NONE} if no
+   *     delegation mode was resolved
    */
-  protected Optional<AccessDelegationMode> resolveAccessDelegationModes(
+  protected AccessDelegationMode resolveAccessDelegationModes(
       EnumSet<AccessDelegationMode> requestedModes) {
 
     CatalogEntity catalogEntity = getResolvedCatalogEntity();
-    Optional<AccessDelegationMode> resolvedMode =
+    AccessDelegationMode resolvedMode =
         accessDelegationModeResolver().resolve(requestedModes, catalogEntity);
 
     // TODO remove when remote signing is implemented
-    if (resolvedMode.orElse(null) == AccessDelegationMode.REMOTE_SIGNING) {
+    if (resolvedMode == AccessDelegationMode.REMOTE_SIGNING) {
       throw new IllegalArgumentException(
           "This catalog cannot vend credentials or sign requests; request without "
               + "X-Iceberg-Access-Delegation and configure storage credentials on the client");
@@ -1933,7 +1961,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       TableIdentifier tableIdentifier,
       Optional<String> refreshCredentialsEndpoint,
       Set<PolarisStorageActions> actionsRequested) {
-    Optional<AccessDelegationMode> resolvedMode =
+    AccessDelegationMode resolvedMode =
         resolveAccessDelegationModes(EnumSet.of(VENDED_CREDENTIALS));
     LoadTableResponse loadTableResponse =
         loadTableWithResolvedAuthorization(

@@ -34,6 +34,11 @@ public class PolarisRestCatalogFileIntegrationTest extends PolarisRestCatalogInt
 
   public static String baseLocation;
 
+  @Override
+  protected boolean vendsCredentials() {
+    return false;
+  }
+
   @BeforeAll
   static void setup(@TempDir Path tempDir) {
     URI tempDirURI = IntegrationTestsHelper.getTemporaryDirectory(tempDir);

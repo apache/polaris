@@ -299,7 +299,7 @@ abstract class NonFunctionalBasePersistence implements BasePersistence, Integrat
       @NonNull PolarisCallContext callCtx,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
+      boolean discardPreviousSecret,
       @NonNull String oldSecretHash) {
     throw useMetaStoreManager("rotatePrincipalSecrets");
   }

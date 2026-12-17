@@ -23,6 +23,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -64,5 +66,18 @@ public class OpaHttpClientFactoryTest {
     assertThatThrownBy(() -> OpaHttpClientFactory.createHttpClient(httpConfig))
         .isInstanceOf(RuntimeException.class)
         .hasMessageContaining("Failed to create HTTP client for OPA communication");
+  }
+
+  @Test
+  void testConfiguredTimeoutBoundsConnectLeaseAndResponse() {
+    OpaAuthorizationConfig.HttpConfig httpConfig =
+        ImmutableHttpConfig.builder().timeout(Duration.ofSeconds(2)).verifySsl(true).build();
+
+    RequestConfig requestConfig = OpaHttpClientFactory.buildRequestConfig(httpConfig);
+    ConnectionConfig connectionConfig = OpaHttpClientFactory.buildConnectionConfig(httpConfig);
+
+    assertThat(requestConfig.getConnectionRequestTimeout().toMilliseconds()).isEqualTo(2000L);
+    assertThat(requestConfig.getResponseTimeout().toMilliseconds()).isEqualTo(2000L);
+    assertThat(connectionConfig.getConnectTimeout().toMilliseconds()).isEqualTo(2000L);
   }
 }

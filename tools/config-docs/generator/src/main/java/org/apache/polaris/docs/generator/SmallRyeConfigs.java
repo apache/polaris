@@ -130,7 +130,7 @@ public class SmallRyeConfigs {
 
               String prefix = configMapping.prefix();
 
-              if (prefix.equals("polaris.features") || prefix.equals("polaris.behavior-changes")) {
+              if (prefix.equals("polaris.features")) {
                 return null;
               }
 

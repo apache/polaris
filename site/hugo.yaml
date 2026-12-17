@@ -66,6 +66,8 @@ params:
   active_releases:
     # Mention all active releases here, in semver descending order.
     # Remove any version that should be moved to the "EOL" category.
+    - "1.9.1"
+    - "1.9.0"
     - "1.8.0"
     - "1.7.0"
     - "1.6.0"
@@ -156,7 +158,7 @@ menu:
       weight : 60
     - name: "Security"
       parent: "community"
-      url: "/community/security-report"
+      url: "/community/security-advisories"
       weight: 70
     - name: "Release Guides"
       parent: "community"
@@ -214,7 +216,7 @@ menu:
         external: true
     - name: "Security"
       parent: "asf"
-      url: "/community/security-report"
+      url: "/community/security-advisories"
       weight: 46
     - name: "Sponsorship"
       parent: "asf"
@@ -250,6 +252,20 @@ outputs:
     - RSS
     # Print support disabled until the `releases` layout supports it
     #- print
+
+outputFormats:
+  # VEX (Vulnerability Exploitability eXchange) documents, generated from the pages in
+  # content/community/dependency-cves/ by layouts/docs/section.{cyclonedx,openvex}.json
+  cyclonedx:
+    mediaType: application/json
+    baseName: polaris.vex
+    isPlainText: true
+    notAlternative: true
+  openvex:
+    mediaType: application/json
+    baseName: polaris.openvex
+    isPlainText: true
+    notAlternative: true
 
 markup:
   highlight:

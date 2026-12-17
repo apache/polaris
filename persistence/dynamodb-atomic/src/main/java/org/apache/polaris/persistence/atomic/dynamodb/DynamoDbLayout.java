@@ -19,13 +19,19 @@
 package org.apache.polaris.persistence.atomic.dynamodb;
 
 import java.util.Locale;
+import java.util.Map;
+import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
 /**
  * Attribute names, item-type markers, and key encodings for the single-table DynamoDB layout.
  *
- * <p>One base table holds the Polaris item types, each partitioned by its own identity so load
- * spreads across partitions; a sparse GSI lists a parent's children. The {@code realmId} is only a
- * key prefix (tenant isolation), never a partition key on its own.
+ * <p>One base table holds the Polaris item types. The entity item and its name sentinel are each
+ * partitioned by their own identity, so load spreads across partitions. A child record is the
+ * exception: it is partitioned by its parent's coordinates, so a parent's children share one
+ * base-table partition key and can be listed by a strongly consistent {@code Query}. A busy parent,
+ * or a realm's principals and catalogs under {@code realm#0#0#type}, therefore shares one partition
+ * and pays base-table write capacity on every create and delete. The {@code realmId} is only a key
+ * prefix (tenant isolation), never a partition key on its own.
  */
 public final class DynamoDbLayout {
 
@@ -35,14 +41,32 @@ public final class DynamoDbLayout {
   public static final String PK = "PK";
   public static final String SK = "SK";
 
-  // children GSI (list children): gsi1pk = realmId#catalogId#parentId#typeCode, gsi1sk = padded id
-  public static final String GSI1 = "gsi1";
-  public static final String GSI1_PK = "gsi1pk";
-  public static final String GSI1_SK = "gsi1sk";
-
   // ---- Sort-key / item-type markers ------------------------------------------------------------
   public static final String SK_ENTITY = "ENTITY";
   public static final String SK_NAME = "NAME";
+  public static final String SK_CHILD_PREFIX = "CHILD#";
+  // A grant is stored twice. The two items can share a partition (an entity that is a securable in
+  // one grant and a grantee in another), so each side has its own sort-key prefix; otherwise a
+  // begins_with query could not tell "grants on this securable" from "grants held by this grantee".
+  public static final String SK_GRANT_ON_PREFIX = "GRANT#ON#";
+  public static final String SK_GRANT_TO_PREFIX = "GRANT#TO#";
+
+  // ---- Common attributes (on every item) -------------------------------------------------------
+  // Every item repeats its realm id as an attribute. The realm is already a key prefix, but the
+  // prefix is not uniform across item types (the name sentinel length-prefixes the realm), and a
+  // realm id may itself contain the separator, so a begins_with scan could not reliably select one
+  // realm. deleteAll filters on this attribute instead.
+  public static final String A_REALM_ID = "realmId";
+
+  /**
+   * Stamps the realm id on an item as its own attribute. Every stored item must carry it so {@code
+   * deleteAll} can find a realm's items with one scan filter, regardless of how the realm is
+   * encoded in the partition key. Every item builder must call this, so a new item type is included
+   * in realm teardown.
+   */
+  public static void putRealmId(Map<String, AttributeValue> item, String realmId) {
+    item.put(A_REALM_ID, AttributeValue.fromS(realmId));
+  }
 
   // ---- Entity item attributes ------------------------------------------------------------------
   public static final String A_CATALOG_ID = "catalogId";
@@ -62,6 +86,13 @@ public final class DynamoDbLayout {
 
   // ---- Name-sentinel attributes ----------------------------------------------------------------
   public static final String A_ID = "id";
+
+  // ---- Grant-record attributes -----------------------------------------------------------------
+  public static final String A_SECURABLE_CATALOG_ID = "securableCatalogId";
+  public static final String A_SECURABLE_ID = "securableId";
+  public static final String A_GRANTEE_CATALOG_ID = "granteeCatalogId";
+  public static final String A_GRANTEE_ID = "granteeId";
+  public static final String A_PRIVILEGE_CODE = "privilegeCode";
 
   private static final String SEP = "#";
 
@@ -92,17 +123,53 @@ public final class DynamoDbLayout {
         + name;
   }
 
-  /** Children GSI partition key: {@code realmId#catalogId#parentId#typeCode}. */
-  public static String childrenGsiPk(String realmId, long catalogId, long parentId, int typeCode) {
-    return realmId + SEP + catalogId + SEP + parentId + SEP + typeCode;
+  /**
+   * Child-record partition key in the base table: {@code
+   * realmId#catalogId#parentId#typeCode#subTypeCode}. A child record is a strongly consistent,
+   * base-table stand-in for a listing copy, so a listing can read children with {@code
+   * ConsistentRead=true}. The subtype is part of the key so that listing one subtype (for example
+   * all Iceberg tables) is a single exact query; types with no subtype always use {@code 0}, so
+   * their listing is unaffected.
+   */
+  public static String childPk(
+      String realmId, long catalogId, long parentId, int typeCode, int subTypeCode) {
+    return realmId + SEP + catalogId + SEP + parentId + SEP + typeCode + SEP + subTypeCode;
   }
 
   /**
-   * Children GSI sort key: the entity id, zero-padded to 19 digits so that string order matches
-   * numeric order. This lists children in id order, the order Polaris pages by (as {@code
-   * relational-jdbc} does). Entity ids are non-negative.
+   * Child-record sort key: {@code CHILD#} and the entity id, zero-padded to 19 digits so that
+   * string order matches numeric order. The {@code CHILD#} prefix keeps these items apart from the
+   * {@code ENTITY} and {@code NAME} items that may share a partition key. Entity ids are
+   * non-negative.
    */
-  public static String childrenGsiSk(long id) {
-    return String.format(Locale.ROOT, "%019d", id);
+  public static String childSk(long id) {
+    return SK_CHILD_PREFIX + String.format(Locale.ROOT, "%019d", id);
+  }
+
+  /**
+   * Securable-side grant sort key: {@code GRANT#ON#}, the grantee id zero-padded to 19 digits, and
+   * the privilege code. This item lives in the securable's partition ({@link #entityPk} of the
+   * securable), so {@code begins_with(GRANT#ON#)} on that partition is a strongly-consistent read
+   * of all grants on the securable, with no secondary index.
+   */
+  public static String grantOnSk(long granteeId, int privilegeCode) {
+    return SK_GRANT_ON_PREFIX
+        + String.format(Locale.ROOT, "%019d", granteeId)
+        + SEP
+        + privilegeCode;
+  }
+
+  /**
+   * Grantee-side grant sort key: {@code GRANT#TO#}, the securable id zero-padded to 19 digits, and
+   * the privilege code. This item lives in the grantee's partition, so {@code
+   * begins_with(GRANT#TO#)} on that partition is a strongly-consistent read of all grants held by
+   * the grantee. The distinct prefix keeps it apart from any securable-side grant that shares the
+   * partition.
+   */
+  public static String grantToSk(long securableId, int privilegeCode) {
+    return SK_GRANT_TO_PREFIX
+        + String.format(Locale.ROOT, "%019d", securableId)
+        + SEP
+        + privilegeCode;
   }
 }

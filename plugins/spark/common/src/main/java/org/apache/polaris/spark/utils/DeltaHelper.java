@@ -57,22 +57,31 @@ public class DeltaHelper {
     }
   }
 
+  /**
+   * Reflective handles on {@code isUnityCatalog} of the Delta catalog class, resolved once. {@code
+   * lazyCompute} is null when the class has no lazy compute method for it.
+   */
+  private record IsUnityCatalogAccess(Method lazyCompute, Field field) {}
+
+  private volatile DynConstructors.Ctor<TableCatalog> deltaCatalogCtor = null;
+  private volatile IsUnityCatalogAccess isUnityCatalogAccess = null;
+
+  /** Returns the Delta catalog shared by all operations, with the given delegate. */
   public TableCatalog loadDeltaCatalog(PolarisSparkCatalog polarisSparkCatalog) {
-    if (this.deltaCatalog != null) {
-      return this.deltaCatalog;
+    if (this.deltaCatalog == null) {
+      this.deltaCatalog = createDeltaCatalog(polarisSparkCatalog);
     }
+    return this.deltaCatalog;
+  }
 
-    DynConstructors.Ctor<TableCatalog> ctor;
+  /**
+   * Creates a new Delta catalog with the given delegate. Unlike {@link #loadDeltaCatalog}, the
+   * result is not cached, so each caller gets a Delta catalog that calls back its own delegate.
+   */
+  public TableCatalog createDeltaCatalog(PolarisSparkCatalog polarisSparkCatalog) {
+    TableCatalog catalog;
     try {
-      ctor = DynConstructors.builder(TableCatalog.class).impl(deltaCatalogImpl).buildChecked();
-    } catch (NoSuchMethodException e) {
-      throw new IllegalArgumentException(
-          String.format("Cannot initialize Delta Catalog %s: %s", deltaCatalogImpl, e.getMessage()),
-          e);
-    }
-
-    try {
-      this.deltaCatalog = ctor.newInstance();
+      catalog = deltaCatalogCtor().newInstance();
     } catch (ClassCastException e) {
       throw new IllegalArgumentException(
           String.format(
@@ -82,14 +91,55 @@ public class DeltaHelper {
     }
 
     // set the polaris spark catalog as the delegate catalog of delta catalog
-    ((DelegatingCatalogExtension) this.deltaCatalog).setDelegateCatalog(polarisSparkCatalog);
+    ((DelegatingCatalogExtension) catalog).setDelegateCatalog(polarisSparkCatalog);
 
     // We want to behave exactly the same as unity catalog for Delta. However, DeltaCatalog
     // implementation today is hard coded for unity catalog. Following issue is used to track
     // the extension of the usage https://github.com/delta-io/delta/issues/4306.
     // Here, we use reflection to set the isUnityCatalog to true for exactly same behavior as
     // unity catalog for now.
-    //
+    IsUnityCatalogAccess access = isUnityCatalogAccess(catalog.getClass());
+    try {
+      // isUnityCatalog is a lazy val, access the compute method for the lazy val
+      // make sure the method is triggered before the value is set, otherwise, the
+      // value will be overwritten later when the method is triggered.
+      if (access.lazyCompute() != null) {
+        access.lazyCompute().invoke(catalog);
+      }
+    } catch (Exception e) {
+      throw new RuntimeException("Failed to invoke the lazy compute methods for isUnityCatalog", e);
+    }
+
+    try {
+      access.field().set(catalog, true);
+    } catch (IllegalAccessException e) {
+      throw new RuntimeException("Failed to set the isUnityCatalog field", e);
+    }
+    return catalog;
+  }
+
+  private DynConstructors.Ctor<TableCatalog> deltaCatalogCtor() {
+    DynConstructors.Ctor<TableCatalog> ctor = this.deltaCatalogCtor;
+    if (ctor == null) {
+      try {
+        ctor = DynConstructors.builder(TableCatalog.class).impl(deltaCatalogImpl).buildChecked();
+      } catch (NoSuchMethodException e) {
+        throw new IllegalArgumentException(
+            String.format(
+                "Cannot initialize Delta Catalog %s: %s", deltaCatalogImpl, e.getMessage()),
+            e);
+      }
+      this.deltaCatalogCtor = ctor;
+    }
+    return ctor;
+  }
+
+  private IsUnityCatalogAccess isUnityCatalogAccess(Class<?> deltaCatalogClass) {
+    IsUnityCatalogAccess access = this.isUnityCatalogAccess;
+    if (access != null) {
+      return access;
+    }
+
     // The lookups walk the class hierarchy and match the field by suffix because the bytecode
     // shape of `private lazy val isUnityCatalog` differs across delta version:
     //   * delta < 4.1: declared on the concret leaf class DeltaCatalog. Scala emits the backing
@@ -99,34 +149,23 @@ public class DeltaHelper {
     //     DeltaCatalog. Scala mangles the backing field to a unique name such as
     //     org$apache$spark$sql$delta$catalog$AbstractDeltaCatalog$$isUnityCatalog.
     //     For reference: https://github.com/delta-io/delta/blob/branch-4.1/spark/src/main/scala/org/apache/spark/sql/delta/catalog/AbstractDeltaCatalog.scala#L86
-    try {
-      // isUnityCatalog is a lazy val, access the compute method for the lazy val
-      // make sure the method is triggered before the value is set, otherwise, the
-      // value will be overwritten later when the method is triggered.
-      Method method = findLazyComputeMethod(this.deltaCatalog.getClass(), "isUnityCatalog");
-      if (method != null) {
-        method.setAccessible(true);
-        // invoke the lazy methods before it is set
-        method.invoke(this.deltaCatalog);
-      } else {
-        LOG.warn("No lazy compute method found for variable isUnityCatalog");
-      }
-    } catch (Exception e) {
-      throw new RuntimeException("Failed to invoke the lazy compute methods for isUnityCatalog", e);
+    Method method = findLazyComputeMethod(deltaCatalogClass, "isUnityCatalog");
+    if (method != null) {
+      method.setAccessible(true);
+    } else {
+      LOG.warn("No lazy compute method found for variable isUnityCatalog");
     }
 
-    try {
-      Field field = findUnityCatalogField(this.deltaCatalog.getClass());
-      if (field == null) {
-        throw new RuntimeException(
-                "Failed find the isUnityCatalog field, delta-spark version >= 3.2.1 is required");
-      }
-      field.setAccessible(true);
-      field.set(this.deltaCatalog, true);
-    } catch (IllegalAccessException e) {
-      throw new RuntimeException("Failed to set the isUnityCatalog field", e);
+    Field field = findUnityCatalogField(deltaCatalogClass);
+    if (field == null) {
+      throw new RuntimeException(
+          "Failed find the isUnityCatalog field, delta-spark version >= 3.2.1 is required");
     }
-    return this.deltaCatalog;
+    field.setAccessible(true);
+
+    access = new IsUnityCatalogAccess(method, field);
+    this.isUnityCatalogAccess = access;
+    return access;
   }
 
   private static Field findUnityCatalogField(Class<?> clazz) {

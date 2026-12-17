@@ -43,6 +43,7 @@ import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
 import org.apache.iceberg.exceptions.BadRequestException;
+import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.polaris.core.PolarisCallContext;
@@ -103,6 +104,7 @@ import org.apache.polaris.core.entity.CatalogRoleEntity;
 import org.apache.polaris.core.entity.NamespaceEntity;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisEntity;
+import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
@@ -583,7 +585,10 @@ public class PolarisAdminService {
     if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
       throw new NotFoundException("Catalog not found: %s", catalogName);
     } else if (status.getStatus() == ResolverStatus.StatusEnum.PATH_COULD_NOT_BE_FULLY_RESOLVED) {
-      if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.TABLE_LIKE) {
+      if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.NAMESPACE) {
+        throw noSuchNamespaceException(
+            Namespace.of(status.getFailedToResolvePath().entityNames().toArray(new String[0])));
+      } else if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.TABLE_LIKE) {
         throw notFoundExceptionForTableLikeEntity(identifier, subTypes);
       } else {
         throw new NotFoundException("CatalogRole not found: %s.%s", catalogName, catalogRoleName);
@@ -949,7 +954,6 @@ public class PolarisAdminService {
         authorizeBasicTopLevelEntityOperationOrThrow(op, name, PolarisEntityType.CATALOG);
 
     CatalogEntity entity = getCatalogByName(resolutionManifest, name);
-    // TODO: Handle return value in case of concurrent modification
     boolean cleanup = realmConfig.getConfig(FeatureConfiguration.CLEANUP_ON_CATALOG_DROP);
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
@@ -1063,6 +1067,9 @@ public class PolarisAdminService {
 
     CatalogEntity currentCatalogEntity = getCatalogByName(resolutionManifest, name);
 
+    if (updateRequest.getCurrentEntityVersion() == null) {
+      throw new BadRequestException("currentEntityVersion is required to update a catalog");
+    }
     if (currentCatalogEntity.getEntityVersion() != updateRequest.getCurrentEntityVersion()) {
       throw new CommitConflictException(
           "Failed to update Catalog; currentEntityVersion '%s', expected '%s'",
@@ -1183,7 +1190,6 @@ public class PolarisAdminService {
         authorizeBasicTopLevelEntityOperationOrThrow(op, name, PolarisEntityType.PRINCIPAL);
 
     PrincipalEntity entity = getPrincipalByName(resolutionManifest, name);
-    // TODO: Handle return value in case of concurrent modification
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
             getCurrentPolarisContext(), null, entity, Map.of(), false);
@@ -1313,13 +1319,13 @@ public class PolarisAdminService {
             newSecrets.getPrincipalClientId(), newSecrets.getMainSecret()));
   }
 
-  private @NonNull PrincipalWithCredentials rotateOrResetCredentialsHelper(
-      PolarisResolutionManifest resolutionManifest, String principalName, boolean shouldReset) {
+  private @NonNull PrincipalWithCredentials rotateCredentialsHelper(
+      PolarisResolutionManifest resolutionManifest, String principalName) {
     PrincipalEntity currentPrincipalEntity = getPrincipalByName(resolutionManifest, principalName);
 
     if (FederatedEntities.isFederated(currentPrincipalEntity)) {
       throw new ValidationException(
-          "Cannot rotate/reset credentials for a federated principal: %s", principalName);
+          "Cannot rotate credentials for a federated principal: %s", principalName);
     }
     PolarisPrincipalSecrets currentSecrets =
         metaStoreManager
@@ -1329,25 +1335,25 @@ public class PolarisAdminService {
       throw new IllegalArgumentException(
           String.format("Failed to load current secrets for principal '%s'", principalName));
     }
+    if (isSelfEntity(currentPrincipalEntity)) {
+      checkCallerCredentialsVersion(currentSecrets, principalName);
+    }
     PrincipalSecretsResult rotateResult =
         metaStoreManager.rotatePrincipalSecrets(
             getCurrentPolarisContext(),
             currentPrincipalEntity.getClientId(),
             currentPrincipalEntity.getId(),
-            shouldReset,
             currentSecrets.getMainSecretHash());
     if (rotateResult.getReturnStatus()
         == BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED) {
       throw new CommitConflictException(
-          "Failed to %s secrets for principal '%s' due to concurrent modification",
-          shouldReset ? "reset" : "rotate", principalName);
+          "Failed to rotate secrets for principal '%s' due to concurrent modification",
+          principalName);
     }
     PolarisPrincipalSecrets newSecrets = rotateResult.getPrincipalSecrets();
     if (newSecrets == null) {
       throw new IllegalStateException(
-          String.format(
-              "Failed to %s secrets for principal '%s'",
-              shouldReset ? "reset" : "rotate", principalName));
+          String.format("Failed to rotate secrets for principal '%s'", principalName));
     }
     Optional<PrincipalEntity> updatedPrincipalEntity =
         metaStoreManager.findPrincipalById(
@@ -1364,15 +1370,71 @@ public class PolarisAdminService {
             newSecrets.getPrincipalClientId(), newSecrets.getMainSecret()));
   }
 
+  /**
+   * Rejects a principal rotating its own credentials with a credential that is not bound to its
+   * current secrets. Rotation issues a new client secret, so, as with token exchange, only a
+   * credential issued with the principal's current secrets may obtain one.
+   *
+   * <p>This rejects tokens obtained before the principal's credentials were reset, and credentials
+   * that carry no credentials version: tokens issued before credentials versions were tracked, and
+   * credentials not issued by Polaris, such as tokens from an external identity provider with the
+   * internal credential mode, or from a custom token broker. External principals never reach this
+   * check, since they are not self entities.
+   */
+  private void checkCallerCredentialsVersion(
+      PolarisPrincipalSecrets currentSecrets, String principalName) {
+    boolean current =
+        polarisPrincipal
+            .getAttributes()
+            .getOptional(PolarisPrincipalAttributes.CREDENTIALS_VERSION_ATTRIBUTE_KEY)
+            .map(currentSecrets::matchesCredentialsVersion)
+            .orElse(false);
+    if (!current) {
+      throw new ForbiddenException(
+          "Principal '%s' cannot rotate its own credentials: the credential is not bound to the"
+              + " principal's current secrets. Use a token obtained with the principal's current"
+              + " client credentials, or ask an administrator to reset them.",
+          principalName);
+    }
+  }
+
+  /**
+   * Rotates the credentials of a principal: generates a new main client secret and keeps the
+   * previous main secret as the secondary secret, so that clients can switch over to the new
+   * secret. The client ID does not change.
+   *
+   * <p>If the principal is marked as requiring a credential rotation (see {@link
+   * PolarisEntityConstants#PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE}), the previous secret is
+   * dropped instead of being kept as the secondary secret, and the marker is cleared.
+   *
+   * <p>A principal may rotate its own credentials without any privilege, provided that it is
+   * authenticated with a credential issued with its current secrets. Rotating the credentials of
+   * another principal is authorized as {@link PolarisAuthorizableOperation#ROTATE_CREDENTIALS};
+   * with the default authorizer, it requires the {@link
+   * PolarisPrivilege#PRINCIPAL_ROTATE_CREDENTIALS} privilege on the target principal.
+   *
+   * @see #resetCredentials(String, ResetPrincipalRequest)
+   */
   public @NonNull PrincipalWithCredentials rotateCredentials(String principalName) {
     PolarisAuthorizableOperation op = PolarisAuthorizableOperation.ROTATE_CREDENTIALS;
     PolarisResolutionManifest resolutionManifest =
         authorizeBasicTopLevelEntityOperationOrThrow(
             op, principalName, PolarisEntityType.PRINCIPAL);
 
-    return rotateOrResetCredentialsHelper(resolutionManifest, principalName, false);
+    return rotateCredentialsHelper(resolutionManifest, principalName);
   }
 
+  /**
+   * Resets the credentials of a principal: deletes all of its client secrets, and replaces them
+   * with new ones, either generated or provided in the request. The request may also provide a new
+   * client ID. Unlike {@link #rotateCredentials(String)}, the previous secrets are not kept: they
+   * stop being valid, unless the request provides one of them as the new secret.
+   *
+   * <p>Requires {@link FeatureConfiguration#ENABLE_CREDENTIAL_RESET} to be enabled. The operation
+   * is authorized as {@link PolarisAuthorizableOperation#RESET_CREDENTIALS}, including for a
+   * principal resetting its own credentials; the default authorizer only allows the root principal
+   * to perform it.
+   */
   public @NonNull PrincipalWithCredentials resetCredentials(
       String principalName, ResetPrincipalRequest resetPrincipalRequest) {
     FeatureConfiguration.enforceFeatureEnabledOrThrow(
@@ -1433,7 +1495,6 @@ public class PolarisAdminService {
         authorizeBasicTopLevelEntityOperationOrThrow(op, name, PolarisEntityType.PRINCIPAL_ROLE);
 
     PrincipalRoleEntity entity = getPrincipalRoleByName(resolutionManifest, name);
-    // TODO: Handle return value in case of concurrent modification
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
             getCurrentPolarisContext(), null, entity, Map.of(), false);
@@ -1542,7 +1603,6 @@ public class PolarisAdminService {
     if (resolvedCatalogRoleEntity == null) {
       throw new NotFoundException("CatalogRole %s not found in catalog %s", name, catalogName);
     }
-    // TODO: Handle return value in case of concurrent modification
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
             getCurrentPolarisContext(),

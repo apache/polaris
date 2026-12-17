@@ -21,6 +21,7 @@ package org.apache.polaris.persistence.nosql.metastore.indexaccess;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.OBJ_REF_SERIALIZER;
 import static org.apache.polaris.persistence.nosql.coretypes.mapping.EntityObjMappings.byEntityTypeCode;
 import static org.apache.polaris.persistence.nosql.coretypes.realm.RealmGrantsObj.REALM_GRANTS_REF_NAME;
+import static org.apache.polaris.persistence.nosql.metastore.indexaccess.IndexedContainerAccess.fetchCurrentReferenceHead;
 import static org.apache.polaris.persistence.nosql.metastore.indexaccess.IndexedContainerAccess.indexedAccessForEntityType;
 
 import java.util.Map;
@@ -30,7 +31,6 @@ import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.index.Index;
 import org.apache.polaris.persistence.nosql.api.obj.BaseCommitObj;
-import org.apache.polaris.persistence.nosql.api.obj.Obj;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.apache.polaris.persistence.nosql.coretypes.ContainerObj;
 import org.apache.polaris.persistence.nosql.coretypes.acl.GrantsObj;
@@ -50,6 +50,11 @@ import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStateObj;
  * <p>Memoizing these instances avoids unnecessary reference-head, index lookups and index
  * deserialization, even if backed by the persistence cache. Committing functions must
  * <em>always</em> call the appropriate {@code invalidate*()} functions.
+ *
+ * <p>An instance represents a snapshot: the head of each reference is read once, bypassing any
+ * cached reference state, when it is first needed, and is then reused until it is invalidated.
+ * Instances must therefore be short-lived, for example scoped to a single request, and must not be
+ * shared beyond that scope.
  */
 public final class MemoizedIndexedAccess {
   private static final int CATALOG_CONTENT_CODE = -1;
@@ -99,14 +104,8 @@ public final class MemoizedIndexedAccess {
       long catalogId, int entityTypeCode) {
     var key = new Key(catalogId, entityTypeCode);
     var access =
-        map.compute(
-            key,
-            (k, current) -> {
-              if (current == null || current.isStale()) {
-                return indexedAccessForEntityType(entityTypeCode, persistence, catalogId);
-              }
-              return current;
-            });
+        map.computeIfAbsent(
+            key, k -> indexedAccessForEntityType(entityTypeCode, persistence, catalogId));
     @SuppressWarnings("unchecked")
     var r = (IndexedContainerAccess<C>) access;
     return r;
@@ -151,20 +150,9 @@ public final class MemoizedIndexedAccess {
     invalidateReferenceHead(REALM_GRANTS_REF_NAME);
   }
 
-  @SuppressWarnings("OptionalAssignedToNull")
   public <O extends BaseCommitObj> Optional<O> referenceHead(String refName, Class<O> type) {
     return cast(
-        refHeads.compute(
-            refName,
-            (r, current) -> {
-              if (current != null
-                  && current
-                      .map(Obj::id)
-                      .equals(persistence.fetchReference(r).pointer().map(ObjRef::id))) {
-                return current;
-              }
-              return persistence.fetchReferenceHead(r, type);
-            }));
+        refHeads.computeIfAbsent(refName, r -> fetchCurrentReferenceHead(persistence, r, type)));
   }
 
   public void invalidateReferenceHead(String refName) {

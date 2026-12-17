@@ -495,7 +495,6 @@ public class PolarisTestMetaStoreManager {
                 this.polarisCallContext,
                 clientId,
                 principalEntity.getId(),
-                false,
                 secrets.getMainSecretHash())
             .getPrincipalSecrets();
     Assertions.assertThat(secrets.getMainSecret()).isNotEqualTo(reloadSecrets.getMainSecret());
@@ -525,15 +524,10 @@ public class PolarisTestMetaStoreManager {
                 this.polarisCallContext,
                 clientId,
                 principalEntity.getId(),
-                false,
                 secrets.getMainSecretHash())
             .getPrincipalSecrets();
     polarisMetaStoreManager.rotatePrincipalSecrets(
-        this.polarisCallContext,
-        clientId,
-        principalEntity.getId(),
-        false,
-        secrets.getMainSecretHash());
+        this.polarisCallContext, clientId, principalEntity.getId(), secrets.getMainSecretHash());
 
     // reload and check that now the main should be secondary
     reloadSecrets =
@@ -546,57 +540,6 @@ public class PolarisTestMetaStoreManager {
         .isEqualTo(secrets.getPrincipalClientId());
     Assertions.assertThat(reloadSecrets.getSecondarySecretHash())
         .isEqualTo(secrets.getMainSecretHash());
-    String newMainSecretHash = reloadSecrets.getMainSecretHash();
-
-    // reset - the previous main secret is no longer one of the secrets
-    polarisMetaStoreManager.rotatePrincipalSecrets(
-        this.polarisCallContext,
-        clientId,
-        principalEntity.getId(),
-        true,
-        reloadSecrets.getMainSecretHash());
-    reloadSecrets =
-        polarisMetaStoreManager
-            .loadPrincipalSecrets(this.polarisCallContext, clientId)
-            .getPrincipalSecrets();
-    Assertions.assertThat(reloadSecrets).isNotNull();
-    Assertions.assertThat(reloadSecrets.getPrincipalId()).isEqualTo(secrets.getPrincipalId());
-    Assertions.assertThat(reloadSecrets.getPrincipalClientId())
-        .isEqualTo(secrets.getPrincipalClientId());
-    Assertions.assertThat(reloadSecrets.getMainSecretHash()).isNotEqualTo(newMainSecretHash);
-    Assertions.assertThat(reloadSecrets.getSecondarySecretHash()).isNotEqualTo(newMainSecretHash);
-
-    PrincipalEntity newPrincipal =
-        polarisMetaStoreManager
-            .findPrincipalById(this.polarisCallContext, principalEntity.getId())
-            .orElseThrow();
-    internalProperties = newPrincipal.getInternalPropertiesAsMap();
-    Assertions.assertThat(
-            internalProperties.get(
-                PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE))
-        .isNotNull();
-
-    // reset again. we should get new secrets and the CREDENTIAL_ROTATION_REQUIRED flag should be
-    // gone
-    polarisMetaStoreManager.rotatePrincipalSecrets(
-        this.polarisCallContext,
-        clientId,
-        principalEntity.getId(),
-        true,
-        reloadSecrets.getMainSecretHash());
-    PolarisPrincipalSecrets postResetCredentials =
-        polarisMetaStoreManager
-            .loadPrincipalSecrets(this.polarisCallContext, clientId)
-            .getPrincipalSecrets();
-    Assertions.assertThat(reloadSecrets).isNotNull();
-    Assertions.assertThat(postResetCredentials.getPrincipalId())
-        .isEqualTo(reloadSecrets.getPrincipalId());
-    Assertions.assertThat(postResetCredentials.getPrincipalClientId())
-        .isEqualTo(reloadSecrets.getPrincipalClientId());
-    Assertions.assertThat(postResetCredentials.getMainSecretHash())
-        .isNotEqualTo(reloadSecrets.getMainSecretHash());
-    Assertions.assertThat(postResetCredentials.getSecondarySecretHash())
-        .isNotEqualTo(reloadSecrets.getSecondarySecretHash());
 
     PrincipalEntity finalPrincipal =
         polarisMetaStoreManager

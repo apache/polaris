@@ -21,6 +21,7 @@ package org.apache.polaris.service.catalog.semanticmodel;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.Map;
@@ -83,6 +84,7 @@ abstract class AbstractSemanticModelCatalogHandlerTest {
         .resolutionManifestFactory(services.resolutionManifestFactory())
         .metaStoreManager(services.metaStoreManager())
         .authorizer(authorizer)
+        .objectMapper(new ObjectMapper())
         .build();
   }
 

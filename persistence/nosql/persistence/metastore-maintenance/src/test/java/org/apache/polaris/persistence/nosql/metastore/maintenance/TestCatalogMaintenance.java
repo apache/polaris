@@ -84,6 +84,7 @@ import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.apache.polaris.persistence.nosql.api.ref.Reference;
 import org.apache.polaris.persistence.nosql.coretypes.acl.AclObj;
 import org.apache.polaris.persistence.nosql.coretypes.acl.GrantTriplet;
+import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStateObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogsObj;
 import org.apache.polaris.persistence.nosql.coretypes.realm.ImmediateTasksObj;
@@ -229,6 +230,60 @@ public class TestCatalogMaintenance {
         .doesNotThrowAnyException();
 
     checkEntities("tables after spilled-stripe maintenance", tables);
+  }
+
+  /**
+   * Every catalog update writes a new catalog object. When the retention rules keep older commits
+   * of the catalogs reference, the catalog objects those commits reference must be retained too,
+   * not only the newest one.
+   */
+  @Test
+  public void maintenanceRetainsCatalogVersionsOfRetainedCommits() {
+    MutableCatalogsMaintenanceConfig.setCurrent(
+        CatalogsMaintenanceConfig.BuildableCatalogsMaintenanceConfig.builder()
+            .catalogRolesRetain("false")
+            .catalogsHistoryRetain("true")
+            .catalogPoliciesRetain("false")
+            .catalogStateRetain("false")
+            .grantsRetain("false")
+            .principalRolesRetain("false")
+            .principalsRetain("false")
+            .immediateTasksRetain("false")
+            .build());
+
+    var testSetup = bootstrapRealm();
+    var manager = testSetup.manager();
+    var callCtx = testSetup.callCtx();
+    var persistence = testSetup.persistence();
+
+    var catalog = createCatalog(manager, callCtx, persistence);
+    var originalObjRef = catalogObjRef(persistence, catalog.getName());
+
+    var properties = new HashMap<>(catalog.getPropertiesAsMap());
+    properties.put("key", "value");
+    var updated =
+        manager.updateEntityPropertiesIfNotChanged(
+            callCtx,
+            null,
+            new PolarisBaseEntity.Builder(catalog).propertiesAsMap(properties).build());
+    assertThat(updated.isSuccess()).isTrue();
+    var updatedObjRef = catalogObjRef(persistence, catalog.getName());
+    assertThat(updatedObjRef).isNotEqualTo(originalObjRef);
+
+    mutableMonotonicClock.advanceBoth(GRACE_TIME.plusMinutes(1));
+    assertThat(runMaintenance().success()).isTrue();
+
+    soft.assertThat(persistence.fetch(originalObjRef, CatalogObj.class)).isNotNull();
+    soft.assertThat(persistence.fetch(updatedObjRef, CatalogObj.class)).isNotNull();
+  }
+
+  private static ObjRef catalogObjRef(Persistence persistence, String name) {
+    return persistence
+        .fetchReferenceHead(CATALOGS_REF_NAME, CatalogsObj.class)
+        .orElseThrow()
+        .nameToObjRef()
+        .indexForRead(persistence, OBJ_REF_SERIALIZER)
+        .get(IndexKey.key(name));
   }
 
   @Test
@@ -405,6 +460,9 @@ public class TestCatalogMaintenance {
 
     assertThat(runMaintenance().success()).isTrue();
 
+    // Maintenance committed changes, read them like a new request would.
+    callCtx = newCallContext();
+
     purgeBackendCache("");
 
     assertThat(countPolicyMappingsForPolicy(persistence, policy.getCatalogId(), policy.getId()))
@@ -492,6 +550,9 @@ public class TestCatalogMaintenance {
 
     assertThat(runMaintenance().success()).isTrue();
 
+    // Maintenance committed changes, read them like a new request would.
+    callCtx = newCallContext();
+
     purgeBackendCache("");
 
     assertThat(countPolicyMappingsForPolicy(persistence, policy.getCatalogId(), policy.getId()))
@@ -556,6 +617,9 @@ public class TestCatalogMaintenance {
     assertThat(staleGrants.getEntities()).isEmpty();
 
     assertThat(runMaintenance().success()).isTrue();
+
+    // Maintenance committed changes, read them like a new request would.
+    callCtx = newCallContext();
 
     purgeBackendCache("");
 
@@ -630,6 +694,9 @@ public class TestCatalogMaintenance {
 
     assertThat(runMaintenance().success()).isTrue();
 
+    // Maintenance committed changes, read them like a new request would.
+    callCtx = newCallContext();
+
     purgeBackendCache("");
 
     assertThat(countGrantAclHeads(persistence, aclNames)).isEqualTo(2L);
@@ -640,6 +707,71 @@ public class TestCatalogMaintenance {
     assertThat(cleanedGrants.isSuccess()).isTrue();
     assertThat(cleanedGrants.getGrantRecords()).hasSize(1);
     assertThat(cleanedGrants.getEntities()).hasSize(1);
+  }
+
+  @Test
+  public void entityLookupCacheSeesEntitiesCreatedBeforeLaterBatches() {
+    var testSetup = bootstrapRealm();
+    var manager = testSetup.manager();
+    var callCtx = testSetup.callCtx();
+    var persistence = testSetup.persistence();
+
+    var catalog = createCatalog(manager, callCtx, persistence);
+    mandatoryCatalogObjsForTestImpl(persistence, catalog.getId());
+    var namespace = createNamespace(manager, callCtx, catalog, persistence, "lookup-ns");
+    var role1 = createCatalogRole(manager, callCtx, catalog, persistence, "lookup-role-1");
+    var table1 = createTable(manager, callCtx, catalog, namespace, persistence, "lookup-table-1");
+
+    var entityLookup = new CatalogRetainedIdentifier.EntityLookupCache(persistence);
+
+    // Batch 1: the stable-ID indexes are fetched and cached.
+    entityLookup.nextBatch();
+    assertThat(entityExists(entityLookup, role1)).isTrue();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table1.getId())).isTrue();
+
+    // Created after the containers' indexes were cached in this batch. Grants or policy mappings
+    // for these entities cannot be part of this batch, so the misses are final.
+    var role2 = createCatalogRole(manager, callCtx, catalog, persistence, "lookup-role-2");
+    var table2 = createTable(manager, callCtx, catalog, namespace, persistence, "lookup-table-2");
+    assertThat(entityExists(entityLookup, role2)).isFalse();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table2.getId())).isFalse();
+
+    // Batch 2: a later grants or policy-mappings head can reference these entities, so a miss
+    // against an index cached in an earlier batch must re-fetch the index.
+    entityLookup.nextBatch();
+    assertThat(entityExists(entityLookup, role2)).isTrue();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table2.getId())).isTrue();
+
+    // The indexes were already re-fetched in this batch: no further re-fetch.
+    var role3 = createCatalogRole(manager, callCtx, catalog, persistence, "lookup-role-3");
+    var table3 = createTable(manager, callCtx, catalog, namespace, persistence, "lookup-table-3");
+    assertThat(entityExists(entityLookup, role3)).isFalse();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table3.getId())).isFalse();
+
+    entityLookup.nextBatch();
+    assertThat(entityExists(entityLookup, role3)).isTrue();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table3.getId())).isTrue();
+
+    // Misses against unchanged containers reuse the cached indexes for the current batch.
+    entityLookup.nextBatch();
+    var missingId = persistence.generateId();
+    assertThat(entityLookup.entityExists(catalog.getId(), missingId, CATALOG_ROLE.getCode()))
+        .isFalse();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), missingId)).isFalse();
+    var role4 = createCatalogRole(manager, callCtx, catalog, persistence, "lookup-role-4");
+    var table4 = createTable(manager, callCtx, catalog, namespace, persistence, "lookup-table-4");
+    assertThat(entityExists(entityLookup, role4)).isFalse();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table4.getId())).isFalse();
+
+    // Changed containers are re-fetched again in a later batch.
+    entityLookup.nextBatch();
+    assertThat(entityExists(entityLookup, role4)).isTrue();
+    assertThat(entityLookup.policyTargetExists(catalog.getId(), table4.getId())).isTrue();
+  }
+
+  private static boolean entityExists(
+      CatalogRetainedIdentifier.EntityLookupCache entityLookup, PolarisBaseEntity entity) {
+    return entityLookup.entityExists(entity.getCatalogId(), entity.getId(), entity.getTypeCode());
   }
 
   private TestSetup bootstrapRealm() {
@@ -653,6 +785,13 @@ public class TestCatalogMaintenance {
 
     mandatoryRealmObjsForTestImpl(persistence);
     return new TestSetup(manager, callCtx, persistence);
+  }
+
+  private PolarisCallContext newCallContext() {
+    return new PolarisCallContext(
+        realmContext,
+        metaStoreManagerFactory.getOrCreateSession(realmContext),
+        configurationSource);
   }
 
   private MaintenanceRunInformation runMaintenance() {

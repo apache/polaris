@@ -22,8 +22,11 @@ package org.apache.polaris.gradle.licenses
 import app.cash.licensee.LicenseeExtension
 import app.cash.licensee.LicenseePlugin
 import app.cash.licensee.LicenseeTask
+import app.cash.licensee.UnusedAction
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.publish.PublishingExtension
+import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.api.publish.maven.tasks.AbstractPublishToMaven
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.named
@@ -32,12 +35,14 @@ import org.gradle.kotlin.dsl.register
 class LicenseChecksPlugin : Plugin<Project> {
   override fun apply(project: Project) {
     project.pluginManager.apply(LicenseePlugin::class.java)
+    val le = project.extensions.getByType<LicenseeExtension>()
+    le.unusedAction(UnusedAction.IGNORE)
     val extension =
       project.extensions.create(
         "licenseChecks",
         LicenseChecksExtension::class.java,
         project.providers,
-        project.extensions.getByType<LicenseeExtension>(),
+        le,
       )
     extension.dependencyConfiguration.convention("quarkusProdRuntimeClasspathConfiguration")
     extension.inventoryTask.convention("quarkusAppPartsBuild")
@@ -96,5 +101,15 @@ class LicenseChecksPlugin : Plugin<Project> {
       }
     project.tasks.named("check") { dependsOn(checks) }
     project.tasks.withType(AbstractPublishToMaven::class.java).configureEach { dependsOn(checks) }
+    project.pluginManager.withPlugin("maven-publish") {
+      project.afterEvaluate {
+        // Realize publications after the project has configured its components and source sets.
+        project.extensions
+          .getByType<PublishingExtension>()
+          .publications
+          .withType(MavenPublication::class.java)
+          .forEach { publication -> publication.artifacts.configureEach { builtBy(checks) } }
+      }
+    }
   }
 }

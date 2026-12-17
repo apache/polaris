@@ -26,6 +26,7 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.isA;
@@ -115,6 +116,7 @@ import org.apache.iceberg.view.ImmutableViewVersion;
 import org.apache.iceberg.view.ViewMetadata;
 import org.apache.iceberg.view.ViewMetadataParser;
 import org.apache.iceberg.view.ViewOperations;
+import org.apache.iceberg.view.ViewProperties;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
@@ -133,12 +135,14 @@ import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.entity.PolarisTaskConstants;
 import org.apache.polaris.core.entity.TaskEntity;
 import org.apache.polaris.core.entity.table.IcebergTableLikeEntity;
 import org.apache.polaris.core.exceptions.CommitConflictException;
 import org.apache.polaris.core.exceptions.PolarisServiceUnavailableException;
 import org.apache.polaris.core.identity.provider.ServiceIdentityProvider;
 import org.apache.polaris.core.persistence.MetaStoreManagerFactory;
+import org.apache.polaris.core.persistence.PersistenceCommitStateUnknownException;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
 import org.apache.polaris.core.persistence.TransactionWorkspaceMetaStoreManager;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
@@ -155,6 +159,7 @@ import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.PolarisStorageIntegrationProvider;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageAccessProperty;
+import org.apache.polaris.core.storage.StorageUtil;
 import org.apache.polaris.core.storage.aws.AwsCredentialsStorageIntegration;
 import org.apache.polaris.core.storage.aws.AwsStorageConfigurationInfo;
 import org.apache.polaris.core.storage.cache.StorageCredentialCache;
@@ -202,6 +207,7 @@ import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
@@ -719,6 +725,95 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
         // 400.
         .isNotInstanceOf(ValidationException.class)
         .hasMessageContaining("Validation failed, please retry");
+  }
+
+  @Test
+  public void commitWithRollbackEnabledReportsConflictOnTableWithoutSnapshots() {
+    Schema schema = new Schema(Types.NestedField.required(1, "id", Types.LongType.get()));
+    TableMetadata base =
+        TableMetadata.newTableMetadata(
+            schema, PartitionSpec.unpartitioned(), "file:///tmp/t", Map.of());
+    TableOperations ops = mock(TableOperations.class);
+    when(ops.current()).thenReturn(base);
+
+    // A stale requirement against a table that has no snapshot yet.
+    UpdateTableRequest request =
+        new UpdateTableRequest(
+            List.of(new UpdateRequirement.AssertCurrentSchemaID(base.currentSchemaId() + 1)),
+            List.of(new MetadataUpdate.SetProperties(Map.of("k", "v"))));
+    CatalogHandlerUtils catalogHandlerUtils = new CatalogHandlerUtils(5, true);
+
+    assertThatThrownBy(() -> catalogHandlerUtils.commit(ops, request))
+        .isInstanceOf(CommitFailedException.class)
+        .hasMessageContaining("Requirement failed: current schema changed");
+  }
+
+  @Test
+  public void commitWithRollbackEnabledReportsConflictOnConcurrentBranchCreation() {
+    LocalIcebergCatalog catalog = this.catalog();
+    if (this.requiresNamespaceCreate()) {
+      catalog.createNamespace(NS);
+    }
+
+    Table table = catalog.buildTable(TABLE, SCHEMA).withPartitionSpec(SPEC).create();
+    table.newFastAppend().appendFile(FILE_A).commit();
+    table.refresh();
+
+    // The client stages a snapshot on a branch that does not exist yet, so the request carries
+    // an AssertRefSnapshotID requirement without a snapshot id.
+    Snapshot s = table.newFastAppend().appendFile(FILE_B).toBranch("audit").apply();
+    TableMetadata base = ((BaseTable) catalog.loadTable(TABLE)).operations().current();
+    TableMetadata.Builder update = TableMetadata.buildFrom(base);
+    update.setBranchSnapshot(s, "audit");
+    List<MetadataUpdate> updates = update.build().changes();
+    UpdateTableRequest request =
+        UpdateTableRequest.create(TABLE, UpdateRequirements.forUpdateTable(base, updates), updates);
+
+    // Another writer creates the branch first.
+    Table concurrent = catalog.loadTable(TABLE);
+    concurrent
+        .manageSnapshots()
+        .createBranch("audit", concurrent.currentSnapshot().snapshotId())
+        .commit();
+
+    CatalogHandlerUtils catalogHandlerUtils = new CatalogHandlerUtils(5, true);
+    assertThatThrownBy(() ->
+            catalogHandlerUtils.commit(
+                ((BaseTable) catalog.loadTable(TABLE)).operations(), request))
+        .isInstanceOf(CommitFailedException.class)
+        .hasMessageContaining("branch audit was created concurrently");
+  }
+
+  @Test
+  public void commitWithRollbackEnabledReportsConflictOnConcurrentBranchRemoval() {
+    LocalIcebergCatalog catalog = this.catalog();
+    if (this.requiresNamespaceCreate()) {
+      catalog.createNamespace(NS);
+    }
+
+    Table table = catalog.buildTable(TABLE, SCHEMA).withPartitionSpec(SPEC).create();
+    table.newFastAppend().appendFile(FILE_A).commit();
+    table.manageSnapshots().createBranch("audit", table.currentSnapshot().snapshotId()).commit();
+    table.refresh();
+
+    // The client stages a snapshot on the existing branch.
+    Snapshot s = table.newFastAppend().appendFile(FILE_B).toBranch("audit").apply();
+    TableMetadata base = ((BaseTable) catalog.loadTable(TABLE)).operations().current();
+    TableMetadata.Builder update = TableMetadata.buildFrom(base);
+    update.setBranchSnapshot(s, "audit");
+    List<MetadataUpdate> updates = update.build().changes();
+    UpdateTableRequest request =
+        UpdateTableRequest.create(TABLE, UpdateRequirements.forUpdateTable(base, updates), updates);
+
+    // Another writer removes the branch first.
+    catalog.loadTable(TABLE).manageSnapshots().removeBranch("audit").commit();
+
+    CatalogHandlerUtils catalogHandlerUtils = new CatalogHandlerUtils(5, true);
+    assertThatThrownBy(() ->
+            catalogHandlerUtils.commit(
+                ((BaseTable) catalog.loadTable(TABLE)).operations(), request))
+        .isInstanceOf(CommitFailedException.class)
+        .hasMessageContaining("audit is missing");
   }
 
   @Test
@@ -2075,6 +2170,8 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
             .getEntities();
     Assertions.assertThat(tasks).hasSize(1);
     TaskEntity taskEntity = TaskEntity.of(tasks.get(0));
+    Assertions.assertThat(taskEntity.getInternalPropertiesAsMap())
+        .containsEntry(PolarisTaskConstants.CATALOG_NAME, CATALOG_NAME);
     var integration = storageIntegrationProvider.getStorageIntegration(List.of(taskEntity));
     Map<String, String> credentials =
         integration
@@ -2097,8 +2194,9 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
         .isInstanceOf(InMemoryFileIO.class);
   }
 
-  @Test
-  public void testDropViewWithPurge() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void testDropViewWithPurge(boolean customMetadataPath) {
     MeasuredFileIOFactory measured = new MeasuredFileIOFactory();
     LocalIcebergCatalog viewCatalog = newIcebergCatalog(CATALOG_NAME, metaStoreManager, measured);
     viewCatalog.initialize(
@@ -2107,12 +2205,18 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
             CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
 
     viewCatalog.createNamespace(NS);
-    viewCatalog
-        .buildView(TABLE)
-        .withSchema(SCHEMA)
-        .withDefaultNamespace(NS)
-        .withQuery("spark", "SELECT * FROM ns.tbl")
-        .create();
+    String metadataPath = STORAGE_LOCATION + "/view-metadata-" + UUID.randomUUID();
+    var builder =
+        viewCatalog
+            .buildView(TABLE)
+            .withSchema(SCHEMA)
+            .withDefaultNamespace(NS)
+            .withQuery("spark", "SELECT * FROM ns.tbl");
+    if (customMetadataPath) {
+      builder.withProperty("write.metadata.path", metadataPath);
+    }
+    builder.create();
+    String storedBase = readViewEntity(TABLE).getBaseLocation();
 
     Assertions.assertThat(viewCatalog.dropView(TABLE)).as("Drop should succeed").isTrue();
 
@@ -2122,7 +2226,15 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
                 .loadTasks(polarisContext, "testExecutor", PageToken.fromLimit(1))
                 .getEntities()
                 .getFirst());
+    assertThat(TaskUtils.storageLocations(taskEntity.getInternalPropertiesAsMap()))
+        .contains(storedBase);
+    if (customMetadataPath) {
+      assertThat(TaskUtils.storageLocations(taskEntity.getInternalPropertiesAsMap()))
+          .contains(metadataPath);
+    }
     Map<String, String> properties = taskEntity.getInternalPropertiesAsMap();
+    Assertions.assertThat(properties)
+        .containsEntry(PolarisTaskConstants.CATALOG_NAME, CATALOG_NAME);
     properties.put(CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO");
     taskEntity =
         TaskEntity.of(
@@ -2141,6 +2253,127 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
     Assertions.assertThat(measured.getNumDeletedFiles())
         .as("View metadata file should be deleted")
         .isGreaterThan(0);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"location", "addedMetadataPath", "removedMetadataPath", "changedMetadataPath"})
+  public void testViewPurgeRejectsLocationsDifferentFromEntity(String mismatch) throws IOException {
+    catalog.createNamespace(NS);
+    String metadataPath = STORAGE_LOCATION + "/view-purge-metadata-" + UUID.randomUUID();
+    var builder =
+        catalog
+            .buildView(TABLE)
+            .withSchema(SCHEMA)
+            .withDefaultNamespace(NS)
+            .withQuery("spark", VIEW_QUERY)
+            .withProperty(ViewProperties.METADATA_COMPRESSION, "none");
+    if (!mismatch.equals("addedMetadataPath")) {
+      builder.withProperty(TableProperties.WRITE_METADATA_LOCATION, metadataPath);
+    }
+    builder.create();
+    ViewMetadata metadata = catalog.newViewOps(TABLE, false).current();
+    ObjectNode json = (ObjectNode) JsonUtil.mapper().readTree(ViewMetadataParser.toJson(metadata));
+    ObjectNode properties = (ObjectNode) json.get("properties");
+    switch (mismatch) {
+      case "location" -> json.put("location", metadata.location() + "changed");
+      case "removedMetadataPath" -> properties.remove(TableProperties.WRITE_METADATA_LOCATION);
+      case "addedMetadataPath", "changedMetadataPath" ->
+          properties.put(TableProperties.WRITE_METADATA_LOCATION, metadataPath + "-changed");
+      default -> throw new IllegalArgumentException("Unexpected mismatch: " + mismatch);
+    }
+    fileIO.addFile(metadata.metadataFileLocation(), JsonUtil.mapper().writeValueAsBytes(json));
+
+    assertThatThrownBy(() -> catalog.dropView(TABLE))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("does not match its stored");
+    assertThat(catalog.viewExists(TABLE)).isTrue();
+    assertThat(fileIO.fileExists(metadata.metadataFileLocation())).isTrue();
+    assertThat(
+            metaStoreManager
+                .loadTasks(polarisContext, "testExecutor", PageToken.fromLimit(1))
+                .getEntities())
+        .isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"separate", "nested", "ancestor", "equivalent"})
+  public void testViewPurgeUsesRecordedLocationsWithEquivalentMetadata(String layout)
+      throws IOException {
+    catalog.createNamespace(NS);
+    String viewLocation = STORAGE_LOCATION + "/view-purge-" + UUID.randomUUID();
+    String metadataPath =
+        switch (layout) {
+          case "separate" -> viewLocation + "-metadata";
+          case "nested" -> viewLocation + "/metadata";
+          case "ancestor" -> STORAGE_LOCATION;
+          case "equivalent" -> viewLocation;
+          default -> throw new IllegalArgumentException("Unexpected layout: " + layout);
+        };
+    catalog
+        .buildView(TABLE)
+        .withLocation(viewLocation)
+        .withSchema(SCHEMA)
+        .withDefaultNamespace(NS)
+        .withQuery("spark", VIEW_QUERY)
+        .withProperty(ViewProperties.METADATA_COMPRESSION, "none")
+        .withProperty(TableProperties.WRITE_METADATA_LOCATION, metadataPath)
+        .create();
+    ViewMetadata metadata = catalog.newViewOps(TABLE, false).current();
+    IcebergTableLikeEntity entity = readViewEntity(TABLE);
+    ObjectNode json = (ObjectNode) JsonUtil.mapper().readTree(ViewMetadataParser.toJson(metadata));
+    json.put("location", LocationUtil.stripTrailingSlash(metadata.location()));
+    String ignoredDataPath = STORAGE_LOCATION + "/ignored-view-data";
+    ((ObjectNode) json.get("properties"))
+        .put(TableProperties.WRITE_METADATA_LOCATION, metadataPath + "/")
+        .put(TableProperties.WRITE_DATA_LOCATION, ignoredDataPath);
+    fileIO.addFile(metadata.metadataFileLocation(), JsonUtil.mapper().writeValueAsBytes(json));
+
+    assertThat(catalog.dropView(TABLE)).isTrue();
+    TaskEntity task =
+        TaskEntity.of(
+            metaStoreManager
+                .loadTasks(polarisContext, "testExecutor", PageToken.fromLimit(1))
+                .getEntities()
+                .getFirst());
+    assertThat(TaskUtils.storageLocations(task.getInternalPropertiesAsMap()))
+        .containsExactlyInAnyOrderElementsOf(
+            switch (layout) {
+              case "separate" -> Set.of(entity.getBaseLocation(), metadataPath);
+              case "ancestor" -> Set.of(metadataPath);
+              default -> Set.of(entity.getBaseLocation());
+            })
+        .doesNotContain(ignoredDataPath);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+  public void testViewPurgeFallsBackToMetadataForLegacyEntity(
+      boolean missingStoredBase, boolean customMetadataPath) {
+    catalog.createNamespace(NS);
+    String metadataPath = STORAGE_LOCATION + "/legacy-view-metadata-" + UUID.randomUUID();
+    var builder =
+        catalog
+            .buildView(TABLE)
+            .withSchema(SCHEMA)
+            .withDefaultNamespace(NS)
+            .withQuery("spark", VIEW_QUERY);
+    if (customMetadataPath) {
+      builder.withProperty(TableProperties.WRITE_METADATA_LOCATION, metadataPath);
+    }
+    builder.create();
+    ViewMetadata metadata = catalog.newViewOps(TABLE, false).current();
+    removeRecordedViewLocations(TABLE, missingStoredBase);
+
+    assertThat(catalog.dropView(TABLE)).isTrue();
+    TaskEntity task =
+        TaskEntity.of(
+            metaStoreManager
+                .loadTasks(polarisContext, "testExecutor", PageToken.fromLimit(1))
+                .getEntities()
+                .getFirst());
+    assertThat(TaskUtils.storageLocations(task.getInternalPropertiesAsMap()))
+        .containsExactlyInAnyOrderElementsOf(StorageUtil.getLocationsUsedByTable(metadata));
   }
 
   @Test
@@ -3044,6 +3277,138 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
         .hasMessageContaining("conflict_table");
   }
 
+  static Stream<Arguments> ambiguousCommitOutcomes() {
+    return Stream.of(false, true)
+        .flatMap(view ->
+            Stream.of("confirmed", "mismatch", "readFailure", "notFound")
+                .map(outcome -> Arguments.of(view, outcome)));
+  }
+
+  @ParameterizedTest
+  @MethodSource("ambiguousCommitOutcomes")
+  public void testAmbiguousCommitReconciliation(boolean view, String outcome) {
+    PolarisMetaStoreManager manager = spy(metaStoreManager);
+    LocalIcebergCatalog catalog = newIcebergCatalog(CATALOG_NAME, manager);
+    catalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.of(
+            CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+    catalog.createNamespace(NS);
+    if (view) {
+      catalog
+          .buildView(TABLE)
+          .withSchema(SCHEMA)
+          .withDefaultNamespace(NS)
+          .withQuery("spark", VIEW_QUERY)
+          .create();
+    } else {
+      catalog.buildTable(TABLE, SCHEMA).create();
+    }
+
+    List<IcebergTableLikeEntity> attempted = new ArrayList<>();
+    PersistenceCommitStateUnknownException unknown =
+        new PersistenceCommitStateUnknownException("Lost commit response");
+    doAnswer(
+            invocation -> {
+              attempted.add(new IcebergTableLikeEntity(invocation.getArgument(2)));
+              if (!outcome.equals("mismatch")) {
+                invocation.callRealMethod();
+              }
+              // Install read failures only after persistence, leaving pre-commit reads intact.
+              if (outcome.equals("readFailure")) {
+                doThrow(new RuntimeException("database unavailable"))
+                    .when(manager)
+                    .loadEntity(any(), anyLong(), anyLong(), any());
+              } else if (outcome.equals("notFound")) {
+                doReturn(new EntityResult(BaseResult.ReturnStatus.ENTITY_NOT_FOUND, null))
+                    .when(manager)
+                    .loadEntity(any(), anyLong(), anyLong(), any());
+              }
+              throw unknown;
+            })
+        .when(manager)
+        .updateEntityPropertiesIfNotChanged(any(), any(), any());
+
+    Runnable commit =
+        () -> {
+          if (view) {
+            catalog.loadView(TABLE).updateProperties().set("reconciliation", "test").commit();
+          } else {
+            catalog.loadTable(TABLE).updateProperties().set("reconciliation", "test").commit();
+          }
+        };
+    if (outcome.equals("confirmed")) {
+      commit.run();
+    } else {
+      Assertions.assertThatThrownBy(commit::run).isSameAs(unknown);
+    }
+    Assertions.assertThat(attempted).hasSize(1);
+    String location = attempted.get(0).getMetadataLocation();
+    // Even a failed read after an applied write must leave the published metadata readable.
+    if (view) {
+      Assertions.assertThat(ViewMetadataParser.read(fileIO.newInputFile(location)).properties())
+          .containsEntry("reconciliation", "test");
+    } else {
+      Assertions.assertThat(TableMetadataParser.read(fileIO, location).properties())
+          .containsEntry("reconciliation", "test");
+    }
+    if (outcome.equals("readFailure")) {
+      Assertions.assertThat(unknown.getSuppressed())
+          .singleElement()
+          .satisfies(failure -> Assertions.assertThat(failure).hasMessage("database unavailable"));
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void testAmbiguousNotificationConfirmsTimestamp(boolean applied) {
+    Assumptions.assumeTrue(supportsNotifications());
+    PolarisMetaStoreManager manager = spy(metaStoreManager);
+    LocalIcebergCatalog catalog = newIcebergCatalog(CATALOG_NAME, manager);
+    catalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.of(
+            CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+    catalog.createNamespace(NS);
+    Table table = catalog.buildTable(TABLE, SCHEMA).create();
+    TableMetadata metadata = ((BaseTable) table).operations().current();
+    NotificationRequest request = new NotificationRequest();
+    request.setNotificationType(NotificationType.UPDATE);
+    TableUpdateNotification update = new TableUpdateNotification();
+    update.setTableName(TABLE.name());
+    update.setTableUuid(metadata.uuid());
+    update.setMetadataLocation(metadata.metadataFileLocation());
+    update.setTimestamp(10L);
+    request.setPayload(update);
+    catalog.sendNotification(TABLE, request);
+    Mockito.clearInvocations(manager);
+
+    PersistenceCommitStateUnknownException unknown =
+        new PersistenceCommitStateUnknownException("Lost notification response");
+    doAnswer(
+            invocation -> {
+              if (applied) {
+                invocation.callRealMethod();
+              }
+              throw unknown;
+            })
+        .when(manager)
+        .updateEntityPropertiesIfNotChanged(any(), any(), any());
+    update.setTimestamp(30L);
+    if (applied) {
+      Assertions.assertThat(catalog.sendNotification(TABLE, request)).isTrue();
+      update.setTimestamp(20L);
+      Assertions.assertThatThrownBy(() -> catalog.sendNotification(TABLE, request))
+          .isInstanceOf(AlreadyExistsException.class);
+    } else {
+      Assertions.assertThatThrownBy(() -> catalog.sendNotification(TABLE, request))
+          .isSameAs(unknown);
+    }
+    Assertions.assertThat(readTableEntity(TABLE).getLastAdmittedNotificationTimestamp())
+        .contains(applied ? 30L : 10L);
+    Mockito.verify(manager).updateEntityPropertiesIfNotChanged(any(), any(), any());
+  }
+
   static Stream<Arguments> renameFailureStatuses() {
     return Stream.of(
         // Transient conflict: entity present but concurrently modified -> 503, retryable.
@@ -3187,6 +3552,126 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
     } finally {
       catalog.dropTable(TABLE, true);
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void testViewCustomMetadataLocation(boolean createWithCustomPath) {
+    Assumptions.assumeTrue(requiresNamespaceCreate());
+    updateCatalogProperties(
+        Map.of(FeatureConfiguration.ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(), "true"));
+    catalog.createNamespace(NS);
+    String metadataPath = STORAGE_LOCATION + "/custom-view-metadata/" + UUID.randomUUID();
+    var builder =
+        catalog
+            .buildView(TABLE)
+            .withSchema(SCHEMA)
+            .withDefaultNamespace(NS)
+            .withQuery("spark", VIEW_QUERY);
+    if (createWithCustomPath) {
+      builder.withProperty("write.metadata.path", "s3://forbidden-bucket/metadata");
+      Assertions.assertThatThrownBy(builder::create).isInstanceOf(ForbiddenException.class);
+      builder.withProperty("write.metadata.path", metadataPath);
+    }
+    var view = builder.create();
+    if (!createWithCustomPath) {
+      view.updateProperties().set("write.metadata.path", metadataPath).commit();
+    }
+    ViewMetadata metadata = catalog.newViewOps(TABLE, false).current();
+    Assertions.assertThat(metadata.metadataFileLocation()).startsWith(metadataPath + "/");
+    Assertions.assertThat(fileIO.fileExists(metadata.metadataFileLocation())).isTrue();
+    Assertions.assertThatThrownBy(() ->
+            view.updateProperties()
+                .set("write.metadata.path", "s3://forbidden-bucket/metadata")
+                .commit())
+        .isInstanceOf(ForbiddenException.class);
+    Assertions.assertThat(catalog.loadView(TABLE).properties())
+        .containsEntry("write.metadata.path", metadataPath);
+    view.updateProperties().remove("write.metadata.path").commit();
+    ViewMetadata withoutCustomPath = catalog.newViewOps(TABLE, false).current();
+    Assertions.assertThat(withoutCustomPath.metadataFileLocation())
+        .startsWith(LocationUtil.stripTrailingSlash(withoutCustomPath.location()) + "/metadata/");
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void testViewCustomMetadataLocationRespectsStructuredLocations(boolean legacyView) {
+    Assumptions.assumeTrue(requiresNamespaceCreate());
+    updateCatalogProperties(
+        Map.of(FeatureConfiguration.ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(), "false"));
+    catalog.createNamespace(NS);
+    assertThatThrownBy(() ->
+            catalog
+                .buildView(TABLE)
+                .withSchema(SCHEMA)
+                .withDefaultNamespace(NS)
+                .withQuery("spark", VIEW_QUERY)
+                .withProperty("write.metadata.path", STORAGE_LOCATION + "/outside-view")
+                .create())
+        .isInstanceOf(ForbiddenException.class);
+    var view =
+        catalog
+            .buildView(TABLE)
+            .withSchema(SCHEMA)
+            .withDefaultNamespace(NS)
+            .withQuery("spark", VIEW_QUERY)
+            .create();
+    if (legacyView) {
+      removeRecordedViewLocations(TABLE, true);
+    }
+    Assertions.assertThatThrownBy(() ->
+            view.updateProperties()
+                .set(
+                    "write.metadata.path",
+                    LocationUtil.stripTrailingSlash(view.location()) + "-outside-view")
+                .commit())
+        .isInstanceOf(ForbiddenException.class);
+    String metadataPath = LocationUtil.stripTrailingSlash(view.location()) + "/custom-metadata";
+    view.updateProperties().set("write.metadata.path", metadataPath).commit();
+    Assertions.assertThat(catalog.newViewOps(TABLE, false).current().metadataFileLocation())
+        .startsWith(metadataPath + "/");
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void testViewUnchangedLegacyMetadataPathRemainsWritable(boolean missingStoredBase) {
+    Assumptions.assumeTrue(requiresNamespaceCreate());
+    updateCatalogProperties(
+        Map.of(FeatureConfiguration.ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(), "true"));
+    catalog.createNamespace(NS);
+    var view =
+        catalog
+            .buildView(TABLE)
+            .withSchema(SCHEMA)
+            .withDefaultNamespace(NS)
+            .withQuery("spark", VIEW_QUERY)
+            .create();
+    String metadataPath = LocationUtil.stripTrailingSlash(view.location()) + "-metadata";
+    view.updateProperties().set("write.metadata.path", metadataPath).commit();
+    if (missingStoredBase) {
+      removeRecordedViewLocations(TABLE, true);
+    }
+    updateCatalogProperties(
+        Map.of(FeatureConfiguration.ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(), "false"));
+    view.updateProperties().set("comment", "updated").commit();
+    view.updateProperties().set("write.metadata.path", metadataPath + "/").commit();
+    var replaced =
+        catalog
+            .buildView(TABLE)
+            .withSchema(SCHEMA)
+            .withDefaultNamespace(NS)
+            .withQuery("spark", "SELECT 1")
+            .withProperty("write.metadata.path", metadataPath)
+            .createOrReplace();
+    replaced.updateProperties().set("comment", "updated again").commit();
+    assertThat(catalog.newViewOps(TABLE, false).current().metadataFileLocation())
+        .startsWith(metadataPath + "/");
+    assertThatThrownBy(() ->
+            replaced
+                .updateProperties()
+                .set("write.metadata.path", metadataPath + "-changed")
+                .commit())
+        .isInstanceOf(ForbiddenException.class);
   }
 
   @ParameterizedTest
@@ -3741,6 +4226,35 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
             PolarisEntitySubType.NULL_SUBTYPE,
             namespace.toString());
     return List.of(catalogEntity, namespaceResult.getEntity());
+  }
+
+  private IcebergTableLikeEntity readViewEntity(TableIdentifier identifier) {
+    return IcebergTableLikeEntity.of(
+        metaStoreManager
+            .readEntityByName(
+                polarisContext,
+                catalogPath(identifier.namespace()),
+                PolarisEntityType.TABLE_LIKE,
+                PolarisEntitySubType.ICEBERG_VIEW,
+                identifier.name())
+            .getEntity());
+  }
+
+  /** Removes the locations recorded on the view entity, as for legacy entities. */
+  private void removeRecordedViewLocations(TableIdentifier identifier, boolean removeBaseLocation) {
+    IcebergTableLikeEntity entity = readViewEntity(identifier);
+    Map<String, String> internalProperties = new HashMap<>(entity.getInternalPropertiesAsMap());
+    internalProperties.remove(IcebergTableLikeEntity.LOCATION);
+    internalProperties.remove(IcebergTableLikeEntity.USER_SPECIFIED_WRITE_METADATA_LOCATION_KEY);
+    EntityResult result =
+        metaStoreManager.updateEntityPropertiesIfNotChanged(
+            polarisContext,
+            catalogPath(identifier.namespace()),
+            new IcebergTableLikeEntity.Builder(entity)
+                .setBaseLocation(removeBaseLocation ? null : entity.getBaseLocation())
+                .setInternalProperties(internalProperties)
+                .build());
+    assertThat(result.isSuccess()).isTrue();
   }
 
   private IcebergTableLikeEntity readTableEntity(TableIdentifier identifier) {

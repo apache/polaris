@@ -36,12 +36,15 @@ final class LazyIndexImpl<V> implements IndexSpi<V> {
   private volatile ObjRef objRef;
   private final IndexKey firstKey;
   private final IndexKey lastKey;
+  private final boolean mutable;
   private Thread loadingThread;
 
-  LazyIndexImpl(Supplier<IndexSpi<V>> supplier, IndexKey firstKey, IndexKey lastKey) {
+  LazyIndexImpl(
+      Supplier<IndexSpi<V>> supplier, IndexKey firstKey, IndexKey lastKey, boolean mutable) {
     this.firstKey = firstKey;
     this.lastKey = lastKey;
     this.loader = supplier;
+    this.mutable = mutable;
   }
 
   private IndexSpi<V> loaded() {
@@ -159,20 +162,13 @@ final class LazyIndexImpl<V> implements IndexSpi<V> {
   }
 
   @Override
-  public IndexSpi<V> asMutableIndex() {
-    return loaded().asMutableIndex();
-  }
-
-  @Override
   public boolean isMutable() {
-    if (notLoadedYet(loadState)) {
-      return false;
-    }
-    return loaded().isMutable();
+    return mutable;
   }
 
   @Override
   public List<IndexSpi<V>> splitByTargetSize(long targetSerializedSize) {
+    checkMutable();
     return loaded().splitByTargetSize(targetSerializedSize);
   }
 
@@ -183,6 +179,7 @@ final class LazyIndexImpl<V> implements IndexSpi<V> {
 
   @Override
   public IndexSpi<V> mutableStripeForKey(IndexKey key) {
+    checkMutable();
     return loaded().mutableStripeForKey(key);
   }
 
@@ -198,11 +195,13 @@ final class LazyIndexImpl<V> implements IndexSpi<V> {
 
   @Override
   public AddResult add(@NonNull InternalIndexElement<V> element) {
+    checkMutable();
     return loaded().add(element);
   }
 
   @Override
   public boolean remove(@NonNull IndexKey key) {
+    checkMutable();
     return loaded().remove(key);
   }
 
@@ -269,5 +268,11 @@ final class LazyIndexImpl<V> implements IndexSpi<V> {
   @NonNull
   public ByteBuffer serialize() {
     return loaded().serialize();
+  }
+
+  private void checkMutable() {
+    if (!mutable) {
+      throw new UnsupportedOperationException("Index is read-only");
+    }
   }
 }

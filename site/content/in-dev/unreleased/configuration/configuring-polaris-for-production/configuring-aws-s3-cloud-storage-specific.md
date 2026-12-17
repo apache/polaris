@@ -23,7 +23,7 @@ type: docs
 weight: 610
 ---
 
-This page covers configuring AWS S3, and S3-compatible object stores (MinIO, Apache Ozone S3
+This page covers configuring AWS S3, and S3-compatible object stores (RustFS, Apache Ozone S3
 gateway, Ceph RGW, and similar), as the storage backend for a Polaris catalog. On AWS S3, all read
 and write operations are performed using credential vending: Polaris assumes a customer IAM role
 via STS and returns scoped, short-lived credentials to the client. The IAM role, its trust policy,
@@ -105,8 +105,8 @@ Polaris assumes a customer-managed IAM role via STS when a client requests crede
 must:
 
 1. Grant the actions required for object access on the bucket and prefix that backs the catalog
-   (`s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:ListBucket` and, if encryption is in use,
-   the relevant `kms:*` actions).
+   (`s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload`, `s3:ListBucket`
+   and, if encryption is in use, the relevant `kms:*` actions).
 2. Trust the Polaris service principal — typically the IAM role that the Polaris server runs as.
    Polaris fills the `sts:AssumeRole` request with an `externalId` when one is configured. The
    trust policy must accept the same external ID.
@@ -193,7 +193,7 @@ KMS-related session permissions:
 
 ## S3-compatible endpoints
 
-Polaris can be pointed at S3-compatible object stores (MinIO, Ceph RGW, Apache Ozone S3 gateway).
+Polaris can be pointed at S3-compatible object stores, for example RustFS, Ceph RGW, or the Apache Ozone S3 gateway.
 The available fields are:
 
 - `endpoint` — the S3 API endpoint Polaris and its clients should call.
@@ -204,7 +204,7 @@ The available fields are:
 - `stsUnavailable` — set to `true` when the backend does not implement STS.
 
 The credential-vending guarantee at the top of this page assumes that the backend implements STS.
-For AWS S3 and S3-compatible backends that expose the STS API (such as MinIO), leave
+For AWS S3 and S3-compatible backends that expose the STS API (such as RustFS), leave
 `stsUnavailable` unset (or `false`) and the vended-credentials flow described above works as is.
 
 ```json
@@ -216,6 +216,10 @@ For AWS S3 and S3-compatible backends that expose the STS API (such as MinIO), l
 }
 ```
 
+For Dell ECS, set `roleArn` to the ECS role URN, for example
+`urn:ecs:iam::namespace:role/s3assumeRole`. Polaris sends this URN unchanged to STS, but uses
+`arn:aws:s3:::` for S3 bucket and object resources in the inline session policy, as required by ECS.
+
 For S3-compatible backends without STS (Apache Ozone S3 gateway, or Ceph RGW without STS enabled),
 set `stsUnavailable: true`. Polaris will then skip subscoped credential vending entirely, and the
 client must omit `X-Iceberg-Access-Delegation: vended-credentials` and authenticate to the object
@@ -224,7 +228,7 @@ was requested for table ..., but no credentials are available`); see
 [When delegation cannot be satisfied]({{% relref "../../vended-credentials#when-delegation-cannot-be-satisfied" %}}).
 In Spark this means dropping `spark.sql.catalog.<name>.header.X-Iceberg-Access-Delegation` and
 supplying the S3 credentials through the usual Hadoop or Iceberg FileIO properties. The Polaris
-guides for [Apache Ozone][ozone-guide] and [Ceph][ceph-guide] show this pattern end-to-end.
+guides for [Apache Ozone][ozone-guide] and [S3-compatible storage][s3-guide] show this pattern end-to-end.
 
 ```json
 "storageConfigInfo": {
@@ -237,14 +241,14 @@ guides for [Apache Ozone][ozone-guide] and [Ceph][ceph-guide] show this pattern 
 ```
 
 [ozone-guide]: ../../../../guides/ozone/
-[ceph-guide]: ../../../../guides/ceph/
+[s3-guide]: ../../../../guides/s3-compatible/#static-credentials-without-sts
 
 ## Client configuration
 
 Engines connect through the Iceberg REST API and let Polaris vend credentials at table-load time;
 they do not need static AWS credentials when STS is available.
 
-Spark example, matching the property names used by the existing MinIO / RustFS guides:
+Spark example, matching the property names used by the S3-compatible storage guide:
 
 ```shell
 bin/spark-sql \

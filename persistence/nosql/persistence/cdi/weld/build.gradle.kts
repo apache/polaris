@@ -70,6 +70,7 @@ dependencies {
   testImplementation(platform(libs.weld.core.bom))
   testImplementation("org.jboss.weld.se:weld-se-core")
   testImplementation(libs.weld.junit5)
+  testImplementation(libs.smallrye.config.core)
   testRuntimeOnly(libs.smallrye.jandex)
 }
 

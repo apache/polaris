@@ -23,7 +23,6 @@ import static java.util.Objects.requireNonNull;
 import static org.apache.polaris.persistence.nosql.api.index.IndexStripe.indexStripe;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexStripeObj.indexStripeObj;
-import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.emptyImmutableIndex;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.indexElement;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.newStoreIndex;
 
@@ -57,6 +56,7 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
   private final PersistenceParams params;
   private final LongSupplier idGenerator;
   private final IndexValueSerializer<V> serializer;
+  private final int writeVersion;
   private boolean hasOversizedEmbeddedEntry;
   private boolean finalized;
 
@@ -66,12 +66,16 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
       @NonNull IndexSpi<V> reference,
       @NonNull PersistenceParams params,
       @NonNull LongSupplier idGenerator,
-      @NonNull IndexValueSerializer<V> serializer) {
+      @NonNull IndexValueSerializer<V> serializer,
+      int writeVersion) {
     super(reference, embedded);
+    checkState(embedded.isMutable(), "Embedded index must be mutable");
+    checkState(reference.isMutable(), "Reference index must be mutable");
     this.indexContainer = indexContainer;
     this.params = params;
     this.idGenerator = idGenerator;
     this.serializer = serializer;
+    this.writeVersion = writeVersion;
   }
 
   @Override
@@ -116,42 +120,38 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
   }
 
   private void noSpillOutUpdateEmbeddedIndex(ImmutableIndexContainer.Builder<V> indexedBuilder) {
-    var newEmbedded = newStoreIndex(serializer);
+    // Removal markers are only needed in the embedded index to shadow a value from the reference
+    // index. Remove all other removal markers from the embedded index itself, which keeps its
+    // unchanged entries in their serialized form.
+    var obsolete = new ArrayList<IndexKey>();
     for (var elemIter = embedded.elementIterator(); elemIter.hasNext(); ) {
       var elem = elemIter.next();
-      var key = elem.key();
-      var value = elem.valueNullable();
-      if (value == null) {
-        if (reference.contains(key)) {
-          // 'key' is being removed, only keep it in the embedded index, if it is required to shadow
-          // a value from the reference index.
-          newEmbedded.add(indexElement(key, null));
-        }
-      } else {
-        newEmbedded.add(elem);
+      if (!elem.hasValue() && !reference.contains(elem.key())) {
+        obsolete.add(elem.key());
       }
     }
-    indexedBuilder.embedded(newEmbedded.serialize());
+    for (var key : obsolete) {
+      embedded.remove(key);
+    }
+    indexedBuilder.embedded(embedded.serialize());
   }
 
   private void spillOutEmbedded(
       String prefix,
       @NonNull BiConsumer<String, ? super Obj> persistObj,
       ImmutableIndexContainer.Builder<V> indexedBuilder) {
-    var mutableReference = reference.asMutableIndex();
-
     // Prefetch existing stripes that contain keys in the 'embedded' index
-    prefetchExistingStripes(this.indexContainer, mutableReference);
+    prefetchExistingStripes(this.indexContainer, reference);
 
     // Update affected stripes
-    updateAffectedStripes(mutableReference);
+    updateAffectedStripes(reference);
 
     // Set the new, empty embedded index
-    indexedBuilder.embedded(emptyImmutableIndex(serializer).serialize());
+    indexedBuilder.embedded(newStoreIndex(serializer, writeVersion).serialize());
 
     // Collect the surviving stripes - stripes will and must be ordered by the first/last keys over
     // all stripes.
-    var survivingStripes = collectSurvivingStripes(mutableReference);
+    var survivingStripes = collectSurvivingStripes(reference);
 
     // Add the surviving stripes to the builder and push to be persisted.
     survivingStripes(prefix, persistObj, indexedBuilder, survivingStripes);
@@ -159,9 +159,8 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
 
   private void prefetchExistingStripes(
       IndexContainer<V> indexContainer, IndexSpi<V> mutableReference) {
-    checkState(embedded instanceof IndexImpl<V>);
     if (indexContainer != null && !indexContainer.stripes().isEmpty()) {
-      // 'embedded' is a 'StoreIndexImpl' and it's 'asKeyList' is cheap
+      // The embedded leaf is already loaded, so its key list does not trigger stripe loads.
       mutableReference.prefetchIfNecessary(embedded.asKeyList());
     }
   }
@@ -246,9 +245,11 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
     var maxEmbeddedIndexSize = params.maxEmbeddedIndexSize().asLong();
     var maxEmbeddedEntrySizeBeforeForcedSpill =
         Math.max(1L, maxEmbeddedIndexSize / FORCE_SPILL_MAX_EMBEDDED_ENTRY_DIVISOR);
+    var valueSerializedSize = element.contentSerializedSize(serializer);
     var entrySerializedSizeUpperBound =
-        IndexImpl.singleEntrySerializedSizeUpperBound(
-            element.key(), element.contentSerializedSize(serializer));
+        writeVersion == V2IndexFormat.VERSION
+            ? V2IndexFormat.singleEntrySerializedSizeUpperBound(element.key(), valueSerializedSize)
+            : IndexImpl.singleEntrySerializedSizeUpperBound(element.key(), valueSerializedSize);
 
     hasOversizedEmbeddedEntry |=
         entrySerializedSizeUpperBound > maxEmbeddedEntrySizeBeforeForcedSpill;
@@ -309,11 +310,6 @@ final class UpdatableIndexImpl<V> extends AbstractLayeredIndexImpl<V> implements
   @Override
   public ByteBuffer serialize() {
     throw unsupported();
-  }
-
-  @Override
-  public IndexSpi<V> asMutableIndex() {
-    return this;
   }
 
   @Override

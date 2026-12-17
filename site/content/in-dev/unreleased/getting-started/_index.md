@@ -37,4 +37,4 @@ Choose the method that best fits your needs:
 
 ## Getting Help
 
-If you need help or have questions, please refer to the [documentation]({{% relref "../../" %}}) or reach out to the community.
+If you need help or have questions, check the [Troubleshooting]({{% relref "../troubleshooting" %}}) page, refer to the [documentation]({{% relref "../../" %}}), or reach out to the community.

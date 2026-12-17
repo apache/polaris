@@ -18,20 +18,41 @@
  */
 package org.apache.polaris.service.task;
 
+import static org.apache.polaris.service.task.TaskTestUtils.TASK_LOCATION;
+import static org.apache.polaris.service.task.TaskTestUtils.addTaskLocation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import jakarta.enterprise.inject.Instance;
+import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.apache.commons.lang3.function.TriConsumer;
+import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.inmemory.InMemoryFileIO;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.AsyncTaskType;
+import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.TaskEntity;
 import org.apache.polaris.core.persistence.BasePersistence;
 import org.apache.polaris.core.persistence.MetaStoreManagerFactory;
@@ -115,7 +136,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
@@ -155,6 +177,67 @@ public class TaskExecutorImplTest {
   }
 
   @Test
+  void taskAttemptUsesItsOwnPersistenceSession() {
+    String realm = "myrealm";
+    RealmContext realmContext = () -> realm;
+
+    TestServices testServices = TestServices.builder().realmContext(realmContext).build();
+
+    PolarisMetaStoreManager metaStoreManager = testServices.metaStoreManager();
+    PolarisCallContext polarisCallCtx = testServices.newCallContext();
+
+    TaskEntity taskEntity =
+        new TaskEntity.Builder()
+            .setName("session-task")
+            .setId(metaStoreManager.generateNewEntityId(polarisCallCtx).getId())
+            .setCreateTimestamp(testServices.clock().millis())
+            .build();
+    metaStoreManager.createEntityIfNotExists(polarisCallCtx, null, taskEntity);
+
+    TaskExecutorImpl executor =
+        new TaskExecutorImpl(
+            Runnable::run,
+            null,
+            testServices.clock(),
+            testServices.metaStoreManagerFactory(),
+            new TaskFileIOSupplier(
+                testServices.fileIOFactory(), testServices.storageAccessConfigProvider()),
+            new RealmContextHolder(),
+            testServices.polarisEventDispatcher(),
+            testServices.eventMetadataFactory(),
+            null,
+            new PolarisPrincipalHolder(),
+            testServices.principal(),
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
+
+    List<CallContext> handledContexts = new ArrayList<>();
+    executor.addTaskHandler(
+        new TaskHandler() {
+          @Override
+          public boolean canHandleTask(TaskEntity task) {
+            return true;
+          }
+
+          @Override
+          public void handleTask(TaskEntity task, CallContext callContext) {
+            handledContexts.add(callContext);
+          }
+        });
+
+    executor.addTaskHandlerContext(taskEntity.getId(), polarisCallCtx);
+
+    assertThat(handledContexts)
+        .singleElement()
+        .satisfies(ctx -> {
+          assertThat(ctx.getRealmContext().getRealmIdentifier()).isEqualTo(realm);
+          assertThat(ctx.getPolarisCallContext().getMetaStore())
+              .isNotNull()
+              .isNotSameAs(polarisCallCtx.getMetaStore());
+        });
+  }
+
+  @Test
   void handleTaskThrowsWhenNoHandlerFound() {
     String realm = "myrealm";
     RealmContext realmContext = () -> realm;
@@ -187,7 +270,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     // No handlers registered
     assertThatThrownBy(() ->
@@ -236,7 +320,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
@@ -299,7 +384,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
@@ -407,7 +493,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
@@ -440,6 +527,96 @@ public class TaskExecutorImplTest {
     assertThat(afterEvent.attributes().getRequired(EventAttributes.TASK_ENTITY_ID))
         .isEqualTo(taskEntity.getId());
     assertThat(afterEvent.attributes().getRequired(EventAttributes.TASK_SUCCESS)).isEqualTo(false);
+  }
+
+  @Test
+  void failedBatchCleanupCanBeRetriedManually() throws IOException {
+    String realm = "myrealm";
+    TestServices services = TestServices.builder().realmContext(() -> realm).build();
+    PolarisCallContext context = services.newCallContext();
+    PolarisMetaStoreManager store = services.metaStoreManager();
+    AtomicBoolean failDeletion = new AtomicBoolean(true);
+    InMemoryFileIO fileIO =
+        new InMemoryFileIO() {
+          @Override
+          public void deleteFile(String path) {
+            if (failDeletion.get()) {
+              throw new IllegalStateException("delete failed");
+            }
+            super.deleteFile(path);
+          }
+
+          @Override
+          public void close() {
+            // Keep the files available across task attempts.
+          }
+        };
+    String file = TASK_LOCATION + UUID.randomUUID() + ".metadata.json";
+    fileIO.newOutputFile(file).create().close();
+    TaskFileIOSupplier supplier = Mockito.mock(TaskFileIOSupplier.class);
+    Mockito.when(supplier.apply(Mockito.any(), Mockito.any())).thenReturn(fileIO);
+    TaskEntity task =
+        new TaskEntity.Builder()
+            .setName("batch-cleanup-task")
+            .setId(store.generateNewEntityId(context).getId())
+            .setCreateTimestamp(services.clock().millis())
+            .withTaskType(AsyncTaskType.BATCH_FILE_CLEANUP)
+            .withData(
+                new BatchFileCleanupTaskHandler.BatchFileCleanupTask(
+                    TableIdentifier.of("db", "table"),
+                    List.of(file),
+                    BatchFileCleanupTaskHandler.BatchFileType.TABLE_METADATA))
+            .build();
+    assertThat(store.createEntityIfNotExists(context, null, addTaskLocation(task)).isSuccess())
+        .isTrue();
+    InMemoryEventCollector events = (InMemoryEventCollector) services.polarisEventDispatcher();
+    PolarisEventMetadata metadata = PolarisEventMetadata.builder().realmId(realm).build();
+
+    try (var deletionExecutor = Executors.newSingleThreadExecutor()) {
+      TaskExecutorImpl executor =
+          new TaskExecutorImpl(
+              Runnable::run,
+              null,
+              services.clock(),
+              services.metaStoreManagerFactory(),
+              supplier,
+              new RealmContextHolder(),
+              services.polarisEventDispatcher(),
+              services.eventMetadataFactory(),
+              null,
+              new PolarisPrincipalHolder(),
+              services.principal(),
+              taskHandlerConfiguration(),
+              services.configurationSource());
+      executor.addTaskHandler(
+          new BatchFileCleanupTaskHandler(supplier, deletionExecutor, Duration.ofMinutes(5)));
+
+      assertThatThrownBy(() -> executor.handleTask(task.getId(), context, metadata, 1))
+          .hasRootCauseInstanceOf(IllegalStateException.class)
+          .hasRootCauseMessage("delete failed");
+      assertThat(TaskUtils.exists(file, fileIO)).isTrue();
+      assertThat(store.loadEntity(context, 0L, task.getId(), PolarisEntityType.TASK).getEntity())
+          .isNotNull();
+      assertThat(
+              events
+                  .getLatest(PolarisEventType.AFTER_ATTEMPT_TASK)
+                  .attributes()
+                  .getRequired(EventAttributes.TASK_SUCCESS))
+          .isFalse();
+
+      failDeletion.set(false);
+      executor.handleTask(task.getId(), context, metadata, 2);
+
+      assertThat(TaskUtils.exists(file, fileIO)).isFalse();
+      assertThat(store.loadEntity(context, 0L, task.getId(), PolarisEntityType.TASK).getEntity())
+          .isNull();
+      assertThat(
+              events
+                  .getLatest(PolarisEventType.AFTER_ATTEMPT_TASK)
+                  .attributes()
+                  .getRequired(EventAttributes.TASK_SUCCESS))
+          .isTrue();
+    }
   }
 
   @Test
@@ -476,7 +653,8 @@ public class TaskExecutorImplTest {
             null,
             new PolarisPrincipalHolder(),
             testServices.principal(),
-            taskHandlerConfiguration());
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
 
     executor.addTaskHandler(
         new TaskHandler() {
@@ -502,6 +680,366 @@ public class TaskExecutorImplTest {
 
     // We verify at least the first call happened (throw leads to exception path).
     assertThat(handlerCalls.get()).isGreaterThanOrEqualTo(1);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void rejectedRetryHandOffIsReportedToErrorHandler() throws Exception {
+    String realm = "myrealm";
+    RealmContext realmContext = () -> realm;
+
+    TestServices testServices = TestServices.builder().realmContext(realmContext).build();
+
+    PolarisMetaStoreManager metaStoreManager = testServices.metaStoreManager();
+    PolarisCallContext polarisCallCtx = testServices.newCallContext();
+
+    TaskEntity taskEntity =
+        new TaskEntity.Builder()
+            .setName("rejected-retry-task")
+            .setId(metaStoreManager.generateNewEntityId(polarisCallCtx).getId())
+            .setCreateTimestamp(testServices.clock().millis())
+            .build();
+    metaStoreManager.createEntityIfNotExists(polarisCallCtx, null, taskEntity);
+
+    // Accepts the first submit (the first attempt) and rejects every later one, like a bounded
+    // executor whose queue is full by the time the retry is submitted.
+    AtomicInteger submits = new AtomicInteger(0);
+    Executor rejectingAfterFirstSubmit =
+        command -> {
+          if (submits.incrementAndGet() > 1) {
+            throw new RejectedExecutionException("queue is full");
+          }
+          command.run();
+        };
+
+    CountDownLatch rejectionReported = new CountDownLatch(1);
+    TriConsumer<Long, Boolean, Throwable> errorHandler =
+        (taskId, started, error) -> {
+          if (error != null
+              && ExceptionUtils.throwableOfType(error, RejectedExecutionException.class) != null) {
+            rejectionReported.countDown();
+          }
+        };
+    Instance<TriConsumer<Long, Boolean, Throwable>> errorHandlerInstance =
+        Mockito.mock(Instance.class);
+    Mockito.when(errorHandlerInstance.isResolvable()).thenReturn(true);
+    Mockito.when(errorHandlerInstance.get()).thenReturn(errorHandler);
+
+    TaskExecutorImpl executor =
+        new TaskExecutorImpl(
+            rejectingAfterFirstSubmit,
+            errorHandlerInstance,
+            testServices.clock(),
+            testServices.metaStoreManagerFactory(),
+            new TaskFileIOSupplier(
+                testServices.fileIOFactory(), testServices.storageAccessConfigProvider()),
+            new RealmContextHolder(),
+            testServices.polarisEventDispatcher(),
+            testServices.eventMetadataFactory(),
+            null,
+            new PolarisPrincipalHolder(),
+            testServices.principal(),
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
+
+    executor.addTaskHandler(
+        new TaskHandler() {
+          @Override
+          public boolean canHandleTask(TaskEntity task) {
+            return true;
+          }
+
+          @Override
+          public void handleTask(TaskEntity task, CallContext callContext) {
+            throw new RuntimeException("transient failure");
+          }
+        });
+
+    // The first attempt runs inline and fails. The retry is scheduled after TASK_RETRY_DELAY
+    // (1s) and is then rejected by the executor.
+    CompletableFuture<Void> result =
+        executor.tryHandleTask(
+            taskEntity.getId(),
+            polarisCallCtx.copy(),
+            testServices.principal(),
+            testServices.eventMetadataFactory().create());
+
+    assertThat(rejectionReported.await(5, TimeUnit.SECONDS))
+        .as("the rejected retry must be reported to the error handler, not silently lost")
+        .isTrue();
+
+    // The task's own failure is the primary failure of the result; the rejected retry is attached
+    // to it as a suppressed exception.
+    Throwable failure = result.handle((ignored, error) -> error).get(5, TimeUnit.SECONDS);
+    assertThat(ExceptionUtils.getRootCause(failure)).hasMessage("transient failure");
+    assertThat(failure.getSuppressed()).anyMatch(RejectedExecutionException.class::isInstance);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void errorHandlerThrowingOnRejectedRetryStillCompletesTheResult() throws Exception {
+    String realm = "myrealm";
+    RealmContext realmContext = () -> realm;
+
+    TestServices testServices = TestServices.builder().realmContext(realmContext).build();
+
+    PolarisMetaStoreManager metaStoreManager = testServices.metaStoreManager();
+    PolarisCallContext polarisCallCtx = testServices.newCallContext();
+
+    TaskEntity taskEntity =
+        new TaskEntity.Builder()
+            .setName("throwing-handler-rejected-retry-task")
+            .setId(metaStoreManager.generateNewEntityId(polarisCallCtx).getId())
+            .setCreateTimestamp(testServices.clock().millis())
+            .build();
+    metaStoreManager.createEntityIfNotExists(polarisCallCtx, null, taskEntity);
+
+    // Accepts the first submit (the first attempt) and rejects every later one, like a bounded
+    // executor whose queue is full by the time the retry is submitted.
+    AtomicInteger submits = new AtomicInteger(0);
+    Executor rejectingAfterFirstSubmit =
+        command -> {
+          if (submits.incrementAndGet() > 1) {
+            throw new RejectedExecutionException("queue is full");
+          }
+          command.run();
+        };
+
+    CountDownLatch handlerCalledForRejection = new CountDownLatch(1);
+    TriConsumer<Long, Boolean, Throwable> errorHandler =
+        (taskId, started, error) -> {
+          if (error != null
+              && ExceptionUtils.throwableOfType(error, RejectedExecutionException.class) != null) {
+            handlerCalledForRejection.countDown();
+            throw new IllegalStateException("error handler failed");
+          }
+        };
+    Instance<TriConsumer<Long, Boolean, Throwable>> errorHandlerInstance =
+        Mockito.mock(Instance.class);
+    Mockito.when(errorHandlerInstance.isResolvable()).thenReturn(true);
+    Mockito.when(errorHandlerInstance.get()).thenReturn(errorHandler);
+
+    TaskExecutorImpl executor =
+        new TaskExecutorImpl(
+            rejectingAfterFirstSubmit,
+            errorHandlerInstance,
+            testServices.clock(),
+            testServices.metaStoreManagerFactory(),
+            new TaskFileIOSupplier(
+                testServices.fileIOFactory(), testServices.storageAccessConfigProvider()),
+            new RealmContextHolder(),
+            testServices.polarisEventDispatcher(),
+            testServices.eventMetadataFactory(),
+            null,
+            new PolarisPrincipalHolder(),
+            testServices.principal(),
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
+
+    executor.addTaskHandler(
+        new TaskHandler() {
+          @Override
+          public boolean canHandleTask(TaskEntity task) {
+            return true;
+          }
+
+          @Override
+          public void handleTask(TaskEntity task, CallContext callContext) {
+            throw new RuntimeException("transient failure");
+          }
+        });
+
+    // The first attempt runs inline and fails. The retry is scheduled after TASK_RETRY_DELAY
+    // (1s) and is then rejected by the executor.
+    CompletableFuture<Void> result =
+        executor.tryHandleTask(
+            taskEntity.getId(),
+            polarisCallCtx.copy(),
+            testServices.principal(),
+            testServices.eventMetadataFactory().create());
+
+    assertThat(handlerCalledForRejection.await(5, TimeUnit.SECONDS)).isTrue();
+
+    // The handler throws on the delay-scheduler thread, so the result must still be completed.
+    Throwable failure = result.handle((ignored, error) -> error).get(5, TimeUnit.SECONDS);
+    assertThat(ExceptionUtils.getRootCause(failure)).hasMessage("transient failure");
+    assertThat(failure.getSuppressed()).anyMatch(RejectedExecutionException.class::isInstance);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void errorHandlerRethrowingTheFailureStillCompletesTheResult() throws Exception {
+    String realm = "myrealm";
+    RealmContext realmContext = () -> realm;
+
+    TestServices testServices = TestServices.builder().realmContext(realmContext).build();
+
+    PolarisMetaStoreManager metaStoreManager = testServices.metaStoreManager();
+    PolarisCallContext polarisCallCtx = testServices.newCallContext();
+
+    TaskEntity taskEntity =
+        new TaskEntity.Builder()
+            .setName("rethrowing-handler-task")
+            .setId(metaStoreManager.generateNewEntityId(polarisCallCtx).getId())
+            .setCreateTimestamp(testServices.clock().millis())
+            .build();
+    metaStoreManager.createEntityIfNotExists(polarisCallCtx, null, taskEntity);
+
+    // An error handler that rethrows the very exception it was given.
+    TriConsumer<Long, Boolean, Throwable> errorHandler =
+        (taskId, started, error) -> {
+          if (error != null) {
+            throw (RuntimeException) error;
+          }
+        };
+    Instance<TriConsumer<Long, Boolean, Throwable>> errorHandlerInstance =
+        Mockito.mock(Instance.class);
+    Mockito.when(errorHandlerInstance.isResolvable()).thenReturn(true);
+    Mockito.when(errorHandlerInstance.get()).thenReturn(errorHandler);
+
+    TaskExecutorImpl executor =
+        new TaskExecutorImpl(
+            Runnable::run,
+            errorHandlerInstance,
+            testServices.clock(),
+            testServices.metaStoreManagerFactory(),
+            new TaskFileIOSupplier(
+                testServices.fileIOFactory(), testServices.storageAccessConfigProvider()),
+            new RealmContextHolder(),
+            testServices.polarisEventDispatcher(),
+            testServices.eventMetadataFactory(),
+            null,
+            new PolarisPrincipalHolder(),
+            testServices.principal(),
+            taskHandlerConfiguration(),
+            testServices.configurationSource());
+
+    executor.addTaskHandler(
+        new TaskHandler() {
+          @Override
+          public boolean canHandleTask(TaskEntity task) {
+            return true;
+          }
+
+          @Override
+          public void handleTask(TaskEntity task, CallContext callContext) {
+            throw new RuntimeException("transient failure");
+          }
+        });
+
+    CompletableFuture<Void> result =
+        executor.tryHandleTask(
+            taskEntity.getId(),
+            polarisCallCtx.copy(),
+            testServices.principal(),
+            testServices.eventMetadataFactory().create());
+
+    // Adding an exception as suppressed to itself is not allowed, so a handler that rethrows the
+    // failure must not leave the result incomplete.
+    Throwable failure = result.handle((ignored, error) -> error).get(5, TimeUnit.SECONDS);
+    assertThat(failure).isNotNull();
+    assertThat(ExceptionUtils.getRootCause(failure)).hasMessage("transient failure");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void failedAttemptsAreHandledOnTheTaskExecutorNotOnTheSharedDelayScheduler() throws Exception {
+    String realm = "myrealm";
+    RealmContext realmContext = () -> realm;
+
+    TestServices testServices = TestServices.builder().realmContext(realmContext).build();
+
+    PolarisMetaStoreManager metaStoreManager = testServices.metaStoreManager();
+    PolarisCallContext polarisCallCtx = testServices.newCallContext();
+
+    TaskEntity taskEntity =
+        new TaskEntity.Builder()
+            .setName("retry-thread-task")
+            .setId(metaStoreManager.generateNewEntityId(polarisCallCtx).getId())
+            .setCreateTimestamp(testServices.clock().millis())
+            .build();
+    metaStoreManager.createEntityIfNotExists(polarisCallCtx, null, taskEntity);
+
+    AtomicInteger threadCounter = new AtomicInteger();
+    ExecutorService taskPool =
+        Executors.newFixedThreadPool(
+            2,
+            runnable -> {
+              Thread thread =
+                  new Thread(runnable, "test-task-executor-" + threadCounter.incrementAndGet());
+              thread.setDaemon(true);
+              return thread;
+            });
+    try {
+      List<String> reportingThreads = new CopyOnWriteArrayList<>();
+      TriConsumer<Long, Boolean, Throwable> errorHandler =
+          (taskId, started, error) -> {
+            if (error != null) {
+              reportingThreads.add(Thread.currentThread().getName());
+            }
+          };
+      Instance<TriConsumer<Long, Boolean, Throwable>> errorHandlerInstance =
+          Mockito.mock(Instance.class);
+      Mockito.when(errorHandlerInstance.isResolvable()).thenReturn(true);
+      Mockito.when(errorHandlerInstance.get()).thenReturn(errorHandler);
+
+      TaskExecutorImpl executor =
+          new TaskExecutorImpl(
+              taskPool,
+              errorHandlerInstance,
+              testServices.clock(),
+              testServices.metaStoreManagerFactory(),
+              new TaskFileIOSupplier(
+                  testServices.fileIOFactory(), testServices.storageAccessConfigProvider()),
+              new RealmContextHolder(),
+              testServices.polarisEventDispatcher(),
+              testServices.eventMetadataFactory(),
+              null,
+              new PolarisPrincipalHolder(),
+              testServices.principal(),
+              taskHandlerConfiguration(),
+              testServices.configurationSource());
+
+      // The first attempt waits until tryHandleTask has returned. Otherwise it could fail before
+      // the failure callback is attached, and that callback would then run on the calling thread.
+      CountDownLatch handedBack = new CountDownLatch(1);
+      executor.addTaskHandler(
+          new TaskHandler() {
+            @Override
+            public boolean canHandleTask(TaskEntity task) {
+              return true;
+            }
+
+            @Override
+            public void handleTask(TaskEntity task, CallContext callContext) {
+              try {
+                handedBack.await(5, TimeUnit.SECONDS);
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+              }
+              throw new RuntimeException("transient failure");
+            }
+          });
+
+      CompletableFuture<Void> result =
+          executor.tryHandleTask(
+              taskEntity.getId(),
+              polarisCallCtx.copy(),
+              testServices.principal(),
+              testServices.eventMetadataFactory().create());
+      handedBack.countDown();
+
+      // All 3 attempts fail, with a delay of 1s and then 2s between them.
+      result.handle((ignored, error) -> error).get(30, TimeUnit.SECONDS);
+
+      // The JDK's delay scheduler is one thread for the whole JVM and also drives every other
+      // delayed future, so the error handler must never run there.
+      assertThat(reportingThreads)
+          .hasSize(3)
+          .allSatisfy(name -> assertThat(name).startsWith("test-task-executor-"));
+    } finally {
+      taskPool.shutdownNow();
+    }
   }
 
   @Test

@@ -111,18 +111,11 @@ for (sparkVersion in sparkVersions) {
   }
 }
 
-pluginManagement {
-  repositories {
-    mavenCentral() // prefer Maven Central, in case Gradle's repo has issues
-    gradlePluginPortal()
-  }
-}
-
 plugins {
   // When updating the develocity plugin version, verify that the version that
   // https://develocity.apache.org/ runs is compatible with the plugin version
   // as on https://docs.gradle.com/develocity/current/miscellaneous/compatibility/
-  id("com.gradle.develocity") version "4.6.1"
+  id("com.gradle.develocity") version "4.6.2"
   id("com.gradle.common-custom-user-data-gradle-plugin") version "2.8.0"
 }
 

@@ -72,21 +72,10 @@ final class IndexedContainerAccessImpl<C extends ContainerObj> extends IndexedCo
 
   @SuppressWarnings("OptionalAssignedToNull")
   @Override
-  public boolean isStale() {
-    var r = refObj;
-    if (r == null || referenceName == null) {
-      return false;
-    }
-    var current = persistence.fetchReference(referenceName);
-    return !r.map(ContainerObj::id).equals(current.pointer().map(ObjRef::id));
-  }
-
-  @SuppressWarnings("OptionalAssignedToNull")
-  @Override
   public Optional<C> refObj() {
     if (this.refObj == null) {
       if (referenceName != null) {
-        this.refObj = persistence.fetchReferenceHead(referenceName, referenceObjType);
+        this.refObj = fetchCurrentReferenceHead(persistence, referenceName, referenceObjType);
         LOGGER.debug("Fetched head {} for reference '{}'", refObj, referenceName);
       } else if (containerObjRef != null) {
         this.refObj = Optional.ofNullable(persistence.fetch(containerObjRef, referenceObjType));

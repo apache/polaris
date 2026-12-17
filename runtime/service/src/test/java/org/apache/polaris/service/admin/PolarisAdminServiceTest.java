@@ -50,22 +50,29 @@ import org.apache.polaris.core.admin.model.CatalogProperties;
 import org.apache.polaris.core.admin.model.ConnectionConfigInfo;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.ExternalCatalog;
+import org.apache.polaris.core.admin.model.HadoopConnectionConfigInfo;
 import org.apache.polaris.core.admin.model.IcebergRestConnectionConfigInfo;
+import org.apache.polaris.core.admin.model.ImplicitAuthenticationParameters;
 import org.apache.polaris.core.admin.model.OAuthClientCredentialsParameters;
 import org.apache.polaris.core.admin.model.PolarisCatalog;
+import org.apache.polaris.core.admin.model.SigV4AuthenticationParameters;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.core.auth.AuthorizationDecision;
 import org.apache.polaris.core.auth.AuthorizationRequest;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
 import org.apache.polaris.core.auth.PolarisPrincipal;
+import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
 import org.apache.polaris.core.collection.AttributeMap;
-import org.apache.polaris.core.config.BehaviorChangeConfiguration;
+import org.apache.polaris.core.collection.ImmutableAttributeMap;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.connection.AuthenticationParametersDpo;
 import org.apache.polaris.core.connection.BearerAuthenticationParametersDpo;
+import org.apache.polaris.core.connection.ConnectionConfigInfoDpo;
 import org.apache.polaris.core.connection.OAuthClientCredentialsParametersDpo;
+import org.apache.polaris.core.connection.SigV4AuthenticationParametersDpo;
+import org.apache.polaris.core.connection.hadoop.HadoopConnectionConfigInfoDpo;
 import org.apache.polaris.core.connection.iceberg.IcebergRestConnectionConfigInfoDpo;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.entity.CatalogEntity;
@@ -103,6 +110,9 @@ import org.apache.polaris.service.storage.S3CredentialVendingMechanisms;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
@@ -162,11 +172,83 @@ public class PolarisAdminServiceTest {
             authorizer,
             reservedProperties,
             vendingMechanisms,
-            new CatalogConfigValidators(List.of()));
+            new CatalogConfigValidators(List.of(new SigV4CatalogValidator(realmConfig))));
   }
 
   protected static void assertSuccess(BaseResult result) {
     Assertions.assertThat(result.isSuccess()).isTrue();
+  }
+
+  @Test
+  void testCreateExternalCatalogWithoutUriIsRejected() {
+    SecretReference secretReference =
+        new SecretReference("urn:polaris-secret:test:oauth", Map.of());
+    setupExternalCatalogCreate(secretReference);
+    when(realmConfig.getConfig(FeatureConfiguration.SUPPORTED_CATALOG_CONNECTION_TYPES))
+        .thenReturn(List.of("ICEBERG_REST"));
+    ConnectionConfigInfo withoutUri =
+        IcebergRestConnectionConfigInfo.builder(
+                ConnectionConfigInfo.ConnectionTypeEnum.ICEBERG_REST)
+            .setRemoteCatalogName("remote-catalog")
+            .setAuthenticationParameters(
+                OAuthClientCredentialsParameters.builder(
+                        AuthenticationParameters.AuthenticationTypeEnum.OAUTH)
+                    .setClientId("client-id")
+                    .setClientSecret("client-secret")
+                    .setScopes(List.of("PRINCIPAL_ROLE:ALL"))
+                    .build())
+            .build();
+    Catalog catalog =
+        ExternalCatalog.builder()
+            .setType(Catalog.TypeEnum.EXTERNAL)
+            .setName("external-catalog")
+            .setProperties(CatalogProperties.builder("s3://bucket/path/to/data").build())
+            .setStorageConfigInfo(createAwsStorageConfig())
+            .setConnectionConfigInfo(withoutUri)
+            .build();
+
+    assertThatThrownBy(() -> adminService.createCatalog(new CreateCatalogRequest(catalog)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("uri is required for ICEBERG_REST connections");
+
+    verify(metaStoreManager, never()).createCatalog(any(), any(), any());
+    verify(userSecretsManager).deleteSecret(secretReference);
+  }
+
+  @Test
+  void testCreateHadoopCatalogWithoutUri() {
+    setupExternalCatalogCreate(null, AuthenticationParameters.AuthenticationTypeEnum.IMPLICIT);
+    when(realmConfig.getConfig(FeatureConfiguration.SUPPORTED_CATALOG_CONNECTION_TYPES))
+        .thenReturn(List.of("ICEBERG_REST", "HADOOP"));
+    when(metaStoreManager.createCatalog(any(), any(), any()))
+        .thenReturn(
+            new CreateCatalogResult(createBaseCatalog("hadoop-catalog"), createBaseCatalogRole()));
+    ConnectionConfigInfo withoutUri =
+        HadoopConnectionConfigInfo.builder(ConnectionConfigInfo.ConnectionTypeEnum.HADOOP)
+            .setWarehouse("s3://bucket/path/to/data")
+            .setAuthenticationParameters(
+                ImplicitAuthenticationParameters.builder(
+                        AuthenticationParameters.AuthenticationTypeEnum.IMPLICIT)
+                    .build())
+            .build();
+    Catalog catalog =
+        ExternalCatalog.builder()
+            .setType(Catalog.TypeEnum.EXTERNAL)
+            .setName("hadoop-catalog")
+            .setProperties(CatalogProperties.builder("s3://bucket/path/to/data").build())
+            .setStorageConfigInfo(createAwsStorageConfig())
+            .setConnectionConfigInfo(withoutUri)
+            .build();
+
+    adminService.createCatalog(new CreateCatalogRequest(catalog));
+
+    ArgumentCaptor<CatalogEntity> entity = ArgumentCaptor.forClass(CatalogEntity.class);
+    verify(metaStoreManager).createCatalog(any(), entity.capture(), any());
+    ConnectionConfigInfoDpo connectionConfig = entity.getValue().getConnectionConfigInfoDpo();
+    assertThat(connectionConfig).isInstanceOf(HadoopConnectionConfigInfoDpo.class);
+    assertThat(connectionConfig.getUri()).isNull();
+    assertThat(((HadoopConnectionConfigInfoDpo) connectionConfig).getWarehouse())
+        .isEqualTo("s3://bucket/path/to/data");
   }
 
   @Test
@@ -237,6 +319,43 @@ public class PolarisAdminServiceTest {
     adminService.createCatalog(new CreateCatalogRequest(createExternalOauthCatalog()));
 
     verify(userSecretsManager, never()).deleteSecret(any());
+  }
+
+  @Test
+  void testCreateCatalogWithSigV4StorageNameRequiresResolveByStorageName() {
+    setupExternalCatalogCreate(null, AuthenticationParameters.AuthenticationTypeEnum.SIGV4);
+    when(realmConfig.getConfig(FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME))
+        .thenReturn(false);
+
+    assertThatThrownBy(() ->
+            adminService.createCatalog(
+                new CreateCatalogRequest(createExternalSigV4StorageNameCatalog())))
+        .isInstanceOf(UnsupportedOperationException.class)
+        .hasMessageContaining(FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME.key());
+    verify(metaStoreManager, never()).createCatalog(any(), any(), any());
+  }
+
+  @Test
+  void testCreateCatalogWithSigV4StorageNameStoresOnlyTheName() {
+    setupExternalCatalogCreate(null, AuthenticationParameters.AuthenticationTypeEnum.SIGV4);
+    when(realmConfig.getConfig(FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME))
+        .thenReturn(true);
+    ArgumentCaptor<PolarisBaseEntity> captor = ArgumentCaptor.forClass(PolarisBaseEntity.class);
+    when(metaStoreManager.createCatalog(any(), captor.capture(), any()))
+        .thenReturn(
+            new CreateCatalogResult(
+                createBaseCatalog("external-catalog"), createBaseCatalogRole()));
+
+    adminService.createCatalog(new CreateCatalogRequest(createExternalSigV4StorageNameCatalog()));
+
+    SigV4AuthenticationParametersDpo authParams =
+        (SigV4AuthenticationParametersDpo)
+            CatalogEntity.of(captor.getValue())
+                .getConnectionConfigInfoDpo()
+                .getAuthenticationParameters();
+    assertThat(authParams.getStorageName()).isEqualTo("sigv4-catalog");
+    assertThat(authParams.getRoleArn()).isNull();
+    verify(userSecretsManager, never()).writeSecret(any(), any());
   }
 
   private static CreateCatalogRequest secondMechanismCatalogRequest() {
@@ -1052,7 +1171,7 @@ public class PolarisAdminServiceTest {
       SecretReference secretReference, AuthenticationParameters.AuthenticationTypeEnum authType) {
     when(realmConfig.getConfig(FeatureConfiguration.ALLOW_OVERLAPPING_CATALOG_URLS))
         .thenReturn(true);
-    when(realmConfig.getConfig(BehaviorChangeConfiguration.STORAGE_CONFIGURATION_MAX_LOCATIONS))
+    when(realmConfig.getConfig(FeatureConfiguration.STORAGE_CONFIGURATION_MAX_LOCATIONS))
         .thenReturn(-1);
     when(realmConfig.getConfig(FeatureConfiguration.ENABLE_CATALOG_FEDERATION)).thenReturn(true);
     when(realmConfig.getConfig(
@@ -1094,6 +1213,29 @@ public class PolarisAdminServiceTest {
                     .setClientId("client-id")
                     .setClientSecret("client-secret")
                     .setScopes(List.of("PRINCIPAL_ROLE:ALL"))
+                    .build())
+            .build();
+
+    return ExternalCatalog.builder()
+        .setType(Catalog.TypeEnum.EXTERNAL)
+        .setName("external-catalog")
+        .setProperties(CatalogProperties.builder("s3://bucket/path/to/data").build())
+        .setStorageConfigInfo(createAwsStorageConfig())
+        .setConnectionConfigInfo(connectionConfigInfo)
+        .build();
+  }
+
+  private Catalog createExternalSigV4StorageNameCatalog() {
+    ConnectionConfigInfo connectionConfigInfo =
+        IcebergRestConnectionConfigInfo.builder(
+                ConnectionConfigInfo.ConnectionTypeEnum.ICEBERG_REST)
+            .setUri("https://example.com/polaris/api/catalog")
+            .setRemoteCatalogName("remote-catalog")
+            .setAuthenticationParameters(
+                SigV4AuthenticationParameters.builder()
+                    .setAuthenticationType(AuthenticationParameters.AuthenticationTypeEnum.SIGV4)
+                    .setStorageName("sigv4-catalog")
+                    .setSigningRegion("us-east-1")
                     .build())
             .build();
 
@@ -1267,8 +1409,7 @@ public class PolarisAdminServiceTest {
     when(metaStoreManager.loadPrincipalSecrets(any(), eq("test_client")))
         .thenReturn(new PrincipalSecretsResult(currentSecrets));
 
-    when(metaStoreManager.rotatePrincipalSecrets(
-            any(), eq("test_client"), eq(100L), eq(false), any()))
+    when(metaStoreManager.rotatePrincipalSecrets(any(), eq("test_client"), eq(100L), any()))
         .thenReturn(
             new PrincipalSecretsResult(
                 BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED,
@@ -1276,5 +1417,64 @@ public class PolarisAdminServiceTest {
 
     assertThatThrownBy(() -> adminService.rotateCredentials(principalName))
         .isInstanceOf(CommitConflictException.class);
+  }
+
+  /**
+   * The credentials version check only applies when a principal rotates its own credentials: a
+   * caller authorized to rotate the credentials of another principal can do so regardless of its
+   * own credentials version.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void testRotateOtherPrincipalCredentialsIgnoresCallerCredentialsVersion(
+      boolean withStaleCredentialsVersion) {
+    String principalName = "test_principal";
+    PrincipalEntity principalEntity =
+        new PrincipalEntity.Builder()
+            .setName(principalName)
+            .setId(100L)
+            .setClientId("test_client")
+            .build();
+
+    PolarisResolvedPathWrapper wrapper = mock(PolarisResolvedPathWrapper.class);
+    when(wrapper.getRawLeafEntity()).thenReturn(principalEntity);
+    ResolvedPolarisEntity resolvedLeaf = mock(ResolvedPolarisEntity.class);
+    when(resolvedLeaf.getEntity()).thenReturn(principalEntity);
+    when(wrapper.getResolvedLeafEntity()).thenReturn(resolvedLeaf);
+    when(resolutionManifest.getResolvedTopLevelEntity(
+            eq(principalName), eq(PolarisEntityType.PRINCIPAL)))
+        .thenReturn(wrapper);
+
+    PolarisPrincipalSecrets currentSecrets =
+        new PolarisPrincipalSecrets(100L, "test_client", "main_secret");
+    when(metaStoreManager.loadPrincipalSecrets(any(), eq("test_client")))
+        .thenReturn(new PrincipalSecretsResult(currentSecrets));
+    PolarisPrincipalSecrets newSecrets =
+        new PolarisPrincipalSecrets(100L, "test_client", "new_secret");
+    when(metaStoreManager.rotatePrincipalSecrets(any(), eq("test_client"), eq(100L), any()))
+        .thenReturn(new PrincipalSecretsResult(newSecrets));
+    when(metaStoreManager.findPrincipalById(any(), eq(100L)))
+        .thenReturn(Optional.of(principalEntity));
+
+    // The caller is another principal, with a stale or missing credentials version.
+    ImmutableAttributeMap.Builder attributes = ImmutableAttributeMap.builder();
+    if (withStaleCredentialsVersion) {
+      attributes.put(PolarisPrincipalAttributes.CREDENTIALS_VERSION_ATTRIBUTE_KEY, "stale");
+    }
+    PolarisAdminService service =
+        new PolarisAdminService(
+            callContext,
+            resolutionManifestFactory,
+            metaStoreManager,
+            userSecretsManager,
+            identityProvider,
+            PolarisPrincipal.of("test", attributes.build(), Set.of()),
+            authorizer,
+            reservedProperties,
+            new S3CredentialVendingMechanisms(Map.of("STS", stsMechanism)),
+            new CatalogConfigValidators(List.of(new SigV4CatalogValidator(realmConfig))));
+
+    assertThat(service.rotateCredentials(principalName).getCredentials().getClientSecret())
+        .isEqualTo("new_secret");
   }
 }
