@@ -138,42 +138,29 @@ final class IndexedContainerAccessImpl<C extends ContainerObj> extends IndexedCo
     return nameKeyById(stableId).flatMap(this::objRefByName);
   }
 
+  /**
+   * Returns the object that the given name-index entry references.
+   *
+   * <p>Maintenance never purges the objects that a retained commit references, nor those of a
+   * commit that was the head of its reference during the maintenance grace time. A missing object
+   * therefore means that the persisted metadata is inconsistent, and an {@link
+   * IllegalStateException} is thrown.
+   */
   private Optional<ObjBase> objByNameKey(IndexKey nameKey) {
     return objRefByName(nameKey)
         .map(objRef -> {
           var obj = persistence.fetch(objRef, ObjBase.class);
-          if (obj == null) {
-            checkMissingEntityObject(nameKey, objRef);
-          }
+          checkState(
+              obj != null,
+              "Inconsistent metastore in realm '%s': the entry '%s' of %s references the object %s, which does not exist",
+              persistence.realmId(),
+              String.join(".", indexKeyToIdentifier(nameKey).elements()),
+              referenceName != null
+                  ? "reference '" + referenceName + "'"
+                  : "container " + containerObjRef,
+              objRef);
           return obj;
         });
-  }
-
-  /**
-   * Called when the object referenced by an index entry of this snapshot does not exist.
-   *
-   * <p>If the current head of the reference still references the missing object, the persisted
-   * metadata is inconsistent and an {@link IllegalStateException} is thrown. Otherwise, this
-   * snapshot is stale: the entry has been changed or removed since, and the object it referenced
-   * may have been purged by maintenance, so the entry is treated as absent.
-   */
-  private void checkMissingEntityObject(IndexKey nameKey, ObjRef objRef) {
-    if (referenceName == null) {
-      // Access to a specific container object, nothing to check against.
-      return;
-    }
-    var currentObjRef =
-        fetchCurrentReferenceHead(persistence, referenceName, referenceObjType)
-            .map(head ->
-                head.nameToObjRef().indexForRead(persistence, OBJ_REF_SERIALIZER).get(nameKey))
-            .orElse(null);
-    checkState(
-        !objRef.equals(currentObjRef),
-        "Inconsistent metastore in realm '%s': the entry '%s' of reference '%s' references the object %s, which does not exist",
-        persistence.realmId(),
-        String.join(".", indexKeyToIdentifier(nameKey).elements()),
-        referenceName,
-        objRef);
   }
 
   private Optional<ObjRef> objRefByName(IndexKey nameKey) {

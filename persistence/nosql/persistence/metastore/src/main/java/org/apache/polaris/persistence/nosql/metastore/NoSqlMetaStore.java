@@ -26,7 +26,6 @@ import static org.apache.polaris.core.entity.PolarisEntityConstants.ENTITY_BASE_
 import static org.apache.polaris.core.persistence.dao.entity.BaseResult.ReturnStatus.ENTITY_ALREADY_EXISTS;
 import static org.apache.polaris.core.persistence.dao.entity.BaseResult.ReturnStatus.ENTITY_NOT_FOUND;
 import static org.apache.polaris.persistence.nosql.api.index.IndexContainer.newUpdatableIndex;
-import static org.apache.polaris.persistence.nosql.api.index.IndexKey.INDEX_KEY_SERIALIZER;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.OBJ_REF_SERIALIZER;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
 import static org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStateObj.CATALOG_STATE_REF_NAME_PATTERN;
@@ -50,7 +49,6 @@ import static org.apache.polaris.persistence.nosql.metastore.mutation.EntityUpda
 import static org.apache.polaris.persistence.nosql.metastore.mutation.EntityUpdate.Operation.UPDATE;
 import static org.apache.polaris.persistence.nosql.metastore.mutation.UpdateKeyForCatalogAndEntityType.updateKeyForCatalogAndEntityType;
 
-import com.google.common.base.Suppliers;
 import com.google.common.collect.Streams;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -689,8 +687,8 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
     }
     var scanIdentifier = locationInsideSearchRoot ? locationIdentifier : searchRootIdentifier;
 
-    return memoizedIndexedAccess
-        .catalogContent(catalogId)
+    var access = memoizedIndexedAccess.catalogContent(catalogId);
+    return access
         .refObj()
         .flatMap(catalogStateObj -> {
           var locationsIndex =
@@ -698,12 +696,6 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
                   .locations()
                   .map(i -> i.indexForRead(persistence, ENTITY_ID_SET_SERIALIZER))
                   .orElseGet(Index::empty);
-          var byId =
-              Suppliers.memoize(() ->
-                  catalogStateObj.stableIdToName().indexForRead(persistence, INDEX_KEY_SERIALIZER));
-          var byName =
-              Suppliers.memoize(() ->
-                  catalogStateObj.nameToObjRef().indexForRead(persistence, OBJ_REF_SERIALIZER));
 
           // Check for children and exact matches first using forward iteration (preserves
           // existing test expectations on which conflicting location is reported).
@@ -720,11 +712,10 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
             var conflicting =
                 elem.value().entityIds().stream()
                     .filter(id -> id != entityId)
-                    .map(IndexKey::key)
-                    .map(key -> byId.get().get(key))
-                    .filter(Objects::nonNull)
-                    .map(nameKey -> fetchContentObj(byName.get(), nameKey))
-                    .filter(Objects::nonNull)
+                    .map(access::byId)
+                    .flatMap(Optional::stream)
+                    .filter(ContentObj.class::isInstance)
+                    .map(ContentObj.class::cast)
                     .map(contentObj -> {
                       var conflictingBaseLocation =
                           contentObj.properties().get(ENTITY_BASE_LOCATION);
@@ -761,11 +752,10 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
                   entry.entityIds().stream()
                       .filter(id -> id != entityId)
                       .filter(id -> !strictPrefix || !ancestorIds.contains(id))
-                      .map(IndexKey::key)
-                      .map(key -> byId.get().get(key))
-                      .filter(Objects::nonNull)
-                      .map(nameKey -> fetchContentObj(byName.get(), nameKey))
-                      .filter(Objects::nonNull)
+                      .map(access::byId)
+                      .flatMap(Optional::stream)
+                      .filter(ContentObj.class::isInstance)
+                      .map(ContentObj.class::cast)
                       .map(contentObj -> {
                         var conflictingBaseLocation =
                             contentObj.properties().get(ENTITY_BASE_LOCATION);
@@ -784,24 +774,15 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
         });
   }
 
-  @Nullable
-  private ContentObj fetchContentObj(Index<ObjRef> byName, IndexKey nameKey) {
-    var objRef = byName.get(nameKey);
-    if (objRef == null) {
-      return null;
-    }
-    var obj = persistence.fetch(objRef, ContentObj.class);
-    if (obj == null) {
-      logMissingObject(nameKey, objRef);
-    }
-    return obj;
-  }
-
+  /**
+   * Listings skip an entry whose object is missing instead of failing as a whole, but such an entry
+   * means that the persisted metadata is inconsistent.
+   */
   private void logMissingObject(IndexKey nameKey, ObjRef objRef) {
-    LOGGER.warn(
-        "Skipping the entry '{}' in realm '{}', it references the object {}, which does not exist",
-        String.join(".", indexKeyToIdentifier(nameKey).elements()),
+    LOGGER.error(
+        "Inconsistent metastore in realm '{}': skipping the entry '{}', which references the object {} that does not exist",
         persistence.realmId(),
+        String.join(".", indexKeyToIdentifier(nameKey).elements()),
         objRef);
   }
 

@@ -41,7 +41,6 @@ import io.smallrye.common.annotation.Identifier;
 import jakarta.inject.Inject;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Stream;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.context.RealmContext;
@@ -321,42 +320,15 @@ public class TestIndexedContainerAccess {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageStartingWith("Inconsistent metastore in realm");
 
-    // Access to a specific container object has no reference to check against.
+    // Access to a specific container object, as used for pagination, reports it the same way.
     var direct = indexedAccessDirect(persistence, containerObjRef);
-    soft.assertThat(direct.byNameOnRoot("ns")).isEmpty();
-    soft.assertThat(direct.byId(tableId)).isEmpty();
-  }
-
-  @Test
-  public void staleSnapshotIsNotReportedAsInconsistency() {
-    var roleId = persistence.generateId();
-    var role =
-        new PolarisBaseEntity(
-            getNullId(), roleId, PRINCIPAL_ROLE, NULL_SUBTYPE, getRootEntityId(), "stale-role");
-    var created = metaStoreManager.createEntityIfNotExists(callContext, List.of(), role);
-
-    // Memoizes the current head of the reference.
-    var snapshot = indexedAccessForEntityType(PRINCIPAL_ROLE.getCode(), persistence, 0L);
-    var oldObjRef = snapshot.objRefById(roleId).orElseThrow();
-
-    // Updating the entity replaces its object, then maintenance may purge the old object.
-    var updated =
-        new PolarisBaseEntity.Builder(created.getEntity())
-            .propertiesAsMap(Map.of("key", "value"))
-            .build();
-    soft.assertThat(
-            metaStoreManager
-                .updateEntityPropertiesIfNotChanged(callContext, List.of(), updated)
-                .isSuccess())
-        .isTrue();
-    persistence.delete(oldObjRef);
-
-    soft.assertThat(snapshot.byNameOnRoot("stale-role")).isEmpty();
-    soft.assertThat(snapshot.byId(roleId)).isEmpty();
-
-    var current = indexedAccessForEntityType(PRINCIPAL_ROLE.getCode(), persistence, 0L);
-    soft.assertThat(current.byNameOnRoot("stale-role")).isPresent();
-    soft.assertThat(current.byId(roleId)).isPresent();
+    soft.assertThatThrownBy(() -> direct.byNameOnRoot("ns"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm")
+        .hasMessageContainingAll("'ns'", "container " + containerObjRef);
+    soft.assertThatThrownBy(() -> direct.byId(tableId))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm");
   }
 
   static Stream<Arguments> realmScopedEntityTypes() {
