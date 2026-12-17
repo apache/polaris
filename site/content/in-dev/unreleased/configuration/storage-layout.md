@@ -131,10 +131,9 @@ for details and how to avoid these failures.
 Related settings:
 
 - `ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION`, which is `true` by default, controls whether clients may
-  supply locations for Iceberg tables and views. When it is `false`, Iceberg requests that set a
-  location or a write path property are rejected. Generic Tables accept an explicit `base-location`
-  even when this flag is `false`, subject to the catalog's allowed-location, namespace-location,
-  and overlap rules.
+  supply Iceberg table and view locations in Polaris-managed catalogs. When it is `false`, Iceberg
+  requests that set a location or a write path property are rejected. Generic Tables accept an
+  explicit `base-location` even when this flag is `false`.
 - `ALLOW_EXTERNAL_METADATA_FILE_LOCATION` separately allows metadata files outside the table's
   location. `ALLOW_UNSTRUCTURED_TABLE_LOCATION` does not affect this check.
 
@@ -282,10 +281,12 @@ each entity's location is inside its parent's, but not for unstructured location
 
 `OPTIMIZED_SIBLING_CHECK` first queries a location index kept by the JDBC and NoSQL metastores. The
 index covers Iceberg table and view locations and namespace locations across the catalog. Generic
-Table locations are stored in internal properties and are outside this index, including locations
-of newly created Generic Tables. When the index finds no conflict, validation may walk the catalog's
-namespaces and read Generic Table metadata to check their base locations. This can add metastore
-reads to table, view, and namespace operations.
+Table base locations are stored in internal properties and stay outside the index even for newly
+created Generic Tables. When the index finds no conflict, Polaris can scan for overlapping Generic
+Table locations. During overlap validation for a new Generic Table with a `base-location`, an index
+lookup that finds no conflict always triggers this scan. If the scan finds no conflict, Polaris
+visits every namespace in the catalog and reads each Generic Table's metadata. The cost grows
+with the number of namespaces and Generic Tables.
 
 The index does not cover tables' write paths. When `ALLOW_UNSTRUCTURED_TABLE_LOCATION` is enabled
 or the catalog is external, and the index finds no conflict, Polaris still lists the siblings to
@@ -299,10 +300,11 @@ apply, but structured-location and overlap checks are skipped. This also applies
 commit that records the existing locations. New views and changes to either location receive all
 applicable checks.
 
-With `OPTIMIZED_SIBLING_CHECK` enabled and `ALLOW_UNSTRUCTURED_TABLE_LOCATION` disabled, Polaris
-returns after checking the indexed base locations and does not list sibling write paths. A new
-table or view at the existing view's metadata path may therefore not be rejected as overlapping.
-Enabling `ALLOW_UNSTRUCTURED_TABLE_LOCATION` makes Polaris list and check those write paths.
+In an internal catalog with `OPTIMIZED_SIBLING_CHECK` enabled and
+`ALLOW_UNSTRUCTURED_TABLE_LOCATION` disabled, Polaris skips sibling write paths after checking
+base locations. A new table or view at the existing view's metadata path may therefore not be
+rejected as overlapping. Enabling `ALLOW_UNSTRUCTURED_TABLE_LOCATION` makes Polaris list and check
+those write paths.
 
 `OPTIMIZED_SIBLING_CHECK` is a realm-level setting with no catalog property. Realms created by older
 Polaris versions may not have that index populated, so Polaris refuses to start with
@@ -334,7 +336,7 @@ entities, which a transaction cannot do. Commit the change on its own, or enable
 | `ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION` | `true` | `polaris.config.allow.client-specified.table.location` | Allows clients to supply Iceberg table and view locations and table write paths. Generic Tables accept explicit base locations independently of this setting |
 | `ALLOW_EXTERNAL_METADATA_FILE_LOCATION` | `false` | `polaris.config.allow.external.metadata.file.location` | Allows metadata files outside the table location |
 | `DEFAULT_LOCATION_OBJECT_STORAGE_PREFIX_ENABLED` | `false` | `polaris.config.default-table-location-object-storage-prefix.enabled` | Places generated table and view locations under a per-table hash |
-| `ALLOW_TABLE_LOCATION_OVERLAP` | `false` | `polaris.config.allow.overlapping.table.location` | Disables overlap checks for tables and views |
+| `ALLOW_TABLE_LOCATION_OVERLAP` | `false` | `polaris.config.allow.overlapping.table.location` | Disables overlap checks for Iceberg tables and views, and for new Generic Tables |
 | `ALLOW_NAMESPACE_LOCATION_OVERLAP` | `false` | None | Disables overlap checks for namespaces |
 | `OPTIMIZED_SIBLING_CHECK` | `false` | None | Checks overlaps across the catalog using the metastore's location index and additional Generic Table metadata reads |
 
