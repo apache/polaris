@@ -572,6 +572,74 @@ public class TestMaintenance {
     soft.assertThat(persTwo.fetch(objRef(rTwoObj2), ObjTwo.class)).isEqualTo(rTwoObj2);
   }
 
+  /**
+   * A reader can work on a snapshot of a reference that a newer commit has replaced. Maintenance
+   * must retain the commits that were the head of their reference during the grace time, with the
+   * objects they reference, even if the retention rules only keep the most recent commit.
+   */
+  @Test
+  public void retainsHeadsReplacedWithinGraceTime() {
+    var refName = "commits";
+    persOne.createReference(refName, Optional.empty());
+    var olderRun = commitRun(persOne, refName);
+
+    // The older commit is older than the grace time when the newer commit replaces it.
+    mutableMonotonicClock.advanceBoth(GRACE_TIME.plusMinutes(1));
+    var newerRun = commitRun(persOne, refName);
+
+    // The retention rules only keep the most recent commit.
+    RealmIdentOne.testCallback =
+        c -> {
+          if (c.realm().equals(realmOne)) {
+            c.refRetain(
+                refName,
+                MaintenanceRunsObj.class,
+                commit -> false,
+                commit -> c.retainObject(commit.maintenanceRunId()));
+          }
+          return true;
+        };
+    var runSpec =
+        MaintenanceRunSpec.builder()
+            .includeSystemRealm(false)
+            .realmsToProcess(Set.of(realmOne))
+            .build();
+
+    // The newer commit was created within the grace time: the older commit is retained.
+    soft.assertThat(maintenance.performMaintenance(runSpec, OptionalLong.empty()).success())
+        .isTrue();
+    soft.assertThat(persOne.fetch(objRef(olderRun), MaintenanceRunObj.class)).isNotNull();
+    soft.assertThat(persOne.fetch(objRef(newerRun), MaintenanceRunObj.class)).isNotNull();
+
+    // Once the newer commit is older than the grace time, the older commit can be purged.
+    mutableMonotonicClock.advanceBoth(GRACE_TIME.plusMinutes(1));
+    soft.assertThat(maintenance.performMaintenance(runSpec, OptionalLong.empty()).success())
+        .isTrue();
+    soft.assertThat(persOne.fetch(objRef(olderRun), MaintenanceRunObj.class)).isNull();
+    soft.assertThat(persOne.fetch(objRef(newerRun), MaintenanceRunObj.class)).isNotNull();
+  }
+
+  private MaintenanceRunObj commitRun(Persistence persistence, String refName) {
+    return persistence
+        .createCommitter(refName, MaintenanceRunsObj.class, MaintenanceRunObj.class)
+        .commitRuntimeException((state, refObjSupplier) -> {
+          var runObj =
+              MaintenanceRunObj.builder()
+                  .id(persistence.generateId())
+                  .runInformation(
+                      MaintenanceRunInformation.builder()
+                          .started(mutableMonotonicClock.currentInstant())
+                          .build())
+                  .build();
+          state.writeIfNew("run", runObj, MaintenanceRunObj.class);
+          return state.commitResult(
+              runObj,
+              MaintenanceRunsObj.builder().maintenanceRunId(objRef(runObj)),
+              refObjSupplier.get());
+        })
+        .orElseThrow();
+  }
+
   @Test
   public void overrideRuns() {
     var runId = createUnfinishedMaintenanceRun();

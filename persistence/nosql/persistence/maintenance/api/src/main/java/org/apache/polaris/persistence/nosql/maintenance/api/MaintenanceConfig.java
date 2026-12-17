@@ -104,6 +104,9 @@ public interface MaintenanceConfig {
   /**
    * Number of retained {@linkplain MaintenanceRunInformation maintenance run objects}, must be at
    * least {@code 2}.
+   *
+   * <p>Runs that were replaced by a newer run during the grace time ({@code created-at-grace-time})
+   * are retained as well, so more runs than this number can be retained.
    */
   @WithDefault("" + DEFAULT_RETAINED_RUNS)
   @JsonInclude(JsonInclude.Include.NON_ABSENT)

@@ -81,6 +81,10 @@ public interface RetainedCollector {
    * ProgressListener)} therefore keeps walking the commit log past the commits that the retention
    * rules keep, for as long as the newer commit was created after this timestamp.
    *
+   * <p>This applies to every reference walked by {@code refRetain}, including references whose
+   * retention rule keeps a fixed number of commits, such as the maintenance run history: during the
+   * grace time, more commits than that number can be retained.
+   *
    * <p>The default implementation returns {@link Long#MAX_VALUE}, which retains no additional
    * commits.
    */
