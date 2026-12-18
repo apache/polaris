@@ -8468,7 +8468,20 @@ predefined conditions. Each policy contains:&lt;/p&gt;</description></item><item
 &lt;li&gt;Drop a generic table&lt;/li&gt;
 &lt;li&gt;List all generic tables under a namespace&lt;/li&gt;
 &lt;/ul&gt;
-&lt;p&gt;&lt;strong&gt;NOTE&lt;/strong&gt; The current generic table is in beta release. Please use it with caution and report any issue if encountered.&lt;/p&gt;</description></item><item><title>Telemetry</title><link>https://polaris.apache.org/in-dev/unreleased/telemetry/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/telemetry/</guid><description>&lt;h2 id="metrics" id="metrics"&gt;Metrics&lt;a class="heading-anchor" href="#metrics" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;p&gt;&lt;strong&gt;NOTE&lt;/strong&gt; The current generic table is in beta release. Please use it with caution and report any issue if encountered.&lt;/p&gt;</description></item><item><title>Directories</title><link>https://polaris.apache.org/in-dev/unreleased/directories/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/directories/</guid><description>&lt;h2 id="overview" id="overview"&gt;Overview&lt;a class="heading-anchor" href="#overview" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;div class="alert alert-primary"&gt;&lt;p class="alert-heading"&gt;
+ ❗Important&lt;/p&gt;
+ &lt;p&gt;Directories are in beta. Please use it with caution and report any issue if encountered.&lt;/p&gt;
+&lt;p&gt;This page describes the Directories API specification: the Polaris server doesn&amp;rsquo;t implement the Directories REST
+endpoints yet.&lt;/p&gt;
+
+&lt;/div&gt;
+
+&lt;p&gt;Directories make objects (including unstructured data like images, videos, documents, and other objects) discoverable alongside
+structured Iceberg tables within a Polaris catalog.
+A directory points to a base location/prefix on an object store and automatically tracks the objects it contains by maintaining
+an Iceberg table with object-level metadata such as URI, size, content type, checksum, &amp;hellip;&lt;/p&gt;</description></item><item><title>Telemetry</title><link>https://polaris.apache.org/in-dev/unreleased/telemetry/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/telemetry/</guid><description>&lt;h2 id="metrics" id="metrics"&gt;Metrics&lt;a class="heading-anchor" href="#metrics" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
 &lt;p&gt;Metrics are published using &lt;a href="https://quarkus.io/guides/telemetry-micrometer"&gt;Micrometer&lt;/a&gt;; they are available from Polaris&amp;rsquo;s management interface
 (port 8182 by default) under the path &lt;code&gt;/q/metrics&lt;/code&gt;. For example, if the server is running on
