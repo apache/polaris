@@ -246,6 +246,37 @@ class TestProfilesCommand(CLITestBase):
     @patch("apache_polaris.cli.command.profiles.save_profiles")
     @patch(
         "apache_polaris.cli.command.profiles.load_profiles",
+        return_value={
+            "dev": {
+                "client_id": "root",
+                "client_secret": "s3cr3t",
+                "host": "localhost",
+                "port": 8181,
+                "scheme": "http",
+                "realm": "POLARIS",
+                "header": "Polaris-Realm",
+                "catalog_url": "https://proxy.example.com/iceberg",
+            }
+        },
+    )
+    @patch("builtins.input", return_value="")
+    def test_profile_update_keeps_catalog_url(
+        self,
+        mock_input: MagicMock,
+        mock_load_profiles: MagicMock,
+        mock_save_profiles: MagicMock,
+    ) -> None:
+        mock_client = self.build_mock_client()
+        with patch("sys.stdout", new_callable=io.StringIO):
+            self.mock_execute(mock_client, ["profiles", "update", "dev"])
+        mock_save_profiles.assert_called_once()
+        saved = mock_save_profiles.call_args[0][0]["dev"]
+        self.assertEqual(saved["catalog_url"], "https://proxy.example.com/iceberg")
+        self.assertEqual(saved["host"], "localhost")
+
+    @patch("apache_polaris.cli.command.profiles.save_profiles")
+    @patch(
+        "apache_polaris.cli.command.profiles.load_profiles",
         return_value={"dev": {}},
     )
     def test_profile_missing_fails(

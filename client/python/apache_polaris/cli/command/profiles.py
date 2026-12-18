@@ -140,15 +140,18 @@ class ProfilesCommand(Command):
                 input(f"Polaris Context Header Name [{current_header}]: ")
                 or current_header
             )
-            profiles[name] = {
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "host": host,
-                "port": port,
-                Arguments.SCHEME: scheme,
-                Arguments.REALM: realm,
-                Arguments.HEADER: header,
-            }
+            # Update in place, so fields not prompted for here (e.g. catalog_url) are kept.
+            profiles[name].update(
+                {
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "host": host,
+                    "port": port,
+                    Arguments.SCHEME: scheme,
+                    Arguments.REALM: realm,
+                    Arguments.HEADER: header,
+                }
+            )
             save_profiles(profiles)
         else:
             raise CliError(f"Profile {name} does not exist.")
