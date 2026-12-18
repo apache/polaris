@@ -44,6 +44,8 @@ This setup is for evaluation and development. It is not intended for production 
 ## Prerequisites
 
 - Docker and Docker Compose v2 installed and running.
+- `curl` to download the Compose configuration and run the REST API examples.
+- [jq](https://jqlang.org/download/) to run the REST API token example.
 
 ## Running the Quickstart
 
@@ -56,7 +58,7 @@ curl -s https://raw.githubusercontent.com/apache/polaris/refs/heads/main/site/co
 This command will start Polaris + RustFS and automatically create:
 
 - Catalog: `quickstart_catalog`
-- Principal: `quickstart_user` (with full access)
+- Principal: `quickstart_user` (can manage content in `quickstart_catalog`)
 
 ### Check the logs
 
@@ -72,6 +74,9 @@ docker compose -p polaris-quickstart logs
 - RustFS Console: [http://localhost:9001](http://localhost:9001)
 
 ### Stop the services
+
+If you came from [Polaris 101](/guides/polaris-101/#try-it-now), return there for the namespace
+checkpoint. When you're done with the Quickstart environment, stop the services:
 
 ```bash
 docker compose -p polaris-quickstart down
