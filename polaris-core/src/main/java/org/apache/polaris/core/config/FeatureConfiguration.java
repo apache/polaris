@@ -597,6 +597,16 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .defaultValue(true)
           .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Boolean> ENABLE_DIRECTORIES =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ENABLE_DIRECTORIES")
+          .description(
+              "If true, the directories endpoints are enabled. This is a beta feature: the API is "
+                  + "under active development and may change in a backward-incompatible way. It is "
+                  + "disabled by default; enable it with caution and report any issues encountered.")
+          .defaultValue(false) // beta feature, keep it off by default
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Long> ENTITY_CACHE_WEIGHER_TARGET =
       PolarisConfiguration.<Long>builder()
           .key("ENTITY_CACHE_WEIGHER_TARGET")
