@@ -131,7 +131,10 @@ AZURE_BLOB_TEST_BASE=abfss://<container-name>@<storage-account-name>.blob.core.w
 
 `regtests/docker-compose.yml` maps `S3_ACCESS_KEY` and `S3_SECRET_KEY` to `AWS_ACCESS_KEY_ID` and
 `AWS_SECRET_ACCESS_KEY` in the `polaris` and `regtest` containers (and to `RUSTFS_ACCESS_KEY` and
-`RUSTFS_SECRET_KEY` for RustFS), defaulting to `polarisadmin` when unset.
+`RUSTFS_SECRET_KEY` for RustFS), defaulting to `polarisadmin` when unset. Inside `regtest`,
+`regtests/run.sh` clears `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` before running tests (after
+initial setup such as RustFS bucket creation), so the tests use vended credentials from the catalog
+rather than static keys.
 
 `GOOGLE_APPLICATION_CREDENTIALS` must be mounted to the container volumes. Copy your credentials file
 into the `credentials` folder. Then specify the name of the file in your .env file - do not change the
@@ -147,7 +150,8 @@ The supported local backend is **RustFS**.
 
 The `docker-compose` setup uses **Docker Compose Profiles** to manage the local backend. When
 `S3_TEST_BACKEND` is unset, both `regtests/docker-compose.yml` and `regtests/run.sh` default to
-`rustfs`:
+`rustfs`; setting `S3_TEST_BACKEND=rustfs` inline is only needed to override a `.env` file that sets
+`S3_TEST_BACKEND=aws`:
 
 ```shell
 # Run with RustFS (default)
