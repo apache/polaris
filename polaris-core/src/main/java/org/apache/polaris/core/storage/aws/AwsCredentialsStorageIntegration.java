@@ -397,7 +397,8 @@ public class AwsCredentialsStorageIntegration
           canWrite,
           region,
           storageConfigurationInfo.getAwsAccountId(),
-          storageConfigurationInfo.getAwsPartition())) {
+          storageConfigurationInfo.getAwsPartition(),
+          !isFlashBladePrn(storageConfigurationInfo.getRoleARN()))) {
         statementCount++;
       }
     }
@@ -433,11 +434,13 @@ public class AwsCredentialsStorageIntegration
       boolean canWrite,
       String region,
       String accountId,
-      String awsPartition) {
+      String awsPartition,
+      boolean allowWildcardKms) {
 
     boolean hasEncryptionKeys = hasKmsKeys(encryptionKeys);
     boolean hasDecryptionKeys = hasKmsKeys(decryptionKeys);
-    boolean isAwsS3 = region != null && accountId != null;
+    // FlashBlade PRN roles reject synthetic arn:*:kms:*:key/* resources in STS session policies.
+    boolean isAwsS3 = allowWildcardKms && region != null && accountId != null;
 
     // Nothing to do if no keys are configured and not AWS S3
     if (!hasEncryptionKeys && !hasDecryptionKeys && !isAwsS3) {
@@ -537,14 +540,19 @@ public class AwsCredentialsStorageIntegration
     }
     // Everpure FlashBlade uses PRNs with empty partition and requires array and account fields
     // from the role PRN in S3 policy resources: prn::s3:<array>:<account>:
-    if (roleArn != null && roleArn.startsWith("prn:")) {
+    if (isFlashBladePrn(roleArn)) {
       String[] parts = roleArn.split(":", 6);
+      // Defensive check: ROLE_ARN_PATTERN enforces 5 colons, though mocks may bypass validation.
       if (parts.length == 6) {
         return String.format("prn::s3:%s:%s:", parts[3], parts[4]);
       }
     }
     String awsPartition = storageConfig.getAwsPartition();
     return String.format("arn:%s:s3:::", awsPartition != null ? awsPartition : "aws");
+  }
+
+  private static boolean isFlashBladePrn(String roleArn) {
+    return roleArn != null && roleArn.startsWith("prn:");
   }
 
   private static @NonNull String parseS3Path(StorageUri uri) {
