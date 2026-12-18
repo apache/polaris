@@ -43,15 +43,10 @@ final class IndexesInternal {
     return new ImmutableEmptyIndexImpl<>();
   }
 
-  /** Creates a new, empty index in format version 1. */
-  static <V> IndexSpi<V> newStoreIndex(IndexValueSerializer<V> serializer) {
-    return new IndexImpl<>(serializer);
-  }
-
   static <V> IndexSpi<V> newStoreIndex(IndexValueSerializer<V> serializer, int writeVersion) {
     return switch (writeVersion) {
       case V2IndexFormat.VERSION -> new MutableV2IndexImpl<>(V2IndexWriter.empty(serializer));
-      case IndexImpl.VERSION -> newStoreIndex(serializer);
+      case IndexImpl.VERSION -> new IndexImpl<>(serializer);
       default ->
           throw new IllegalArgumentException("Unsupported index format version: " + writeVersion);
     };
@@ -67,17 +62,20 @@ final class IndexesInternal {
    * views are cheaper to construct and to query, but reject all modifications.
    *
    * <p>Modifiable views of version 1 indexes are converted to version 2 if {@code writeVersion} is
-   * 2. Version 2 indexes are never converted to version 1.
+   * 2. Version 2 indexes are never converted to version 1. {@code writeVersion} has no effect on
+   * read-only views.
    */
   record IndexAccess(boolean mutable, int writeVersion) {
     static final IndexAccess READ_ONLY = new IndexAccess(false, IndexImpl.VERSION);
-    static final IndexAccess MUTABLE = new IndexAccess(true, IndexImpl.VERSION);
 
-    static IndexAccess forWrite(int writeVersion) {
+    IndexAccess {
       checkArgument(
           writeVersion == V2IndexFormat.VERSION || writeVersion == IndexImpl.VERSION,
           "Unsupported index format version %s",
           writeVersion);
+    }
+
+    static IndexAccess forWrite(int writeVersion) {
       return new IndexAccess(true, writeVersion);
     }
   }
