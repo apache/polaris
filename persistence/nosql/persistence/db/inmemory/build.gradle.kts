@@ -65,7 +65,6 @@ dependencies {
 
   implementation(platform(libs.micrometer.bom))
   implementation("io.micrometer:micrometer-core")
-  compileOnly(platform(libs.opentelemetry.instrumentation.bom.alpha))
 
   compileOnly(libs.jspecify)
   compileOnly(libs.jakarta.enterprise.cdi.api)
