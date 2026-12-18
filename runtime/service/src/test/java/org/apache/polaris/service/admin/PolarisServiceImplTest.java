@@ -35,6 +35,7 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.exceptions.ForbiddenException;
+import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.iceberg.rest.responses.ErrorResponse;
 import org.apache.polaris.core.admin.model.AddGrantRequest;
 import org.apache.polaris.core.admin.model.AuthenticationParameters;
@@ -54,10 +55,12 @@ import org.apache.polaris.core.admin.model.PolarisCatalog;
 import org.apache.polaris.core.admin.model.RevokeGrantRequest;
 import org.apache.polaris.core.admin.model.SigV4AuthenticationParameters;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
+import org.apache.polaris.core.admin.model.UpdateCatalogRequest;
 import org.apache.polaris.core.auth.AuthorizationDecision;
 import org.apache.polaris.core.auth.AuthorizationRequest;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
 import org.apache.polaris.core.auth.PolarisPrincipal;
+import org.apache.polaris.core.collection.ImmutableAttributeMap;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.CallContext;
@@ -67,6 +70,7 @@ import org.apache.polaris.core.persistence.dao.entity.BaseResult;
 import org.apache.polaris.core.persistence.dao.entity.PrivilegeResult;
 import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactory;
+import org.apache.polaris.core.persistence.resolver.ResolverStatus;
 import org.apache.polaris.core.secrets.UserSecretsManager;
 import org.apache.polaris.core.storage.aws.S3CredentialVendingMechanism;
 import org.apache.polaris.service.config.ReservedProperties;
@@ -92,6 +96,7 @@ public class PolarisServiceImplTest {
   private RealmConfig realmConfig;
   private S3CredentialVendingMechanism stsMechanism;
 
+  private PolarisPrincipal principal;
   private PolarisAdminService adminService;
   private PolarisServiceImpl polarisService;
 
@@ -106,7 +111,8 @@ public class PolarisServiceImplTest {
     reservedProperties = Mockito.mock(ReservedProperties.class);
     realmConfig = Mockito.mock(RealmConfig.class);
     stsMechanism = Mockito.mock(S3CredentialVendingMechanism.class);
-    PolarisPrincipal principal = Mockito.mock(PolarisPrincipal.class);
+    principal = Mockito.mock(PolarisPrincipal.class);
+    when(principal.getAttributes()).thenReturn(ImmutableAttributeMap.builder().build());
 
     when(callContext.getRealmConfig()).thenReturn(realmConfig);
     when(realmConfig.getConfig(FeatureConfiguration.SUPPORTED_CATALOG_CONNECTION_TYPES))
@@ -130,8 +136,7 @@ public class PolarisServiceImplTest {
             vendingMechanisms,
             new CatalogConfigValidators(List.of()));
     polarisService =
-        new PolarisServiceImpl(
-            realmConfig, reservedProperties, adminService, serviceIdentityProvider);
+        new PolarisServiceImpl(reservedProperties, adminService, serviceIdentityProvider);
   }
 
   /**
@@ -175,6 +180,162 @@ public class PolarisServiceImplTest {
   }
 
   /**
+   * A denied caller gets the 403 even when the request would also fail a realm-level check. If the
+   * request checks ran first, the 400 message would tell an unauthorized caller what the realm
+   * allows.
+   */
+  @Test
+  void deniedCreateCatalogWithDisallowedStorageTypeIsForbidden() {
+    denyEverythingAndAllowOnlyS3();
+
+    assertThatThrownBy(() ->
+            polarisService.createCatalog(
+                new CreateCatalogRequest(catalogWithFileStorage()), null, null))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessage("denied");
+    verify(metaStoreManager, never()).createCatalog(any(), any(), any());
+  }
+
+  @Test
+  void deniedCreateCatalogWithDisallowedConnectionTypeIsForbidden() {
+    denyEverythingAndAllowOnlyS3();
+    ConnectionConfigInfo connectionConfigInfo = Mockito.mock(ConnectionConfigInfo.class);
+    when(connectionConfigInfo.getConnectionType())
+        .thenReturn(ConnectionConfigInfo.ConnectionTypeEnum.HADOOP);
+    Catalog catalog =
+        ExternalCatalog.builder()
+            .setType(Catalog.TypeEnum.EXTERNAL)
+            .setName("external")
+            .setProperties(new CatalogProperties("s3://bucket/base/"))
+            .setStorageConfigInfo(s3Storage())
+            .setConnectionConfigInfo(connectionConfigInfo)
+            .build();
+
+    assertThatThrownBy(
+            () -> polarisService.createCatalog(new CreateCatalogRequest(catalog), null, null))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessage("denied");
+  }
+
+  @Test
+  void deniedCreateCatalogWithDisallowedPropertyIsForbidden() {
+    denyEverythingAndAllowOnlyS3();
+    when(realmConfig.getConfig(
+            FeatureConfiguration.ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS))
+        .thenReturn(false);
+    Catalog catalog =
+        PolarisCatalog.builder()
+            .setType(Catalog.TypeEnum.INTERNAL)
+            .setName("second")
+            .setProperties(
+                CatalogProperties.builder("s3://bucket/base/")
+                    .addProperty(
+                        FeatureConfiguration.ENABLE_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS
+                            .catalogConfig(),
+                        "true")
+                    .build())
+            .setStorageConfigInfo(s3Storage())
+            .build();
+
+    assertThatThrownBy(
+            () -> polarisService.createCatalog(new CreateCatalogRequest(catalog), null, null))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessage("denied");
+  }
+
+  @Test
+  void deniedUpdateCatalogWithDisallowedStorageTypeIsForbidden() {
+    denyEverythingAndAllowOnlyS3();
+    resolveCatalogSuccessfully();
+
+    UpdateCatalogRequest request =
+        new UpdateCatalogRequest(1, Map.of(), catalogWithFileStorage().getStorageConfigInfo());
+
+    assertThatThrownBy(() -> polarisService.updateCatalog("second", request, null, null))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessage("denied");
+  }
+
+  @Test
+  void deniedUpdateCatalogWithDisallowedPropertyIsForbidden() {
+    denyEverythingAndAllowOnlyS3();
+    when(realmConfig.getConfig(
+            FeatureConfiguration.ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS))
+        .thenReturn(false);
+    resolveCatalogSuccessfully();
+
+    UpdateCatalogRequest request =
+        new UpdateCatalogRequest(
+            1,
+            Map.of(
+                FeatureConfiguration.ENABLE_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS.catalogConfig(),
+                "true"),
+            null);
+
+    assertThatThrownBy(() -> polarisService.updateCatalog("second", request, null, null))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessage("denied");
+  }
+
+  @Test
+  void updateOfMissingCatalogWithDisallowedStorageTypeIsNotFound() {
+    denyEverythingAndAllowOnlyS3();
+    Mockito.reset(resolutionManifestFactory);
+    PolarisResolutionManifest manifest =
+        Mockito.mock(PolarisResolutionManifest.class, Mockito.RETURNS_DEEP_STUBS);
+    when(resolutionManifestFactory.createResolutionManifest(any(), any())).thenReturn(manifest);
+    when(manifest.getPrimaryResolverStatusOrThrow())
+        .thenReturn(new ResolverStatus(ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED));
+
+    UpdateCatalogRequest request =
+        new UpdateCatalogRequest(1, Map.of(), catalogWithFileStorage().getStorageConfigInfo());
+
+    assertThatThrownBy(() -> polarisService.updateCatalog("missing", request, null, null))
+        .isInstanceOf(NotFoundException.class);
+  }
+
+  private void resolveCatalogSuccessfully() {
+    Mockito.reset(resolutionManifestFactory);
+    PolarisResolutionManifest manifest =
+        Mockito.mock(PolarisResolutionManifest.class, Mockito.RETURNS_DEEP_STUBS);
+    when(resolutionManifestFactory.createResolutionManifest(any(), any())).thenReturn(manifest);
+    when(manifest.getPrimaryResolverStatusOrThrow())
+        .thenReturn(new ResolverStatus(ResolverStatus.StatusEnum.SUCCESS));
+  }
+
+  private void denyEverythingAndAllowOnlyS3() {
+    PolarisResolutionManifest manifest = Mockito.mock(PolarisResolutionManifest.class);
+    when(resolutionManifestFactory.createResolutionManifest(any(), any())).thenReturn(manifest);
+    when(polarisAuthorizer.authorize(any(), any(AuthorizationRequest.class)))
+        .thenReturn(AuthorizationDecision.deny("denied"));
+    when(realmConfig.getConfig(FeatureConfiguration.SUPPORTED_CATALOG_STORAGE_TYPES))
+        .thenReturn(List.of("S3"));
+    when(realmConfig.getConfig(FeatureConfiguration.ALLOW_SETTING_S3_ENDPOINTS)).thenReturn(true);
+    when(realmConfig.getConfig(
+            FeatureConfiguration.ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS))
+        .thenReturn(true);
+  }
+
+  private static AwsStorageConfigInfo s3Storage() {
+    return AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
+        .setRoleArn("arn:aws:iam::123456789012:role/r")
+        .setAllowedLocations(List.of("s3://bucket/base/"))
+        .build();
+  }
+
+  private static Catalog catalogWithFileStorage() {
+    return PolarisCatalog.builder()
+        .setType(Catalog.TypeEnum.INTERNAL)
+        .setName("second")
+        .setProperties(new CatalogProperties("file:///tmp/base/"))
+        .setStorageConfigInfo(
+            FileStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.FILE)
+                .setAllowedLocations(List.of("file:///tmp/base/"))
+                .build())
+        .build();
+  }
+
+  /**
    * A grant change that failed because of a concurrent modification is reported as a conflict, so
    * that clients can retry it; other failures remain bad requests.
    */
@@ -185,8 +346,7 @@ public class PolarisServiceImplTest {
     when(mockAdminService.revokePrincipalRole("principal", "principalRole"))
         .thenReturn(new PrivilegeResult(returnStatus, null));
     PolarisServiceImpl service =
-        new PolarisServiceImpl(
-            realmConfig, reservedProperties, mockAdminService, serviceIdentityProvider);
+        new PolarisServiceImpl(reservedProperties, mockAdminService, serviceIdentityProvider);
 
     Response response = service.revokePrincipalRole("principal", "principalRole", null, null);
 
@@ -274,7 +434,7 @@ public class PolarisServiceImplTest {
             .setStorageConfigInfo(storageConfig)
             .build();
 
-    assertThatCode(() -> invokeValidateExternalCatalog(polarisService, internalCatalog))
+    assertThatCode(() -> invokeValidateExternalCatalog(adminService, internalCatalog))
         .doesNotThrowAnyException();
   }
 
@@ -293,7 +453,7 @@ public class PolarisServiceImplTest {
             .setConnectionConfigInfo(null)
             .build();
 
-    assertThatCode(() -> invokeValidateExternalCatalog(polarisService, externalCatalog))
+    assertThatCode(() -> invokeValidateExternalCatalog(adminService, externalCatalog))
         .doesNotThrowAnyException();
   }
 
@@ -322,7 +482,7 @@ public class PolarisServiceImplTest {
             .setConnectionConfigInfo(connectionConfigInfo)
             .build();
 
-    assertThatCode(() -> invokeValidateExternalCatalog(polarisService, externalCatalog))
+    assertThatCode(() -> invokeValidateExternalCatalog(adminService, externalCatalog))
         .doesNotThrowAnyException();
   }
 
@@ -351,7 +511,7 @@ public class PolarisServiceImplTest {
             .setConnectionConfigInfo(connectionConfigInfo)
             .build();
 
-    assertThatThrownBy(() -> invokeValidateExternalCatalog(polarisService, externalCatalog))
+    assertThatThrownBy(() -> invokeValidateExternalCatalog(adminService, externalCatalog))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Unsupported connection type: HADOOP");
   }
@@ -381,7 +541,7 @@ public class PolarisServiceImplTest {
             .setConnectionConfigInfo(connectionConfigInfo)
             .build();
 
-    assertThatThrownBy(() -> invokeValidateExternalCatalog(polarisService, externalCatalog))
+    assertThatThrownBy(() -> invokeValidateExternalCatalog(adminService, externalCatalog))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("Unsupported authentication type: BEARER");
   }
@@ -407,7 +567,7 @@ public class PolarisServiceImplTest {
             .setConnectionConfigInfo(connectionConfigInfo)
             .build();
 
-    assertThatThrownBy(() -> invokeValidateExternalCatalog(polarisService, externalCatalog))
+    assertThatThrownBy(() -> invokeValidateExternalCatalog(adminService, externalCatalog))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("authenticationParameters is required for an external catalog");
   }
@@ -418,7 +578,7 @@ public class PolarisServiceImplTest {
             FeatureConfiguration.SUPPORTED_EXTERNAL_CATALOG_AUTHENTICATION_TYPES))
         .thenReturn(List.of("SIGV4"));
 
-    assertThatCode(() -> invokeValidateExternalCatalog(polarisService, sigV4ExternalCatalog()))
+    assertThatCode(() -> invokeValidateExternalCatalog(adminService, sigV4ExternalCatalog()))
         .doesNotThrowAnyException();
   }
 
@@ -447,10 +607,10 @@ public class PolarisServiceImplTest {
         .build();
   }
 
-  private void invokeValidateExternalCatalog(PolarisServiceImpl service, Catalog catalog)
+  private void invokeValidateExternalCatalog(PolarisAdminService service, Catalog catalog)
       throws Exception {
     Method method =
-        PolarisServiceImpl.class.getDeclaredMethod("validateExternalCatalog", Catalog.class);
+        PolarisAdminService.class.getDeclaredMethod("validateExternalCatalog", Catalog.class);
     method.setAccessible(true);
     try {
       method.invoke(service, catalog);

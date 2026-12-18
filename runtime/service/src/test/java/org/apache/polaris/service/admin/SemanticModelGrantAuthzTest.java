@@ -290,8 +290,7 @@ class SemanticModelGrantAuthzTest extends PolarisAuthzTestBase {
   @MethodSource("scopedGrants")
   void grantsRoundTripThroughManagementApi(GrantResource grant) throws Exception {
     var api =
-        new PolarisServiceImpl(
-            realmConfig, reservedProperties, newRootAdminService(), serviceIdentityProvider);
+        new PolarisServiceImpl(reservedProperties, newRootAdminService(), serviceIdentityProvider);
     ObjectMapper mapper = new ObjectMapper();
     AddGrantRequest request =
         mapper.readValue(

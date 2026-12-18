@@ -100,8 +100,7 @@ class LineageGrantAuthzTest extends PolarisAuthzTestBase {
   @MethodSource("scopedGrants")
   void grantsRoundTripThroughManagementApi(GrantResource grant) throws Exception {
     var api =
-        new PolarisServiceImpl(
-            realmConfig, reservedProperties, newRootAdminService(), serviceIdentityProvider);
+        new PolarisServiceImpl(reservedProperties, newRootAdminService(), serviceIdentityProvider);
     ObjectMapper mapper = new ObjectMapper();
     // Serialize-deserialize-equals: catches a mismatch between the spec-generated wire model and
     // the Java-side privilege enum, which a direct in-process call would skip over.

@@ -853,6 +853,11 @@ public class PolarisAdminService {
   public PolarisEntity createCatalog(CreateCatalogRequest catalogRequest) {
     authorizeBasicRootOperationOrThrow(PolarisAuthorizableOperation.CREATE_CATALOG);
     Catalog catalog = catalogRequest.getCatalog();
+    if (catalog.getStorageConfigInfo() != null) {
+      validateStorageConfig(catalog.getStorageConfigInfo());
+    }
+    validateExternalCatalog(catalog);
+    validateCatalogProperties(catalog.getProperties());
     S3CredentialVendingMechanism mechanism =
         validateS3CredentialVendingMechanism(catalog.getStorageConfigInfo());
 
@@ -999,6 +1004,79 @@ public class PolarisAdminService {
     return getCatalogByName(resolutionManifest, name);
   }
 
+  // The checks below run after authorization, so an unauthorized caller learns nothing about the
+  // realm's configuration.
+  private void validateStorageConfig(StorageConfigInfo storageConfigInfo) {
+    List<String> allowedStorageTypes =
+        realmConfig.getConfig(FeatureConfiguration.SUPPORTED_CATALOG_STORAGE_TYPES);
+    if (!allowedStorageTypes.contains(storageConfigInfo.getStorageType().name())) {
+      LOGGER
+          .atWarn()
+          .addKeyValue(StructuredLogKeys.STORAGE_CONFIG, storageConfigInfo)
+          .log("Disallowed storage type in catalog");
+      throw new IllegalArgumentException(
+          "Unsupported storage type: " + storageConfigInfo.getStorageType());
+    }
+  }
+
+  private void validateExternalCatalog(Catalog catalog) {
+    if (catalog.getType() == Catalog.TypeEnum.EXTERNAL) {
+      if (catalog instanceof ExternalCatalog externalCatalog) {
+        ConnectionConfigInfo connectionConfigInfo = externalCatalog.getConnectionConfigInfo();
+        if (connectionConfigInfo != null) {
+          validateConnectionConfigInfo(connectionConfigInfo);
+          validateAuthenticationParameters(connectionConfigInfo.getAuthenticationParameters());
+        }
+      }
+    }
+  }
+
+  private void validateCatalogProperties(Map<String, String> catalogProperties) {
+    if (catalogProperties != null) {
+      if (!realmConfig.getConfig(
+              FeatureConfiguration.ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS)
+          && catalogProperties.containsKey(
+              FeatureConfiguration.ENABLE_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS
+                  .catalogConfig())) {
+
+        throw new IllegalArgumentException(
+            String.format(
+                "Explicitly setting %s is not allowed because %s is set to false.",
+                FeatureConfiguration.ENABLE_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS.catalogConfig(),
+                FeatureConfiguration.ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS.key()));
+      }
+    }
+  }
+
+  private void validateConnectionConfigInfo(ConnectionConfigInfo connectionConfigInfo) {
+
+    String connectionType = connectionConfigInfo.getConnectionType().name();
+    List<String> supportedConnectionTypes =
+        realmConfig.getConfig(FeatureConfiguration.SUPPORTED_CATALOG_CONNECTION_TYPES).stream()
+            .map(s -> s.toUpperCase(Locale.ROOT))
+            .toList();
+    if (!supportedConnectionTypes.contains(connectionType)) {
+      throw new IllegalArgumentException("Unsupported connection type: " + connectionType);
+    }
+  }
+
+  private void validateAuthenticationParameters(AuthenticationParameters authenticationParameters) {
+    if (authenticationParameters == null) {
+      throw new IllegalArgumentException(
+          "authenticationParameters is required for an external catalog");
+    }
+    String authenticationType = authenticationParameters.getAuthenticationType().name();
+    List<String> supportedAuthenticationTypes =
+        realmConfig
+            .getConfig(FeatureConfiguration.SUPPORTED_EXTERNAL_CATALOG_AUTHENTICATION_TYPES)
+            .stream()
+            .map(s -> s.toUpperCase(Locale.ROOT))
+            .toList();
+    if (!supportedAuthenticationTypes.contains(authenticationType)) {
+      throw new IllegalArgumentException("Unsupported authentication type: " + authenticationType);
+    }
+  }
+
   /**
    * The mechanism checks that run after authorization, so an unauthorized caller learns nothing
    * about the realm's configuration: the realm allowlist for an explicit value, then availability
@@ -1074,6 +1152,10 @@ public class PolarisAdminService {
     PolarisAuthorizableOperation op = PolarisAuthorizableOperation.UPDATE_CATALOG;
     PolarisResolutionManifest resolutionManifest =
         authorizeBasicTopLevelEntityOperationOrThrow(op, name, PolarisEntityType.CATALOG);
+    if (updateRequest.getStorageConfigInfo() != null) {
+      validateStorageConfig(updateRequest.getStorageConfigInfo());
+    }
+    validateCatalogProperties(updateRequest.getProperties());
     S3CredentialVendingMechanism mechanism =
         validateS3CredentialVendingMechanism(updateRequest.getStorageConfigInfo());
 
