@@ -2573,6 +2573,70 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
   }
 
   @Test
+  public void testEntityLevelListFilteringSkipsMiddleDeniedNamespaceAcrossPages() {
+    enableEntityLevelListFiltering();
+
+    // Create a third root namespace so root holds [ns1, ns2, ns3] in entity-ID order.
+    Assertions.assertThat(
+            adminService
+                .grantPrivilegeOnCatalogToRole(
+                    CATALOG_NAME, CATALOG_ROLE1, PolarisPrivilege.NAMESPACE_CREATE)
+                .isSuccess())
+        .isTrue();
+    Namespace ns3 = Namespace.of("ns3");
+    newHandler(Set.of(PRINCIPAL_ROLE1))
+        .createNamespace(CreateNamespaceRequest.builder().withNamespace(ns3).build());
+    // Revoke NAMESPACE_CREATE so container-level LIST_NAMESPACES is denied and entity-level
+    // filtering runs.
+    Assertions.assertThat(
+            adminService
+                .revokePrivilegeOnCatalogFromRole(
+                    CATALOG_NAME, CATALOG_ROLE1, PolarisPrivilege.NAMESPACE_CREATE)
+                .isSuccess())
+        .isTrue();
+
+    // Deny the middle namespace (ns2) and walk with pageSize=1:
+    // page 1 must return [ns1] with a token pointing at ns1; page 2 must skip ns2 and return [ns3]
+    // with no nextPageToken.
+    ListNamespacesResponse page1 =
+        newHandlerWithEntityLevelFiltering("ns2"::equals).listNamespaces(Namespace.of(), null, 1);
+    Assertions.assertThat(page1.namespaces()).containsExactly(NS1);
+    Assertions.assertThat(page1.nextPageToken()).isNotNull();
+
+    ListNamespacesResponse page2 =
+        newHandlerWithEntityLevelFiltering("ns2"::equals)
+            .listNamespaces(Namespace.of(), page1.nextPageToken(), 1);
+    Assertions.assertThat(page2.namespaces()).containsExactly(ns3);
+    Assertions.assertThat(page2.nextPageToken()).isNull();
+  }
+
+  @Test
+  public void testEntityLevelListFilteringUnpagedMaxPageSizeUsesVisibleCount() {
+    CatalogEntity current = adminService.getCatalog(CATALOG_NAME);
+    CatalogEntity updated =
+        new CatalogEntity.Builder(current)
+            .addProperty("polaris.config.enable-entity-level-list-filtering", "true")
+            .addProperty("polaris.config.list-pagination-max-page-size", "1")
+            .build();
+    metaStoreManager.updateEntityPropertiesIfNotChanged(
+        callContext.getPolarisCallContext(), null, updated);
+
+    // Root holds ns1 and ns2. When ns1 is denied, only 1 visible namespace remains (<= maxPageSize
+    // 1), so an unpaged request must succeed rather than rejecting on the raw count of 2.
+    ListNamespacesResponse filtered =
+        newHandlerWithEntityLevelFiltering("ns1"::equals)
+            .listNamespaces(Namespace.of(), null, null);
+    Assertions.assertThat(filtered.namespaces()).containsExactly(NS2);
+    Assertions.assertThat(filtered.nextPageToken()).isNull();
+
+    // When both ns1 and ns2 are visible (2 > maxPageSize 1), an unpaged request must be rejected.
+    Assertions.assertThatThrownBy(() ->
+            newHandlerWithEntityLevelFiltering(name -> false)
+                .listNamespaces(Namespace.of(), null, null))
+        .isInstanceOf(org.apache.iceberg.exceptions.BadRequestException.class);
+  }
+
+  @Test
   public void testEntityLevelListFilteringPaginatesOnlyVisibleTables() {
     enableEntityLevelListFiltering();
 

@@ -43,12 +43,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.OptionalLong;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.IntStream;
@@ -330,9 +327,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       Page<Namespace> results =
           filter
               ? paginateFilteredLocalEntities(
-                  ((LocalIcebergCatalog) baseCatalog)
-                      .listNamespaces(parent, PageToken.readEverything())
-                      .items(),
+                  token -> ((LocalIcebergCatalog) baseCatalog).listNamespaces(parent, token),
                   pageRequest,
                   ns ->
                       new ResolverPath(
@@ -453,9 +448,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       Page<TableIdentifier> results =
           filter
               ? paginateFilteredLocalEntities(
-                  ((LocalIcebergCatalog) baseCatalog)
-                      .listTables(namespace, PageToken.readEverything())
-                      .items(),
+                  token -> ((LocalIcebergCatalog) baseCatalog).listTables(namespace, token),
                   pageRequest,
                   id ->
                       new ResolverPath(
@@ -1721,9 +1714,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       Page<TableIdentifier> results =
           filter
               ? paginateFilteredLocalEntities(
-                  ((LocalIcebergCatalog) baseCatalog)
-                      .listViews(namespace, PageToken.readEverything())
-                      .items(),
+                  token -> ((LocalIcebergCatalog) baseCatalog).listViews(namespace, token),
                   pageRequest,
                   id ->
                       new ResolverPath(
@@ -2124,31 +2115,57 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   }
 
   /**
-   * Filters local entities before paginating so unauthorized entities never produce empty pages,
-   * never leak their entity IDs in {@code nextPageToken}, and do not count against unpaginated
-   * {@code maxPageSize} limits.
+   * Incrementally fetches and authorizes raw pages of local entities until the requested page is
+   * filled (plus one lookahead item to determine whether a next page exists) or the container is
+   * exhausted. Unauthorized entities never produce empty pages, never leak their entity IDs in
+   * {@code nextPageToken}, and do not count against unpaginated {@code maxPageSize} limits.
    */
   private <T> Page<T> paginateFilteredLocalEntities(
-      List<T> allEntities,
+      Function<PageToken, Page<T>> fetchRawPage,
       PageToken pageRequest,
       Function<T, ResolverPath> toResolverPath,
       Function<T, PolarisSecurable> toSecurable,
       PolarisAuthorizableOperation op) {
-    Preconditions.checkArgument(
-        pageRequest.value().isEmpty() || pageRequest.value().get() instanceof EntityIdToken,
-        "Invalid page token");
-    OptionalLong afterId =
-        pageRequest.value().isEmpty()
-            ? OptionalLong.empty()
-            : OptionalLong.of(((EntityIdToken) pageRequest.value().get()).entityId());
-    if (allEntities.isEmpty()) {
-      return Page.fromItems(List.of());
+    int targetSize = pageRequest.pageSize().orElse(-1);
+    int effectiveMaxPageSize = maxPageSize();
+    List<Map.Entry<Long, T>> collected = new ArrayList<>();
+    PageToken currentToken = pageRequest;
+
+    while (true) {
+      Page<T> rawPage = fetchRawPage.apply(currentToken);
+      List<T> rawItems = rawPage.items();
+      if (!rawItems.isEmpty()) {
+        collected.addAll(authorizeLocalEntitiesWithIds(rawItems, toResolverPath, toSecurable, op));
+      }
+      if (targetSize > 0 && collected.size() > targetSize) {
+        break;
+      }
+      String nextRawEncoded = rawPage.encodedResponseToken();
+      if (nextRawEncoded == null) {
+        break;
+      }
+      currentToken = PageToken.build(nextRawEncoded, targetSize, effectiveMaxPageSize, () -> true);
     }
 
+    if (targetSize <= 0) {
+      return Page.fromItems(collected.stream().map(Map.Entry::getValue).toList());
+    }
+    return Page.mapped(
+        PageToken.fromLimit(targetSize),
+        collected.stream(),
+        Map.Entry::getValue,
+        entry -> entry == null ? null : EntityIdToken.fromEntityId(entry.getKey()));
+  }
+
+  private <T> List<Map.Entry<Long, T>> authorizeLocalEntitiesWithIds(
+      List<T> rawItems,
+      Function<T, ResolverPath> toResolverPath,
+      Function<T, PolarisSecurable> toSecurable,
+      PolarisAuthorizableOperation op) {
     var principal = polarisPrincipal();
     PolarisAuthorizableOperation entityOp = entityVisibilityOperation(op);
-    List<Candidate<T>> candidates = new ArrayList<>(allEntities.size());
-    for (T entity : allEntities) {
+    List<Candidate<T>> candidates = new ArrayList<>(rawItems.size());
+    for (T entity : rawItems) {
       candidates.add(
           new Candidate<>(
               entity,
@@ -2189,20 +2206,13 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
         decisions.size(),
         resolvable.size());
 
-    TreeMap<Long, T> visibleById = new TreeMap<>();
+    List<Map.Entry<Long, T>> visible = new ArrayList<>();
     for (int i = 0; i < resolvable.size(); i++) {
       if (decisions.get(i).isAllowed()) {
-        visibleById.put(entityIds.get(i), resolvable.get(i).entity());
+        visible.add(Map.entry(entityIds.get(i), resolvable.get(i).entity()));
       }
     }
-
-    NavigableMap<Long, T> remaining =
-        afterId.isPresent() ? visibleById.tailMap(afterId.getAsLong(), false) : visibleById;
-    return Page.mapped(
-        pageRequest,
-        remaining.entrySet().stream(),
-        Map.Entry::getValue,
-        entry -> entry == null ? null : EntityIdToken.fromEntityId(entry.getKey()));
+    return visible;
   }
 
   /**
