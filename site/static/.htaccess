@@ -27,5 +27,5 @@ RewriteRule ^guides/ceph/?.*$ /guides/s3-compatible/#static-credentials-without-
 # IMPORTANT: update this version number when publishing a new latest release
 # (alongside site/content/releases/latest/index.md in the versioned-docs branch).
 RewriteEngine On
-RewriteRule ^releases/latest$ /releases/1.9.1/ [R=302,L]
-RewriteRule ^releases/latest/(.*)$ /releases/1.9.1/$1 [R=302,L]
+RewriteRule ^releases/latest$ /releases/1.10.0/ [R=302,L]
+RewriteRule ^releases/latest/(.*)$ /releases/1.10.0/$1 [R=302,L]
