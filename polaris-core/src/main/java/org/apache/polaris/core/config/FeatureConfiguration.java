@@ -938,11 +938,12 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .key("HIDE_UNAUTHORIZED_NAMESPACES")
           .catalogConfig("polaris.config.hide-unauthorized-namespaces")
           .description(
-              "When true, unauthorized namespaceExists, loadNamespaceMetadata, and non-root "
-                  + "listNamespaces requests throw NoSuchNamespaceException (404) instead of "
-                  + "ForbiddenException (403), making unauthorized namespaces indistinguishable "
-                  + "from non-existent namespaces. Root listNamespaces and write operations "
-                  + "retain their 403 Forbidden semantics.")
+              "When true, unauthorized namespace read probes (namespaceExists,"
+                  + " loadNamespaceMetadata, and non-root listNamespaces when"
+                  + " ENABLE_ENTITY_LEVEL_LIST_FILTERING is disabled) throw"
+                  + " NoSuchNamespaceException (404) instead of ForbiddenException (403)."
+                  + " Root listNamespaces, table/view operations, and write operations retain"
+                  + " their 403 Forbidden semantics.")
           .defaultValue(false)
           .buildFeatureConfiguration();
 

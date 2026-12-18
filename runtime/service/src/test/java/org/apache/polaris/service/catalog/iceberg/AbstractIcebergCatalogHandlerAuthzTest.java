@@ -2413,6 +2413,36 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
   }
 
   @Test
+  public void testHideUnauthorizedNamespacesCombinedWithEntityLevelListFiltering() {
+    CatalogEntity current = adminService.getCatalog(CATALOG_NAME);
+    CatalogEntity updated =
+        new CatalogEntity.Builder(current)
+            .addProperty("polaris.config.hide-unauthorized-namespaces", "true")
+            .addProperty("polaris.config.enable-entity-level-list-filtering", "true")
+            .build();
+    metaStoreManager.updateEntityPropertiesIfNotChanged(
+        callContext.getPolarisCallContext(), null, updated);
+
+    // Direct namespace read probes still return 404 NoSuchNamespaceException.
+    Assertions.assertThatThrownBy(() -> newHandler().namespaceExists(NS2))
+        .isInstanceOf(NoSuchNamespaceException.class);
+    Assertions.assertThatThrownBy(() -> newHandler().loadNamespaceMetadata(NS2))
+        .isInstanceOf(NoSuchNamespaceException.class);
+
+    // With entity-level list filtering also enabled, listNamespaces(NS2) filters child entities
+    // instead of throwing, returning an empty list when no child is authorized.
+    Assertions.assertThat(
+            newHandlerWithEntityLevelFiltering(name -> true)
+                .listNamespaces(NS2, null, null)
+                .namespaces())
+        .isEmpty();
+
+    // Write operations retain 403 Forbidden semantics.
+    Assertions.assertThatThrownBy(() -> newHandler().dropNamespace(NS2))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
+  @Test
   public void testHideUnauthorizedNamespacesDisabledPreservesForbidden() {
     // Flag is false by default: unauthorized probes continue to throw 403 ForbiddenException.
     Assertions.assertThatThrownBy(() -> newHandler().namespaceExists(NS2))

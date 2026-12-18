@@ -1,7 +1,7 @@
 ### New Features
 
 - Added `HIDE_UNAUTHORIZED_NAMESPACES` (`polaris.config.hide-unauthorized-namespaces`, default
-  `false`) so unauthorized `namespaceExists`, `loadNamespaceMetadata`, and non-root
-  `listNamespaces` requests throw `NoSuchNamespaceException` (404) instead of `ForbiddenException`
-  (403), closing the namespace existence oracle while preserving 403 semantics for root listing
-  and write operations.
+  `false`) so unauthorized namespace read probes (`namespaceExists`, `loadNamespaceMetadata`, and
+  non-root `listNamespaces` when `ENABLE_ENTITY_LEVEL_LIST_FILTERING` is disabled) throw
+  `NoSuchNamespaceException` (404) instead of `ForbiddenException` (403). Root listing, table/view
+  operations, and write operations retain their 403 Forbidden semantics.

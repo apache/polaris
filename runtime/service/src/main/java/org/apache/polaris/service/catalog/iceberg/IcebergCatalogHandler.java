@@ -381,10 +381,9 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   public void namespaceExists(Namespace namespace) {
     PolarisAuthorizableOperation op = PolarisAuthorizableOperation.NAMESPACE_EXISTS;
 
-    // TODO: This authz check doesn't accomplish true authz in terms of blocking the ability
-    // for a caller to ascertain whether the namespace exists or not, but instead just behaves
-    // according to convention -- if existence is going to be privileged, we must instead
-    // add a base layer that throws NotFound exceptions instead of NotAuthorizedException
+    // By default this authz check returns 403 Forbidden for unauthorized namespaces; enable
+    // HIDE_UNAUTHORIZED_NAMESPACES to remap unauthorized namespace read probes to 404
+    // NoSuchNamespaceException instead.
     // for *all* operations in which we determine that the basic privilege for determining
     // existence is also missing.
     authorizeBasicNamespaceOperationOrThrow(op, namespace);
