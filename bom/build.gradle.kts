@@ -99,6 +99,9 @@ dependencies {
     api(project(":polaris-core"))
     api(project(":polaris-extensions-lineage"))
 
+    api(project(":polaris-storage-files-api"))
+    api(project(":polaris-storage-files-impl"))
+
     api(project(":polaris-relational-jdbc"))
     api(project(":polaris-persistence-dynamodb-atomic"))
 
