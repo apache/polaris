@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDiagnostics;
+import org.apache.polaris.core.auth.AuthBootstrapUtil;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.PrincipalEntity;
@@ -111,9 +112,15 @@ public abstract class LocalPolarisMetaStoreManagerFactory<StoreType>
       RealmContext realmContext = () -> realm;
       if (!metaStoreManagerMap.containsKey(realm)) {
         initializeForRealm(realmContext, rootCredentialsSet);
-        PrincipalSecretsResult secretsResult =
-            bootstrapServiceAndCreatePolarisPrincipalForRealm(realmContext);
-        results.put(realm, secretsResult);
+        try {
+          PrincipalSecretsResult secretsResult =
+              bootstrapServiceAndCreatePolarisPrincipalForRealm(realmContext);
+          results.put(realm, secretsResult);
+        } catch (RuntimeException e) {
+          sessionSupplierMap.remove(realm);
+          metaStoreManagerMap.remove(realm);
+          throw e;
+        }
       }
     }
 
@@ -187,21 +194,7 @@ public abstract class LocalPolarisMetaStoreManagerFactory<StoreType>
         sessionSupplierMap.get(realmContext.getRealmIdentifier()).get();
     PolarisCallContext polarisContext = new PolarisCallContext(realmContext, metaStore);
 
-    Optional<PrincipalEntity> preliminaryRootPrincipal =
-        metaStoreManager.findRootPrincipal(polarisContext);
-    if (preliminaryRootPrincipal.isPresent()) {
-      LOGGER.info(
-          "Realm {} is already bootstrapped (root principal exists); nothing to do.",
-          realmContext.getRealmIdentifier());
-      return new PrincipalSecretsResult(
-          BaseResult.ReturnStatus.ENTITY_ALREADY_EXISTS, "realm is already bootstrapped");
-    }
-
-    metaStoreManager.bootstrapPolarisService(polarisContext);
-
-    PrincipalEntity rootPrincipal =
-        metaStoreManager.findRootPrincipal(polarisContext).orElseThrow();
-    return metaStoreManager.loadPrincipalSecrets(polarisContext, rootPrincipal.getClientId());
+    return AuthBootstrapUtil.createPolarisPrincipalForRealm(metaStoreManager, polarisContext);
   }
 
   /**
