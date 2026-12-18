@@ -107,6 +107,23 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
         reservedProperties);
   }
 
+  private PolarisAdminService newNarrowedScopeTestAdminService(String credentialsVersion) {
+    ImmutableAttributeMap.Builder attributes =
+        ImmutableAttributeMap.builder()
+            .put(PolarisPrincipalAttributes.PRINCIPAL_ENTITY_ATTRIBUTE_KEY, principalEntity)
+            .put(PolarisPrincipalAttributes.PRINCIPAL_ROLE_ALL_ATTRIBUTE_KEY, false)
+            .put(PolarisPrincipalAttributes.CREDENTIALS_VERSION_ATTRIBUTE_KEY, credentialsVersion);
+    return PolarisAdminServiceTestSupport.newAdminService(
+        callContext,
+        resolutionManifestFactory,
+        metaStoreManager,
+        userSecretsManager,
+        serviceIdentityProvider,
+        PolarisPrincipal.of(principalEntity.getName(), attributes.build(), Set.of()),
+        polarisAuthorizer,
+        reservedProperties);
+  }
+
   private PolarisAdminService newExternalTestAdminService(String principalName) {
     final PolarisPrincipal externalPrincipal =
         PolarisPrincipal.of(
@@ -973,6 +990,31 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
             .getPrincipalSecrets()
             .getMainSecretHash();
     assertThat(secretHashAfter).isNotEqualTo(secretsBefore.getMainSecretHash());
+  }
+
+  /**
+   * A token with a narrowed principal-role scope does not take the self-rotation shortcut and is
+   * authorized through the authorizer, so without PRINCIPAL_ROTATE_CREDENTIALS it is refused even
+   * when the credentials version is current.
+   */
+  @Test
+  void testRotateOwnCredentialsWithNarrowedScopeIsForbidden() {
+    String clientId = principalEntity.getClientId();
+    PolarisPrincipalSecrets secretsBefore =
+        metaStoreManager.loadPrincipalSecrets(polarisContext, clientId).getPrincipalSecrets();
+
+    assertThatThrownBy(() ->
+            newNarrowedScopeTestAdminService(secretsBefore.getCredentialsVersion())
+                .rotateCredentials(PRINCIPAL_NAME))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("is not authorized");
+
+    String secretHashAfter =
+        metaStoreManager
+            .loadPrincipalSecrets(polarisContext, clientId)
+            .getPrincipalSecrets()
+            .getMainSecretHash();
+    assertThat(secretHashAfter).isEqualTo(secretsBefore.getMainSecretHash());
   }
 
   /**
