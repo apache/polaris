@@ -25,7 +25,6 @@ import jakarta.decorator.Delegate;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
-import java.util.List;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.service.catalog.CatalogPrefixParser;
@@ -38,6 +37,7 @@ import org.apache.polaris.service.events.PolarisEventMetadataFactory;
 import org.apache.polaris.service.events.PolarisEventType;
 import org.apache.polaris.service.types.CreateDirectoryRequest;
 import org.apache.polaris.service.types.LoadDirectoryResponse;
+import org.apache.polaris.service.types.UpdateDirectoryRequest;
 
 @Decorator
 @Priority(1000)
@@ -54,7 +54,6 @@ public class CatalogDirectoryEventServiceDelegator
       String prefix,
       String namespace,
       CreateDirectoryRequest createDirectoryRequest,
-      List<String> polarisDirectoryAccessDelegation,
       RealmContext realmContext,
       SecurityContext securityContext) {
     String catalogName = prefixParser.prefixToCatalogName(prefix);
@@ -69,12 +68,7 @@ public class CatalogDirectoryEventServiceDelegator
                 .build()));
     Response resp =
         delegate.createDirectory(
-            prefix,
-            namespace,
-            createDirectoryRequest,
-            polarisDirectoryAccessDelegation,
-            realmContext,
-            securityContext);
+            prefix, namespace, createDirectoryRequest, realmContext, securityContext);
     polarisEventDispatcher.dispatch(
         new PolarisEvent(
             PolarisEventType.AFTER_CREATE_DIRECTORY,
@@ -156,7 +150,6 @@ public class CatalogDirectoryEventServiceDelegator
       String prefix,
       String namespace,
       String directory,
-      List<String> polarisDirectoryAccessDelegation,
       RealmContext realmContext,
       SecurityContext securityContext) {
     String catalogName = prefixParser.prefixToCatalogName(prefix);
@@ -170,13 +163,7 @@ public class CatalogDirectoryEventServiceDelegator
                 .put(EventAttributes.DIRECTORY_NAME, directory)
                 .build()));
     Response resp =
-        delegate.loadDirectory(
-            prefix,
-            namespace,
-            directory,
-            polarisDirectoryAccessDelegation,
-            realmContext,
-            securityContext);
+        delegate.loadDirectory(prefix, namespace, directory, realmContext, securityContext);
     polarisEventDispatcher.dispatch(
         new PolarisEvent(
             PolarisEventType.AFTER_LOAD_DIRECTORY,
@@ -192,12 +179,38 @@ public class CatalogDirectoryEventServiceDelegator
   }
 
   @Override
-  public Response scanDirectory(
+  public Response updateDirectory(
       String prefix,
       String namespace,
       String directory,
+      UpdateDirectoryRequest updateDirectoryRequest,
       RealmContext realmContext,
       SecurityContext securityContext) {
-    return delegate.scanDirectory(prefix, namespace, directory, realmContext, securityContext);
+    String catalogName = prefixParser.prefixToCatalogName(prefix);
+    polarisEventDispatcher.dispatch(
+        new PolarisEvent(
+            PolarisEventType.BEFORE_UPDATE_DIRECTORY,
+            eventMetadataFactory.create(),
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.CATALOG_NAME, catalogName)
+                .put(EventAttributes.NAMESPACE_NAME, namespace)
+                .put(EventAttributes.DIRECTORY_NAME, directory)
+                .put(EventAttributes.UPDATE_DIRECTORY_REQUEST, updateDirectoryRequest)
+                .build()));
+    Response resp =
+        delegate.updateDirectory(
+            prefix, namespace, directory, updateDirectoryRequest, realmContext, securityContext);
+    polarisEventDispatcher.dispatch(
+        new PolarisEvent(
+            PolarisEventType.AFTER_UPDATE_DIRECTORY,
+            eventMetadataFactory.create(),
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.CATALOG_NAME, catalogName)
+                .put(EventAttributes.NAMESPACE_NAME, namespace)
+                .put(
+                    EventAttributes.DIRECTORY,
+                    ((LoadDirectoryResponse) resp.getEntity()).getDirectory())
+                .build()));
+    return resp;
   }
 }

@@ -90,15 +90,9 @@ final class TableLikeMapping<O extends TableLikeObj, B extends TableLikeObj.Buil
           directoryObjBuilder
               .baseLocation(
                   Optional.ofNullable(internalProperties.remove(DirectoryEntity.BASE_LOCATION_KEY)))
-              .filterInclude(
+              .scannerConfig(
                   Optional.ofNullable(
-                      internalProperties.remove(DirectoryEntity.FILTER_INCLUDE_KEY)))
-              .filterExclude(
-                  Optional.ofNullable(
-                      internalProperties.remove(DirectoryEntity.FILTER_EXCLUDE_KEY)))
-              .scanSchedule(
-                  Optional.ofNullable(
-                      internalProperties.remove(DirectoryEntity.SCAN_SCHEDULE_KEY)));
+                      internalProperties.remove(DirectoryEntity.SCANNER_CONFIG_KEY)));
       default -> throw new IllegalArgumentException("Unknown or invalid subtype");
     }
 
@@ -128,14 +122,8 @@ final class TableLikeMapping<O extends TableLikeObj, B extends TableLikeObj.Buil
             .baseLocation()
             .ifPresent(v -> internalProperties.put(DirectoryEntity.BASE_LOCATION_KEY, v));
         directoryObj
-            .filterInclude()
-            .ifPresent(v -> internalProperties.put(DirectoryEntity.FILTER_INCLUDE_KEY, v));
-        directoryObj
-            .filterExclude()
-            .ifPresent(v -> internalProperties.put(DirectoryEntity.FILTER_EXCLUDE_KEY, v));
-        directoryObj
-            .scanSchedule()
-            .ifPresent(v -> internalProperties.put(DirectoryEntity.SCAN_SCHEDULE_KEY, v));
+            .scannerConfig()
+            .ifPresent(v -> internalProperties.put(DirectoryEntity.SCANNER_CONFIG_KEY, v));
       }
       default ->
           throw new IllegalStateException(

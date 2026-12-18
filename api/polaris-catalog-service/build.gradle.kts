@@ -37,12 +37,12 @@ val genericTableModels =
 val directoryModels =
   listOf(
     "CreateDirectoryRequest",
+    "UpdateDirectoryRequest",
     "LoadDirectoryResponse",
-    "ScanDirectoryResponse",
     "ListDirectoriesResponse",
     "Directory",
     "DirectoryFilter",
-    "ScanSchedule",
+    "DirectoryScannerConfig",
   )
 
 val policyManagementModels =

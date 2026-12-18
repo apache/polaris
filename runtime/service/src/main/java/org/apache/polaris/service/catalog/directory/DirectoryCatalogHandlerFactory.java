@@ -19,20 +19,13 @@
 package org.apache.polaris.service.catalog.directory;
 
 import jakarta.enterprise.context.RequestScoped;
-import jakarta.enterprise.inject.Any;
-import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
 import org.apache.polaris.core.auth.PolarisPrincipal;
-import org.apache.polaris.core.catalog.FederatedCatalogFactory;
 import org.apache.polaris.core.catalog.LocalCatalogFactory;
 import org.apache.polaris.core.context.CallContext;
-import org.apache.polaris.core.credentials.PolarisCredentialManager;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactory;
-import org.apache.polaris.service.catalog.io.FileIOFactory;
-import org.apache.polaris.service.catalog.io.StorageAccessConfigProvider;
-import org.apache.polaris.service.catalog.spi.DirectoryScanService;
 
 @RequestScoped
 public class DirectoryCatalogHandlerFactory {
@@ -41,12 +34,7 @@ public class DirectoryCatalogHandlerFactory {
   @Inject ResolutionManifestFactory resolutionManifestFactory;
   @Inject PolarisMetaStoreManager metaStoreManager;
   @Inject PolarisAuthorizer authorizer;
-  @Inject PolarisCredentialManager credentialManager;
-  @Inject @Any Instance<FederatedCatalogFactory> federatedCatalogFactories;
   @Inject LocalCatalogFactory localCatalogFactory;
-  @Inject StorageAccessConfigProvider storageAccessConfigProvider;
-  @Inject FileIOFactory fileIOFactory;
-  @Inject DirectoryScanService directoryScanService;
 
   public DirectoryCatalogHandler createHandler(String catalogName, PolarisPrincipal principal) {
     return ImmutableDirectoryCatalogHandler.builder()
@@ -56,12 +44,7 @@ public class DirectoryCatalogHandlerFactory {
         .resolutionManifestFactory(resolutionManifestFactory)
         .metaStoreManager(metaStoreManager)
         .authorizer(authorizer)
-        .credentialManager(credentialManager)
-        .federatedCatalogFactories(federatedCatalogFactories)
         .localCatalogFactory(localCatalogFactory)
-        .storageAccessConfigProvider(storageAccessConfigProvider)
-        .fileIOFactory(fileIOFactory)
-        .directoryScanService(directoryScanService)
         .build();
   }
 }

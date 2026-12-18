@@ -48,7 +48,6 @@ import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.PolarisEntityUtils;
-import org.apache.polaris.core.entity.table.GenericTableEntity;
 import org.apache.polaris.core.exceptions.CommitConflictException;
 import org.apache.polaris.core.persistence.LocationOverlapResult;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
@@ -70,6 +69,10 @@ import org.slf4j.LoggerFactory;
 /** Checks a proposed storage location against the catalog's existing entities. */
 public final class LocationOverlapValidator {
   private static final Logger LOGGER = LoggerFactory.getLogger(LocationOverlapValidator.class);
+
+  /** The table-like subtypes whose base location is not indexed by the persistence. */
+  private static final List<PolarisEntitySubType> UNINDEXED_LOCATION_SUBTYPES =
+      List.of(PolarisEntitySubType.GENERIC_TABLE, PolarisEntitySubType.DIRECTORY);
 
   private final CallContext callContext;
   private final ResolutionManifestFactory resolutionManifestFactory;
@@ -266,25 +269,30 @@ public final class LocationOverlapValidator {
       return;
     }
 
-    // Generic Table base locations live in internal properties and are not indexed, even for new
-    // tables.
+    // Generic Table and Directory base locations live in internal properties and are not indexed,
+    // even for new entities.
     Deque<List<PolarisEntityCore>> pending = new ArrayDeque<>();
     pending.add(List.of(PolarisEntity.toCore(catalog)));
     while (!pending.isEmpty()) {
       List<PolarisEntityCore> path = pending.removeLast();
-      for (PolarisBaseEntity table :
-          metaStoreManager.listFullEntitiesAll(
-              callCtx, path, PolarisEntityType.TABLE_LIKE, PolarisEntitySubType.GENERIC_TABLE)) {
-        if (table.getId() == entityId) {
-          continue;
-        }
-        String location = GenericTableEntity.of(table).getBaseLocation();
-        if (location == null || location.isEmpty()) {
-          continue;
-        }
-        StorageLocation existing = StorageLocation.of(location);
-        if (searchRoot == null || existing.isChildOf(searchRoot)) {
-          checkOverlap(target, existing);
+      for (PolarisEntitySubType subType : UNINDEXED_LOCATION_SUBTYPES) {
+        for (PolarisBaseEntity tableLike :
+            metaStoreManager.listFullEntitiesAll(
+                callCtx, path, PolarisEntityType.TABLE_LIKE, subType)) {
+          if (tableLike.getId() == entityId) {
+            continue;
+          }
+          String location =
+              PolarisEntityUtils.asLocationBasedEntity(PolarisEntity.of(tableLike))
+                  .map(LocationBasedEntity::getBaseLocation)
+                  .orElse(null);
+          if (location == null || location.isEmpty()) {
+            continue;
+          }
+          StorageLocation existing = StorageLocation.of(location);
+          if (searchRoot == null || existing.isChildOf(searchRoot)) {
+            checkOverlap(target, existing);
+          }
         }
       }
 
@@ -299,7 +307,7 @@ public final class LocationOverlapValidator {
               PageToken.readEverything());
       if (!childNamespaces.isSuccess()) {
         throw new IllegalStateException(
-            "Unable to validate Generic Table locations - could not list namespaces: "
+            "Unable to validate Generic Table and Directory locations - could not list namespaces: "
                 + childNamespaces.getReturnStatus());
       }
       for (EntityNameLookupRecord namespace : childNamespaces.getEntities()) {

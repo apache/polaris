@@ -83,7 +83,7 @@ public final class Profiles {
     public Map<String, String> getConfigOverrides() {
       return ImmutableMap.<String, String>builder()
           .putAll(super.getConfigOverrides())
-          .put("polaris.features.\"ENABLE_DIRECTORY_SCAN\"", "true")
+          .put("polaris.features.\"ENABLE_DIRECTORIES\"", "true")
           .build();
     }
   }

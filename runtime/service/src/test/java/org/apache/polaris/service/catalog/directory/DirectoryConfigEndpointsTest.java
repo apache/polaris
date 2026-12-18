@@ -22,37 +22,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.Set;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.rest.DirectoryEndpoints;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DirectoryConfigEndpointsTest {
 
-  private static RealmConfig realmConfig(boolean directories, boolean scan) {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void listsDirectoryEndpointsWhenEnabled(boolean enabled) {
     RealmConfig realmConfig = mock(RealmConfig.class);
-    when(realmConfig.getConfig(FeatureConfiguration.ENABLE_DIRECTORIES)).thenReturn(directories);
-    when(realmConfig.getConfig(FeatureConfiguration.ENABLE_DIRECTORY_SCAN)).thenReturn(scan);
-    return realmConfig;
+    when(realmConfig.getConfig(FeatureConfiguration.ENABLE_DIRECTORIES)).thenReturn(enabled);
+
+    assertThat(DirectoryConfigEndpoints.getSupportedDirectoryEndpoints(realmConfig))
+        .isEqualTo(enabled ? DirectoryEndpoints.DIRECTORY_ENDPOINTS : Set.of());
   }
 
   @Test
-  void directoriesDisabledListsNoEndpoint() {
-    assertThat(DirectoryConfigEndpoints.getSupportedDirectoryEndpoints(realmConfig(false, true)))
-        .isEmpty();
-  }
-
-  @Test
-  void scanDisabledOmitsScanEndpoint() {
-    assertThat(DirectoryConfigEndpoints.getSupportedDirectoryEndpoints(realmConfig(true, false)))
-        .containsExactlyInAnyOrderElementsOf(DirectoryEndpoints.DIRECTORY_ENDPOINTS)
-        .doesNotContain(DirectoryEndpoints.V1_SCAN_DIRECTORY);
-  }
-
-  @Test
-  void scanEnabledListsScanEndpoint() {
-    assertThat(DirectoryConfigEndpoints.getSupportedDirectoryEndpoints(realmConfig(true, true)))
-        .contains(DirectoryEndpoints.V1_SCAN_DIRECTORY)
-        .containsAll(DirectoryEndpoints.DIRECTORY_ENDPOINTS);
+  void directoriesAreDisabledByDefault() {
+    assertThat(FeatureConfiguration.ENABLE_DIRECTORIES.defaultValue()).isFalse();
   }
 }

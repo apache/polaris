@@ -498,18 +498,17 @@ public record TestServices(
             CatalogConfigEndpointContributor policyEndpoints =
                 new PolicyConfigEndpoints(realmConfig);
             Mockito.when(configEndpointContributors.handlesStream())
-                .thenAnswer(
-                    invocation ->
-                        Stream.of(
-                            endpointContributorHandle(
-                                GenericTableConfigEndpoints.class, genericTableEndpoints),
-                            endpointContributorHandle(
-                                DirectoryConfigEndpoints.class, directoryEndpoints),
-                            endpointContributorHandle(PolicyConfigEndpoints.class, policyEndpoints),
-                            endpointContributorHandle(
-                                IcebergRestConfigEndpoints.class, icebergRestEndpoints),
-                            endpointContributorHandle(
-                                IcebergViewConfigEndpoints.class, icebergViewEndpoints)));
+                .thenAnswer(invocation ->
+                    Stream.of(
+                        endpointContributorHandle(
+                            GenericTableConfigEndpoints.class, genericTableEndpoints),
+                        endpointContributorHandle(
+                            DirectoryConfigEndpoints.class, directoryEndpoints),
+                        endpointContributorHandle(PolicyConfigEndpoints.class, policyEndpoints),
+                        endpointContributorHandle(
+                            IcebergRestConfigEndpoints.class, icebergRestEndpoints),
+                        endpointContributorHandle(
+                            IcebergViewConfigEndpoints.class, icebergViewEndpoints)));
             return new CatalogConfigHandler(
                 new DefaultCatalogPrefixParser(),
                 resolutionManifestFactory,

@@ -20,8 +20,6 @@ package org.apache.polaris.service.catalog.directory;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
-import jakarta.enterprise.inject.Any;
-import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.util.Map;
 import java.util.Set;
@@ -29,14 +27,11 @@ import java.util.stream.Stream;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
-import org.apache.polaris.core.catalog.FederatedCatalogFactory;
 import org.apache.polaris.core.catalog.LocalCatalogFactory;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
-import org.apache.polaris.core.credentials.PolarisCredentialManager;
 import org.apache.polaris.core.entity.PolarisPrivilege;
 import org.apache.polaris.service.Profiles;
 import org.apache.polaris.service.admin.PolarisAuthzTestBase;
-import org.apache.polaris.service.catalog.spi.DirectoryScanService;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.TestFactory;
 
@@ -46,10 +41,7 @@ public class PolarisDirectoryCatalogHandlerAuthzTest extends PolarisAuthzTestBas
   private static final TableIdentifier DIRECTORY = TableIdentifier.of(NS1, "directory");
   private static final String DIRECTORY_LOCATION = "file:///tmp/authz/ns1/directory_data/";
 
-  @Inject PolarisCredentialManager credentialManager;
-  @Inject @Any Instance<FederatedCatalogFactory> federatedCatalogFactories;
   @Inject LocalCatalogFactory localCatalogFactory;
-  @Inject DirectoryScanService directoryScanService;
 
   private DirectoryCatalogHandler newWrapper() {
     return newWrapper(
@@ -80,18 +72,13 @@ public class PolarisDirectoryCatalogHandlerAuthzTest extends PolarisAuthzTestBas
         .resolutionManifestFactory(resolutionManifestFactory)
         .metaStoreManager(metaStoreManager)
         .authorizer(polarisAuthorizer)
-        .credentialManager(credentialManager)
-        .federatedCatalogFactories(federatedCatalogFactories)
         .localCatalogFactory(localCatalogFactory)
-        .storageAccessConfigProvider(storageAccessConfigProvider)
-        .fileIOFactory(fileIOFactory)
-        .directoryScanService(directoryScanService)
         .build();
   }
 
   private void createDirectory() {
     newWrapper(Set.of(PRINCIPAL_ROLE2))
-        .createDirectory(DIRECTORY, DIRECTORY_LOCATION, null, null, null, Map.of());
+        .createDirectory(DIRECTORY, DIRECTORY_LOCATION, null, Map.of());
   }
 
   @TestFactory
@@ -122,10 +109,9 @@ public class PolarisDirectoryCatalogHandlerAuthzTest extends PolarisAuthzTestBas
                 CATALOG_NAME, CATALOG_ROLE2, PolarisPrivilege.TABLE_WRITE_DATA));
 
     return authzTestsBuilder("createDirectory")
-        .action(
-            () ->
-                newWrapper(Set.of(PRINCIPAL_ROLE1))
-                    .createDirectory(DIRECTORY, DIRECTORY_LOCATION, null, null, null, Map.of()))
+        .action(() ->
+            newWrapper(Set.of(PRINCIPAL_ROLE1))
+                .createDirectory(DIRECTORY, DIRECTORY_LOCATION, null, Map.of()))
         .cleanupAction(() -> newWrapper(Set.of(PRINCIPAL_ROLE2)).dropDirectory(DIRECTORY))
         .shouldPassWith(PolarisPrivilege.TABLE_CREATE)
         .shouldPassWith(PolarisPrivilege.TABLE_FULL_METADATA)
@@ -147,6 +133,42 @@ public class PolarisDirectoryCatalogHandlerAuthzTest extends PolarisAuthzTestBas
         .shouldPassWith(PolarisPrivilege.TABLE_READ_PROPERTIES)
         .shouldPassWith(PolarisPrivilege.TABLE_WRITE_PROPERTIES)
         .shouldPassWith(PolarisPrivilege.TABLE_READ_DATA)
+        .shouldPassWith(PolarisPrivilege.TABLE_WRITE_DATA)
+        .shouldPassWith(PolarisPrivilege.TABLE_FULL_METADATA)
+        .shouldPassWith(PolarisPrivilege.CATALOG_MANAGE_CONTENT)
+        .shouldPassWith(PolarisPrivilege.CATALOG_MANAGE_METADATA)
+        .shouldPassWith(PolarisPrivilege.TABLE_MANAGE_STRUCTURE)
+        .shouldPassWith(PolarisPrivilege.TABLE_ASSIGN_UUID)
+        .shouldPassWith(PolarisPrivilege.TABLE_UPGRADE_FORMAT_VERSION)
+        .shouldPassWith(PolarisPrivilege.TABLE_ADD_SCHEMA)
+        .shouldPassWith(PolarisPrivilege.TABLE_SET_CURRENT_SCHEMA)
+        .shouldPassWith(PolarisPrivilege.TABLE_ADD_PARTITION_SPEC)
+        .shouldPassWith(PolarisPrivilege.TABLE_ADD_SORT_ORDER)
+        .shouldPassWith(PolarisPrivilege.TABLE_SET_DEFAULT_SORT_ORDER)
+        .shouldPassWith(PolarisPrivilege.TABLE_ADD_SNAPSHOT)
+        .shouldPassWith(PolarisPrivilege.TABLE_SET_SNAPSHOT_REF)
+        .shouldPassWith(PolarisPrivilege.TABLE_REMOVE_SNAPSHOTS)
+        .shouldPassWith(PolarisPrivilege.TABLE_REMOVE_SNAPSHOT_REF)
+        .shouldPassWith(PolarisPrivilege.TABLE_SET_LOCATION)
+        .shouldPassWith(PolarisPrivilege.TABLE_SET_PROPERTIES)
+        .shouldPassWith(PolarisPrivilege.TABLE_REMOVE_PROPERTIES)
+        .shouldPassWith(PolarisPrivilege.TABLE_SET_STATISTICS)
+        .shouldPassWith(PolarisPrivilege.TABLE_REMOVE_STATISTICS)
+        .shouldPassWith(PolarisPrivilege.TABLE_REMOVE_PARTITION_SPECS)
+        .createTests();
+  }
+
+  @TestFactory
+  Stream<DynamicNode> testUpdateDirectoryPrivileges() {
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnCatalogToRole(
+                CATALOG_NAME, CATALOG_ROLE2, PolarisPrivilege.TABLE_CREATE));
+    createDirectory();
+
+    return authzTestsBuilder("updateDirectory")
+        .action(() -> newWrapper().updateDirectory(DIRECTORY, null, Map.of("key", "value")))
+        .shouldPassWith(PolarisPrivilege.TABLE_WRITE_PROPERTIES)
         .shouldPassWith(PolarisPrivilege.TABLE_WRITE_DATA)
         .shouldPassWith(PolarisPrivilege.TABLE_FULL_METADATA)
         .shouldPassWith(PolarisPrivilege.CATALOG_MANAGE_CONTENT)

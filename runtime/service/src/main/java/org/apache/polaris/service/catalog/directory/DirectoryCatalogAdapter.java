@@ -22,7 +22,7 @@ import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
-import java.util.List;
+import java.util.Map;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.config.FeatureConfiguration;
@@ -35,10 +35,9 @@ import org.apache.polaris.service.catalog.api.PolarisCatalogDirectoryApiService;
 import org.apache.polaris.service.catalog.common.CatalogAdapter;
 import org.apache.polaris.service.config.ReservedProperties;
 import org.apache.polaris.service.types.CreateDirectoryRequest;
-import org.apache.polaris.service.types.DirectoryFilter;
 import org.apache.polaris.service.types.ListDirectoriesResponse;
 import org.apache.polaris.service.types.LoadDirectoryResponse;
-import org.apache.polaris.service.types.ScanDirectoryResponse;
+import org.apache.polaris.service.types.UpdateDirectoryRequest;
 
 @RequestScoped
 public class DirectoryCatalogAdapter implements PolarisCatalogDirectoryApiService, CatalogAdapter {
@@ -73,16 +72,9 @@ public class DirectoryCatalogAdapter implements PolarisCatalogDirectoryApiServic
       String prefix,
       String namespace,
       CreateDirectoryRequest createDirectoryRequest,
-      List<String> polarisDirectoryAccessDelegation,
       RealmContext realmContext,
       SecurityContext securityContext) {
     DirectoryCatalogHandler handler = newHandler(securityContext, prefix);
-
-    DirectoryFilter filter = createDirectoryRequest.getFilter();
-    String filterInclude =
-        filter != null ? DirectoryCatalogHandler.toJsonArray(filter.getInclude()) : null;
-    String filterExclude =
-        filter != null ? DirectoryCatalogHandler.toJsonArray(filter.getExclude()) : null;
 
     LoadDirectoryResponse response =
         handler.createDirectory(
@@ -91,9 +83,7 @@ public class DirectoryCatalogAdapter implements PolarisCatalogDirectoryApiServic
                     namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR),
                 createDirectoryRequest.getName()),
             createDirectoryRequest.getBaseLocation(),
-            filterInclude,
-            filterExclude,
-            DirectoryCatalogHandler.scanScheduleToJson(createDirectoryRequest.getScanSchedule()),
+            createDirectoryRequest.getScannerConfig(),
             reservedProperties.removeReservedProperties(createDirectoryRequest.getProperties()));
 
     return Response.ok(response).build();
@@ -115,19 +105,23 @@ public class DirectoryCatalogAdapter implements PolarisCatalogDirectoryApiServic
   }
 
   @Override
-  public Response scanDirectory(
+  public Response updateDirectory(
       String prefix,
       String namespace,
       String directory,
+      UpdateDirectoryRequest updateDirectoryRequest,
       RealmContext realmContext,
       SecurityContext securityContext) {
     DirectoryCatalogHandler handler = newHandler(securityContext, prefix);
-    ScanDirectoryResponse response =
-        handler.scanDirectory(
+    Map<String, String> properties = updateDirectoryRequest.getProperties();
+    LoadDirectoryResponse response =
+        handler.updateDirectory(
             TableIdentifier.of(
                 NamespaceUtils.splitNamespace(
                     namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR),
-                directory));
+                directory),
+            updateDirectoryRequest.getScannerConfig(),
+            properties == null ? null : reservedProperties.removeReservedProperties(properties));
     return Response.ok(response).build();
   }
 
@@ -153,7 +147,6 @@ public class DirectoryCatalogAdapter implements PolarisCatalogDirectoryApiServic
       String prefix,
       String namespace,
       String directory,
-      List<String> polarisDirectoryAccessDelegation,
       RealmContext realmContext,
       SecurityContext securityContext) {
     DirectoryCatalogHandler handler = newHandler(securityContext, prefix);

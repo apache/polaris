@@ -68,6 +68,7 @@ import org.apache.polaris.service.types.GenericTable;
 import org.apache.polaris.service.types.GetApplicablePoliciesResponse;
 import org.apache.polaris.service.types.LoadPolicyResponse;
 import org.apache.polaris.service.types.NotificationRequest;
+import org.apache.polaris.service.types.UpdateDirectoryRequest;
 import org.apache.polaris.service.types.UpdatePolicyRequest;
 
 /**
@@ -213,6 +214,8 @@ public final class EventAttributes {
   public static final AttributeKey<Directory> DIRECTORY = new AttributeKey<>("directory");
   public static final AttributeKey<CreateDirectoryRequest> CREATE_DIRECTORY_REQUEST =
       new AttributeKey<>("create_directory_request");
+  public static final AttributeKey<UpdateDirectoryRequest> UPDATE_DIRECTORY_REQUEST =
+      new AttributeKey<>("update_directory_request");
 
   // Policy attributes
   public static final AttributeKey<String> POLICY_NAME = new AttributeKey<>("policy_name");

@@ -227,7 +227,7 @@ public abstract class AbstractPolarisDirectoryCatalogTest {
             .build();
     AwsCredentialsStorageIntegration storageIntegration =
         new AwsCredentialsStorageIntegration(
-            (destination) -> stsClient,
+            destination -> stsClient,
             config -> java.util.Optional.empty(),
             storageCredentialCache,
             mockAwsConfig,
@@ -237,7 +237,6 @@ public abstract class AbstractPolarisDirectoryCatalogTest {
 
     this.directoryCatalog =
         new PolarisDirectoryCatalog(metaStoreManager, polarisContext, passthroughView);
-    this.directoryCatalog.initialize(CATALOG_NAME, Map.of());
     this.icebergCatalog =
         new LocalIcebergCatalog(
             diagServices,
@@ -266,10 +265,9 @@ public abstract class AbstractPolarisDirectoryCatalogTest {
   public void testCreateDirectoryDoesNotThrow() {
     Namespace namespace = Namespace.of("ns");
     icebergCatalog.createNamespace(namespace);
-    Assertions.assertThatCode(
-            () ->
-                directoryCatalog.createDirectory(
-                    TableIdentifier.of("ns", "d1"), "s3://bucket/path", null, null, null, Map.of()))
+    Assertions.assertThatCode(() ->
+            directoryCatalog.createDirectory(
+                TableIdentifier.of("ns", "d1"), "s3://bucket/path", null, Map.of()))
         .doesNotThrowAnyException();
   }
 
@@ -279,7 +277,7 @@ public abstract class AbstractPolarisDirectoryCatalogTest {
     icebergCatalog.createNamespace(namespace);
 
     directoryCatalog.createDirectory(
-        TableIdentifier.of("ns", "d1"), "s3://bucket/path", null, null, null, Map.of());
+        TableIdentifier.of("ns", "d1"), "s3://bucket/path", null, Map.of());
 
     DirectoryEntity entity = directoryCatalog.loadDirectory(TableIdentifier.of("ns", "d1"));
     Assertions.assertThat(entity.getName()).isEqualTo("d1");
@@ -291,17 +289,11 @@ public abstract class AbstractPolarisDirectoryCatalogTest {
     Namespace namespace = Namespace.of("ns");
     icebergCatalog.createNamespace(namespace);
     directoryCatalog.createDirectory(
-        TableIdentifier.of("ns", "d1"), "s3://bucket/path", null, null, null, Map.of());
+        TableIdentifier.of("ns", "d1"), "s3://bucket/path", null, Map.of());
 
-    Assertions.assertThatCode(
-            () ->
-                directoryCatalog.createDirectory(
-                    TableIdentifier.of("ns", "d1"),
-                    "s3://bucket/other",
-                    null,
-                    null,
-                    null,
-                    Map.of()))
+    Assertions.assertThatCode(() ->
+            directoryCatalog.createDirectory(
+                TableIdentifier.of("ns", "d1"), "s3://bucket/other", null, Map.of()))
         .hasMessageContaining("already exists");
 
     Assertions.assertThatCode(
@@ -314,7 +306,7 @@ public abstract class AbstractPolarisDirectoryCatalogTest {
     Namespace namespace = Namespace.of("ns");
     icebergCatalog.createNamespace(namespace);
     TableIdentifier directoryId = TableIdentifier.of("ns", "d1");
-    directoryCatalog.createDirectory(directoryId, "s3://bucket/path", null, null, null, Map.of());
+    directoryCatalog.createDirectory(directoryId, "s3://bucket/path", null, Map.of());
 
     TableIdentifier inventoryId = DirectoryCatalogHandler.inventoryTableIdentifier(directoryId);
     icebergCatalog.createTable(inventoryId, DirectoryCatalogHandler.DIRECTORY_TABLE_SCHEMA);
@@ -330,43 +322,71 @@ public abstract class AbstractPolarisDirectoryCatalogTest {
     icebergCatalog.createNamespace(namespace);
     icebergCatalog.createTable(TableIdentifier.of("ns", "t1"), SCHEMA);
 
-    Assertions.assertThatCode(
-            () ->
-                directoryCatalog.createDirectory(
-                    TableIdentifier.of("ns", "t1"), "s3://bucket/path", null, null, null, Map.of()))
+    Assertions.assertThatCode(() ->
+            directoryCatalog.createDirectory(
+                TableIdentifier.of("ns", "t1"), "s3://bucket/path", null, Map.of()))
         .hasMessageContaining("already exists");
   }
 
   @ParameterizedTest
   @NullSource
-  @ValueSource(strings = {"{\"cron\":\"0 * * * *\"}", "{\"cron\":\"0 0 * * *\"}"})
-  public void testDirectoryRoundTrip(String scanSchedule) {
+  @ValueSource(
+      strings = {
+        "{\"filter\":{\"include\":[\".*\\\\.jpg\"]}}",
+        "{\"filter\":{\"include\":[\".*\\\\.jpg\"],\"exclude\":[\".*thumbs/.*\"]}}"
+      })
+  public void testDirectoryRoundTrip(String scannerConfig) {
     Namespace namespace = Namespace.of("ns");
     icebergCatalog.createNamespace(namespace);
 
     String directoryName = "d1";
     String baseLocation = "s3://bucket/images/";
     Map<String, String> properties = Map.of("a", "b", "c", "d");
-    String filterInclude = "[\".*\\\\.jpg$\"]";
-    String filterExclude = "[\".*thumbs/.*\"]";
 
     directoryCatalog.createDirectory(
-        TableIdentifier.of("ns", directoryName),
-        baseLocation,
-        filterInclude,
-        filterExclude,
-        scanSchedule,
-        properties);
+        TableIdentifier.of("ns", directoryName), baseLocation, scannerConfig, properties);
 
     DirectoryEntity resultEntity =
         directoryCatalog.loadDirectory(TableIdentifier.of("ns", directoryName));
 
     Assertions.assertThat(resultEntity.getBaseLocation()).isEqualTo(baseLocation);
-    Assertions.assertThat(resultEntity.getFilterInclude()).isEqualTo(filterInclude);
-    Assertions.assertThat(resultEntity.getFilterExclude()).isEqualTo(filterExclude);
-    Assertions.assertThat(resultEntity.getScanSchedule()).isEqualTo(scanSchedule);
+    Assertions.assertThat(resultEntity.getScannerConfig()).isEqualTo(scannerConfig);
     Assertions.assertThat(resultEntity.getPropertiesAsMap()).isEqualTo(properties);
     Assertions.assertThat(resultEntity.getName()).isEqualTo(directoryName);
+  }
+
+  @Test
+  public void testUpdateDirectory() {
+    Namespace namespace = Namespace.of("ns");
+    icebergCatalog.createNamespace(namespace);
+    TableIdentifier directoryId = TableIdentifier.of("ns", "d1");
+    String scannerConfig = "{\"filter\":{\"include\":[\".*\\\\.jpg\"]}}";
+    DirectoryEntity created =
+        directoryCatalog.createDirectory(
+            directoryId, "s3://bucket/images/", scannerConfig, Map.of("a", "b"));
+
+    DirectoryEntity updated = directoryCatalog.updateDirectory(created, null, Map.of("c", "d"));
+
+    Assertions.assertThat(updated.getScannerConfig()).isNull();
+    Assertions.assertThat(updated.getPropertiesAsMap()).isEqualTo(Map.of("c", "d"));
+    Assertions.assertThat(updated.getBaseLocation()).isEqualTo("s3://bucket/images/");
+    Assertions.assertThat(updated.getEntityVersion()).isGreaterThan(created.getEntityVersion());
+    DirectoryEntity loaded = directoryCatalog.loadDirectory(directoryId);
+    Assertions.assertThat(loaded.getScannerConfig()).isNull();
+    Assertions.assertThat(loaded.getPropertiesAsMap()).isEqualTo(Map.of("c", "d"));
+  }
+
+  @Test
+  public void testUpdateNonExistentDirectory() {
+    Namespace namespace = Namespace.of("ns");
+    icebergCatalog.createNamespace(namespace);
+    DirectoryEntity created =
+        directoryCatalog.createDirectory(
+            TableIdentifier.of("ns", "d1"), "s3://bucket/images/", null, Map.of());
+    directoryCatalog.dropDirectory(TableIdentifier.of("ns", "d1"));
+
+    Assertions.assertThatCode(() -> directoryCatalog.updateDirectory(created, null, Map.of()))
+        .hasMessageContaining("Directory does not exist: ns.d1");
   }
 
   @Test
@@ -398,7 +418,7 @@ public abstract class AbstractPolarisDirectoryCatalogTest {
 
     for (int i = 0; i < 10; i++) {
       directoryCatalog.createDirectory(
-          TableIdentifier.of("ns", "d" + i), "s3://bucket/path" + i, null, null, null, Map.of());
+          TableIdentifier.of("ns", "d" + i), "s3://bucket/path" + i, null, Map.of());
     }
 
     List<TableIdentifier> listResult =
@@ -474,7 +494,7 @@ public abstract class AbstractPolarisDirectoryCatalogTest {
     Namespace namespace = Namespace.of("ns");
     icebergCatalog.createNamespace(namespace);
     directoryCatalog.createDirectory(
-        TableIdentifier.of("ns", "d1"), "s3://bucket/path", null, null, null, Map.of());
+        TableIdentifier.of("ns", "d1"), "s3://bucket/path", null, Map.of());
 
     Assertions.assertThat(icebergCatalog.dropTable(TableIdentifier.of("ns", "d1"))).isFalse();
     Assertions.assertThat(directoryCatalog.loadDirectory(TableIdentifier.of("ns", "d1")))
@@ -492,7 +512,7 @@ public abstract class AbstractPolarisDirectoryCatalogTest {
 
     for (int i = 0; i < 10; i++) {
       directoryCatalog.createDirectory(
-          TableIdentifier.of("ns", "d" + i), "s3://bucket/path" + i, null, null, null, Map.of());
+          TableIdentifier.of("ns", "d" + i), "s3://bucket/path" + i, null, Map.of());
     }
 
     Assertions.assertThat(

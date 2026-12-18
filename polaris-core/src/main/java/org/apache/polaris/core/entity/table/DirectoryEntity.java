@@ -38,9 +38,8 @@ public class DirectoryEntity extends TableLikeEntity {
 
   public static final String BASE_LOCATION_KEY = "base_location";
 
-  public static final String FILTER_INCLUDE_KEY = "filter-include";
-  public static final String FILTER_EXCLUDE_KEY = "filter-exclude";
-  public static final String SCAN_SCHEDULE_KEY = "scan-schedule";
+  /** The scanner configuration of the directory, as JSON. */
+  public static final String SCANNER_CONFIG_KEY = "scanner-config";
 
   public DirectoryEntity(PolarisBaseEntity sourceEntity) {
     super(sourceEntity);
@@ -58,18 +57,8 @@ public class DirectoryEntity extends TableLikeEntity {
   }
 
   @JsonIgnore
-  public String getFilterInclude() {
-    return getInternalPropertiesAsMap().get(DirectoryEntity.FILTER_INCLUDE_KEY);
-  }
-
-  @JsonIgnore
-  public String getFilterExclude() {
-    return getInternalPropertiesAsMap().get(DirectoryEntity.FILTER_EXCLUDE_KEY);
-  }
-
-  @JsonIgnore
-  public String getScanSchedule() {
-    return getInternalPropertiesAsMap().get(DirectoryEntity.SCAN_SCHEDULE_KEY);
+  public @Nullable String getScannerConfig() {
+    return getInternalPropertiesAsMap().get(DirectoryEntity.SCANNER_CONFIG_KEY);
   }
 
   @Override
@@ -80,6 +69,10 @@ public class DirectoryEntity extends TableLikeEntity {
 
   public static class Builder
       extends PolarisEntity.BaseBuilder<DirectoryEntity, DirectoryEntity.Builder> {
+    public Builder(DirectoryEntity original) {
+      super(original);
+    }
+
     public Builder(TableIdentifier tableIdentifier, String baseLocation) {
       super();
       setType(PolarisEntityType.TABLE_LIKE);
@@ -93,23 +86,12 @@ public class DirectoryEntity extends TableLikeEntity {
       return this;
     }
 
-    public DirectoryEntity.Builder setFilterInclude(String filterInclude) {
-      if (filterInclude != null) {
-        internalProperties.put(DirectoryEntity.FILTER_INCLUDE_KEY, filterInclude);
-      }
-      return this;
-    }
-
-    public DirectoryEntity.Builder setFilterExclude(String filterExclude) {
-      if (filterExclude != null) {
-        internalProperties.put(DirectoryEntity.FILTER_EXCLUDE_KEY, filterExclude);
-      }
-      return this;
-    }
-
-    public DirectoryEntity.Builder setScanSchedule(String scanSchedule) {
-      if (scanSchedule != null) {
-        internalProperties.put(DirectoryEntity.SCAN_SCHEDULE_KEY, scanSchedule);
+    /** Sets the scanner configuration, as JSON, or removes it if {@code null}. */
+    public DirectoryEntity.Builder setScannerConfig(@Nullable String scannerConfig) {
+      if (scannerConfig != null) {
+        internalProperties.put(DirectoryEntity.SCANNER_CONFIG_KEY, scannerConfig);
+      } else {
+        internalProperties.remove(DirectoryEntity.SCANNER_CONFIG_KEY);
       }
       return this;
     }

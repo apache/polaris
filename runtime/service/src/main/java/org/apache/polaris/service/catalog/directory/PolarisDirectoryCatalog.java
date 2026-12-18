@@ -25,15 +25,16 @@ import static org.apache.polaris.service.catalog.common.ExceptionUtils.notFoundE
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
-import org.apache.polaris.core.catalog.DirectoryCatalog;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.table.DirectoryEntity;
+import org.apache.polaris.core.exceptions.CommitConflictException;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
 import org.apache.polaris.core.persistence.PolarisResolvedPathWrapper;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
@@ -43,10 +44,12 @@ import org.apache.polaris.core.persistence.pagination.Page;
 import org.apache.polaris.core.persistence.pagination.PageToken;
 import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifestCatalogView;
 import org.apache.polaris.core.persistence.resolver.ResolvedPathKey;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public class PolarisDirectoryCatalog implements DirectoryCatalog {
+/** Manages the {@link DirectoryEntity} instances of an internal catalog. */
+public class PolarisDirectoryCatalog {
   private static final Logger LOGGER = LoggerFactory.getLogger(PolarisDirectoryCatalog.class);
 
   private final CallContext callContext;
@@ -66,20 +69,21 @@ public class PolarisDirectoryCatalog implements DirectoryCatalog {
     this.metaStoreManager = metaStoreManager;
   }
 
-  @Override
-  public void initialize(String name, Map<String, String> properties) {
-    if (!properties.isEmpty()) {
-      throw new IllegalStateException("PolarisDirectoryCatalog does not support properties");
+  /** Throws if a table-like entity, whatever its type, already uses the identifier. */
+  public void checkDirectoryDoesNotExist(TableIdentifier tableIdentifier) {
+    PolarisResolvedPathWrapper resolvedEntities =
+        resolvedEntityView.getPassthroughResolvedPath(
+            ResolvedPathKey.ofTableLike(tableIdentifier), PolarisEntitySubType.ANY_SUBTYPE);
+    PolarisEntity entity = resolvedEntities == null ? null : resolvedEntities.getRawLeafEntity();
+    if (entity != null) {
+      throw alreadyExistsExceptionForTableLikeEntity(tableIdentifier, entity.getSubType());
     }
   }
 
-  @Override
   public DirectoryEntity createDirectory(
       TableIdentifier tableIdentifier,
       String baseLocation,
-      String filterInclude,
-      String filterExclude,
-      String scanSchedule,
+      @Nullable String scannerConfig,
       Map<String, String> properties) {
     PolarisResolvedPathWrapper resolvedParent =
         resolvedEntityView.getResolvedPath(
@@ -92,29 +96,20 @@ public class PolarisDirectoryCatalog implements DirectoryCatalog {
 
     List<PolarisEntity> catalogPath = resolvedParent.getRawFullPath();
 
-    PolarisResolvedPathWrapper resolvedEntities =
-        resolvedEntityView.getPassthroughResolvedPath(
-            ResolvedPathKey.ofTableLike(tableIdentifier), PolarisEntitySubType.ANY_SUBTYPE);
-    PolarisEntity entity = resolvedEntities == null ? null : resolvedEntities.getRawLeafEntity();
-    if (null == entity) {
-      entity =
-          new DirectoryEntity.Builder(tableIdentifier, baseLocation)
-              .setCatalogId(this.catalogId)
-              .setParentNamespace(tableIdentifier.namespace())
-              .setParentId(resolvedParent.getRawLeafEntity().getId())
-              .setId(
-                  this.metaStoreManager
-                      .generateNewEntityId(this.callContext.getPolarisCallContext())
-                      .getId())
-              .setProperties(properties)
-              .setFilterInclude(filterInclude)
-              .setFilterExclude(filterExclude)
-              .setScanSchedule(scanSchedule)
-              .setCreateTimestamp(System.currentTimeMillis())
-              .build();
-    } else {
-      throw alreadyExistsExceptionForTableLikeEntity(tableIdentifier, entity.getSubType());
-    }
+    checkDirectoryDoesNotExist(tableIdentifier);
+    PolarisEntity entity =
+        new DirectoryEntity.Builder(tableIdentifier, baseLocation)
+            .setCatalogId(this.catalogId)
+            .setParentNamespace(tableIdentifier.namespace())
+            .setParentId(resolvedParent.getRawLeafEntity().getId())
+            .setId(
+                this.metaStoreManager
+                    .generateNewEntityId(this.callContext.getPolarisCallContext())
+                    .getId())
+            .setProperties(properties)
+            .setScannerConfig(scannerConfig)
+            .setCreateTimestamp(System.currentTimeMillis())
+            .build();
 
     EntityResult res =
         this.metaStoreManager.createEntityIfNotExists(
@@ -137,7 +132,6 @@ public class PolarisDirectoryCatalog implements DirectoryCatalog {
     return resultEntity;
   }
 
-  @Override
   public DirectoryEntity loadDirectory(TableIdentifier tableIdentifier) {
     PolarisResolvedPathWrapper resolvedEntities =
         resolvedEntityView.getPassthroughResolvedPath(
@@ -151,7 +145,34 @@ public class PolarisDirectoryCatalog implements DirectoryCatalog {
     }
   }
 
-  @Override
+  /** Replaces the scanner configuration and the properties of the directory. */
+  public DirectoryEntity updateDirectory(
+      DirectoryEntity directory, @Nullable String scannerConfig, Map<String, String> properties) {
+    TableIdentifier tableIdentifier = directory.getTableIdentifier();
+    PolarisResolvedPathWrapper resolvedEntities =
+        resolvedEntityView.getPassthroughResolvedPath(
+            ResolvedPathKey.ofTableLike(tableIdentifier), PolarisEntitySubType.DIRECTORY);
+    if (resolvedEntities == null) {
+      throw notFoundExceptionForTableLikeEntity(tableIdentifier, PolarisEntitySubType.DIRECTORY);
+    }
+    DirectoryEntity updatedEntity =
+        new DirectoryEntity.Builder(directory)
+            .setScannerConfig(scannerConfig)
+            .setProperties(properties)
+            .build();
+    return Optional.ofNullable(
+            this.metaStoreManager
+                .updateEntityPropertiesIfNotChanged(
+                    this.callContext.getPolarisCallContext(),
+                    PolarisEntity.toCoreList(resolvedEntities.getRawParentPath()),
+                    updatedEntity)
+                .getEntity())
+        .map(DirectoryEntity::of)
+        .orElseThrow(() ->
+            new CommitConflictException(
+                "Concurrent modification on directory '%s'; retry later", tableIdentifier));
+  }
+
   public boolean dropDirectory(TableIdentifier tableIdentifier) {
     PolarisResolvedPathWrapper resolvedEntities =
         resolvedEntityView.getPassthroughResolvedPath(
@@ -175,7 +196,6 @@ public class PolarisDirectoryCatalog implements DirectoryCatalog {
     return dropEntityResult.isSuccess();
   }
 
-  @Override
   public Page<TableIdentifier> listDirectories(Namespace namespace, PageToken pageToken) {
     PolarisResolvedPathWrapper resolvedEntities =
         resolvedEntityView.getResolvedPath(ResolvedPathKey.ofNamespace(namespace));

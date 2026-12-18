@@ -57,6 +57,7 @@ import org.apache.polaris.service.types.GenericTable;
 import org.apache.polaris.service.types.GetApplicablePoliciesResponse;
 import org.apache.polaris.service.types.LoadPolicyResponse;
 import org.apache.polaris.service.types.NotificationRequest;
+import org.apache.polaris.service.types.UpdateDirectoryRequest;
 import org.apache.polaris.service.types.UpdatePolicyRequest;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
@@ -99,6 +100,7 @@ class EventAttributesTest {
           CreateGenericTableRequest.class,
           Directory.class,
           CreateDirectoryRequest.class,
+          UpdateDirectoryRequest.class,
           CreatePolicyRequest.class,
           UpdatePolicyRequest.class,
           LoadPolicyResponse.class,

@@ -42,13 +42,7 @@ public interface DirectoryObj extends TableLikeObj {
   Optional<String> baseLocation();
 
   @JsonInclude(JsonInclude.Include.NON_ABSENT)
-  Optional<String> filterInclude();
-
-  @JsonInclude(JsonInclude.Include.NON_ABSENT)
-  Optional<String> filterExclude();
-
-  @JsonInclude(JsonInclude.Include.NON_ABSENT)
-  Optional<String> scanSchedule();
+  Optional<String> scannerConfig();
 
   static Builder builder() {
     return ImmutableDirectoryObj.builder();
@@ -73,21 +67,9 @@ public interface DirectoryObj extends TableLikeObj {
     Builder baseLocation(Optional<String> baseLocation);
 
     @CanIgnoreReturnValue
-    Builder filterInclude(String filterInclude);
+    Builder scannerConfig(String scannerConfig);
 
     @CanIgnoreReturnValue
-    Builder filterInclude(Optional<String> filterInclude);
-
-    @CanIgnoreReturnValue
-    Builder filterExclude(String filterExclude);
-
-    @CanIgnoreReturnValue
-    Builder filterExclude(Optional<String> filterExclude);
-
-    @CanIgnoreReturnValue
-    Builder scanSchedule(String scanSchedule);
-
-    @CanIgnoreReturnValue
-    Builder scanSchedule(Optional<String> scanSchedule);
+    Builder scannerConfig(Optional<String> scannerConfig);
   }
 }

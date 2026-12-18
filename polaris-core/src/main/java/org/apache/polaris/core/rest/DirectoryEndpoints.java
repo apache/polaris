@@ -31,11 +31,10 @@ public class DirectoryEndpoints {
       Endpoint.create("GET", PolarisResourcePaths.V1_DIRECTORY);
   public static final Endpoint V1_CREATE_DIRECTORY =
       Endpoint.create("POST", PolarisResourcePaths.V1_DIRECTORIES);
+  public static final Endpoint V1_UPDATE_DIRECTORY =
+      Endpoint.create("POST", PolarisResourcePaths.V1_DIRECTORY);
   public static final Endpoint V1_DELETE_DIRECTORY =
       Endpoint.create("DELETE", PolarisResourcePaths.V1_DIRECTORY);
-
-  public static final Endpoint V1_SCAN_DIRECTORY =
-      Endpoint.create("POST", PolarisResourcePaths.V1_DIRECTORY_SCAN);
 
   public static final Set<Endpoint> DIRECTORY_ENDPOINTS =
       ImmutableSet.<Endpoint>builder()
@@ -43,5 +42,6 @@ public class DirectoryEndpoints {
           .add(V1_CREATE_DIRECTORY)
           .add(V1_DELETE_DIRECTORY)
           .add(V1_LOAD_DIRECTORY)
+          .add(V1_UPDATE_DIRECTORY)
           .build();
 }

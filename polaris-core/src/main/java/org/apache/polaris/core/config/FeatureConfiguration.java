@@ -600,17 +600,11 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
   public static final FeatureConfiguration<Boolean> ENABLE_DIRECTORIES =
       PolarisConfiguration.<Boolean>builder()
           .key("ENABLE_DIRECTORIES")
-          .description("If true, the directories endpoints are enabled")
-          .defaultValue(true)
-          .buildFeatureConfiguration();
-
-  public static final FeatureConfiguration<Boolean> ENABLE_DIRECTORY_SCAN =
-      PolarisConfiguration.<Boolean>builder()
-          .key("ENABLE_DIRECTORY_SCAN")
           .description(
-              "If true, the directory scan endpoint is enabled. It lets Polaris list the objects"
-                  + " of a directory base location and populate the directory table")
-          .defaultValue(false)
+              "If true, the directories endpoints are enabled. This is a beta feature: the API is "
+                  + "under active development and may change in a backward-incompatible way. It is "
+                  + "disabled by default; enable it with caution and report any issues encountered.")
+          .defaultValue(false) // beta feature, keep it off by default
           .buildFeatureConfiguration();
 
   public static final FeatureConfiguration<Long> ENTITY_CACHE_WEIGHER_TARGET =
