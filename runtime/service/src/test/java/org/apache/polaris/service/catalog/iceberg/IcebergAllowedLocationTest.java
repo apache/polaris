@@ -715,6 +715,79 @@ public class IcebergAllowedLocationTest {
         .hasMessageNotContaining(".avro");
   }
 
+  @Test
+  void testRegularCommitValidatesOnlyNewMetadataReferences(@TempDir Path tmpDir) {
+    var tableName = getTableName();
+    var tableId = TableIdentifier.of(namespace, tableName);
+    var services = getTestServices();
+    var catalogLocation = tmpDir.resolve(catalog).toAbsolutePath().toUri().toString();
+    createCatalog(services, Map.of(), catalogLocation, List.of(catalogLocation));
+    createNamespace(services, catalogLocation + "/" + namespace);
+    var tableLocation = createTableLocation(services, namespace, tableName);
+
+    newHandler(services)
+        .updateTable(
+            tableId,
+            UpdateTableRequest.create(
+                tableId, List.of(), snapshotUpdates(tableLocation + "/old-manifests/", 5)));
+
+    // the directory does not exist, so toUri() returns it without a trailing slash
+    var outsideDirectory = tmpDir.resolve("outside").toAbsolutePath().toUri() + "/";
+    var updateRequest =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(),
+            List.of(
+                new MetadataUpdate.AddSnapshot(
+                    new TestSnapshot(
+                        6L, 6L, 5L, System.currentTimeMillis(), outsideDirectory + "snap.avro"))));
+
+    // only the new manifest list is validated, not those of the existing snapshots
+    assertThatThrownBy(() -> newHandler(services).updateTable(tableId, updateRequest))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining(outsideDirectory)
+        .hasMessageNotContaining("old-manifests");
+  }
+
+  @Test
+  void testWriteMetadataPathChangeDoesNotRevalidateExistingMetadataReferences(
+      @TempDir Path tmpDir) {
+    var tableName = getTableName();
+    var tableId = TableIdentifier.of(namespace, tableName);
+    var services = getTestServices();
+    var catalogLocation = tmpDir.resolve(catalog).toAbsolutePath().toUri().toString();
+    createCatalog(services, Map.of(), catalogLocation, List.of(catalogLocation));
+    createNamespace(services, catalogLocation + "/" + namespace);
+    var tableLocation = createTableLocation(services, namespace, tableName);
+
+    newHandler(services)
+        .updateTable(
+            tableId,
+            UpdateTableRequest.create(
+                tableId, List.of(), snapshotUpdates(tableLocation + "/old-manifests/", 5)));
+
+    var newMetadataPath = tableLocation + "/new-metadata";
+    var outsideDirectory = tmpDir.resolve("outside").toAbsolutePath().toUri() + "/";
+    var updateRequest =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(),
+            List.of(
+                new MetadataUpdate.SetProperties(
+                    Map.of(USER_SPECIFIED_WRITE_METADATA_LOCATION_KEY, newMetadataPath)),
+                new MetadataUpdate.AddSnapshot(
+                    new TestSnapshot(
+                        6L, 6L, 5L, System.currentTimeMillis(), outsideDirectory + "snap.avro"))));
+
+    // the new write.metadata.path and the new manifest list are validated; the manifest lists of
+    // the existing snapshots are not
+    assertThatThrownBy(() -> newHandler(services).updateTable(tableId, updateRequest))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining(newMetadataPath)
+        .hasMessageContaining(outsideDirectory)
+        .hasMessageNotContaining("old-manifests");
+  }
+
   /**
    * Returns {@code count} snapshot additions, each with its own manifest list in {@code
    * manifestListDirectory}.
