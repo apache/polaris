@@ -24,26 +24,21 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.rest.responses.ErrorResponse;
 import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.admin.model.AddGrantRequest;
-import org.apache.polaris.core.admin.model.AuthenticationParameters;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogGrant;
 import org.apache.polaris.core.admin.model.CatalogRole;
 import org.apache.polaris.core.admin.model.CatalogRoles;
 import org.apache.polaris.core.admin.model.Catalogs;
-import org.apache.polaris.core.admin.model.ConnectionConfigInfo;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.CreateCatalogRoleRequest;
 import org.apache.polaris.core.admin.model.CreatePrincipalRequest;
 import org.apache.polaris.core.admin.model.CreatePrincipalRoleRequest;
-import org.apache.polaris.core.admin.model.ExternalCatalog;
 import org.apache.polaris.core.admin.model.GrantCatalogRoleRequest;
 import org.apache.polaris.core.admin.model.GrantPrincipalRoleRequest;
 import org.apache.polaris.core.admin.model.GrantResource;
@@ -58,15 +53,12 @@ import org.apache.polaris.core.admin.model.Principals;
 import org.apache.polaris.core.admin.model.ResetPrincipalRequest;
 import org.apache.polaris.core.admin.model.RevokeGrantRequest;
 import org.apache.polaris.core.admin.model.SemanticModelGrant;
-import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.core.admin.model.TableGrant;
 import org.apache.polaris.core.admin.model.UpdateCatalogRequest;
 import org.apache.polaris.core.admin.model.UpdateCatalogRoleRequest;
 import org.apache.polaris.core.admin.model.UpdatePrincipalRequest;
 import org.apache.polaris.core.admin.model.UpdatePrincipalRoleRequest;
 import org.apache.polaris.core.admin.model.ViewGrant;
-import org.apache.polaris.core.config.FeatureConfiguration;
-import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.CatalogRoleEntity;
@@ -91,18 +83,15 @@ public class PolarisServiceImpl
         PolarisPrincipalsApiService,
         PolarisPrincipalRolesApiService {
   private static final Logger LOGGER = LoggerFactory.getLogger(PolarisServiceImpl.class);
-  private final RealmConfig realmConfig;
   private final ReservedProperties reservedProperties;
   private final PolarisAdminService adminService;
   private final ServiceIdentityProvider serviceIdentityProvider;
 
   @Inject
   public PolarisServiceImpl(
-      RealmConfig realmConfig,
       ReservedProperties reservedProperties,
       PolarisAdminService adminService,
       ServiceIdentityProvider serviceIdentityProvider) {
-    this.realmConfig = realmConfig;
     this.reservedProperties = reservedProperties;
     this.adminService = adminService;
     this.serviceIdentityProvider = serviceIdentityProvider;
@@ -140,85 +129,10 @@ public class PolarisServiceImpl
   @Override
   public Response createCatalog(
       CreateCatalogRequest request, RealmContext realmContext, SecurityContext securityContext) {
-    Catalog catalog = request.getCatalog();
-    validateStorageConfig(catalog.getStorageConfigInfo());
-    validateExternalCatalog(catalog);
-    validateCatalogProperties(catalog.getProperties());
     Catalog newCatalog =
         CatalogEntity.of(adminService.createCatalog(request)).asCatalog(serviceIdentityProvider);
     LOGGER.info("Created new catalog {}", newCatalog);
     return Response.status(Response.Status.CREATED).entity(newCatalog).build();
-  }
-
-  private void validateStorageConfig(StorageConfigInfo storageConfigInfo) {
-    List<String> allowedStorageTypes =
-        realmConfig.getConfig(FeatureConfiguration.SUPPORTED_CATALOG_STORAGE_TYPES);
-    if (!allowedStorageTypes.contains(storageConfigInfo.getStorageType().name())) {
-      LOGGER
-          .atWarn()
-          .addKeyValue(StructuredLogKeys.STORAGE_CONFIG, storageConfigInfo)
-          .log("Disallowed storage type in catalog");
-      throw new IllegalArgumentException(
-          "Unsupported storage type: " + storageConfigInfo.getStorageType());
-    }
-  }
-
-  private void validateExternalCatalog(Catalog catalog) {
-    if (catalog.getType() == Catalog.TypeEnum.EXTERNAL) {
-      if (catalog instanceof ExternalCatalog externalCatalog) {
-        ConnectionConfigInfo connectionConfigInfo = externalCatalog.getConnectionConfigInfo();
-        if (connectionConfigInfo != null) {
-          validateConnectionConfigInfo(connectionConfigInfo);
-          validateAuthenticationParameters(connectionConfigInfo.getAuthenticationParameters());
-        }
-      }
-    }
-  }
-
-  private void validateCatalogProperties(Map<String, String> catalogProperties) {
-    if (catalogProperties != null) {
-      if (!realmConfig.getConfig(
-              FeatureConfiguration.ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS)
-          && catalogProperties.containsKey(
-              FeatureConfiguration.ENABLE_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS
-                  .catalogConfig())) {
-
-        throw new IllegalArgumentException(
-            String.format(
-                "Explicitly setting %s is not allowed because %s is set to false.",
-                FeatureConfiguration.ENABLE_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS.catalogConfig(),
-                FeatureConfiguration.ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS.key()));
-      }
-    }
-  }
-
-  private void validateConnectionConfigInfo(ConnectionConfigInfo connectionConfigInfo) {
-
-    String connectionType = connectionConfigInfo.getConnectionType().name();
-    List<String> supportedConnectionTypes =
-        realmConfig.getConfig(FeatureConfiguration.SUPPORTED_CATALOG_CONNECTION_TYPES).stream()
-            .map(s -> s.toUpperCase(Locale.ROOT))
-            .toList();
-    if (!supportedConnectionTypes.contains(connectionType)) {
-      throw new IllegalArgumentException("Unsupported connection type: " + connectionType);
-    }
-  }
-
-  private void validateAuthenticationParameters(AuthenticationParameters authenticationParameters) {
-    if (authenticationParameters == null) {
-      throw new IllegalArgumentException(
-          "authenticationParameters is required for an external catalog");
-    }
-    String authenticationType = authenticationParameters.getAuthenticationType().name();
-    List<String> supportedAuthenticationTypes =
-        realmConfig
-            .getConfig(FeatureConfiguration.SUPPORTED_EXTERNAL_CATALOG_AUTHENTICATION_TYPES)
-            .stream()
-            .map(s -> s.toUpperCase(Locale.ROOT))
-            .toList();
-    if (!supportedAuthenticationTypes.contains(authenticationType)) {
-      throw new IllegalArgumentException("Unsupported authentication type: " + authenticationType);
-    }
   }
 
   /** From PolarisCatalogsApiService */
@@ -244,10 +158,6 @@ public class PolarisServiceImpl
       UpdateCatalogRequest updateRequest,
       RealmContext realmContext,
       SecurityContext securityContext) {
-    if (updateRequest.getStorageConfigInfo() != null) {
-      validateStorageConfig(updateRequest.getStorageConfigInfo());
-    }
-    validateCatalogProperties(updateRequest.getProperties());
     return Response.ok(
             adminService
                 .updateCatalog(catalogName, updateRequest)

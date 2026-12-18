@@ -139,6 +139,16 @@ public class PolarisAdminServiceTest {
     MockitoAnnotations.openMocks(this);
     when(callContext.getPolarisCallContext()).thenReturn(polarisCallContext);
     when(callContext.getRealmConfig()).thenReturn(realmConfig);
+    when(realmConfig.getConfig(FeatureConfiguration.SUPPORTED_CATALOG_STORAGE_TYPES))
+        .thenReturn(List.of("FILE", "S3", "GCS", "AZURE"));
+    when(realmConfig.getConfig(FeatureConfiguration.SUPPORTED_CATALOG_CONNECTION_TYPES))
+        .thenReturn(List.of("ICEBERG_REST", "HADOOP", "HIVE"));
+    when(realmConfig.getConfig(
+            FeatureConfiguration.SUPPORTED_EXTERNAL_CATALOG_AUTHENTICATION_TYPES))
+        .thenReturn(List.of("OAUTH", "BEARER", "SIGV4", "IMPLICIT"));
+    when(realmConfig.getConfig(
+            FeatureConfiguration.ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS))
+        .thenReturn(true);
 
     // Default feature configuration - enabled by default
     when(realmConfig.getConfig(FeatureConfiguration.ENABLE_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS))

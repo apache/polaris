@@ -640,8 +640,7 @@ public record TestServices(
                     vendingMechanisms,
                     catalogConfigValidators);
             return new PolarisCatalogsApi(
-                new PolarisServiceImpl(
-                    realmConfig, reservedProperties, adminService, serviceIdentityProvider));
+                new PolarisServiceImpl(reservedProperties, adminService, serviceIdentityProvider));
           };
 
       return new TestServices(

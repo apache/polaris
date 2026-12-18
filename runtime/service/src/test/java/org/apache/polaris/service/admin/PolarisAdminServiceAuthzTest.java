@@ -32,7 +32,9 @@ import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
+import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
 import org.apache.polaris.core.admin.model.ResetPrincipalRequest;
+import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.core.admin.model.UpdateCatalogRequest;
 import org.apache.polaris.core.admin.model.UpdateCatalogRoleRequest;
 import org.apache.polaris.core.admin.model.UpdatePrincipalRequest;
@@ -185,6 +187,23 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
         .createTests();
   }
 
+  private CreateCatalogRequest newCatalogRequest() {
+    String location = "file:///tmp/new_catalog";
+    CatalogEntity newCatalog =
+        new CatalogEntity.Builder()
+            .setName("new_catalog")
+            .setCatalogType("INTERNAL")
+            .setDefaultBaseLocation(location)
+            .setStorageConfigurationInfo(
+                realmConfig,
+                FileStorageConfigInfo.builder()
+                    .setStorageType(StorageConfigInfo.StorageTypeEnum.FILE)
+                    .setAllowedLocations(List.of(location))
+                    .build())
+            .build();
+    return new CreateCatalogRequest(newCatalog.asCatalog(serviceIdentityProvider));
+  }
+
   @TestFactory
   Stream<DynamicNode> testCreateCatalogPrivileges() {
     // Cleanup with PRINCIPAL_ROLE2
@@ -192,14 +211,12 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
         newRootAdminService()
             .grantPrivilegeOnRootContainerToPrincipalRole(
                 PRINCIPAL_ROLE2, PolarisPrivilege.CATALOG_DROP));
-    final CatalogEntity newCatalog = new CatalogEntity.Builder().setName("new_catalog").build();
-    final CreateCatalogRequest createRequest =
-        new CreateCatalogRequest(newCatalog.asCatalog(serviceIdentityProvider));
+    final CreateCatalogRequest createRequest = newCatalogRequest();
 
     return authzTestsBuilder("createCatalog")
         .action(() -> newTestAdminService(Set.of(PRINCIPAL_ROLE1)).createCatalog(createRequest))
         .cleanupAction(
-            () -> newTestAdminService(Set.of(PRINCIPAL_ROLE2)).deleteCatalog(newCatalog.getName()))
+            () -> newTestAdminService(Set.of(PRINCIPAL_ROLE2)).deleteCatalog("new_catalog"))
         .grantAction(privilege ->
             newRootAdminService()
                 .grantPrivilegeOnRootContainerToPrincipalRole(PRINCIPAL_ROLE1, privilege))
@@ -267,14 +284,11 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
         newRootAdminService()
             .grantPrivilegeOnRootContainerToPrincipalRole(
                 PRINCIPAL_ROLE2, PolarisPrivilege.CATALOG_CREATE));
-    final CatalogEntity newCatalog = new CatalogEntity.Builder().setName("new_catalog").build();
-    final CreateCatalogRequest createRequest =
-        new CreateCatalogRequest(newCatalog.asCatalog(serviceIdentityProvider));
+    final CreateCatalogRequest createRequest = newCatalogRequest();
     newRootAdminService().createCatalog(createRequest);
 
     return authzTestsBuilder("deleteCatalog")
-        .action(
-            () -> newTestAdminService(Set.of(PRINCIPAL_ROLE1)).deleteCatalog(newCatalog.getName()))
+        .action(() -> newTestAdminService(Set.of(PRINCIPAL_ROLE1)).deleteCatalog("new_catalog"))
         .cleanupAction(
             () -> newTestAdminService(Set.of(PRINCIPAL_ROLE2)).createCatalog(createRequest))
         .grantAction(privilege ->
