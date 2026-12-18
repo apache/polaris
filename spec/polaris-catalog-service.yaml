@@ -158,6 +158,15 @@ paths:
   /polaris/v1/{prefix}/namespaces/{namespace}/generic-tables/{generic-table}:
     $ref: './polaris-catalog-apis/generic-tables-api.yaml#/paths/~1polaris~1v1~1{prefix}~1namespaces~1{namespace}~1generic-tables~1{generic-table}'
 
+  /polaris/v1/{prefix}/namespaces/{namespace}/generic-tables/{generic-table}/lance/versions:
+    $ref: './polaris-catalog-apis/lance-table-versions-api.yaml#/paths/~1polaris~1v1~1{prefix}~1namespaces~1{namespace}~1generic-tables~1{generic-table}~1lance~1versions'
+
+  /polaris/v1/{prefix}/namespaces/{namespace}/generic-tables/{generic-table}/lance/versions/batch-delete:
+    $ref: './polaris-catalog-apis/lance-table-versions-api.yaml#/paths/~1polaris~1v1~1{prefix}~1namespaces~1{namespace}~1generic-tables~1{generic-table}~1lance~1versions~1batch-delete'
+
+  /polaris/v1/{prefix}/namespaces/{namespace}/generic-tables/{generic-table}/lance/versions/{version}:
+    $ref: './polaris-catalog-apis/lance-table-versions-api.yaml#/paths/~1polaris~1v1~1{prefix}~1namespaces~1{namespace}~1generic-tables~1{generic-table}~1lance~1versions~1{version}'
+
   ######################
   # Polaris Policy API #
   ######################
