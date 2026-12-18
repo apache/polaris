@@ -1436,7 +1436,9 @@ polaris profiles create dev
 ```
 
 `create` also prompts for an optional catalog URL. Press Enter to leave it unset. When set, it
-overrides the catalog path derived from host/port/scheme and is used as the token endpoint.
+overrides the catalog path derived from host/port/scheme; the token endpoint is
+`<catalog_url>/v1/oauth/tokens`. Passing `--catalog-url` on the command line overrides the stored
+profile value.
 
 #### delete
 
