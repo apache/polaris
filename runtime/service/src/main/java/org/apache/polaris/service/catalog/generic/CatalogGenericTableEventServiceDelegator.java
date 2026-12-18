@@ -26,8 +26,10 @@ import jakarta.decorator.Delegate;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
+import org.apache.iceberg.catalog.Namespace;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
 import org.apache.polaris.core.context.RealmContext;
+import org.apache.polaris.core.rest.NamespaceUtils;
 import org.apache.polaris.service.catalog.CatalogPrefixParser;
 import org.apache.polaris.service.catalog.api.PolarisCatalogGenericTableApiService;
 import org.apache.polaris.service.catalog.common.CatalogAdapter;
@@ -37,6 +39,7 @@ import org.apache.polaris.service.events.PolarisEventDispatcher;
 import org.apache.polaris.service.events.PolarisEventMetadataFactory;
 import org.apache.polaris.service.events.PolarisEventType;
 import org.apache.polaris.service.types.CreateGenericTableRequest;
+import org.apache.polaris.service.types.GenericTable;
 import org.apache.polaris.service.types.LoadGenericTableResponse;
 
 @Decorator
@@ -73,6 +76,7 @@ public class CatalogGenericTableEventServiceDelegator
       RealmContext realmContext,
       SecurityContext securityContext) {
     String catalogName = prefixParser.prefixToCatalogName(prefix);
+    Namespace namespaceObj = decodeNamespace(namespace);
     if (polarisEventDispatcher.hasListeners(PolarisEventType.BEFORE_CREATE_GENERIC_TABLE)) {
       polarisEventDispatcher.dispatch(
           new PolarisEvent(
@@ -81,6 +85,8 @@ public class CatalogGenericTableEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.TABLE_NAME, createGenericTableRequest.getName())
                   .put(EventAttributes.CREATE_GENERIC_TABLE_REQUEST, createGenericTableRequest)
                   .build()));
     }
@@ -93,6 +99,7 @@ public class CatalogGenericTableEventServiceDelegator
             realmContext,
             securityContext);
     if (polarisEventDispatcher.hasListeners(PolarisEventType.AFTER_CREATE_GENERIC_TABLE)) {
+      GenericTable table = ((LoadGenericTableResponse) resp.getEntity()).getTable();
       polarisEventDispatcher.dispatch(
           new PolarisEvent(
               PolarisEventType.AFTER_CREATE_GENERIC_TABLE,
@@ -100,9 +107,9 @@ public class CatalogGenericTableEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE_NAME, namespace)
-                  .put(
-                      EventAttributes.GENERIC_TABLE,
-                      ((LoadGenericTableResponse) resp.getEntity()).getTable())
+                  .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.TABLE_NAME, table.getName())
+                  .put(EventAttributes.GENERIC_TABLE, table)
                   .build()));
     }
     return resp;
@@ -116,6 +123,7 @@ public class CatalogGenericTableEventServiceDelegator
       RealmContext realmContext,
       SecurityContext securityContext) {
     String catalogName = prefixParser.prefixToCatalogName(prefix);
+    Namespace namespaceObj = decodeNamespace(namespace);
     if (polarisEventDispatcher.hasListeners(PolarisEventType.BEFORE_DROP_GENERIC_TABLE)) {
       polarisEventDispatcher.dispatch(
           new PolarisEvent(
@@ -124,7 +132,8 @@ public class CatalogGenericTableEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE_NAME, namespace)
-                  .put(EventAttributes.GENERIC_TABLE_NAME, genericTable)
+                  .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.TABLE_NAME, genericTable)
                   .build()));
     }
     Response resp =
@@ -137,7 +146,8 @@ public class CatalogGenericTableEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE_NAME, namespace)
-                  .put(EventAttributes.GENERIC_TABLE_NAME, genericTable)
+                  .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.TABLE_NAME, genericTable)
                   .build()));
     }
     return resp;
@@ -152,6 +162,7 @@ public class CatalogGenericTableEventServiceDelegator
       RealmContext realmContext,
       SecurityContext securityContext) {
     String catalogName = prefixParser.prefixToCatalogName(prefix);
+    Namespace namespaceObj = decodeNamespace(namespace);
     if (polarisEventDispatcher.hasListeners(PolarisEventType.BEFORE_LIST_GENERIC_TABLES)) {
       polarisEventDispatcher.dispatch(
           new PolarisEvent(
@@ -160,6 +171,7 @@ public class CatalogGenericTableEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE, namespaceObj)
                   .build()));
     }
     Response resp =
@@ -173,6 +185,7 @@ public class CatalogGenericTableEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE, namespaceObj)
                   .build()));
     }
     return resp;
@@ -187,6 +200,7 @@ public class CatalogGenericTableEventServiceDelegator
       RealmContext realmContext,
       SecurityContext securityContext) {
     String catalogName = prefixParser.prefixToCatalogName(prefix);
+    Namespace namespaceObj = decodeNamespace(namespace);
     if (polarisEventDispatcher.hasListeners(PolarisEventType.BEFORE_LOAD_GENERIC_TABLE)) {
       polarisEventDispatcher.dispatch(
           new PolarisEvent(
@@ -195,7 +209,8 @@ public class CatalogGenericTableEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE_NAME, namespace)
-                  .put(EventAttributes.GENERIC_TABLE_NAME, genericTable)
+                  .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.TABLE_NAME, genericTable)
                   .build()));
     }
     Response resp =
@@ -214,11 +229,17 @@ public class CatalogGenericTableEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.TABLE_NAME, genericTable)
                   .put(
                       EventAttributes.GENERIC_TABLE,
                       ((LoadGenericTableResponse) resp.getEntity()).getTable())
                   .build()));
     }
     return resp;
+  }
+
+  private static Namespace decodeNamespace(String namespace) {
+    return NamespaceUtils.splitNamespace(namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR);
   }
 }
