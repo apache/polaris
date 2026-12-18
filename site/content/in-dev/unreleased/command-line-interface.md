@@ -300,24 +300,19 @@ polaris catalogs get another_catalog
 
 #### list
 
-The `list` subcommand is used to show details about all catalogs, or those that a certain principal role has access to. The principal used to perform this operation must have the `CATALOG_LIST` privilege.
+The `list` subcommand is used to show details about all catalogs. The principal used to perform this operation must have the `CATALOG_LIST` privilege.
 
 ```
 usage: polaris catalogs list [-h] [options]
 
 options:
-  -h, --help                       show this help message and exit
-
-Command Options:
-  --principal-role PRINCIPAL_ROLE  List only catalogs reachable by this principal role
+  -h, --help  show this help message and exit
 ```
 
 ##### Examples
 
 ```
 polaris catalogs list
-
-polaris catalogs list --principal-role some_user
 ```
 
 #### summarize
