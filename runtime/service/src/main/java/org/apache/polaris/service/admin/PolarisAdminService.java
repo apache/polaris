@@ -1004,8 +1004,6 @@ public class PolarisAdminService {
     return getCatalogByName(resolutionManifest, name);
   }
 
-  // The checks below run after authorization, so an unauthorized caller learns nothing about the
-  // realm's configuration.
   private void validateStorageConfig(StorageConfigInfo storageConfigInfo) {
     List<String> allowedStorageTypes =
         realmConfig.getConfig(FeatureConfiguration.SUPPORTED_CATALOG_STORAGE_TYPES);

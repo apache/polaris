@@ -218,6 +218,33 @@ public class PolarisServiceImplTest {
   }
 
   @Test
+  void deniedCreateCatalogWithDisallowedAuthenticationTypeIsForbidden() {
+    denyEverythingAndAllowOnlyS3();
+    AuthenticationParameters authenticationParameters =
+        Mockito.mock(AuthenticationParameters.class);
+    when(authenticationParameters.getAuthenticationType())
+        .thenReturn(AuthenticationParameters.AuthenticationTypeEnum.BEARER);
+    ConnectionConfigInfo connectionConfigInfo = Mockito.mock(ConnectionConfigInfo.class);
+    when(connectionConfigInfo.getConnectionType())
+        .thenReturn(ConnectionConfigInfo.ConnectionTypeEnum.ICEBERG_REST);
+    when(connectionConfigInfo.getAuthenticationParameters()).thenReturn(authenticationParameters);
+    Catalog catalog =
+        ExternalCatalog.builder()
+            .setType(Catalog.TypeEnum.EXTERNAL)
+            .setName("external")
+            .setProperties(new CatalogProperties("s3://bucket/base/"))
+            .setStorageConfigInfo(s3Storage())
+            .setConnectionConfigInfo(connectionConfigInfo)
+            .build();
+
+    assertThatThrownBy(
+            () -> polarisService.createCatalog(new CreateCatalogRequest(catalog), null, null))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessage("denied");
+    verify(metaStoreManager, never()).createCatalog(any(), any(), any());
+  }
+
+  @Test
   void deniedCreateCatalogWithDisallowedPropertyIsForbidden() {
     denyEverythingAndAllowOnlyS3();
     when(realmConfig.getConfig(
