@@ -24,9 +24,9 @@ weight: 620
 ---
 
 This page covers configuring Azure Blob Storage and Azure Data Lake Storage Gen2 (ADLS Gen2) as
-the storage backend for a Polaris catalog. Polaris authenticates against Azure with the credentials
-of a service principal that has data-plane access to the target storage account, and then vends
-short-lived SAS tokens to clients on each table-load request.
+the storage backend for a Polaris catalog. Polaris can use a service principal to obtain a user
+delegation key or sign a service SAS directly with a storage account key. Polaris vends short-lived
+SAS tokens to clients on table-load requests.
 
 ## Service principal and Polaris credentials
 
@@ -75,16 +75,39 @@ The `Storage Blob Data Contributor` role at storage-account scope lets Polaris i
 for any container under that account; scope the role narrower (single container) when you want to
 confine a single Polaris catalog to one container.
 
-### Named credentials
+## Storage account key credentials
 
-To use different service principals for different storages, enable the
-`RESOLVE_CREDENTIALS_BY_STORAGE_NAME` feature flag and set one service principal per name:
+As an alternative to the Tenant ID / Client ID / Client Secret tuple, Polaris can be configured
+to use Azure Account Name and Key as its base credentials for producing SAS tokens.
+
+Set both `account-name` and `account-key` to sign service SAS tokens with a storage account key.
+
+```properties
+polaris.storage.azure.account-name=<name>
+polaris.storage.azure.account-key=<secret-key>
+```
+
+The storage account must permit Shared Key authorization. Polaris signs these tokens locally, so
+credential vending can succeed even when the account has `AllowSharedKeyAccess=false`. In that
+case, Azure rejects storage requests made with the tokens.
+[Microsoft documentation on Shared Key authorization](https://learn.microsoft.com/en-us/azure/storage/common/shared-key-authorization-prevent#understand-how-disallowing-shared-key-affects-sas-tokens)
+
+Storage locations that use these credentials must belong to the configured account. Account
+mismatches fail at credential vending time. Regenerating the signing key invalidates every SAS
+token signed with that key.
+
+## Named credentials
+
+To use different credentials for different storages, enable `RESOLVE_CREDENTIALS_BY_STORAGE_NAME`
+and configure either a service principal or a storage account key for each name.
 
 ```properties
 polaris.features."RESOLVE_CREDENTIALS_BY_STORAGE_NAME"=true
 polaris.storage.azure.team-a.tenant-id=<tenant>
 polaris.storage.azure.team-a.client-id=<appId>
 polaris.storage.azure.team-a.client-secret=<password>
+polaris.storage.azure.team-b.account-name=<name>
+polaris.storage.azure.team-b.account-key=<secret-key>
 ```
 
 Then set `storageName` on the Azure storage configuration of the catalog:
@@ -98,26 +121,19 @@ Then set `storageName` on the Azure storage configuration of the catalog:
 }
 ```
 
-Polaris signs in with these properties to obtain access tokens. The client secret does not renew:
-it expires on the date set in Microsoft Entra. To rotate it, update the property and restart
-Polaris. Storage account keys are not accepted, because Polaris signs SAS tokens with a user
-delegation key, which requires a Microsoft Entra identity.
+For a service principal, the client secret expires on the date set in Microsoft Entra. To rotate
+it, update the property and restart Polaris.
 
-The following rules apply:
+- When a catalog specifies `storageName` and name resolution is enabled, the name must match a
+  configured group. Names are case-sensitive.
+- Polaris uses the unnamed configuration when `storageName` is omitted or the feature flag is
+  disabled.
+- For a service principal, the storage configuration's `tenantId` must match the named group's
+  `tenant-id`. Use the same tenant identifier form in both places.
 
-- A storage without a `storageName` uses the credentials described in
-  [Service principal and Polaris credentials](#service-principal-and-polaris-credentials).
-- A `storageName` with no matching properties fails. Polaris does not fall back to the default
-  credentials. Names are case-sensitive.
-- When the feature flag is disabled, `storageName` is ignored for credential selection.
-- The storage configuration's `tenantId` must match the `tenant-id` of the name, or the request
-  fails. Use the same form in both places: a tenant's domain name does not match its ID.
-- A name missing any of the three properties stops Polaris from starting. Any other problem with a
-  name's values fails only the storages that use it.
-
-In Kubernetes, do not put the client secret in the pod spec or in a `ConfigMap` as plain text. Set
-the tenant and client IDs with the Helm chart's `advancedConfig`, and project the secret into the
-container with `extraEnv`:
+In Kubernetes, do not put the client secret or account key in the pod spec or in a `ConfigMap` as plain text.
+Set the tenant and client IDs with the Helm chart's `advancedConfig`, and project the secret or account key
+into the container with `extraEnv`:
 
 ```yaml
 advancedConfig:
@@ -134,11 +150,11 @@ extraEnv:
 Kubernetes accepts the property name as the variable name. In a shell, use the uppercase form
 described in [Configuring Polaris]({{% ref "../configuring-polaris.md" %}}).
 
-Named credentials apply to the whole deployment, not to one realm. An administrator who can set
-`storageName` on a catalog in any realm where `RESOLVE_CREDENTIALS_BY_STORAGE_NAME` is enabled can
-select any configured name, and can set the catalog's allowed locations. Polaris then uses that
-service principal directly on those locations. Only configure names whose access is appropriate for
-everyone who can administer catalogs on this server.
+Named credentials apply across the deployment. An administrator who can set `storageName` on a
+catalog in any realm where `RESOLVE_CREDENTIALS_BY_STORAGE_NAME` is enabled can select any
+configured name and set the catalog's allowed locations. Polaris uses the selected credential to
+vend SAS tokens for those locations. Only configure names whose access is appropriate for everyone
+who can administer catalogs on this server.
 
 ## Storage account requirements
 
@@ -159,8 +175,8 @@ The storage account that backs the catalog should be configured with:
 
 ## Catalog storage configuration
 
-With the service principal in place on the server, create the catalog with the storage account's
-tenant ID and the `abfss://` location:
+After configuring the server credentials, create the catalog with the storage account's tenant ID
+and the `abfss://` location. The catalog API requires `tenantId` for both credential types.
 
 ```bash
 curl -X POST https://<polaris-host>/management/v1/catalogs \
@@ -196,9 +212,10 @@ principal as described above.
 ## SAS token scoping and HNS ACLs
 
 When HNS is enabled (`hierarchical: true`), Polaris narrows each vended SAS token to the directory
-that backs the requested namespace or table. The ADLS Gen2 ACL on that directory must include the
-service principal as well as any extra principals that should read the data outside of vended
-credentials.
+that backs the requested namespace or table. For a user delegation SAS, grant the service principal
+access to that directory through Azure RBAC or ADLS Gen2 ACLs. Azure authorizes a service SAS
+signed with the account key according to the token's scope and permissions.
+[Microsoft documentation on the Azure Data Lake Storage access control model](https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-access-control-model#shared-key-and-shared-access-signature-sas-authorization)
 
 A common failure mode is a token that grants object-level permissions but is denied by a
 directory-level ACL. The 403 returned by ADLS includes the path that was denied; align the ACL on
@@ -296,13 +313,10 @@ If any operation fails:
 - Errors from Azure AD (`AADSTS*`) usually mean the service principal credentials in
   `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET` / `AZURE_TENANT_ID` are wrong, the secret has expired,
   or the principal has no role assignment on the storage account.
-- `AuthorizationPermissionMismatch` in a `403` response (prefixed with
-  `Failed to get subscoped credentials:` in earlier Polaris releases) means the service principal
-  does not have a data-plane role (`Storage Blob Data Contributor` or equivalent) at a scope that
-  covers the path being accessed. Granting the role on the storage account — or the specific
-  container — and waiting for RBAC propagation resolves it.
-- 403 from `dfs.core.windows.net` paths with no Azure error code typically points at an HNS ACL
-  mismatch on the base location when HNS is enabled and a narrow ACL is in place on the
-  directory.
+- With service principal credentials, `AuthorizationPermissionMismatch` in a `403` response can
+  indicate that the principal lacks a data-plane role (`Storage Blob Data Contributor` or
+  equivalent) covering the path. Check the role assignment and allow time for RBAC propagation.
+- With a user delegation SAS and HNS enabled, a `403` from `dfs.core.windows.net` can indicate an
+  ACL mismatch on the base location.
 - 404 on container-level operations indicates that the container does not yet exist; Polaris does
   not create containers, only directories and blobs underneath them.

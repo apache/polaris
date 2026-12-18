@@ -97,8 +97,8 @@ public class StorageConfigurationTest {
       }
 
       @Override
-      public AzureStorageConfig azure() {
-        return mock(AzureStorageConfig.class);
+      public Map<String, AzureStorageConfig> azure() {
+        return Map.of();
       }
 
       @Override
@@ -181,8 +181,9 @@ public class StorageConfigurationTest {
       }
 
       @Override
-      public AzureStorageConfig azure() {
-        return mock(AzureStorageConfig.class);
+      public Map<String, AzureStorageConfig> azure() {
+
+        return Map.of();
       }
 
       @Override
@@ -277,8 +278,8 @@ public class StorageConfigurationTest {
       }
 
       @Override
-      public AzureStorageConfig azure() {
-        return mock(AzureStorageConfig.class);
+      public Map<String, AzureStorageConfig> azure() {
+        return Map.of();
       }
 
       @Override

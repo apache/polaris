@@ -23,15 +23,19 @@ import com.google.common.base.Suppliers;
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithName;
 import io.smallrye.config.WithParentName;
+import io.smallrye.config.WithUnnamedKey;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.apache.polaris.docs.ConfigDocs;
 import org.apache.polaris.service.storage.aws.S3AccessConfig;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
@@ -44,6 +48,7 @@ import software.amazon.awssdk.services.sts.StsClientBuilder;
 public interface StorageConfiguration extends S3AccessConfig {
 
   Duration DEFAULT_TOKEN_LIFESPAN = Duration.ofHours(1);
+  String DEFAULT_NAME_KEY = "<default>";
 
   @WithName("aws")
   AwsStorageConfig aws();
@@ -123,53 +128,81 @@ public interface StorageConfiguration extends S3AccessConfig {
   Optional<Instant> gcpAccessTokenExpiry();
 
   @WithName("azure")
-  AzureStorageConfig azure();
+  @WithUnnamedKey(DEFAULT_NAME_KEY)
+  @ConfigDocs.ConfigPropertyName("storage")
+  Map<String, AzureStorageConfig> azure();
+
+  default Optional<AzureStorageConfig> azure(@Nullable String storageName) {
+    if (storageName == null) {
+      storageName = DEFAULT_NAME_KEY;
+    }
+    return Optional.ofNullable(azure().get(storageName));
+  }
 
   interface AzureStorageConfig {
     /**
-     * The Microsoft Entra tenant of the service principal to use for authentication. If the tenant,
-     * client ID and client secret are not present, the {@code DefaultAzureCredential} chain is
-     * used. It must match the {@code tenantId} of every storage configuration that uses these
-     * credentials.
+     * The Microsoft Entra tenant of the service principal to use for authentication (mutually
+     * exclusive with {@code account-name}). It must match the {@code tenantId} of every storage
+     * configuration that uses these credentials. It must be set together with {@code client-id} and
+     * {@code client-secret}.
      */
     @WithName("tenant-id")
     Optional<String> tenantId();
 
     /**
-     * The application (client) ID of the service principal to use for authentication. If the
-     * tenant, client ID and client secret are not present, the {@code DefaultAzureCredential} chain
-     * is used.
+     * The application (client) ID of the service principal to use for authentication. It must be
+     * set together with {@code client-secret} and {@code tenant-id}.
      */
     @WithName("client-id")
     Optional<String> clientId();
 
     /**
-     * The client secret of the service principal to use for authentication. If the tenant, client
-     * ID and client secret are not present, the {@code DefaultAzureCredential} chain is used.
+     * The client secret of the service principal to use for authentication. It must be set together
+     * with {@code client-id} and {@code tenant-id}.
      */
     @WithName("client-secret")
     Optional<String> clientSecret();
 
-    @WithParentName
-    @ConfigDocs.ConfigPropertyName("storage")
-    Map<String, AzureNamedStorageConfig> storages();
-  }
-
-  interface AzureNamedStorageConfig {
     /**
-     * The Microsoft Entra tenant of the service principal when using named storages. It must match
-     * the {@code tenantId} of every storage configuration that uses this name.
+     * The storage account name for shared key authentication (mutually exclusive alternative to
+     * {@code client-id}). It must be set together with {@code account-key}.
      */
-    @WithName("tenant-id")
-    String tenantId();
+    @WithName("account-name")
+    Optional<String> accountName();
 
-    /** The application (client) ID of the service principal when using named storages. */
-    @WithName("client-id")
-    String clientId();
+    /**
+     * The storage account key for shared key authentication. It must be set together with {@code
+     * account-name}.
+     */
+    @WithName("account-key")
+    Optional<String> accountKey();
 
-    /** The client secret of the service principal when using named storages. */
-    @WithName("client-secret")
-    String clientSecret();
+    default List<String> providedPrincipalProperties(String key) {
+      String infix = DEFAULT_NAME_KEY.equals(key) ? "" : "." + key;
+      return Stream.of(
+              tenantId().map(v -> "tenant-id"),
+              clientId().map(v -> "client-id"),
+              clientSecret().map(v -> "client-secret"))
+          .filter(Optional::isPresent)
+          .map(p -> "polaris.storage.azure" + infix + "." + p.get())
+          .toList();
+    }
+
+    default List<String> providedAccountProperties(String key) {
+      String infix = DEFAULT_NAME_KEY.equals(key) ? "" : "." + key;
+      return Stream.of(accountName().map(v -> "account-name"), accountKey().map(v -> "account-key"))
+          .filter(Optional::isPresent)
+          .map(p -> "polaris.storage.azure" + infix + "." + p.get())
+          .toList();
+    }
+
+    default boolean hasPrincipal() {
+      return tenantId().isPresent() && clientId().isPresent() && clientSecret().isPresent();
+    }
+
+    default boolean hasKey() {
+      return accountName().isPresent() && accountKey().isPresent();
+    }
   }
 
   default Supplier<StsClient> stsClientSupplier() {
