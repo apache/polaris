@@ -59,17 +59,20 @@ final class RetainedCollectorImpl implements Persistence, RetainedCollector {
   private final AllRetained allRetained;
   private final String realmId;
   private final Map<String, List<ObjTypeRetainedIdentifier>> objTypeRetainedIdentifiers;
+  private final long retainHeadsAfterMicros;
 
   private final Set<Long> currentNesting = new HashSet<>();
 
   RetainedCollectorImpl(
       Persistence persistence,
       AllRetained allRetained,
-      Map<String, List<ObjTypeRetainedIdentifier>> objTypeRetainedIdentifiers) {
+      Map<String, List<ObjTypeRetainedIdentifier>> objTypeRetainedIdentifiers,
+      long retainHeadsAfterMicros) {
     this.persistence = persistence;
     this.allRetained = allRetained;
     this.realmId = persistence.realmId();
     this.objTypeRetainedIdentifiers = objTypeRetainedIdentifiers;
+    this.retainHeadsAfterMicros = retainHeadsAfterMicros;
   }
 
   @NonNull
@@ -88,6 +91,11 @@ final class RetainedCollectorImpl implements Persistence, RetainedCollector {
   @Override
   public Persistence nonRecordingRealmPersistence() {
     return persistence;
+  }
+
+  @Override
+  public long retainHeadsAfterMicros() {
+    return retainHeadsAfterMicros;
   }
 
   @Override
