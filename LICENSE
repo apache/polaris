@@ -280,9 +280,12 @@ This product includes code from Project Nessie.
 * .github/actions/setup-test-env/action.yml
 * build-logic/src/main/kotlin/copiedcode/CopiedCodeCheckerPlugin.kt
 * build-logic/src/main/kotlin/copiedcode/CopiedCodeCheckerExtension.kt
+* build-logic/src/main/kotlin/licenses/GenerateShadowLicenseInventory.kt
+* build-logic/src/test/kotlin/licenses/GenerateShadowLicenseInventoryTest.kt
 * build-logic/src/main/kotlin/publishing/PublishingHelperPlugin.kt
 * build-logic/src/main/kotlin/Utilities.kt
 * build-logic/src/main/kotlin/polaris-shadow-jar.gradle.kts
+* build-logic/src/main/kotlin/polaris-spark-license-checks.gradle.kts
 * build-logic/src/main/kotlin/polaris-runtime.gradle.kts
 * gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/DistributionSbom.kt
 * gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/FinalizeDistributionSbom.kt
