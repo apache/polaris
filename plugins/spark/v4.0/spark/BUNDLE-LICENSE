@@ -438,6 +438,13 @@ License: Apache License 2.0 - https://www.apache.org/licenses/LICENSE-2.0.txt
 
 --------------------------------------------------------------------------------
 
+This binary artifact contains JSpecify.
+
+Project URL: https://github.com/jspecify/jspecify
+License: Apache License 2.0 - https://www.apache.org/licenses/LICENSE-2.0.txt
+
+--------------------------------------------------------------------------------
+
 This binary artifact contains Eclipse MicroProfile OpenAPI.
 
 Copyright: 2017 Contributors to the Eclipse Foundation
@@ -758,6 +765,21 @@ This binary artifact contains code from Presto.
 
 Copyright: 2016 Facebook and contributors
 Home page: https://prestodb.io/
+License: http://www.apache.org/licenses/LICENSE-2.0
+
+--------------------------------------------------------------------------------
+
+This binary artifact contains code from Daniel Lemire's JavaFastPFOR project (bundled by Apache Parquet).
+
+Copyright: 2013 Daniel Lemire
+Home page: https://github.com/lemire/JavaFastPFOR
+License: http://www.apache.org/licenses/LICENSE-2.0
+
+--------------------------------------------------------------------------------
+
+This binary artifact contains code from Apache Commons Lang (in Apache Iceberg's ArrayUtil).
+
+Home page: https://commons.apache.org/proper/commons-lang/
 License: http://www.apache.org/licenses/LICENSE-2.0
 
 --------------------------------------------------------------------------------
