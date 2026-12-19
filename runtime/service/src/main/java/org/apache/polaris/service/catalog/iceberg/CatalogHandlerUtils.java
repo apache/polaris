@@ -21,6 +21,7 @@ package org.apache.polaris.service.catalog.iceberg;
 import static org.apache.iceberg.TableProperties.COMMIT_MAX_RETRY_WAIT_MS_DEFAULT;
 import static org.apache.iceberg.TableProperties.COMMIT_MIN_RETRY_WAIT_MS_DEFAULT;
 import static org.apache.iceberg.TableProperties.COMMIT_TOTAL_RETRY_TIME_MS_DEFAULT;
+import static org.apache.iceberg.TableProperties.FORMAT_VERSION;
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.noSuchNamespaceException;
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.notFoundExceptionForTableLikeEntity;
 
@@ -47,7 +48,6 @@ import org.apache.iceberg.DataOperations;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.MetadataUpdate.UpgradeFormatVersion;
 import org.apache.iceberg.RetryableValidationException;
-import org.apache.iceberg.Schema;
 import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.SnapshotRef;
 import org.apache.iceberg.Table;
@@ -109,7 +109,6 @@ import org.slf4j.LoggerFactory;
 public class CatalogHandlerUtils {
   private static final Logger LOGGER = LoggerFactory.getLogger(CatalogHandlerUtils.class);
 
-  private static final Schema EMPTY_SCHEMA = new Schema();
   static final String INITIAL_PAGE_TOKEN = "";
   private static final String CONFLICT_RESOLUTION_ACTION =
       "polaris.internal.conflict-resolution.by-operation-type.replace";
@@ -343,11 +342,20 @@ public class CatalogHandlerUtils {
       Catalog catalog, TableIdentifier ident, UpdateTableRequest request) {
     TableMetadata finalMetadata;
     if (isCreate(request)) {
-      // this is a hacky way to get TableOperations for an uncommitted table
+      // this is a hacky way to get TableOperations for an uncommitted table. The transaction is
+      // built with the requested schema, spec, sort order and format version rather than
+      // placeholders: a federated RESTCatalog stages the table and sends the staged state ahead of
+      // the request's updates on commit, which would otherwise leave the placeholders current.
+      TableMetadata createdMetadata = createdMetadata(request);
       Transaction transaction =
-          catalog.buildTable(ident, EMPTY_SCHEMA).createOrReplaceTransaction();
+          catalog
+              .buildTable(ident, createdMetadata.schema())
+              .withPartitionSpec(createdMetadata.spec())
+              .withSortOrder(createdMetadata.sortOrder())
+              .withProperty(FORMAT_VERSION, String.valueOf(createdMetadata.formatVersion()))
+              .createOrReplaceTransaction();
       if (transaction instanceof BaseTransaction baseTransaction) {
-        finalMetadata = create(baseTransaction.underlyingOps(), request);
+        finalMetadata = create(baseTransaction.underlyingOps(), request, createdMetadata);
       } else {
         throw new IllegalStateException(
             "Cannot wrap catalog that does not produce BaseTransaction");
@@ -387,9 +395,7 @@ public class CatalogHandlerUtils {
     return isCreate;
   }
 
-  private TableMetadata create(TableOperations ops, UpdateTableRequest request) {
-    // the only valid requirement is that the table will be created
-    request.requirements().forEach(requirement -> requirement.validate(ops.current()));
+  private static TableMetadata createdMetadata(UpdateTableRequest request) {
     Optional<Integer> formatVersion =
         request.updates().stream()
             .filter(update -> update instanceof UpgradeFormatVersion)
@@ -399,8 +405,15 @@ public class CatalogHandlerUtils {
     TableMetadata.Builder builder =
         formatVersion.map(TableMetadata::buildFromEmpty).orElseGet(TableMetadata::buildFromEmpty);
     request.updates().forEach(update -> update.applyTo(builder));
+    return builder.build();
+  }
+
+  private TableMetadata create(
+      TableOperations ops, UpdateTableRequest request, TableMetadata createdMetadata) {
+    // the only valid requirement is that the table will be created
+    request.requirements().forEach(requirement -> requirement.validate(ops.current()));
     // create transactions do not retry. if the table exists, retrying is not a solution
-    ops.commit(null, builder.build());
+    ops.commit(null, createdMetadata);
 
     return ops.current();
   }
