@@ -92,6 +92,7 @@ import org.apache.iceberg.rest.responses.ListTablesResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.iceberg.rest.responses.LoadViewResponse;
 import org.apache.iceberg.rest.responses.UpdateNamespacePropertiesResponse;
+import org.apache.iceberg.util.LocationUtil;
 import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.auth.AuthorizationBatchRequest;
@@ -613,6 +614,61 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
    */
   private void rejectClientSpecifiedLocationIfDisallowed(UpdateTableRequest request) {
     enforceClientSpecifiedLocationAllowed(clientSpecifiedLocationSource(request));
+  }
+
+  /**
+   * Rejects a staged-create commit that specifies its own location. The Iceberg REST client echoes
+   * the location returned by stageCreate in a {@code SetLocation} update when it commits, so a
+   * {@code SetLocation} carrying the location Polaris generates for this table is not
+   * caller-specified and is allowed. Any other {@code SetLocation}, or a write-path property, is
+   * rejected unless caller-specified locations are allowed.
+   */
+  private void rejectClientSpecifiedLocationIfDisallowedForStagedCreate(
+      TableIdentifier tableIdentifier, UpdateTableRequest request) {
+    if (!isFederated) {
+      String generatedLocation =
+          ((LocalIcebergCatalog) baseCatalog).resolveTableLikeLocation(tableIdentifier, null);
+      List<MetadataUpdate> updates =
+          request.updates().stream()
+              .filter(update ->
+                  !(update instanceof MetadataUpdate.SetLocation setLocation
+                      && isServerGeneratedLocation(
+                          tableIdentifier, setLocation.location(), generatedLocation)))
+              .toList();
+      request = UpdateTableRequest.create(request.identifier(), request.requirements(), updates);
+    }
+    rejectClientSpecifiedLocationIfDisallowed(request);
+  }
+
+  /**
+   * Returns whether {@code location} is the location Polaris generated for {@code tableIdentifier}
+   * at stage time. With unique table locations enabled, the generated location carries a fresh
+   * random suffix on every call, so the staged location can never be recomputed exactly; in that
+   * case, a location under the generated parent with the {@code <table>-<32 hex>} shape is the echo
+   * of the staged location. The parent is derived from the current namespace location, so an echo
+   * is not recognised if that location changed between staging and committing.
+   */
+  private boolean isServerGeneratedLocation(
+      TableIdentifier tableIdentifier, String location, String generatedLocation) {
+    String normalizedLocation = LocationUtil.stripTrailingSlash(location);
+    String normalizedGenerated = LocationUtil.stripTrailingSlash(generatedLocation);
+    if (normalizedLocation.equals(normalizedGenerated)) {
+      return true;
+    }
+    if (!realmConfig()
+        .getConfig(
+            FeatureConfiguration.DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED,
+            getResolvedCatalogEntity())) {
+      return false;
+    }
+    int slash = normalizedGenerated.lastIndexOf('/');
+    if (slash < 0) {
+      return false;
+    }
+    String expectedPrefix =
+        normalizedGenerated.substring(0, slash + 1) + tableIdentifier.name() + "-";
+    return normalizedLocation.startsWith(expectedPrefix)
+        && normalizedLocation.substring(expectedPrefix.length()).matches("[0-9a-f]{32}");
   }
 
   private void enforceClientSpecifiedLocationAllowed(String specifiedBy) {
@@ -1434,6 +1490,9 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     if (catalog.isStaticFacade()) {
       throw new BadRequestException("Cannot update table on static-facade external catalogs.");
     }
+    // A staged-create commit must not bypass the caller-specified-location gate enforced on
+    // create, updateTable, and commitTransaction.
+    rejectClientSpecifiedLocationIfDisallowedForStagedCreate(tableIdentifier, request);
     return catalogHandlerUtils()
         .updateTable(baseCatalog, tableIdentifier, applyUpdateFilters(request));
   }

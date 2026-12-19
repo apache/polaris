@@ -27,16 +27,24 @@ import static org.apache.polaris.service.admin.PolarisAuthzTestBase.SCHEMA;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.annotation.JsonAutoDetect;
+import com.fasterxml.jackson.annotation.PropertyAccessor;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableMap;
 import jakarta.ws.rs.core.Response;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.apache.iceberg.MetadataUpdate;
+import org.apache.iceberg.PartitionSpec;
+import org.apache.iceberg.SortOrder;
+import org.apache.iceberg.UpdateRequirement;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.BadRequestException;
+import org.apache.iceberg.rest.RESTSerializers;
 import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
@@ -56,9 +64,13 @@ import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.core.entity.table.IcebergTableLikeEntity;
 import org.apache.polaris.service.TestServices;
 import org.apache.polaris.service.catalog.common.LocationUtils;
+import org.apache.polaris.service.types.CommitTableRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests for the unique default table location feature ({@link
@@ -527,6 +539,238 @@ public class IcebergTableLocationTest {
                 .updateTable(tableId, setLocation))
         .isInstanceOf(BadRequestException.class)
         .hasMessageContaining("the location field");
+  }
+
+  @Test
+  @DisplayName("Caller-specified location is rejected for a staged-create commit when disabled")
+  void testClientSpecifiedLocationRejectedForStagedCreateCommit(@TempDir Path tempDir) {
+    TestServices services =
+        TestServices.builder()
+            .config(serverConfig(ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "false"))
+            .build();
+    String baseLocation =
+        LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
+    createCatalogAndNamespace(services, Map.of(), baseLocation);
+
+    String tableName = getTableName();
+    TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
+    String nsPrefix = String.format("%s/%s/%s", baseLocation, CATALOG, NAMESPACE);
+
+    // The staged-create commit shape real Iceberg clients send: assert-create plus the initial
+    // schema updates. Setting the location here must be rejected just like on updateTable.
+    UpdateTableRequest stagedCommit =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+            List.of(
+                new MetadataUpdate.AddSchema(SCHEMA),
+                new MetadataUpdate.SetCurrentSchema(0),
+                new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
+                new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                new MetadataUpdate.SetDefaultSortOrder(0),
+                new MetadataUpdate.SetLocation(nsPrefix + "/moved")));
+    assertThatThrownBy(() ->
+            services
+                .catalogAdapter()
+                .newHandler(services.securityContext(), CATALOG)
+                .updateTableForStagedCreate(tableId, stagedCommit))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("the location field");
+  }
+
+  private static Stream<String> writeLocationPropertyKeys() {
+    return Stream.of(
+        IcebergTableLikeEntity.USER_SPECIFIED_WRITE_DATA_LOCATION_KEY,
+        IcebergTableLikeEntity.USER_SPECIFIED_WRITE_METADATA_LOCATION_KEY);
+  }
+
+  @ParameterizedTest
+  @MethodSource("writeLocationPropertyKeys")
+  @DisplayName(
+      "Caller-specified write-path properties are rejected on a staged-create REST commit when disabled")
+  void testClientSpecifiedWritePathRejectedForStagedCreateRestCommit(
+      String propertyKey, @TempDir Path tempDir) throws Exception {
+    TestServices services =
+        TestServices.builder()
+            .config(serverConfig(ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "false"))
+            .build();
+    String baseLocation =
+        LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
+    createCatalogAndNamespace(services, Map.of(), baseLocation);
+
+    String tableName = getTableName();
+    TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
+    String writePath = String.format("%s/%s/%s/custom-path", baseLocation, CATALOG, NAMESPACE);
+    UpdateTableRequest stagedCommit =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+            List.of(
+                new MetadataUpdate.AddSchema(SCHEMA),
+                new MetadataUpdate.SetCurrentSchema(0),
+                new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
+                new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                new MetadataUpdate.SetDefaultSortOrder(0),
+                new MetadataUpdate.SetProperties(Map.of(propertyKey, writePath))));
+    CommitTableRequest commit = toCommitTableRequest(stagedCommit);
+
+    assertThatThrownBy(() ->
+            services
+                .restApi()
+                .updateTable(
+                    CATALOG,
+                    NAMESPACE,
+                    tableName,
+                    commit,
+                    IDEMPOTENCY_KEY,
+                    services.realmContext(),
+                    services.securityContext()))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining(propertyKey);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("Staged-create commit echoing the generated location is allowed when disabled")
+  void testStagedCreateCommitWithGeneratedLocationAllowedWhenDisabled(
+      boolean uniqueLocations, @TempDir Path tempDir) throws Exception {
+    TestServices services =
+        TestServices.builder()
+            .config(
+                serverConfig(
+                    ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(),
+                    "false",
+                    DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED.key(),
+                    String.valueOf(uniqueLocations)))
+            .build();
+    String baseLocation =
+        LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
+    createCatalogAndNamespace(services, Map.of(), baseLocation);
+
+    // The Iceberg REST client stages without a location, then echoes the server-generated
+    // location back in a SetLocation update when it commits. That echo is not caller-specified,
+    // so it must be allowed even when the location gate is disabled.
+    String tableName = getTableName();
+    String generatedLocation = stageTableWithName(services, tableName);
+    TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
+    UpdateTableRequest stagedCommit =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+            List.of(
+                new MetadataUpdate.AddSchema(SCHEMA),
+                new MetadataUpdate.SetCurrentSchema(0),
+                new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
+                new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                new MetadataUpdate.SetDefaultSortOrder(0),
+                new MetadataUpdate.SetLocation(generatedLocation)));
+    try (Response response =
+        services
+            .restApi()
+            .updateTable(
+                CATALOG,
+                NAMESPACE,
+                tableName,
+                toCommitTableRequest(stagedCommit),
+                IDEMPOTENCY_KEY,
+                services.realmContext(),
+                services.securityContext())) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Staged-create commit echoing a prefixed generated location is allowed when disabled")
+  void testStagedCreateCommitWithPrefixedGeneratedLocationAllowedWhenDisabled(@TempDir Path tempDir)
+      throws Exception {
+    TestServices services =
+        TestServices.builder()
+            .config(
+                serverConfig(
+                    ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "false",
+                    OPTIMIZED_SIBLING_CHECK.key(), "true"))
+            .build();
+    String baseLocation =
+        LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
+    createCatalogAndNamespace(
+        services,
+        Map.of(
+            DEFAULT_LOCATION_OBJECT_STORAGE_PREFIX_ENABLED.catalogConfig(), "true",
+            ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(), "true"),
+        baseLocation);
+
+    // Prefixed generated locations end with a trailing slash, which TableMetadata strips, so the
+    // client echoes the location without it. That echo must still be recognised.
+    String tableName = getTableName();
+    String generatedLocation = stageTableWithName(services, tableName);
+    TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
+    UpdateTableRequest stagedCommit =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+            List.of(
+                new MetadataUpdate.AddSchema(SCHEMA),
+                new MetadataUpdate.SetCurrentSchema(0),
+                new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
+                new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                new MetadataUpdate.SetDefaultSortOrder(0),
+                new MetadataUpdate.SetLocation(generatedLocation)));
+    try (Response response =
+        services
+            .restApi()
+            .updateTable(
+                CATALOG,
+                NAMESPACE,
+                tableName,
+                toCommitTableRequest(stagedCommit),
+                IDEMPOTENCY_KEY,
+                services.realmContext(),
+                services.securityContext())) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+    }
+  }
+
+  @Test
+  @DisplayName("Staged-create commit with a custom location is allowed when the gate is enabled")
+  void testStagedCreateCommitWithCustomLocationAllowedWhenEnabled(@TempDir Path tempDir) {
+    TestServices services =
+        TestServices.builder()
+            .config(serverConfig(ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "true"))
+            .build();
+    String baseLocation =
+        LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
+    createCatalogAndNamespace(services, Map.of(), baseLocation);
+
+    String tableName = getTableName();
+    TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
+    String customLocation =
+        String.format("%s/%s/%s/custom-location", baseLocation, CATALOG, NAMESPACE);
+    UpdateTableRequest stagedCommit =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+            List.of(
+                new MetadataUpdate.AddSchema(SCHEMA),
+                new MetadataUpdate.SetCurrentSchema(0),
+                new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
+                new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                new MetadataUpdate.SetDefaultSortOrder(0),
+                new MetadataUpdate.SetLocation(customLocation)));
+    var response =
+        services
+            .catalogAdapter()
+            .newHandler(services.securityContext(), CATALOG)
+            .updateTableForStagedCreate(tableId, stagedCommit);
+    assertThat(response.tableMetadata().location()).isEqualTo(customLocation);
+  }
+
+  private static CommitTableRequest toCommitTableRequest(UpdateTableRequest request)
+      throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    mapper.setVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY);
+    RESTSerializers.registerAll(mapper);
+    return mapper.readValue(mapper.writeValueAsString(request), CommitTableRequest.class);
   }
 
   @Test
