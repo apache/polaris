@@ -60,6 +60,7 @@ import org.apache.iceberg.SortOrder;
 import org.apache.iceberg.Table;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.TableOperations;
+import org.apache.iceberg.TableProperties;
 import org.apache.iceberg.UpdateRequirement;
 import org.apache.iceberg.catalog.Catalog;
 import org.apache.iceberg.catalog.Namespace;
@@ -71,6 +72,7 @@ import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
+import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.metrics.ScanReport;
 import org.apache.iceberg.rest.credentials.ImmutableCredential;
@@ -128,7 +130,11 @@ import org.apache.polaris.core.persistence.resolver.ResolverFactory;
 import org.apache.polaris.core.persistence.resolver.ResolverPath;
 import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.StorageAccessConfig;
+import org.apache.polaris.core.storage.StorageAccessProperty;
 import org.apache.polaris.core.storage.StorageUtil;
+import org.apache.polaris.core.storage.aws.AwsCredentialsStorageIntegration.StagedCredentialRequest;
+import org.apache.polaris.core.storage.aws.AwsStorageConfigurationInfo;
+import org.apache.polaris.core.storage.aws.S3CredentialVendingMechanism;
 import org.apache.polaris.immutables.PolarisImmutable;
 import org.apache.polaris.service.catalog.AccessDelegationMode;
 import org.apache.polaris.service.catalog.AccessDelegationModeResolver;
@@ -138,6 +144,7 @@ import org.apache.polaris.service.catalog.common.CatalogHandler;
 import org.apache.polaris.service.catalog.common.CatalogUtils;
 import org.apache.polaris.service.catalog.common.PolarisSecurableMapper;
 import org.apache.polaris.service.catalog.io.StorageAccessConfigProvider;
+import org.apache.polaris.service.catalog.validation.EntityNameValidator;
 import org.apache.polaris.service.config.ReservedProperties;
 import org.apache.polaris.service.events.EventAttributes;
 import org.apache.polaris.service.http.IcebergHttpUtil;
@@ -735,7 +742,15 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       CreateTableRequest request,
       EnumSet<AccessDelegationMode> delegationModes,
       Optional<String> refreshCredentialsEndpoint) {
+    return createTableStaged(namespace, request, delegationModes, refreshCredentialsEndpoint, null);
+  }
 
+  LoadTableResponse createTableStaged(
+      Namespace namespace,
+      CreateTableRequest request,
+      EnumSet<AccessDelegationMode> delegationModes,
+      Optional<String> refreshCredentialsEndpoint,
+      @Nullable StagedCredentialTokens tokens) {
     authorizeCreateTableStaged(
         namespace, request, AccessDelegationMode.requiresDelegation(delegationModes));
 
@@ -748,6 +763,25 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
     AccessDelegationMode resolvedMode = resolveAccessDelegationModes(delegationModes);
 
+    if (tokens != null
+        && refreshCredentialsEndpoint.isPresent()
+        && resolvedMode == VENDED_CREDENTIALS
+        && baseCatalog instanceof LocalIcebergCatalog localCatalog
+        && supportsStagedRefresh()
+        && clientSpecifiedLocationSource(request.location(), request.properties()) == null
+        && !request.properties().containsKey(TableProperties.WRITE_LOCATION_PROVIDER_IMPL)) {
+      var actor = StagedCredentialTokens.actor(polarisPrincipal());
+      if (actor.isPresent()) {
+        return stageCredentials(
+            localCatalog,
+            ident,
+            metadata,
+            refreshCredentialsEndpoint.orElseThrow(),
+            tokens,
+            actor.get());
+      }
+    }
+
     return buildLoadTableResponseWithDelegationCredentials(
             ident,
             metadata,
@@ -755,6 +789,116 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
             Set.of(PolarisStorageActions.ALL),
             refreshCredentialsEndpoint)
         .build();
+  }
+
+  private LoadTableResponse stageCredentials(
+      LocalIcebergCatalog localCatalog,
+      TableIdentifier identifier,
+      TableMetadata metadata,
+      String refreshEndpoint,
+      StagedCredentialTokens tokens,
+      List<String> actor) {
+    PolarisResolvedPathWrapper parent = stagedTargetNamespace(identifier);
+    rejectOccupiedStagedTarget(identifier);
+    StagedCredentialTokens.Target target = stagedTokenTarget(identifier, parent, actor);
+    String location = metadata.location();
+    localCatalog.validateStagedCredentialLocation(identifier, location, parent);
+    StagedCredentialRequest vendingRequest =
+        new StagedCredentialRequest(UUID.randomUUID(), target.actor(), tokens.deadline());
+    StorageAccessConfig access =
+        storageAccessConfigProvider()
+            .getStagedStorageAccessConfig(identifier, location, parent, vendingRequest);
+    String token =
+        tokens.issue(target, location, vendingRequest.attemptId(), vendingRequest.deadline());
+    return LoadTableResponse.builder()
+        .withTableMetadata(metadata)
+        .addAllConfig(access.credentials())
+        .addAllConfig(access.extraProperties())
+        .addAllConfig(
+            Map.of(
+                StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName(),
+                refreshEndpoint,
+                StagedCredentialTokens.HEADER_CONFIG,
+                token))
+        .addCredential(stagedCredential(location, access))
+        .build();
+  }
+
+  ImmutableLoadCredentialsResponse refreshStagedCredentials(
+      TableIdentifier identifier, String token, StagedCredentialTokens tokens) {
+    authorizeCreateTableLikeUnderNamespaceOperationOrThrow(
+        PolarisAuthorizableOperation.CREATE_TABLE_STAGED_WITH_WRITE_DELEGATION, identifier);
+    if (!(baseCatalog instanceof LocalIcebergCatalog localCatalog) || !supportsStagedRefresh()) {
+      throw new UnsupportedOperationException(
+          "Staged credential refresh is unavailable for this catalog");
+    }
+    PolarisResolvedPathWrapper parent = stagedTargetNamespace(identifier);
+    var actor =
+        StagedCredentialTokens.actor(polarisPrincipal())
+            .orElseThrow(() ->
+                new ForbiddenException(
+                    "Staged credentials require a stable authenticated identity"));
+    StagedCredentialTokens.Target target = stagedTokenTarget(identifier, parent, actor);
+    StagedCredentialTokens.Grant grant = tokens.verify(token, target);
+    rejectOccupiedStagedTarget(identifier);
+    localCatalog.validateStagedCredentialLocation(identifier, grant.location(), parent);
+    StorageAccessConfig access =
+        storageAccessConfigProvider()
+            .getStagedStorageAccessConfig(
+                identifier,
+                grant.location(),
+                parent,
+                new StagedCredentialRequest(grant.attemptId(), target.actor(), grant.deadline()));
+    return ImmutableLoadCredentialsResponse.builder()
+        .addCredentials(stagedCredential(grant.location(), access))
+        .build();
+  }
+
+  private boolean supportsStagedRefresh() {
+    CatalogEntity catalog = getResolvedCatalogEntity();
+    return !catalog.isExternal()
+        && realmConfig().getConfig(FeatureConfiguration.ENABLE_STAGED_CREDENTIAL_REFRESH, catalog)
+        && realmConfig()
+            .getConfig(FeatureConfiguration.DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED, catalog)
+        && !realmConfig().getConfig(FeatureConfiguration.ALLOW_TABLE_LOCATION_OVERLAP, catalog)
+        && !realmConfig().getConfig(FeatureConfiguration.ALLOW_UNSTRUCTURED_TABLE_LOCATION, catalog)
+        && !realmConfig().getConfig(FeatureConfiguration.SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION)
+        && catalog.getStorageConfigurationInfo() instanceof AwsStorageConfigurationInfo awsConfig
+        && !Boolean.TRUE.equals(awsConfig.getStsUnavailable())
+        && S3CredentialVendingMechanism.STS.equals(awsConfig.resolvedCredentialVendingMechanism());
+  }
+
+  private PolarisResolvedPathWrapper stagedTargetNamespace(TableIdentifier identifier) {
+    PolarisResolvedPathWrapper parent =
+        resolutionManifest.getResolvedPath(ResolvedPathKey.ofNamespace(identifier.namespace()));
+    if (parent == null) {
+      throw noSuchNamespaceException(identifier.namespace());
+    }
+    return parent;
+  }
+
+  private void rejectOccupiedStagedTarget(TableIdentifier identifier) {
+    PolarisResolvedPathWrapper path =
+        resolutionManifest.getPassthroughResolvedPath(ResolvedPathKey.ofTableLike(identifier));
+    if (path != null
+        && path.getRawLeafEntity() != null
+        && path.getRawLeafEntity().getType() == PolarisEntityType.TABLE_LIKE) {
+      throw new AlreadyExistsException("The staged target '%s' is occupied", identifier);
+    }
+  }
+
+  private StagedCredentialTokens.Target stagedTokenTarget(
+      TableIdentifier identifier, PolarisResolvedPathWrapper parent, List<String> actor) {
+    return new StagedCredentialTokens.Target(
+        realmContext().getRealmIdentifier(),
+        getResolvedCatalogEntity().getId(),
+        parent.getRawLeafEntity().getId(),
+        identifier.name(),
+        actor);
+  }
+
+  private static ImmutableCredential stagedCredential(String location, StorageAccessConfig access) {
+    return ImmutableCredential.builder().prefix(location).config(access.credentials()).build();
   }
 
   /**
@@ -921,8 +1065,34 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   public ImmutableLoadCredentialsResponse loadCredentials(
       TableIdentifier tableIdentifier, Optional<String> refreshCredentialsEndpoint) {
 
-    Set<PolarisStorageActions> actionsRequested = authorizeLoadTable(tableIdentifier, true);
+    return loadCredentials(
+        tableIdentifier, refreshCredentialsEndpoint, authorizeLoadTable(tableIdentifier, true));
+  }
 
+  ImmutableLoadCredentialsResponse loadCredentials(
+      TableIdentifier tableIdentifier,
+      Optional<String> refreshCredentialsEndpoint,
+      List<String> stagedTokens,
+      StagedCredentialTokens tokens) {
+    Set<PolarisStorageActions> actionsRequested;
+    try {
+      actionsRequested = authorizeLoadTable(tableIdentifier, true);
+    } catch (NoSuchTableException e) {
+      if (stagedTokens.size() != 1
+          || stagedTokens.getFirst().isBlank()
+          || stagedTokens.getFirst().contains(",")) {
+        throw new ValidationException("Supply exactly one X-Polaris-Staging-Token header value");
+      }
+      EntityNameValidator.validateIdentifier(tableIdentifier);
+      return refreshStagedCredentials(tableIdentifier, stagedTokens.getFirst(), tokens);
+    }
+    return loadCredentials(tableIdentifier, refreshCredentialsEndpoint, actionsRequested);
+  }
+
+  private ImmutableLoadCredentialsResponse loadCredentials(
+      TableIdentifier tableIdentifier,
+      Optional<String> refreshCredentialsEndpoint,
+      Set<PolarisStorageActions> actionsRequested) {
     // Optimized credential vending is only supported for native Polaris catalogs.
     // Federated/external catalogs are passthrough — writes happen directly on the
     // remote catalog independently of Polaris, so there is no guarantee that entity

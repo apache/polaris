@@ -108,6 +108,81 @@ s3://bucket/warehouse/sales/emea/orders-<32 hexadecimal characters>/
 The suffix is only added when Polaris generates the location. Client-supplied locations are used
 as given.
 
+## Staged credential refresh
+
+Long-running staged creates can outlive their initial storage credentials. Polaris supports
+renewal of path-scoped S3 STS credentials through the Iceberg table credentials endpoint.
+
+```http
+GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials
+X-Polaris-Staging-Token: <token>
+```
+
+`X-Polaris-Staging-Token` is a Polaris extension to this operation. Clients can send it alongside
+standard Iceberg query parameters such as `planId` and `referenced-by`.
+
+Set the catalog properties `polaris.config.staged-credential-refresh.enabled` and
+`polaris.config.default-unique-table-location.enabled` to `true`, and configure
+[staged token signing and encryption keys]({{% ref "configuration-reference.md" %}}#polarisstaged-credential-refresh)
+on every replica. Staged refresh defaults to off. It requires a native S3 catalog using STS and
+structured locations with table overlap checks enabled. Eligible staged creates that request
+vended credentials receive two properties in `LoadTableResponse.config`.
+
+- `client.refresh-credentials-endpoint` contains the standard credentials URL.
+- `header.X-Polaris-Staging-Token` contains the opaque staging token, a signed JWT wrapped in JWE.
+
+Explicit locations, custom write paths, and custom location providers use ordinary staged create.
+
+Before enabling staged refresh on an upgraded catalog, ensure existing Iceberg tables and views
+have their base and write locations recorded in Polaris. A commit using a current version of
+Polaris records these locations. If their recorded locations are incomplete, Polaris rejects staged
+credential vending because it cannot confirm the assigned prefix is free.
+
+Iceberg Java S3 FileIO sends the staging header to the refresh URL and authenticates as the same
+Polaris principal that staged the table. Polaris binds the token to a metastore principal or a
+verified JWT issuer and subject. Callers without one of these identities keep ordinary staged-create
+behavior. Iceberg Java 1.12.0 can also forward the header to a separate OAuth token endpoint.
+Only Polaris replicas configured with the encryption key can read the staging claims.
+
+Before commit, a tokenless request for the missing table returns `404`. Staged renewal requires
+the bound principal, current delegated staged-create authorization, and a target name that is
+free of both tables and views. On each renewal, Polaris revalidates the location in the signed
+token against current storage policy and rejects overlap with persisted catalog entities. It
+vends credentials only for that location. Initial issuance and renewal both check persisted
+locations across the catalog, so the cost of the check grows with the catalog size.
+
+The token's fixed lifetime defaults to 24 hours. Initial and renewed storage grants must expire
+by the token's deadline. AWS STS requires at least 900 seconds for a new session. If the remaining
+time is too short to mint a new session, Polaris returns HTTP `400` with Iceberg error type
+`StagedCredentialDeadlineException`. An expired token returns `403` before commit. Transient
+STS failures return `503` with type `ServiceUnavailableException` and can be retried within the
+deadline. Polaris returns `503` with type `ServiceFailureException` if it cannot verify that a
+provider grant expires within the deadline.
+
+Once a table exists, the credentials endpoint uses normal table authorization and the persisted
+table's locations. Polaris ignores the staged token. If a drop or rename frees the identifier,
+staged renewal can resume until the original deadline if the caller and path still pass the
+staged checks. Disabling staged refresh prevents further staged renewal. Previously issued
+storage grants remain subject to the provider's expiration and revocation rules.
+
+Polaris sets `Cache-Control: no-store` on responses carrying the token or answering a request
+with the staging header. Exclude the header and token-bearing response configuration from
+logging, tracing, and diagnostics in proxies, ingress, and OAuth infrastructure.
+
+### Staged token key rotation
+
+Mount the signing keys and the AES encryption key files as read-only secrets on every serving
+replica. Each encryption key file contains exactly 32 random bytes. Configure
+`polaris.staged-credential-refresh.active-encryption-key-id` and the matching entry in
+`polaris.staged-credential-refresh.encryption-key-files`. Use keys dedicated to staged refresh.
+
+To rotate an encryption key, add the new key file to every replica's key map before changing the
+active encryption key ID. Then switch the active ID in a rolling deployment. Keep the old key
+available for decryption until the maximum lifetime of tokens issued under it, plus clock skew,
+has elapsed since the last replica stopped using it for issuance. To rotate signing keys, follow
+the same order with the new RSA public key, then switch the active signing ID and private key.
+Keep the old public key available for verification for the same retention period.
+
 ## Custom namespace locations
 
 To create or update a namespace with a `location` property that is different from its default

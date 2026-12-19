@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Set;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.AttributeMap;
@@ -43,12 +44,14 @@ import org.apache.polaris.core.entity.NamespaceEntity;
 import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.entity.table.IcebergTableLikeEntity;
 import org.apache.polaris.core.exceptions.CommitConflictException;
 import org.apache.polaris.core.persistence.LocationOverlapResult;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
 import org.apache.polaris.core.persistence.ResolvedPolarisEntity;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
 import org.apache.polaris.core.persistence.dao.entity.ListEntitiesResult;
+import org.apache.polaris.core.persistence.pagination.Page;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactoryImpl;
 import org.apache.polaris.core.persistence.resolver.Resolvable;
 import org.apache.polaris.core.persistence.resolver.ResolvedPathKey;
@@ -60,6 +63,9 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -124,6 +130,104 @@ class LocationOverlapValidatorTest {
             () -> validator.validate(metaStoreManager, target, List.of(catalog), null))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("could not list namespaces");
+  }
+
+  @Test
+  void testStagedLocationRejectsPathContainingAnAncestorNamespace() {
+    CatalogEntity catalog = new CatalogEntity.Builder().setName("catalog").setId(1L).build();
+    NamespaceEntity parent =
+        new NamespaceEntity.Builder(Namespace.of("parent"))
+            .setId(2L)
+            .setCatalogId(catalog.getId())
+            .setParentId(catalog.getId())
+            .setBaseLocation("s3://bucket/nested/namespace")
+            .build();
+    when(metaStoreManager.listFullEntities(
+            any(),
+            eq(List.of(PolarisEntity.toCore(catalog))),
+            eq(PolarisEntityType.TABLE_LIKE),
+            eq(PolarisEntitySubType.ANY_SUBTYPE),
+            any()))
+        .thenReturn(Page.fromItems(List.of()));
+    when(metaStoreManager.listFullEntities(
+            any(),
+            eq(List.of(PolarisEntity.toCore(catalog))),
+            eq(PolarisEntityType.NAMESPACE),
+            eq(PolarisEntitySubType.ANY_SUBTYPE),
+            any()))
+        .thenReturn(Page.fromItems(List.of(parent)));
+
+    Assertions.assertThatThrownBy(() ->
+            validator.validateStagedLocation(
+                metaStoreManager, "s3://bucket/nested", List.of(catalog, parent)))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
+  @ParameterizedTest
+  @MethodSource("stagedViewMetadataConflicts")
+  void testStagedLocationDoesNotDiscloseStoredViewMetadata(
+      String metadata, Class<? extends RuntimeException> errorType, String error) {
+    CatalogEntity catalog = new CatalogEntity.Builder().setName("catalog").setId(1L).build();
+    var view =
+        new IcebergTableLikeEntity.Builder(
+                PolarisEntitySubType.ICEBERG_VIEW, TableIdentifier.of("legacy"), metadata)
+            .setId(2L)
+            .setCatalogId(catalog.getId())
+            .setParentId(catalog.getId())
+            .build();
+    when(metaStoreManager.listFullEntities(
+            any(),
+            eq(List.of(PolarisEntity.toCore(catalog))),
+            eq(PolarisEntityType.TABLE_LIKE),
+            eq(PolarisEntitySubType.ANY_SUBTYPE),
+            any()))
+        .thenReturn(Page.fromItems(List.of(view)));
+
+    Assertions.assertThatThrownBy(() ->
+            validator.validateStagedLocation(
+                metaStoreManager, "s3://bucket/path", List.of(catalog)))
+        .isInstanceOf(errorType)
+        .hasMessage(error);
+  }
+
+  static List<Arguments> stagedViewMetadataConflicts() {
+    return List.of(
+        Arguments.of(
+            "s3://bucket/path/metadata/old.json",
+            ForbiddenException.class,
+            "Staged location overlaps an existing catalog location"),
+        Arguments.of(
+            "file:/invalid path/metadata/old.json",
+            IllegalArgumentException.class,
+            "Staged credential vending requires valid stored locations"));
+  }
+
+  @Test
+  void testStagedLocationRequiresRecordedIcebergWritePaths() {
+    CatalogEntity catalog = new CatalogEntity.Builder().setName("catalog").setId(1L).build();
+    var legacyTable =
+        new IcebergTableLikeEntity.Builder(
+                PolarisEntitySubType.ICEBERG_TABLE,
+                TableIdentifier.of("legacy_table"),
+                "s3://bucket/existing/metadata/current.json")
+            .setId(2L)
+            .setCatalogId(catalog.getId())
+            .setParentId(catalog.getId())
+            .setBaseLocation("s3://bucket/existing")
+            .build();
+    when(metaStoreManager.listFullEntities(
+            any(),
+            eq(List.of(PolarisEntity.toCore(catalog))),
+            eq(PolarisEntityType.TABLE_LIKE),
+            eq(PolarisEntitySubType.ANY_SUBTYPE),
+            any()))
+        .thenReturn(Page.fromItems(List.of(legacyTable)));
+
+    Assertions.assertThatThrownBy(() ->
+            validator.validateStagedLocation(
+                metaStoreManager, "s3://bucket/assigned", List.of(catalog)))
+        .isInstanceOf(UnsupportedOperationException.class)
+        .hasMessageContaining("requires recorded locations");
   }
 
   @Test

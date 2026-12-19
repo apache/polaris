@@ -38,7 +38,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 
-final class PemUtils {
+public final class PemUtils {
 
   private static byte[] parsePEMFile(Path pemPath) throws IOException {
     if (!Files.isRegularFile(pemPath) || !Files.exists(pemPath)) {
@@ -108,12 +108,14 @@ final class PemUtils {
     }
   }
 
-  static PublicKey readPublicKeyFromFile(Path filepath, String algorithm) throws IOException {
+  public static PublicKey readPublicKeyFromFile(Path filepath, String algorithm)
+      throws IOException {
     byte[] bytes = PemUtils.parsePEMFile(filepath);
     return PemUtils.getPublicKey(bytes, algorithm);
   }
 
-  static PrivateKey readPrivateKeyFromFile(Path filepath, String algorithm) throws IOException {
+  public static PrivateKey readPrivateKeyFromFile(Path filepath, String algorithm)
+      throws IOException {
     byte[] bytes = PemUtils.parsePEMFile(filepath);
     return PemUtils.getPrivateKey(bytes, algorithm);
   }

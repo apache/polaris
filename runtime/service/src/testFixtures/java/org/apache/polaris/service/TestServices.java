@@ -194,7 +194,7 @@ public record TestServices(
   }
 
   public static class Builder {
-    private final Clock clock = Clock.systemUTC();
+    private Clock clock = Clock.systemUTC();
     private final PolarisDiagnostics diagnostics = new PolarisDefaultDiagServiceImpl();
     private RealmContext realmContext = TEST_REALM;
     private Map<String, Object> config = Map.of();
@@ -241,6 +241,11 @@ public record TestServices(
 
     public Builder config(Map<String, Object> config) {
       this.config = config;
+      return this;
+    }
+
+    public Builder clock(Clock clock) {
+      this.clock = clock;
       return this;
     }
 
@@ -432,7 +437,7 @@ public record TestServices(
 
       StorageAccessConfigProvider storageAccessConfigProvider =
           new StorageAccessConfigProvider(
-              callContext, principal, realmContext, storageIntegrationProvider);
+              callContext, principal, realmContext, storageIntegrationProvider, clock);
       FileIOFactory fileIOFactory = fileIOFactorySupplier.get();
 
       TaskExecutor taskExecutor = Mockito.mock(TaskExecutor.class);

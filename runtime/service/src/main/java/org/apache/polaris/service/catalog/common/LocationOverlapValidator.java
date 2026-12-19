@@ -28,6 +28,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
@@ -49,6 +50,7 @@ import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.PolarisEntityUtils;
 import org.apache.polaris.core.entity.table.GenericTableEntity;
+import org.apache.polaris.core.entity.table.IcebergTableLikeEntity;
 import org.apache.polaris.core.exceptions.CommitConflictException;
 import org.apache.polaris.core.persistence.LocationOverlapResult;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
@@ -70,6 +72,7 @@ import org.slf4j.LoggerFactory;
 /** Checks a proposed storage location against the catalog's existing entities. */
 public final class LocationOverlapValidator {
   private static final Logger LOGGER = LoggerFactory.getLogger(LocationOverlapValidator.class);
+  private static final int STAGED_LOCATION_PAGE_SIZE = 256;
 
   private final CallContext callContext;
   private final ResolutionManifestFactory resolutionManifestFactory;
@@ -231,6 +234,109 @@ public final class LocationOverlapValidator {
     }
   }
 
+  /** Checks the whole catalog, including stored paths that predate the current layout policy. */
+  public void validateStagedLocation(
+      PolarisMetaStoreManager metaStoreManager, String location, List<PolarisEntity> parentPath) {
+    PolarisCallContext callCtx = callContext.getPolarisCallContext();
+    Set<Long> ancestorIds =
+        parentPath.stream().map(PolarisEntity::getId).collect(Collectors.toSet());
+    StorageLocation target = StorageLocation.of(location);
+    Consumer<PolarisBaseEntity> validate =
+        entity -> {
+          try {
+            validateStagedEntityLocation(entity, target, ancestorIds);
+          } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                "Staged credential vending requires valid stored locations");
+          }
+        };
+    PolarisEntity catalog = parentPath.getFirst();
+
+    Deque<List<PolarisEntityCore>> pending = new ArrayDeque<>();
+    pending.add(List.of(PolarisEntity.toCore(catalog)));
+    while (!pending.isEmpty()) {
+      List<PolarisEntityCore> path = pending.removeLast();
+      visitStagedChildren(metaStoreManager, callCtx, path, PolarisEntityType.TABLE_LIKE, validate);
+      visitStagedChildren(
+          metaStoreManager,
+          callCtx,
+          path,
+          PolarisEntityType.NAMESPACE,
+          namespace -> {
+            validate.accept(namespace);
+            List<PolarisEntityCore> childPath = new ArrayList<>(path);
+            childPath.add(PolarisEntity.toCore(namespace));
+            pending.add(childPath);
+          });
+    }
+  }
+
+  private static void visitStagedChildren(
+      PolarisMetaStoreManager metaStoreManager,
+      PolarisCallContext callCtx,
+      List<PolarisEntityCore> path,
+      PolarisEntityType entityType,
+      Consumer<PolarisBaseEntity> visitor) {
+    PageToken token = PageToken.fromLimit(STAGED_LOCATION_PAGE_SIZE);
+    while (true) {
+      var page =
+          metaStoreManager.listFullEntities(
+              callCtx, path, entityType, PolarisEntitySubType.ANY_SUBTYPE, token);
+      page.items().forEach(visitor);
+      String next = page.encodedResponseToken();
+      if (next == null) {
+        return;
+      }
+      token = PageToken.build(next, null, STAGED_LOCATION_PAGE_SIZE, () -> true);
+    }
+  }
+
+  private static void validateStagedEntityLocation(
+      PolarisBaseEntity entity, StorageLocation target, Set<Long> ancestorIds) {
+    if (entity.getSubType() == PolarisEntitySubType.ICEBERG_TABLE
+        || entity.getSubType() == PolarisEntitySubType.ICEBERG_VIEW) {
+      var iceberg = new IcebergTableLikeEntity(entity);
+      String metadataLocation = iceberg.getMetadataLocation();
+      if (metadataLocation != null && !metadataLocation.isBlank()) {
+        checkStagedOverlap(target, StorageLocation.of(metadataLocation));
+      }
+      var properties = iceberg.getInternalPropertiesAsMap();
+      String baseLocation = iceberg.getBaseLocation();
+      String recordedLocation = properties.get(IcebergTableLikeEntity.LOCATION);
+      // Older entities can have write paths only in metadata, even in a currently structured
+      // catalog.
+      if (baseLocation == null
+          || baseLocation.isBlank()
+          || recordedLocation == null
+          || recordedLocation.isBlank()
+          || !StorageLocation.of(baseLocation)
+              .isSameLocation(StorageLocation.of(recordedLocation))) {
+        throw new UnsupportedOperationException(
+            "Staged credential vending requires recorded locations for all Iceberg tables and views in the catalog");
+      }
+      for (String used : StorageUtil.getLocationsUsedByTable(baseLocation, properties)) {
+        checkStagedOverlap(target, StorageLocation.of(used));
+      }
+      return;
+    }
+
+    for (String used : getLocationsUsedBySibling(new PolarisEntity(entity))) {
+      StorageLocation existing = StorageLocation.of(used);
+      if (!ancestorIds.contains(entity.getId())
+          || target.isSameLocation(existing)
+          || !target.isChildOf(existing)) {
+        checkStagedOverlap(target, existing);
+      }
+    }
+  }
+
+  private static void checkStagedOverlap(StorageLocation target, StorageLocation existing) {
+    if (locationsOverlap(target, existing)) {
+      // Staged authorization does not grant visibility into other namespaces in the scan.
+      throw new ForbiddenException("Staged location overlaps an existing catalog location");
+    }
+  }
+
   private static Set<String> getLocationsUsedBySibling(PolarisEntity sibling) {
     String baseLocation =
         PolarisEntityUtils.asLocationBasedEntity(sibling)
@@ -248,11 +354,15 @@ public final class LocationOverlapValidator {
   }
 
   private static void checkOverlap(StorageLocation target, StorageLocation existing) {
-    if (target.isChildOf(existing) || existing.isChildOf(target)) {
+    if (locationsOverlap(target, existing)) {
       throw new ForbiddenException(
           "Unable to create entity at location '%s' because it conflicts with existing table or namespace at location '%s'",
           target, existing);
     }
+  }
+
+  private static boolean locationsOverlap(StorageLocation target, StorageLocation existing) {
+    return target.isChildOf(existing) || existing.isChildOf(target);
   }
 
   private static void validateGenericLocations(
