@@ -18,6 +18,8 @@
  */
 package org.apache.polaris.core;
 
+import com.google.common.base.Suppliers;
+import java.util.function.Supplier;
 import org.apache.polaris.core.config.PolarisConfigurationStore;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.config.RealmConfigImpl;
@@ -40,7 +42,7 @@ import org.jspecify.annotations.NonNull;
 public class PolarisCallContext implements CallContext {
 
   // meta store which is used to persist Polaris entity metadata
-  private final BasePersistence metaStore;
+  private final Supplier<BasePersistence> metaStore;
   private final RealmConfigurationSource configurationSource;
   private final RealmContext realmContext;
   private final RealmConfig realmConfig;
@@ -62,8 +64,16 @@ public class PolarisCallContext implements CallContext {
       @NonNull RealmContext realmContext,
       @NonNull BasePersistence metaStore,
       @NonNull RealmConfigurationSource configurationSource) {
+    this(realmContext, () -> metaStore, configurationSource);
+  }
+
+  /** Creates a context that opens the persistence session on first use. */
+  public PolarisCallContext(
+      @NonNull RealmContext realmContext,
+      @NonNull Supplier<BasePersistence> metaStore,
+      @NonNull RealmConfigurationSource configurationSource) {
     this.realmContext = realmContext;
-    this.metaStore = metaStore;
+    this.metaStore = Suppliers.memoize(metaStore::get);
     this.configurationSource = configurationSource;
     this.realmConfig = new RealmConfigImpl(this.configurationSource, this.realmContext);
   }
@@ -75,7 +85,7 @@ public class PolarisCallContext implements CallContext {
   }
 
   public BasePersistence getMetaStore() {
-    return metaStore;
+    return metaStore.get();
   }
 
   @Override
@@ -102,6 +112,6 @@ public class PolarisCallContext implements CallContext {
     // copy of the RealmContext to ensure the access during the task executor.
     String realmId = this.realmContext.getRealmIdentifier();
     RealmContext realmContext = () -> realmId;
-    return new PolarisCallContext(realmContext, this.metaStore, this.configurationSource);
+    return new PolarisCallContext(realmContext, getMetaStore(), this.configurationSource);
   }
 }

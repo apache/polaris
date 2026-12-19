@@ -27,6 +27,7 @@ import jakarta.ws.rs.ext.Provider;
 import org.apache.iceberg.rest.responses.ErrorResponse;
 import org.apache.polaris.core.exceptions.PolarisException;
 import org.apache.polaris.core.exceptions.PolarisServiceUnavailableException;
+import org.apache.polaris.core.exceptions.RealmNotAvailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
@@ -47,6 +48,10 @@ public class PolarisExceptionMapper implements ExceptionMapper<PolarisException>
         .atLevel(statusCode >= 500 ? Level.INFO : Level.DEBUG)
         .setCause(exception)
         .log("Full PolarisException");
+
+    if (exception instanceof RealmNotAvailableException) {
+      return Response.status(statusCode).build();
+    }
 
     ErrorResponse errorResponse =
         ErrorResponse.builder()

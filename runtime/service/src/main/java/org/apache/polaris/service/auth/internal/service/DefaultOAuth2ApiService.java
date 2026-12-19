@@ -28,6 +28,7 @@ import jakarta.ws.rs.core.SecurityContext;
 import java.util.Base64;
 import org.apache.iceberg.rest.responses.OAuthTokenResponse;
 import org.apache.polaris.core.context.RealmContext;
+import org.apache.polaris.core.exceptions.RealmNotAvailableException;
 import org.apache.polaris.service.auth.internal.broker.TokenBroker;
 import org.apache.polaris.service.auth.internal.broker.TokenResponse;
 import org.apache.polaris.service.catalog.api.IcebergRestOAuth2ApiService;
@@ -69,11 +70,22 @@ public class DefaultOAuth2ApiService implements IcebergRestOAuth2ApiService {
       RealmContext realmContext,
       SecurityContext securityContext) {
 
-    if (!tokenBroker.supportsGrantType(grantType)) {
-      return OAuthUtils.getResponseFromError(OAuthError.unsupported_grant_type);
-    }
-    if (!tokenBroker.supportsRequestedTokenType(requestedTokenType)) {
-      return OAuthUtils.getResponseFromError(OAuthError.invalid_request);
+    try {
+      if (!tokenBroker.supportsGrantType(grantType)) {
+        return OAuthUtils.getResponseFromError(OAuthError.unsupported_grant_type);
+      }
+      if (!tokenBroker.supportsRequestedTokenType(requestedTokenType)) {
+        return OAuthUtils.getResponseFromError(OAuthError.invalid_request);
+      }
+    } catch (RealmNotAvailableException e) {
+      if (authHeader == null && clientSecret == null) {
+        return OAuthUtils.getResponseFromError(OAuthError.invalid_client);
+      }
+      boolean tokenExchange =
+          clientSecret == null
+              && subjectToken != null
+              && (authHeader == null || !authHeader.startsWith("Basic "));
+      return unavailableRealmResponse(tokenExchange);
     }
     if (authHeader == null && clientSecret == null) {
       return OAuthUtils.getResponseFromError(OAuthError.invalid_client);
@@ -98,16 +110,20 @@ public class DefaultOAuth2ApiService implements IcebergRestOAuth2ApiService {
       }
     }
     TokenResponse tokenResponse;
-    if (clientSecret != null) {
-      tokenResponse =
-          tokenBroker.generateFromClientSecrets(
-              clientId, clientSecret, grantType, scope, requestedTokenType);
-    } else if (subjectToken != null) {
-      tokenResponse =
-          tokenBroker.generateFromToken(
-              subjectTokenType, subjectToken, grantType, scope, requestedTokenType);
-    } else {
-      return OAuthUtils.getResponseFromError(OAuthError.invalid_request);
+    try {
+      if (clientSecret != null) {
+        tokenResponse =
+            tokenBroker.generateFromClientSecrets(
+                clientId, clientSecret, grantType, scope, requestedTokenType);
+      } else if (subjectToken != null) {
+        tokenResponse =
+            tokenBroker.generateFromToken(
+                subjectTokenType, subjectToken, grantType, scope, requestedTokenType);
+      } else {
+        return OAuthUtils.getResponseFromError(OAuthError.invalid_request);
+      }
+    } catch (RealmNotAvailableException e) {
+      return unavailableRealmResponse(clientSecret == null && subjectToken != null);
     }
     if (tokenResponse == null) {
       return OAuthUtils.getResponseFromError(OAuthError.unsupported_grant_type);
@@ -123,5 +139,10 @@ public class DefaultOAuth2ApiService implements IcebergRestOAuth2ApiService {
                 .setExpirationInSeconds(tokenResponse.getExpiresIn())
                 .build())
         .build();
+  }
+
+  private static Response unavailableRealmResponse(boolean tokenExchange) {
+    return OAuthUtils.getResponseFromError(
+        tokenExchange ? OAuthError.invalid_client : OAuthError.unauthorized_client);
   }
 }
