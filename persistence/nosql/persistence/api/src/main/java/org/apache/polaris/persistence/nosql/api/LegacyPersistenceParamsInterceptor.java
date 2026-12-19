@@ -27,11 +27,13 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.apache.polaris.persistence.nosql.api.cache.CacheConfig;
 
 /**
  * Provides fallback mappings from the legacy {@code polaris.persistence.*} names of the {@link
- * PersistenceParams} properties to their current {@code polaris.persistence.nosql.*} names. When a
- * current property is not set, its value is transparently read from the legacy property.
+ * PersistenceParams} and {@link CacheConfig} properties to their current {@code
+ * polaris.persistence.nosql.*} names. When a current property is not set, its value is
+ * transparently read from the legacy property.
  */
 public class LegacyPersistenceParamsInterceptor extends FallbackConfigSourceInterceptor {
 
@@ -48,7 +50,15 @@ public class LegacyPersistenceParamsInterceptor extends FallbackConfigSourceInte
           legacy("retry.max-sleep"),
           legacy("retry.fair-retries"),
           legacy("bucketized-bulk-fetch-size"),
-          legacy("max-serialized-value-size"));
+          legacy("max-serialized-value-size"),
+          legacy("cache.enable"),
+          legacy("cache.reference-ttl"),
+          legacy("cache.reference-negative-ttl"),
+          legacy("cache.sizing.fraction-of-max-heap-size"),
+          legacy("cache.sizing.fraction-min-size"),
+          legacy("cache.sizing.fraction-adjustment"),
+          legacy("cache.sizing.fixed-size"),
+          legacy("cache.sizing.cache-capacity-overshoot"));
 
   private static final Map<String, String> CURRENT_NAMES =
       FALLBACKS.entrySet().stream()

@@ -34,7 +34,7 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.annotation.JsonSerialize;
 
 /** Persistence cache configuration. */
-@ConfigMapping(prefix = "polaris.persistence.cache")
+@ConfigMapping(prefix = "polaris.persistence.nosql.cache")
 @JsonSerialize(as = ImmutableBuildableCacheConfig.class)
 @JsonDeserialize(as = ImmutableBuildableCacheConfig.class)
 public interface CacheConfig {

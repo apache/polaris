@@ -28,6 +28,7 @@ import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.Map;
 import org.apache.polaris.persistence.nosql.api.PersistenceParams;
+import org.apache.polaris.persistence.nosql.api.cache.CacheConfig;
 import org.apache.polaris.test.commons.NoSqlInMemoryProfile;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.Test;
 class NoSqlPersistenceParamsConfigTest {
   @Inject PersistenceConfiguration persistenceConfiguration;
   @Inject PersistenceParams persistenceParams;
+  @Inject CacheConfig cacheConfig;
 
   @Test
   void persistenceTypeIsNotAffected() {
@@ -52,6 +54,7 @@ class NoSqlPersistenceParamsConfigTest {
     // Legacy names, used as fallbacks by LegacyPersistenceParamsInterceptor
     assertThat(persistenceParams.retryConfig().timeout()).isEqualTo(Duration.ofSeconds(45));
     assertThat(persistenceParams.referencePreviousHeadCount()).isEqualTo(5);
+    assertThat(cacheConfig.referenceTtl()).contains(Duration.ofMinutes(5));
   }
 
   @Test
@@ -67,6 +70,7 @@ class NoSqlPersistenceParamsConfigTest {
           .put("polaris.persistence.nosql.max-index-stripes", "7")
           .put("polaris.persistence.retry.timeout", "PT45S")
           .put("polaris.persistence.reference-previous-head-count", "5")
+          .put("polaris.persistence.cache.reference-ttl", "PT5M")
           .put("polaris.persistence.nosql.bucketized-bulk-fetch-size", "42")
           .put("polaris.persistence.bucketized-bulk-fetch-size", "24")
           .build();
