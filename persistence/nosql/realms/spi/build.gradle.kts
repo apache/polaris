@@ -31,11 +31,7 @@ dependencies {
   compileOnly(platform(libs.jackson3.bom))
   compileOnly("com.fasterxml.jackson.core:jackson-annotations")
 
-  compileOnly(libs.jakarta.annotation.api)
   compileOnly(libs.jspecify)
-  compileOnly(libs.jakarta.validation.api)
-  compileOnly(libs.jakarta.inject.api)
-  compileOnly(libs.jakarta.enterprise.cdi.api)
 
   testFixturesApi(platform(libs.jackson3.bom))
   testFixturesApi("com.fasterxml.jackson.core:jackson-annotations")

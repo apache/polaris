@@ -34,7 +34,6 @@ dependencies {
   implementation(libs.smallrye.common.annotation)
 
   compileOnly(libs.jspecify)
-  compileOnly(libs.jakarta.annotation.api)
   compileOnly(libs.jakarta.enterprise.cdi.api)
   compileOnly(libs.jakarta.inject.api)
   compileOnly(libs.smallrye.config.core)

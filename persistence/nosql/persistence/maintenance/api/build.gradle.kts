@@ -35,13 +35,9 @@ dependencies {
   implementation(libs.guava)
 
   compileOnly(libs.smallrye.config.core)
-
-  compileOnly(libs.jakarta.annotation.api)
   compileOnly(libs.jspecify)
-  compileOnly(libs.jakarta.validation.api)
 
   compileOnly(platform(libs.jackson3.bom))
   compileOnly("com.fasterxml.jackson.core:jackson-annotations")
   compileOnly("tools.jackson.core:jackson-databind")
-  compileOnly(libs.jakarta.enterprise.cdi.api)
 }
