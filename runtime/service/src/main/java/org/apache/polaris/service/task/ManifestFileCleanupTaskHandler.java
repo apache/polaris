@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.service.task;
 
+import com.google.common.collect.Lists;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
@@ -26,9 +27,13 @@ import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.StreamSupport;
 import org.apache.iceberg.ContentFile;
+import org.apache.iceberg.ManifestContent;
 import org.apache.iceberg.ManifestFile;
 import org.apache.iceberg.ManifestFiles;
 import org.apache.iceberg.ManifestReader;
@@ -50,6 +55,8 @@ import org.slf4j.LoggerFactory;
 public class ManifestFileCleanupTaskHandler extends FileCleanupTaskHandler {
   private static final Logger LOGGER =
       LoggerFactory.getLogger(ManifestFileCleanupTaskHandler.class);
+  static final int CONTENT_FILE_DELETE_BATCH_SIZE = 1000;
+  static final int MAX_FAILED_CHUNKS = 5;
 
   public ManifestFileCleanupTaskHandler(
       TaskFileIOSupplier fileIOSupplier,
@@ -95,34 +102,16 @@ public class ManifestFileCleanupTaskHandler extends FileCleanupTaskHandler {
       return;
     }
 
+    List<String> contentFiles;
     try (ManifestReader<? extends ContentFile<?>> reader =
         openManifestReader(manifestFile, fileIO)) {
-      List<CompletableFuture<Void>> contentFileDeletes =
+      contentFiles =
           StreamSupport.stream(
                   Spliterators.spliteratorUnknownSize(reader.iterator(), Spliterator.IMMUTABLE),
                   false)
               .map(ContentFile::location)
               .filter(location -> isUnderTableLocation(tableLocations, tableId, location))
-              .map(location -> tryDelete(tableId, fileIO, manifestFile.path(), location, null, 1))
               .toList();
-      LOGGER.debug(
-          "Scheduled {} content files to be deleted from manifest {} (content={})",
-          contentFileDeletes.size(),
-          manifestFile.path(),
-          manifestFile.content());
-      // wait for all content files to be deleted, then wait for the manifest itself to be deleted
-      CompletableFuture<Void> deletion =
-          CompletableFuture.allOf(contentFileDeletes.toArray(CompletableFuture[]::new))
-              .thenCompose(v -> {
-                LOGGER
-                    .atInfo()
-                    .addKeyValue(StructuredLogKeys.MANIFEST_FILE, manifestFile.path())
-                    .log("All content files in manifest deleted - deleting manifest");
-                return tryDelete(
-                    tableId, fileIO, manifestFile.path(), manifestFile.path(), null, 1);
-              });
-      awaitCompletion(deletion, "deletion of files in manifest " + manifestFile.path());
-      return;
     } catch (IOException e) {
       // Catches from ManifestFiles.read() (resource creation), from inside the block
       // (e.g. manifest iteration), or from close(). We throw (wrapping) so the original
@@ -130,6 +119,69 @@ public class ManifestFileCleanupTaskHandler extends FileCleanupTaskHandler {
       LOGGER.error("Failed to process manifest reader for {}", manifestFile.path(), e);
       throw new UncheckedIOException(e);
     }
+
+    LOGGER.debug(
+        "Deleting {} content files from manifest {} (content={})",
+        contentFiles.size(),
+        manifestFile.path(),
+        manifestFile.content());
+    // Delete content files sequentially in fixed-size chunks before the manifest so failures
+    // cannot leave orphans, with bounded logs and retry scope per chunk (the overall timeout in
+    // awaitCompletion still applies to the manifest deletion).
+    // SupportsBulkOperations FileIOs (such as ResolvingFileIO and its delegates) use bulk delete;
+    // non-bulk FileIOs still fan out per chunk via executorService.
+    String contentTypeLabel =
+        manifestFile.content() == ManifestContent.DATA ? "data_files" : "delete_files";
+    List<Throwable> failures = new CopyOnWriteArrayList<>();
+    AtomicBoolean abortedRemainingChunks = new AtomicBoolean(false);
+    CompletableFuture<Void> deletion = CompletableFuture.completedFuture(null);
+    for (List<String> chunk : Lists.partition(contentFiles, CONTENT_FILE_DELETE_BATCH_SIZE)) {
+      deletion =
+          deletion.thenCompose(v -> {
+            if (failures.size() >= MAX_FAILED_CHUNKS) {
+              if (abortedRemainingChunks.compareAndSet(false, true)) {
+                LOGGER
+                    .atWarn()
+                    .addKeyValue(StructuredLogKeys.MANIFEST_FILE, manifestFile.path())
+                    .addKeyValue(StructuredLogKeys.TABLE_ID, tableId)
+                    .log(
+                        "Aborting remaining content file deletions after {} failed chunks",
+                        MAX_FAILED_CHUNKS);
+              }
+              return CompletableFuture.completedFuture(null);
+            }
+            return tryDelete(tableId, fileIO, chunk, contentTypeLabel, true, null, 1)
+                .exceptionally(t -> {
+                  Throwable cause =
+                      t instanceof CompletionException && t.getCause() != null ? t.getCause() : t;
+                  failures.add(cause);
+                  return null;
+                });
+          });
+    }
+    deletion =
+        deletion.thenCompose(v -> {
+          if (!failures.isEmpty()) {
+            var ex =
+                new RuntimeException(
+                    "Failed to delete "
+                        + failures.size()
+                        + " chunk(s) of manifest "
+                        + manifestFile.path()
+                        + "; keeping the manifest",
+                    failures.getFirst());
+            for (int i = 1; i < failures.size(); i++) {
+              ex.addSuppressed(failures.get(i));
+            }
+            return CompletableFuture.failedFuture(ex);
+          }
+          LOGGER
+              .atInfo()
+              .addKeyValue(StructuredLogKeys.MANIFEST_FILE, manifestFile.path())
+              .log("All content files in manifest deleted - deleting manifest");
+          return tryDelete(tableId, fileIO, manifestFile.path(), manifestFile.path(), null, 1);
+        });
+    awaitCompletion(deletion, "deletion of files in manifest " + manifestFile.path());
   }
 
   // Iceberg requires distinct readers for data manifests (DataFile) and delete manifests
