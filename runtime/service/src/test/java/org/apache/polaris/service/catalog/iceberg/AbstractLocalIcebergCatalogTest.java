@@ -2482,6 +2482,40 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
   }
 
   @Test
+  public void testCommitReportsConcurrentDropAsNotFound() {
+    catalog.createNamespace(NS);
+    catalog.buildTable(TABLE, SCHEMA).create();
+
+    // Drop the table after the commit has resolved it, but before the update is written.
+    PolarisMetaStoreManager spiedManager = spy(metaStoreManager);
+    doAnswer(
+            invocation -> {
+              Assertions.assertThat(catalog.dropTable(TABLE, false)).isTrue();
+              return invocation.callRealMethod();
+            })
+        .when(spiedManager)
+        .updateEntityPropertiesIfNotChanged(any(), any(), any());
+    LocalIcebergCatalog spiedCatalog = newIcebergCatalog(CATALOG_NAME, spiedManager, fileIOFactory);
+    spiedCatalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.of(
+            CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+    Table table = spiedCatalog.loadTable(TABLE);
+
+    Assertions.assertThatThrownBy(() -> table.updateProperties().set("key", "value").commit())
+        .isInstanceOf(concurrentDropOnCommitException());
+  }
+
+  /**
+   * The exception a table commit throws when the table is dropped concurrently. Backends report
+   * this race differently, but it must map to a 404 rather than a 500.
+   */
+  protected Class<? extends RuntimeException> concurrentDropOnCommitException() {
+    // The relational backend can no longer resolve the dropped table's path.
+    return NotFoundException.class;
+  }
+
+  @Test
   public void testDropTableWithUndroppableEntity() {
     catalog.createNamespace(NS);
     catalog.buildTable(TABLE, SCHEMA).create();
