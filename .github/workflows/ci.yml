@@ -934,6 +934,12 @@ jobs:
         uses: $/.github/actions/ci-incr-build-cache-prepare
         with:
           cache-read-only: false
+      # Saves Gradle's metadata for the dependencies in the other jobs' archives, so later jobs don't
+      # re-check them online. Lenient: a failure must not keep the cache from being saved.
+      - name: Resolve all dependencies
+        continue-on-error: true
+        env: *gradle_env_vars
+        run: ./gradlew resolveAllDependencies --continue
 
   required-checks:
     # Do not rename this job, this is referenced in .asf.yaml!
