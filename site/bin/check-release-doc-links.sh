@@ -38,7 +38,7 @@ matches="$(
     "${pattern}" \
     README.md \
     site/content/_index.adoc \
-    site/content/blog \
+    site/content/community/blog \
     site/content/guides \
     site/content/tools \
     site/layouts/guides/baseof.html || true
