@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.apache.polaris.core.config.RealmConfig;
@@ -45,6 +46,8 @@ class CachingStorageIntegrationTest {
   private static final RealmContext REALM_CONTEXT = () -> "testRealm";
   private static final RealmConfig REALM_CONFIG = new RealmConfigImpl(EMPTY_CONFIG, REALM_CONTEXT);
   private static final Instant EXPIRES_AT = Instant.ofEpochMilli(Long.MAX_VALUE);
+  private static final List<LocationGrant> NO_ACTION_GRANTS =
+      List.of(new LocationGrant(Set.of("s3://bucket"), Set.of()));
 
   @ParameterizedTest
   @MethodSource("storageConfigurationsAndRefreshEndpointProperties")
@@ -114,6 +117,28 @@ class CachingStorageIntegrationTest {
       assertThat(clientConfig.get(refreshEndpointProperty)).isNull();
       assertThat(clientConfig.extraProperties()).containsEntry("extra", "value");
     }
+  }
+
+  @ParameterizedTest
+  @MethodSource("storageConfigurationsAndRefreshEndpointProperties")
+  void doesNotLoadCredentialsWhenNoActionsWereRequested(
+      PolarisStorageConfigurationInfo storageConfig,
+      StorageAccessProperty refreshEndpointProperty) {
+    AtomicInteger loadCount = new AtomicInteger();
+    TestCachingStorageIntegration integration =
+        new TestCachingStorageIntegration(
+            new StorageCredentialCache(() -> 10_000),
+            storageConfig,
+            refreshEndpointProperty,
+            loadCount);
+
+    StorageAccessConfig clientConfig =
+        integration.getStorageAccessConfig(
+            NO_ACTION_GRANTS, Optional.of("/v1/credentials"), CredentialVendingContext.empty());
+
+    assertThat(loadCount).hasValue(0);
+    assertThat(clientConfig.credentials()).isEmpty();
+    assertThat(clientConfig.get(refreshEndpointProperty)).isNull();
   }
 
   private static Stream<Arguments> storageConfigurationsAndRefreshEndpointProperties() {

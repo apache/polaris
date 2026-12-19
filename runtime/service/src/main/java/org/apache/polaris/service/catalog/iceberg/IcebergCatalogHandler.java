@@ -1266,12 +1266,13 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       // The storage integration decides whether the refresh endpoint ends up in the response, based
       // on whether it vended credentials. Only offer it when this request resolves to credential
       // vending, so a plain metadata load never advertises the credentials endpoint.
+      Set<PolarisStorageActions> requestedActions = vendingCredentials ? actions : Set.of();
       StorageAccessConfig storageAccessConfig =
           storageAccessConfigProvider()
               .getStorageAccessConfig(
                   tableIdentifier,
                   tableLocations,
-                  actions,
+                  requestedActions,
                   vendingCredentials ? refreshCredentialsEndpoint : Optional.empty(),
                   resolvedStoragePath);
       Map<String, String> credentialConfig = storageAccessConfig.credentials();
