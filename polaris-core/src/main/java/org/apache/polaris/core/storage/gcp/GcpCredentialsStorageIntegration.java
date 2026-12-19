@@ -388,7 +388,7 @@ public class GcpCredentialsStorageIntegration
           .addKeyValue(StructuredLogKeys.WRITE_LOCATIONS, writeLocations)
           .addKeyValue(StructuredLogKeys.ACCESS_BOUNDARY, convertToString(accessBoundary))
           .log("Unable to refresh access credentials", e);
-      throw new RuntimeException("Unable to fetch access credentials " + e.getMessage());
+      throw new RuntimeException("Unable to fetch access credentials " + e.getMessage(), e);
     }
 
     // GCS_HNS_PARENT_FOLDER_CREATION_ENABLED, resolved in buildCacheKey.

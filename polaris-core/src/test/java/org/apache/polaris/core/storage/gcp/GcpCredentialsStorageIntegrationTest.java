@@ -30,6 +30,8 @@ import ch.qos.logback.core.read.ListAppender;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.google.api.client.http.HttpHeaders;
+import com.google.api.client.http.HttpResponseException;
 import com.google.api.client.http.LowLevelHttpRequest;
 import com.google.api.client.http.LowLevelHttpResponse;
 import com.google.api.client.http.javanet.NetHttpTransport;
@@ -38,6 +40,9 @@ import com.google.api.client.testing.http.MockLowLevelHttpRequest;
 import com.google.api.client.testing.http.MockLowLevelHttpResponse;
 import com.google.api.client.util.NanoClock;
 import com.google.api.client.util.Sleeper;
+import com.google.api.gax.grpc.GrpcStatusCode;
+import com.google.api.gax.rpc.ApiException;
+import com.google.api.gax.rpc.ApiExceptionFactory;
 import com.google.auth.http.HttpTransportFactory;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.CredentialAccessBoundary;
@@ -54,6 +59,7 @@ import com.google.cloud.storage.Storage;
 import com.google.cloud.storage.StorageException;
 import com.google.cloud.storage.StorageOptions;
 import com.google.protobuf.Timestamp;
+import io.grpc.Status;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -571,6 +577,64 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     Mockito.verify(ops, Mockito.never()).createIamCredentialsClient(Mockito.any());
     assertThat(accessConfig.get(StorageAccessProperty.GCS_ACCESS_TOKEN))
         .isEqualTo("downscoped-token");
+  }
+
+  @Test
+  void testDownscopingFailureKeepsCause() throws IOException {
+    GoogleCredentials source = Mockito.mock(GoogleCredentials.class);
+    Mockito.when(source.createScoped(Mockito.any(String.class))).thenReturn(source);
+    Mockito.when(source.getUniverseDomain()).thenReturn(GOOGLE_DEFAULT_UNIVERSE);
+    HttpResponseException stsError =
+        new HttpResponseException.Builder(403, "Forbidden", new HttpHeaders()).build();
+    GcpCredentialOps ops = Mockito.mock(GcpCredentialOps.class);
+    Mockito.when(ops.refreshAccessToken(Mockito.any()))
+        .thenThrow(new IOException("Error getting access token", stsError));
+    GcpCredentialsStorageIntegration integration =
+        new GcpCredentialsStorageIntegration(
+            source,
+            NetHttpTransport::new,
+            GcpStorageConfigurationInfo.builder().addAllowedLocations("gs://bucket/path").build(),
+            EMPTY_REALM_CONFIG,
+            ops);
+
+    assertThatThrownBy(() ->
+            integration.getStorageAccessConfig(
+                toGrants(Set.of("gs://bucket/path"), Set.of(), Set.of()),
+                Optional.empty(),
+                CredentialVendingContext.empty()))
+        .hasRootCause(stsError);
+  }
+
+  @Test
+  void testImpersonationFailurePropagatesApiException() throws IOException {
+    GcpStorageConfigurationInfo config =
+        GcpStorageConfigurationInfo.builder()
+            .addAllAllowedLocations(List.of("gs://bucket/path"))
+            .gcpServiceAccount("test-sa@project.iam.gserviceaccount.com")
+            .build();
+    ApiException permissionDenied =
+        ApiExceptionFactory.createException(
+            "Permission 'iam.serviceAccounts.getAccessToken' denied",
+            null,
+            GrpcStatusCode.of(Status.Code.PERMISSION_DENIED),
+            false);
+    IamCredentialsClient mockIamClient = Mockito.mock(IamCredentialsClient.class);
+    Mockito.when(mockIamClient.generateAccessToken(Mockito.any(GenerateAccessTokenRequest.class)))
+        .thenThrow(permissionDenied);
+    GoogleCredentials mockCreds = Mockito.mock(GoogleCredentials.class);
+    Mockito.when(mockCreds.createScoped(Mockito.any(String.class))).thenReturn(mockCreds);
+    GcpCredentialOps ops = Mockito.mock(GcpCredentialOps.class);
+    Mockito.when(ops.createIamCredentialsClient(mockCreds)).thenReturn(mockIamClient);
+    GcpCredentialsStorageIntegration integration =
+        new GcpCredentialsStorageIntegration(
+            mockCreds, NetHttpTransport::new, config, EMPTY_REALM_CONFIG, ops);
+
+    assertThatThrownBy(() ->
+            integration.getStorageAccessConfig(
+                toGrants(Set.of("gs://bucket/path"), Set.of(), Set.of()),
+                Optional.empty(),
+                CredentialVendingContext.empty()))
+        .isSameAs(permissionDenied);
   }
 
   @Test
