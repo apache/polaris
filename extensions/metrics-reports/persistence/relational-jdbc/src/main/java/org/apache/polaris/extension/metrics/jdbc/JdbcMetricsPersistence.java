@@ -21,6 +21,7 @@ package org.apache.polaris.extension.metrics.jdbc;
 import static org.apache.polaris.persistence.relational.jdbc.QueryGenerator.PreparedQuery;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.polaris.core.context.RealmContext;
+import org.apache.polaris.core.persistence.MetaStoreManagerFactory;
 import org.apache.polaris.core.persistence.metrics.CommitMetricsRecord;
 import org.apache.polaris.core.persistence.metrics.MetricsPersistence;
 import org.apache.polaris.core.persistence.metrics.MetricsRecordIdentity;
@@ -39,6 +41,7 @@ import org.apache.polaris.core.persistence.pagination.PageToken;
 import org.apache.polaris.extension.metrics.jdbc.pagination.MetricsReportToken;
 import org.apache.polaris.extension.metrics.spi.MetricsQuerySpi;
 import org.apache.polaris.persistence.relational.jdbc.DatasourceOperations;
+import org.apache.polaris.persistence.relational.jdbc.JdbcMetaStoreManagerFactory;
 import org.apache.polaris.persistence.relational.jdbc.QueryGenerator;
 import org.apache.polaris.persistence.relational.jdbc.models.ModelCommitMetricsReport;
 import org.apache.polaris.persistence.relational.jdbc.models.ModelScanMetricsReport;
@@ -55,22 +58,50 @@ import org.jspecify.annotations.Nullable;
  * <p>This bean is contributed by the {@code polaris-extensions-metrics-reports-jdbc} extension
  * module. When this module is on the classpath the {@code "persisting"} reporter wires to it; when
  * absent the reporter falls back to no-op behavior.
+ *
+ * <p>The server ships this extension with every metastore type, but only the relational-jdbc
+ * metastore has an active datasource holding the metrics tables. Querying on any other metastore
+ * returns an empty page instead of activating the datasource.
  */
 @ApplicationScoped
 public class JdbcMetricsPersistence implements MetricsPersistence, MetricsQuerySpi {
 
   private final DatasourceOperations datasourceOperations;
   private final RealmContext realmContext;
+  private final boolean relationalJdbcMetastore;
 
-  @Inject
   public JdbcMetricsPersistence(
       DatasourceOperations datasourceOperations, RealmContext realmContext) {
+    this(datasourceOperations, realmContext, true);
+  }
+
+  @Inject
+  JdbcMetricsPersistence(
+      Instance<DatasourceOperations> datasourceOperations,
+      RealmContext realmContext,
+      MetaStoreManagerFactory metaStoreManagerFactory) {
+    this(
+        metaStoreManagerFactory instanceof JdbcMetaStoreManagerFactory
+            ? datasourceOperations.get()
+            : null,
+        realmContext,
+        metaStoreManagerFactory instanceof JdbcMetaStoreManagerFactory);
+  }
+
+  private JdbcMetricsPersistence(
+      DatasourceOperations datasourceOperations,
+      RealmContext realmContext,
+      boolean relationalJdbcMetastore) {
     this.datasourceOperations = datasourceOperations;
     this.realmContext = realmContext;
+    this.relationalJdbcMetastore = relationalJdbcMetastore;
   }
 
   @Override
   public void writeScanReport(@NonNull ScanMetricsRecord record) {
+    if (!relationalJdbcMetastore) {
+      return;
+    }
     String realmId = realmContext.getRealmIdentifier();
     ModelScanMetricsReport model = ModelScanMetricsReport.fromRecord(record, realmId);
     PreparedQuery pq =
@@ -88,6 +119,9 @@ public class JdbcMetricsPersistence implements MetricsPersistence, MetricsQueryS
 
   @Override
   public void writeCommitReport(@NonNull CommitMetricsRecord record) {
+    if (!relationalJdbcMetastore) {
+      return;
+    }
     String realmId = realmContext.getRealmIdentifier();
     ModelCommitMetricsReport model = ModelCommitMetricsReport.fromRecord(record, realmId);
     PreparedQuery pq =
@@ -111,6 +145,9 @@ public class JdbcMetricsPersistence implements MetricsPersistence, MetricsQueryS
       @Nullable Long timestampFrom,
       @Nullable Long timestampTo,
       @NonNull PageToken pageToken) {
+    if (!relationalJdbcMetastore) {
+      return Page.fromItems(List.of());
+    }
     String realmId = realmContext.getRealmIdentifier();
     String scope = scopeKey(realmId, metricTypes, catalogId, tables, timestampFrom, timestampTo);
     // Each table is queried with the same keyset cursor and limit; the rows are then merged in the
