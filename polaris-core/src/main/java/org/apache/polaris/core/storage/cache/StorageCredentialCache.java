@@ -122,10 +122,12 @@ public class StorageCredentialCache {
    *
    * <p>The refresh buffer (when non-zero) is enforced on every call, not just on cache hits: a
    * freshly loaded credential can itself already be within the buffer of expiring (e.g. a
-   * credential provider issuing a short-lived token), in which case Caffeine's {@code expireAfter}
-   * would give it a zero TTL but still hand it back on this same call. To honor the "clients always
-   * receive credentials with at least this much validity left" contract, such an entry is discarded
-   * and reloaded once, bypassing the stale copy.
+   * credential provider issuing a short-lived token). {@code Expiry.creating} already computes a
+   * TTL of 0 for such an entry, so it's already expired by Caffeine's own accounting the moment
+   * it's created -- the next {@code cache.get(key)} reloads it without any explicit invalidation.
+   * To honor the "clients always receive credentials with at least this much validity left"
+   * contract, that reload is forced here (bypassing the just-returned stale copy) rather than
+   * left to happen on some later, unrelated caller.
    *
    * <p>If the reload is <em>still</em> under the buffer, the contract cannot be honored at all, so
    * this throws rather than silently handing back an under-buffer credential -- a provider that
@@ -137,7 +139,10 @@ public class StorageCredentialCache {
   public StorageAccessConfig getOrLoad(StorageCredentialCacheKey key) {
     StorageCredentialCacheEntry entry = cache.get(key);
     if (isUnderRefreshBuffer(entry)) {
-      cache.invalidate(key);
+      // Already expired (TTL 0, per Expiry.creating above) -- this reloads, it doesn't
+      // invalidate-then-reload. No explicit cache.invalidate(key) here: that would be
+      // redundant with the TTL already being 0, and non-atomic -- it could evict a fresh
+      // entry another thread just loaded for this same key, costing it an extra provider call.
       entry = cache.get(key);
       if (isUnderRefreshBuffer(entry)) {
         throw new UnprocessableEntityException(

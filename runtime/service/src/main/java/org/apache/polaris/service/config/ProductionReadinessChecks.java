@@ -575,13 +575,21 @@ public class ProductionReadinessChecks {
             bufferFlag.key(), durationFlag.key());
     var errors = new ArrayList<Error>();
 
-    int defaultDuration =
+    Integer defaultDuration =
         parseIntOrDefault(
-            featureConfiguration.defaults().get(durationFlag.key()), durationFlag.defaultValue());
-    int defaultBuffer =
+            featureConfiguration.defaults().get(durationFlag.key()),
+            durationFlag.defaultValue(),
+            format("polaris.features.\"%s\"", durationFlag.key()),
+            errors);
+    Integer defaultBuffer =
         parseIntOrDefault(
-            featureConfiguration.defaults().get(bufferFlag.key()), bufferFlag.defaultValue());
-    if (defaultBuffer < 0 || defaultBuffer >= defaultDuration) {
+            featureConfiguration.defaults().get(bufferFlag.key()),
+            bufferFlag.defaultValue(),
+            format("polaris.features.\"%s\"", bufferFlag.key()),
+            errors);
+    if (defaultDuration != null
+        && defaultBuffer != null
+        && (defaultBuffer < 0 || defaultBuffer >= defaultDuration)) {
       errors.add(Error.of(message, format("polaris.features.\"%s\"", bufferFlag.key())));
     }
 
@@ -592,16 +600,27 @@ public class ProductionReadinessChecks {
           if (bufferOverride == null) {
             return;
           }
-          int buffer = Integer.parseInt(bufferOverride);
-          int duration =
-              parseIntOrDefault(overrides.overrides().get(durationFlag.key()), defaultDuration);
+          String bufferLocation =
+              format(
+                  "polaris.features.realm-overrides.\"%s\".overrides.\"%s\"",
+                  realmId, bufferFlag.key());
+          Integer buffer = parseInt(bufferOverride, bufferLocation, errors);
+          if (buffer == null) {
+            return;
+          }
+          Integer duration =
+              parseIntOrDefault(
+                  overrides.overrides().get(durationFlag.key()),
+                  defaultDuration != null ? defaultDuration : durationFlag.defaultValue(),
+                  format(
+                      "polaris.features.realm-overrides.\"%s\".overrides.\"%s\"",
+                      realmId, durationFlag.key()),
+                  errors);
+          if (duration == null) {
+            return;
+          }
           if (buffer < 0 || buffer >= duration) {
-            errors.add(
-                Error.of(
-                    message,
-                    format(
-                        "polaris.features.realm-overrides.\"%s\".overrides.\"%s\"",
-                        realmId, bufferFlag.key())));
+            errors.add(Error.of(message, bufferLocation));
           }
         });
 
@@ -610,8 +629,24 @@ public class ProductionReadinessChecks {
         : ProductionReadinessCheck.of(errors.toArray(new Error[0]));
   }
 
-  private static int parseIntOrDefault(String value, int defaultValue) {
-    return value == null ? defaultValue : Integer.parseInt(value);
+  /**
+   * Parses {@code value} as an integer, recording a readiness-check {@link Error} at {@code
+   * location} (instead of throwing {@link NumberFormatException}) if it isn't one. Returns null
+   * when unparseable, so the caller can skip any comparison that depends on it -- the recorded
+   * Error already explains why that comparison didn't run.
+   */
+  private static Integer parseInt(String value, String location, List<Error> errors) {
+    try {
+      return Integer.parseInt(value);
+    } catch (NumberFormatException e) {
+      errors.add(Error.of(format("\"%s\" is not a valid integer", value), location));
+      return null;
+    }
+  }
+
+  private static Integer parseIntOrDefault(
+      String value, int defaultValue, String location, List<Error> errors) {
+    return value == null ? defaultValue : parseInt(value, location, errors);
   }
 
   @Produces

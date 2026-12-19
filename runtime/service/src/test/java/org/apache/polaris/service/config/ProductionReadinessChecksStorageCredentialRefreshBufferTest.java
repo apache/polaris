@@ -125,6 +125,37 @@ class ProductionReadinessChecksStorageCredentialRefreshBufferTest {
   }
 
   @Test
+  void nonNumericDefaultReturnsErrorInsteadOfThrowing() {
+    // adutra's example: a value like "5m" must not propagate a raw NumberFormatException --
+    // it should surface as a readiness Error pointing at the offending key.
+    FeaturesConfiguration config =
+        mockConfig(Map.of(BUFFER_KEY, "5m", DURATION_KEY, "3600"), Map.of());
+
+    ProductionReadinessCheck result = checks.checkStorageCredentialRefreshBuffer(config);
+
+    assertThat(result.ready()).isFalse();
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error -> assertThat(error.offendingProperty()).contains(BUFFER_KEY));
+  }
+
+  @Test
+  void nonNumericRealmOverrideReturnsErrorInsteadOfThrowing() {
+    FeaturesConfiguration config =
+        mockConfig(
+            Map.of(BUFFER_KEY, "300", DURATION_KEY, "3600"),
+            Map.of("test-realm", mockRealmOverrides(Map.of(BUFFER_KEY, "not-a-number"))));
+
+    ProductionReadinessCheck result = checks.checkStorageCredentialRefreshBuffer(config);
+
+    assertThat(result.ready()).isFalse();
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error ->
+            assertThat(error.offendingProperty()).contains("test-realm").contains(BUFFER_KEY));
+  }
+
+  @Test
   void realmNotOverridingBufferIsNotChecked() {
     // Default buffer/duration are valid; the realm only overrides an unrelated flag, so it
     // shouldn't be re-evaluated against the buffer check at all.
