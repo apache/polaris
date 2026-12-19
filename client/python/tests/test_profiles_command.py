@@ -96,6 +96,7 @@ class TestProfilesCommand(CLITestBase):
             "https",
             "",
             "Polaris-Realm",
+            "",
         ]
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
             self.mock_execute(mock_client, ["profiles", "create", "dev"])
@@ -105,6 +106,35 @@ class TestProfilesCommand(CLITestBase):
         mock_save_profiles.assert_called_once()
         saved = mock_save_profiles.call_args[0][0]["dev"]
         self.assertEqual(saved["scheme"], "https")
+        self.assertNotIn("catalog_url", saved)
+
+    @patch("apache_polaris.cli.command.profiles.save_profiles")
+    @patch(
+        "apache_polaris.cli.command.profiles.load_profiles",
+        return_value={},
+    )
+    @patch("builtins.input")
+    def test_profile_create_sets_catalog_url(
+        self,
+        mock_input: MagicMock,
+        mock_load_profiles: MagicMock,
+        mock_save_profiles: MagicMock,
+    ) -> None:
+        mock_client = self.build_mock_client()
+        mock_input.side_effect = [
+            "root",
+            "s3cr3t",
+            "localhost",
+            8181,
+            "https",
+            "",
+            "Polaris-Realm",
+            "https://proxy.example.com/iceberg",
+        ]
+        with patch("sys.stdout", new_callable=io.StringIO):
+            self.mock_execute(mock_client, ["profiles", "create", "dev"])
+        saved = mock_save_profiles.call_args[0][0]["dev"]
+        self.assertEqual(saved["catalog_url"], "https://proxy.example.com/iceberg")
 
     @patch(
         "apache_polaris.cli.command.profiles.load_profiles",
@@ -231,6 +261,7 @@ class TestProfilesCommand(CLITestBase):
             "https",
             "myrealm",
             "Polaris-Realm",
+            "",
         ]
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
             self.mock_execute(mock_client, ["profiles", "update", "dev"])
@@ -242,6 +273,106 @@ class TestProfilesCommand(CLITestBase):
         mock_save_profiles.assert_called_once()
         saved = mock_save_profiles.call_args[0][0]["dev"]
         self.assertEqual(saved["scheme"], "https")
+
+    @patch("apache_polaris.cli.command.profiles.save_profiles")
+    @patch(
+        "apache_polaris.cli.command.profiles.load_profiles",
+        return_value={
+            "dev": {
+                "client_id": "root",
+                "client_secret": "s3cr3t",
+                "host": "localhost",
+                "port": 8181,
+                "scheme": "http",
+                "realm": "POLARIS",
+                "header": "Polaris-Realm",
+                "catalog_url": "https://proxy.example.com/iceberg",
+            }
+        },
+    )
+    @patch("builtins.input", return_value="")
+    def test_profile_update_keeps_catalog_url(
+        self,
+        mock_input: MagicMock,
+        mock_load_profiles: MagicMock,
+        mock_save_profiles: MagicMock,
+    ) -> None:
+        mock_client = self.build_mock_client()
+        with patch("sys.stdout", new_callable=io.StringIO):
+            self.mock_execute(mock_client, ["profiles", "update", "dev"])
+        mock_save_profiles.assert_called_once()
+        saved = mock_save_profiles.call_args[0][0]["dev"]
+        self.assertEqual(saved["catalog_url"], "https://proxy.example.com/iceberg")
+        self.assertEqual(saved["host"], "localhost")
+
+    @patch("apache_polaris.cli.command.profiles.save_profiles")
+    @patch(
+        "apache_polaris.cli.command.profiles.load_profiles",
+        return_value={
+            "dev": {
+                "client_id": "root",
+                "client_secret": "s3cr3t",
+                "host": "localhost",
+                "port": 8181,
+                "scheme": "http",
+                "realm": "POLARIS",
+                "header": "Polaris-Realm",
+                "catalog_url": "https://old.example.com/iceberg",
+            }
+        },
+    )
+    @patch("builtins.input")
+    def test_profile_update_sets_catalog_url(
+        self,
+        mock_input: MagicMock,
+        mock_load_profiles: MagicMock,
+        mock_save_profiles: MagicMock,
+    ) -> None:
+        mock_client = self.build_mock_client()
+        mock_input.side_effect = [
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "https://new.example.com/iceberg",
+        ]
+        with patch("sys.stdout", new_callable=io.StringIO):
+            self.mock_execute(mock_client, ["profiles", "update", "dev"])
+        saved = mock_save_profiles.call_args[0][0]["dev"]
+        self.assertEqual(saved["catalog_url"], "https://new.example.com/iceberg")
+
+    @patch("apache_polaris.cli.command.profiles.save_profiles")
+    @patch(
+        "apache_polaris.cli.command.profiles.load_profiles",
+        return_value={
+            "dev": {
+                "client_id": "root",
+                "client_secret": "s3cr3t",
+                "host": "localhost",
+                "port": 8181,
+                "scheme": "http",
+                "realm": "POLARIS",
+                "header": "Polaris-Realm",
+                "catalog_url": "https://old.example.com/iceberg",
+            }
+        },
+    )
+    @patch("builtins.input")
+    def test_profile_update_clears_catalog_url(
+        self,
+        mock_input: MagicMock,
+        mock_load_profiles: MagicMock,
+        mock_save_profiles: MagicMock,
+    ) -> None:
+        mock_client = self.build_mock_client()
+        mock_input.side_effect = ["", "", "", "", "", "", "", "none"]
+        with patch("sys.stdout", new_callable=io.StringIO):
+            self.mock_execute(mock_client, ["profiles", "update", "dev"])
+        saved = mock_save_profiles.call_args[0][0]["dev"]
+        self.assertNotIn("catalog_url", saved)
 
     @patch("apache_polaris.cli.command.profiles.save_profiles")
     @patch(
@@ -287,6 +418,7 @@ class TestProfilesCommand(CLITestBase):
             "https",
             "",
             "Polaris-Realm",
+            "",
         ]
         with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
             self.mock_execute(mock_client, ["profiles", "create", "dev"])

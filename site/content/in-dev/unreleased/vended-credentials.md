@@ -51,8 +51,16 @@ client.
 
 Polaris generates a
 [User Delegation SAS token](https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-user-delegation-sas-create-dotnet)
-scoped to the container and path prefix the caller is authorized to access. Azure limits the
-maximum validity of a User Delegation SAS token to **seven days**.
+for the container of the table. Azure limits the maximum validity of a User Delegation SAS token
+to **seven days**.
+
+The token is narrowed to the directory of the requested namespace or table when the storage
+configuration sets `hierarchical` to `true` (hierarchical namespace enabled). This applies to
+locations on the ADLS endpoint (`dfs.core.windows.net`) and on the Blob endpoint
+(`blob.core.windows.net`). Otherwise the token applies to the whole container: it carries the
+permissions of the grant (read and list, plus add, write and delete when the caller may write) on
+every object in the container, not only under the table location. See
+[SAS token scoping and HNS ACLs]({{% relref "./configuration/configuring-polaris-for-production/configuring-azure-blob-cloud-storage-specific#sas-token-scoping-and-hns-acls" %}}).
 
 {{% include-config-section "storage-azure" %}}
 

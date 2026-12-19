@@ -56,4 +56,18 @@ class TestPersistenceProducers {
         .isThrownBy(() -> PersistenceProducers.validated(params))
         .withMessageContaining("bucketizedBulkFetchSize must be positive");
   }
+
+  @Test
+  void validatedRejectsInvalidConfiguredRetrySleepBounds() {
+    var params =
+        mapping(
+            Map.of(
+                "polaris.persistence.nosql.retry.initial-sleep-lower", "PT0.100S",
+                "polaris.persistence.nosql.retry.initial-sleep-upper", "PT0.200S",
+                "polaris.persistence.nosql.retry.max-sleep", "PT0.050S"));
+
+    assertThatIllegalStateException()
+        .isThrownBy(() -> PersistenceProducers.validated(params))
+        .withMessageContaining("initialSleepLower must not be greater than maxSleep");
+  }
 }

@@ -214,6 +214,9 @@ class CatalogRetainedIdentifier implements PerRealmRetainedIdentifier {
             for (var entry : allCatalogsIndex) {
               var catalogKey = entry.key();
               var catalogObjRef = entry.value();
+              // Every catalog update writes a new catalog object: retain the version that this
+              // commit references, not only the newest one.
+              collector.retainObject(catalogObjRef);
               currentCatalogs.putIfAbsent(catalogKey, catalogObjRef);
             }
             collector.indexRetain(catalogs.stableIdToName());

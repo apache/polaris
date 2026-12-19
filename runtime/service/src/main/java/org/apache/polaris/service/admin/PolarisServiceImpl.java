@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.service.admin;
 
+import com.google.common.base.Preconditions;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.MediaType;
@@ -177,6 +178,7 @@ public class PolarisServiceImpl
 
   private void validateCatalogProperties(Map<String, String> catalogProperties) {
     if (catalogProperties != null) {
+      requireNonNullValues("Catalog", catalogProperties);
       if (!realmConfig.getConfig(
               FeatureConfiguration.ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS)
           && catalogProperties.containsKey(
@@ -202,6 +204,17 @@ public class PolarisServiceImpl
     if (!supportedConnectionTypes.contains(connectionType)) {
       throw new IllegalArgumentException("Unsupported connection type: " + connectionType);
     }
+    requireNonNullValues("Connection", connectionConfigInfo.getProperties());
+  }
+
+  /**
+   * The spec declares property values as strings, but a JSON {@code null} is deserialized as a null
+   * map value. Stored as is, it makes later requests to the catalog fail when the properties are
+   * copied into maps that do not accept null values.
+   */
+  private static void requireNonNullValues(String kind, Map<String, String> properties) {
+    properties.forEach((key, value) ->
+        Preconditions.checkArgument(value != null, "%s property '%s' must not be null", kind, key));
   }
 
   private void validateAuthenticationParameters(AuthenticationParameters authenticationParameters) {

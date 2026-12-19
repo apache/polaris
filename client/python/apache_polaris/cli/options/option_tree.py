@@ -22,7 +22,6 @@ from typing import List, Optional
 from apache_polaris.cli.constants import (
     StorageType,
     CatalogType,
-    PrincipalType,
     EntityType,
     Hints,
     Commands,
@@ -388,13 +387,6 @@ class OptionTree:
                 Option(
                     Subcommands.LIST,
                     hint="List catalogs",
-                    args=[
-                        Argument(
-                            Arguments.PRINCIPAL_ROLE,
-                            str,
-                            "List only catalogs reachable by this principal role",
-                        )
-                    ],
                 ),
                 Option(
                     Subcommands.UPDATE,
@@ -469,14 +461,6 @@ class OptionTree:
                     Subcommands.CREATE,
                     hint="Create a new principal",
                     args=[
-                        Argument(
-                            Arguments.TYPE,
-                            str,
-                            "The type of principal [SERVICE]",
-                            lower=True,
-                            choices=[pt.value for pt in PrincipalType],
-                            default=PrincipalType.SERVICE.value,
-                        ),
                         Argument(
                             Arguments.PROPERTY,
                             str,
@@ -596,9 +580,14 @@ class OptionTree:
                     hint="List principal roles",
                     args=[
                         Argument(
+                            Arguments.CATALOG,
+                            str,
+                            "Catalog name (required when using --catalog-role)",
+                        ),
+                        Argument(
                             Arguments.CATALOG_ROLE,
                             str,
-                            "Show only principal roles assigned to this catalog role",
+                            "Show only principal roles assigned to this catalog role (requires --catalog)",
                         ),
                         Argument(
                             Arguments.PRINCIPAL,

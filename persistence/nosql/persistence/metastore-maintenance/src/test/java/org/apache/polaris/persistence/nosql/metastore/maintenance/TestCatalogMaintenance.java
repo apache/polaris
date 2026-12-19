@@ -84,6 +84,7 @@ import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.apache.polaris.persistence.nosql.api.ref.Reference;
 import org.apache.polaris.persistence.nosql.coretypes.acl.AclObj;
 import org.apache.polaris.persistence.nosql.coretypes.acl.GrantTriplet;
+import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStateObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogsObj;
 import org.apache.polaris.persistence.nosql.coretypes.realm.ImmediateTasksObj;
@@ -229,6 +230,60 @@ public class TestCatalogMaintenance {
         .doesNotThrowAnyException();
 
     checkEntities("tables after spilled-stripe maintenance", tables);
+  }
+
+  /**
+   * Every catalog update writes a new catalog object. When the retention rules keep older commits
+   * of the catalogs reference, the catalog objects those commits reference must be retained too,
+   * not only the newest one.
+   */
+  @Test
+  public void maintenanceRetainsCatalogVersionsOfRetainedCommits() {
+    MutableCatalogsMaintenanceConfig.setCurrent(
+        CatalogsMaintenanceConfig.BuildableCatalogsMaintenanceConfig.builder()
+            .catalogRolesRetain("false")
+            .catalogsHistoryRetain("true")
+            .catalogPoliciesRetain("false")
+            .catalogStateRetain("false")
+            .grantsRetain("false")
+            .principalRolesRetain("false")
+            .principalsRetain("false")
+            .immediateTasksRetain("false")
+            .build());
+
+    var testSetup = bootstrapRealm();
+    var manager = testSetup.manager();
+    var callCtx = testSetup.callCtx();
+    var persistence = testSetup.persistence();
+
+    var catalog = createCatalog(manager, callCtx, persistence);
+    var originalObjRef = catalogObjRef(persistence, catalog.getName());
+
+    var properties = new HashMap<>(catalog.getPropertiesAsMap());
+    properties.put("key", "value");
+    var updated =
+        manager.updateEntityPropertiesIfNotChanged(
+            callCtx,
+            null,
+            new PolarisBaseEntity.Builder(catalog).propertiesAsMap(properties).build());
+    assertThat(updated.isSuccess()).isTrue();
+    var updatedObjRef = catalogObjRef(persistence, catalog.getName());
+    assertThat(updatedObjRef).isNotEqualTo(originalObjRef);
+
+    mutableMonotonicClock.advanceBoth(GRACE_TIME.plusMinutes(1));
+    assertThat(runMaintenance().success()).isTrue();
+
+    soft.assertThat(persistence.fetch(originalObjRef, CatalogObj.class)).isNotNull();
+    soft.assertThat(persistence.fetch(updatedObjRef, CatalogObj.class)).isNotNull();
+  }
+
+  private static ObjRef catalogObjRef(Persistence persistence, String name) {
+    return persistence
+        .fetchReferenceHead(CATALOGS_REF_NAME, CatalogsObj.class)
+        .orElseThrow()
+        .nameToObjRef()
+        .indexForRead(persistence, OBJ_REF_SERIALIZER)
+        .get(IndexKey.key(name));
   }
 
   @Test

@@ -25,8 +25,6 @@ import java.util.Optional;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
-import org.apache.iceberg.rest.requests.CreateTableRequest;
-import org.apache.iceberg.rest.requests.RegisterTableRequest;
 import org.apache.iceberg.rest.requests.RenameTableRequest;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.polaris.core.auth.PolarisPrincipal;
@@ -129,16 +127,6 @@ public abstract class PolarisPersistenceEventListener implements PolarisEventLis
       return namespaceAndTableName.get();
     }
 
-    Optional<String> namespaceAndCreateTableName = resolveCreateTableIdentifier(attributes);
-    if (namespaceAndCreateTableName.isPresent()) {
-      return namespaceAndCreateTableName.get();
-    }
-
-    Optional<String> namespaceAndRegisterTableName = resolveRegisterTableIdentifier(attributes);
-    if (namespaceAndRegisterTableName.isPresent()) {
-      return namespaceAndRegisterTableName.get();
-    }
-
     Optional<String> namespaceIdentifier =
         attributes.getOptional(EventAttributes.NAMESPACE).map(Namespace::toString);
     if (namespaceIdentifier.isPresent()) {
@@ -184,26 +172,6 @@ public abstract class PolarisPersistenceEventListener implements PolarisEventLis
         .flatMap(namespace ->
             attributes
                 .getOptional(EventAttributes.TABLE_NAME)
-                .map(tableName -> TableIdentifier.of(namespace, tableName).toString()));
-  }
-
-  private static Optional<String> resolveCreateTableIdentifier(AttributeMap attributes) {
-    return attributes
-        .getOptional(EventAttributes.NAMESPACE)
-        .flatMap(namespace ->
-            attributes
-                .getOptional(EventAttributes.CREATE_TABLE_REQUEST)
-                .map(CreateTableRequest::name)
-                .map(tableName -> TableIdentifier.of(namespace, tableName).toString()));
-  }
-
-  private static Optional<String> resolveRegisterTableIdentifier(AttributeMap attributes) {
-    return attributes
-        .getOptional(EventAttributes.NAMESPACE)
-        .flatMap(namespace ->
-            attributes
-                .getOptional(EventAttributes.REGISTER_TABLE_REQUEST)
-                .map(RegisterTableRequest::name)
                 .map(tableName -> TableIdentifier.of(namespace, tableName).toString()));
   }
 
