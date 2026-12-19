@@ -1432,6 +1432,11 @@ options:
 polaris profiles create dev
 ```
 
+`create` also prompts for an optional catalog URL. Press Enter to leave it unset. When set, it
+overrides the catalog path derived from host/port/scheme; the token endpoint is
+`<catalog_url>/v1/oauth/tokens`. Passing `--catalog-url` on the command line overrides the stored
+profile value.
+
 #### delete
 
 The `delete` subcommand removes a stored profile.
@@ -1508,6 +1513,9 @@ options:
 ```
 polaris profiles update dev
 ```
+
+`update` also prompts for the catalog URL. Press Enter to keep the stored value, or enter `none`
+to clear it. Fields that are not prompted for are left unchanged.
 
 ### Policies
 
