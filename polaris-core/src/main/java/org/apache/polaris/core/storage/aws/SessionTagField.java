@@ -101,7 +101,7 @@ public enum SessionTagField {
   public abstract Optional<Tag> buildTag(String principalName, CredentialVendingContext context);
 
   Tag tag(String value) {
-    return Tag.builder().key(tagKey).value(AwsSessionTagsBuilder.truncateTagValue(value)).build();
+    return Tag.builder().key(tagKey).value(AwsSessionTagsBuilder.sanitizeTagValue(value)).build();
   }
 
   /** Returns the {@link SessionTagField} for the given config name, or empty if not found. */

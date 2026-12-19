@@ -21,6 +21,7 @@ package org.apache.polaris.core.storage.aws;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.apache.polaris.core.storage.CredentialVendingContext;
 import software.amazon.awssdk.services.sts.model.Tag;
@@ -36,6 +37,15 @@ public final class AwsSessionTagsBuilder {
 
   /** Placeholder value used when a tag value is null or empty. */
   static final String TAG_VALUE_UNKNOWN = "unknown";
+
+  /**
+   * Characters that STS does not accept in session tag values. Tag values must match {@code
+   * [\p{L}\p{Z}\p{N}_.:/=+\-@]*}.
+   *
+   * @see <a href="https://docs.aws.amazon.com/STS/latest/APIReference/API_Tag.html">AWS STS Tag</a>
+   */
+  private static final Pattern INVALID_TAG_VALUE_CHARS =
+      Pattern.compile("[^\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]");
 
   private AwsSessionTagsBuilder() {
     // Utility class - prevent instantiation
@@ -64,17 +74,19 @@ public final class AwsSessionTagsBuilder {
   }
 
   /**
-   * Truncates a tag value to fit within AWS STS limits. AWS limits session tag values to 256
-   * characters. Returns "unknown" placeholder for null or empty values to ensure consistent tag
-   * presence in CloudTrail.
+   * Makes a tag value fit AWS STS limits. Characters that STS does not allow in tag values (such as
+   * the comma separating activated roles) are replaced with underscores, and the value is truncated
+   * to 256 characters. Returns "unknown" placeholder for null or empty values to ensure consistent
+   * tag presence in CloudTrail.
    *
-   * @param value the value to potentially truncate
-   * @return the truncated value, or "unknown" if value is null or empty
+   * @param value the value to sanitize
+   * @return the sanitized value, or "unknown" if value is null or empty
    */
-  static String truncateTagValue(String value) {
+  static String sanitizeTagValue(String value) {
     if (value == null || value.isEmpty()) {
       return TAG_VALUE_UNKNOWN;
     }
+    value = INVALID_TAG_VALUE_CHARS.matcher(value).replaceAll("_");
     if (value.length() <= MAX_TAG_VALUE_LENGTH) {
       return value;
     }
