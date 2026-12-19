@@ -1525,15 +1525,39 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
    */
   private Set<String> getDirectMetadataFileDirectories(TableMetadata metadata) {
     Set<String> locations = new HashSet<>();
-    Stream.of(
+    directMetadataFileReferences(metadata)
+        .map(LocalIcebergCatalog::containingDirectory)
+        .forEach(locations::add);
+    return locations;
+  }
+
+  /**
+   * Returns the directories of the direct metadata references in {@code metadata} that {@code base}
+   * does not reference, such as the manifest lists of newly added snapshots and new statistics
+   * files. References already present in {@code base} were validated when they were committed.
+   */
+  private Set<String> getNewDirectMetadataFileDirectories(
+      TableMetadata base, TableMetadata metadata) {
+    Set<String> existing = directMetadataFileReferences(base).collect(Collectors.toSet());
+    Set<String> locations = new HashSet<>();
+    directMetadataFileReferences(metadata)
+        .filter(path -> !existing.contains(path))
+        .map(LocalIcebergCatalog::containingDirectory)
+        .forEach(locations::add);
+    return locations;
+  }
+
+  /**
+   * Returns the manifest lists, statistics files and partition statistics files that {@code
+   * metadata} references directly.
+   */
+  private static Stream<String> directMetadataFileReferences(TableMetadata metadata) {
+    return Stream.of(
             metadata.snapshots().stream().map(Snapshot::manifestListLocation),
             metadata.statisticsFiles().stream().map(StatisticsFile::path),
             metadata.partitionStatisticsFiles().stream().map(PartitionStatisticsFile::path))
         .flatMap(Function.identity())
-        .filter(path -> path != null)
-        .map(LocalIcebergCatalog::containingDirectory)
-        .forEach(locations::add);
-    return locations;
+        .filter(path -> path != null);
   }
 
   private static String containingDirectory(String fileLocation) {
@@ -2160,12 +2184,25 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
                   .getRawLeafEntity()
                   .getInternalPropertiesAsMap()
                   .containsKey(IcebergTableLikeEntity.LOCATION);
+      boolean baseLocationChanged = base != null && !metadata.location().equals(base.location());
       boolean tableLocationsChanged =
-          base == null || !entityRecordsLocations || requestedTableLocationsChanged(base, metadata);
+          base == null
+              || !entityRecordsLocations
+              || baseLocationChanged
+              || writePathsChanged(base, metadata);
+      // Direct metadata references already in the base metadata were validated when they were
+      // committed, so a regular commit only validates the ones it adds. All of them are validated
+      // when the table is created, when its entity predates recorded locations, and when its base
+      // location changes. A change to write.data.path or write.metadata.path alone does not move
+      // existing files, so their references are not validated again.
+      boolean validateAllMetadataReferences =
+          base == null || !entityRecordsLocations || baseLocationChanged;
       Set<String> locationsToValidate =
-          tableLocationsChanged
-              ? getLocationsUsedByTableAndDirectMetadataReferences(metadata)
-              : getDirectMetadataFileDirectories(metadata);
+          tableLocationsChanged ? new HashSet<>(requestedLocations) : new HashSet<>();
+      locationsToValidate.addAll(
+          validateAllMetadataReferences
+              ? getDirectMetadataFileDirectories(metadata)
+              : getNewDirectMetadataFileDirectories(base, metadata));
       locationsToValidate.add(nextMetadataFileLocation(metadata));
 
       List<PolarisEntity> resolvedNamespace =
@@ -2306,9 +2343,8 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       }
     }
 
-    private boolean requestedTableLocationsChanged(TableMetadata base, TableMetadata metadata) {
-      return !metadata.location().equals(base.location())
-          || !Objects.equal(
+    private boolean writePathsChanged(TableMetadata base, TableMetadata metadata) {
+      return !Objects.equal(
               base.properties().get(IcebergTableLikeEntity.USER_SPECIFIED_WRITE_DATA_LOCATION_KEY),
               metadata
                   .properties()
