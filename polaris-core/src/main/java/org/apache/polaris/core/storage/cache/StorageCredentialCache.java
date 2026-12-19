@@ -126,8 +126,8 @@ public class StorageCredentialCache {
    * TTL of 0 for such an entry, so it's already expired by Caffeine's own accounting the moment
    * it's created -- the next {@code cache.get(key)} reloads it without any explicit invalidation.
    * To honor the "clients always receive credentials with at least this much validity left"
-   * contract, that reload is forced here (bypassing the just-returned stale copy) rather than
-   * left to happen on some later, unrelated caller.
+   * contract, that reload is forced here (bypassing the just-returned stale copy) rather than left
+   * to happen on some later, unrelated caller.
    *
    * <p>If the reload is <em>still</em> under the buffer, the contract cannot be honored at all, so
    * this throws rather than silently handing back an under-buffer credential -- a provider that

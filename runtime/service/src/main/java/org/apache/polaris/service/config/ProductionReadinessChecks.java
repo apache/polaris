@@ -646,7 +646,10 @@ public class ProductionReadinessChecks {
 
   private static Integer parseIntOrDefault(
       String value, int defaultValue, String location, List<Error> errors) {
-    return value == null ? defaultValue : parseInt(value, location, errors);
+    // Both branches must stay boxed: mixing a primitive int with an Integer here makes the
+    // ternary's static type int, which auto-unboxes the parseInt() branch via intValue() even
+    // when it returns null for an unparseable value -- an NPE instead of the intended null.
+    return value == null ? Integer.valueOf(defaultValue) : parseInt(value, location, errors);
   }
 
   @Produces

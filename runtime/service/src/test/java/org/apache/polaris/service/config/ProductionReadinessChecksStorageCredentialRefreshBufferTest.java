@@ -23,6 +23,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Map;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.ProductionReadinessCheck;
+import org.apache.polaris.core.config.RealmConfigurationSource;
+import org.apache.polaris.service.context.RealmContextConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,7 +43,12 @@ class ProductionReadinessChecksStorageCredentialRefreshBufferTest {
 
   @BeforeEach
   void setUp() {
-    checks = new ProductionReadinessChecks();
+    // This check is a pure function of the FeaturesConfiguration argument -- it doesn't use
+    // either injected dependency, so plain unused mocks satisfy the constructor.
+    checks =
+        new ProductionReadinessChecks(
+            Mockito.mock(RealmConfigurationSource.class),
+            Mockito.mock(RealmContextConfiguration.class));
   }
 
   @Test
@@ -170,16 +177,18 @@ class ProductionReadinessChecksStorageCredentialRefreshBufferTest {
   }
 
   private static FeaturesConfiguration mockConfig(
-      Map<String, String> defaults, Map<String, RealmOverridable.RealmOverrides> realmOverrides) {
+      Map<String, String> defaults,
+      Map<String, FeaturesConfiguration.RealmOverrides> realmOverrides) {
     FeaturesConfiguration config = Mockito.mock(FeaturesConfiguration.class);
     Mockito.when(config.defaults()).thenReturn(defaults);
     Mockito.when(config.realmOverrides()).thenReturn(realmOverrides);
     return config;
   }
 
-  private static RealmOverridable.RealmOverrides mockRealmOverrides(Map<String, String> overrides) {
-    RealmOverridable.RealmOverrides realmOverrides =
-        Mockito.mock(RealmOverridable.RealmOverrides.class);
+  private static FeaturesConfiguration.RealmOverrides mockRealmOverrides(
+      Map<String, String> overrides) {
+    FeaturesConfiguration.RealmOverrides realmOverrides =
+        Mockito.mock(FeaturesConfiguration.RealmOverrides.class);
     Mockito.when(realmOverrides.overrides()).thenReturn(overrides);
     return realmOverrides;
   }
