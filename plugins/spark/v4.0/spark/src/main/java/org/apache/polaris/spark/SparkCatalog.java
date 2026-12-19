@@ -18,18 +18,24 @@
  */
 package org.apache.polaris.spark;
 
+import java.util.Map;
 import org.apache.iceberg.spark.SupportsReplaceView;
 import org.apache.polaris.spark.utils.PolarisCatalogSpark4Utils;
 import org.apache.polaris.spark.utils.PolarisCatalogUtils;
 import org.apache.spark.sql.catalyst.analysis.NoSuchNamespaceException;
 import org.apache.spark.sql.catalyst.analysis.NoSuchViewException;
+import org.apache.spark.sql.catalyst.analysis.TableAlreadyExistsException;
 import org.apache.spark.sql.catalyst.analysis.ViewAlreadyExistsException;
 import org.apache.spark.sql.connector.catalog.Identifier;
 import org.apache.spark.sql.connector.catalog.ProcedureCatalog;
+import org.apache.spark.sql.connector.catalog.StagedTable;
+import org.apache.spark.sql.connector.catalog.StagingTableCatalog;
 import org.apache.spark.sql.connector.catalog.View;
 import org.apache.spark.sql.connector.catalog.ViewCatalog;
 import org.apache.spark.sql.connector.catalog.ViewInfo;
 import org.apache.spark.sql.connector.catalog.procedures.UnboundProcedure;
+import org.apache.spark.sql.connector.expressions.Transform;
+import org.apache.spark.sql.types.StructType;
 
 /** Spark 4.0 SparkCatalog implementation. */
 public class SparkCatalog extends BasePolarisSparkCatalog
@@ -38,6 +44,24 @@ public class SparkCatalog extends BasePolarisSparkCatalog
   @Override
   protected PolarisCatalogUtils createCatalogUtils() {
     return new PolarisCatalogSpark4Utils();
+  }
+
+  @Override
+  @SuppressWarnings({"deprecation", "RedundantSuppression"})
+  public StagedTable stageCreate(
+      Identifier ident, StructType schema, Transform[] transforms, Map<String, String> properties)
+      throws TableAlreadyExistsException, NoSuchNamespaceException {
+    if (!PolarisCatalogUtils.useDelta(properties.get(PolarisCatalogUtils.TABLE_PROVIDER_KEY))) {
+      return super.stageCreate(ident, schema, transforms, properties);
+    }
+
+    if (PolarisCatalogUtils.isTableWithSparkManagedLocation(properties)) {
+      throw new UnsupportedOperationException("Delta CTAS requires an explicit location");
+    }
+    StagingTableCatalog deltaCatalog =
+        (StagingTableCatalog)
+            deltaHelper.createDeltaCatalog(polarisSparkCatalog.forDelegatedCreate(properties));
+    return deltaCatalog.stageCreate(ident, schema, transforms, properties);
   }
 
   @Override

@@ -150,8 +150,9 @@ The following describes the current limitations of the Polaris Spark client:
 2. Generic tables (non-Iceberg tables) do not currently support credential vending.
 
 ## Delta Table Limitations
-1. Create table as select (CTAS) is not supported for Delta tables. As a result, the `saveAsTable` method of `Dataframe`
-   is also not supported, since it relies on the CTAS support.
+1. Create table as select (CTAS) is supported for Delta tables only with the Spark 4.0 client.
+   As a result, `DataFrameWriter.saveAsTable()` is also supported only with the Spark 4.0 client,
+   since it relies on CTAS support.
 2. Create a Delta table without explicit location is not supported.
 3. Rename a Delta table is not supported.
 4. ALTER TABLE ... SET LOCATION is not supported for DELTA table.

@@ -460,7 +460,7 @@ public abstract class BasePolarisSparkCatalog
   @SuppressWarnings({"deprecation", "RedundantSuppression"})
   public StagedTable stageCreate(
       Identifier ident, StructType schema, Transform[] transforms, Map<String, String> properties)
-      throws TableAlreadyExistsException {
+      throws TableAlreadyExistsException, NoSuchNamespaceException {
     rejectPaimonStagedOperation(properties);
     return this.icebergsSparkCatalog.stageCreate(ident, schema, transforms, properties);
   }
