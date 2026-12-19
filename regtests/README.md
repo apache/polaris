@@ -111,8 +111,8 @@ Create a .env file that contains the following variables:
 ```
 # AWS variables
 S3_TEST_BACKEND=aws
-AWS_ACCESS_KEY_ID=<your_access_key>
-AWS_SECRET_ACCESS_KEY=<your_secret_key>
+S3_ACCESS_KEY=<your_access_key>
+S3_SECRET_KEY=<your_secret_key>
 AWS_STORAGE_BUCKET=<your_s3_bucket>
 AWS_ROLE_ARN=<iam_role_with_access_to_bucket>
 AWS_TEST_BASE=s3://<your_s3_bucket>/<any_path>
@@ -128,6 +128,14 @@ AZURE_TENANT_ID=<your_tenant_id>
 AZURE_DFS_TEST_BASE=abfss://<container-name>@<storage-account-name>.dfs.core.windows.net/<any_path>
 AZURE_BLOB_TEST_BASE=abfss://<container-name>@<storage-account-name>.blob.core.windows.net/<any_path>
 ```
+
+`regtests/docker-compose.yml` maps `S3_ACCESS_KEY` and `S3_SECRET_KEY` to `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY` in the `polaris` and `regtest` containers (and to `RUSTFS_ACCESS_KEY` and
+`RUSTFS_SECRET_KEY` for RustFS), defaulting to `polarisadmin` when unset. Inside `regtest`,
+`regtests/run.sh` clears `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` before running tests (after
+initial setup such as RustFS bucket creation), so the tests use vended credentials from the catalog
+rather than static keys.
+
 `GOOGLE_APPLICATION_CREDENTIALS` must be mounted to the container volumes. Copy your credentials file
 into the `credentials` folder. Then specify the name of the file in your .env file - do not change the
 path, as `/tmp/credentials` is the folder on the container where the credentials file will be mounted.
@@ -140,30 +148,25 @@ The supported local backend is **RustFS**.
 
 ### Running with Local Backend
 
-The `docker-compose` setup use **Docker Compose Profiles** to manage these backends.
+The `docker-compose` setup uses **Docker Compose Profiles** to manage the local backend. When
+`S3_TEST_BACKEND` is unset, both `regtests/docker-compose.yml` and `regtests/run.sh` default to
+`rustfs`; setting `S3_TEST_BACKEND=rustfs` inline is only needed to override a `.env` file that sets
+`S3_TEST_BACKEND=aws`:
 
 ```shell
 # Run with RustFS (default)
 S3_TEST_BACKEND=rustfs docker compose --profile rustfs -f ./regtests/docker-compose.yml up --build --exit-code-from regtest
 ```
 
-### Forcing a Backend
-
-To explicitly select a backend even if AWS credentials are available, set `S3_TEST_BACKEND` in your `.env` file or export it:
-
-```shell
-export S3_TEST_BACKEND=rustfs
-docker compose --profile rustfs -f ./regtests/docker-compose.yml up --build --exit-code-from regtest
-```
-
 ### Credentials
 
-Local backends use hardcoded test credentials:
+By default, RustFS and the `polaris` and `regtest` containers use the following test credentials:
 - URL: http://localhost:9001
-- Username: `polarisadmin`
-- Password: `polarisadmin`
+- Username (`S3_ACCESS_KEY`): `polarisadmin`
+- Password (`S3_SECRET_KEY`): `polarisadmin`
 
-These are configured automatically in both storage backends and the Polaris service during testing.
+Set `S3_ACCESS_KEY` and `S3_SECRET_KEY` to override these defaults (the same variables are used when
+running against real AWS).
 
 
 ## Fixing a failed test due to incorrect expected output
