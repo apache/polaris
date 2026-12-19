@@ -679,6 +679,7 @@ options:
   -h, --help                   show this help message and exit
 
 Command Options:
+  --catalog CATALOG            Catalog name (required when using --catalog-role)
   --catalog-role CATALOG_ROLE  Show only principal roles assigned to this catalog role
   --principal PRINCIPAL        Show only principal roles assigned to this principal
 ```
@@ -690,7 +691,7 @@ polaris principal-roles list
 
 polaris principal-roles list --principal d.knuth
 
-polaris principal-roles list --catalog-role super_secret_data
+polaris principal-roles list --catalog some_catalog --catalog-role super_secret_data
 ```
 
 #### update
