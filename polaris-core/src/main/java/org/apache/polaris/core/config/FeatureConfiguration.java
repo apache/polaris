@@ -933,6 +933,20 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .defaultValue(false)
           .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Boolean> HIDE_UNAUTHORIZED_NAMESPACES =
+      PolarisConfiguration.<Boolean>builder()
+          .key("HIDE_UNAUTHORIZED_NAMESPACES")
+          .catalogConfig("polaris.config.hide-unauthorized-namespaces")
+          .description(
+              "When true, unauthorized namespace read probes (namespaceExists,"
+                  + " loadNamespaceMetadata, and non-root listNamespaces when"
+                  + " ENABLE_ENTITY_LEVEL_LIST_FILTERING is disabled) throw"
+                  + " NoSuchNamespaceException (404) instead of ForbiddenException (403)."
+                  + " Root listNamespaces, table/view operations, and write operations retain"
+                  + " their 403 Forbidden semantics.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Boolean> VALIDATE_VIEW_LOCATION_OVERLAP =
       PolarisConfiguration.<Boolean>builder()
           .key("VALIDATE_VIEW_LOCATION_OVERLAP")
