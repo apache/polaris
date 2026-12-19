@@ -22,6 +22,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.polaris.core.storage.PolarisStorageConfigurationInfo;
+import org.apache.polaris.core.storage.hf.HfStorageConfigurationInfo;
 
 enum StorageTypeFileIO {
   S3("org.apache.iceberg.aws.s3.S3FileIO", true),
@@ -29,6 +30,13 @@ enum StorageTypeFileIO {
   GCS("org.apache.iceberg.gcp.gcs.GCSFileIO", true),
 
   AZURE("org.apache.iceberg.azure.adlsv2.ADLSFileIO", true),
+
+  /**
+   * Hugging Face buckets. The class comes from the Hugging Face storage extension, which is an
+   * optional server module, so it is only on the classpath of a server that assembles it. Reaching
+   * a Hugging Face catalog without the extension fails when the FileIO is loaded.
+   */
+  HF(HfStorageConfigurationInfo.FILE_IO_IMPL_CLASS_NAME, true),
 
   FILE("org.apache.iceberg.hadoop.HadoopFileIO", false),
 
