@@ -50,7 +50,7 @@ import org.jspecify.annotations.NonNull;
  * <p>This implementation loads service identity configurations at startup and uses them to provide
  * identity information and credentials on demand. All resolution is done lazily - credentials are
  * only created when actually needed for authentication. Identities without static AWS credentials
- * share one default credentials provider via {@link ServiceIdentityCredentialCache}.
+ * share one default credentials provider via {@link DefaultAwsCredentialsProviderHolder}.
  */
 @RequestScoped
 public class DefaultServiceIdentityProvider implements ServiceIdentityProvider {
@@ -61,24 +61,24 @@ public class DefaultServiceIdentityProvider implements ServiceIdentityProvider {
 
   private final String realm;
   private final RealmServiceIdentityConfiguration config;
-  private final ServiceIdentityCredentialCache credentialCache;
+  private final DefaultAwsCredentialsProviderHolder credentialsProviderHolder;
 
   public DefaultServiceIdentityProvider() {
     this.realm = DEFAULT_REALM_KEY;
     this.config = null;
-    this.credentialCache = null;
+    this.credentialsProviderHolder = null;
   }
 
   @Inject
   public DefaultServiceIdentityProvider(
       RealmContext realmContext,
       ServiceIdentityConfiguration serviceIdentityConfiguration,
-      ServiceIdentityCredentialCache credentialCache) {
+      DefaultAwsCredentialsProviderHolder credentialsProviderHolder) {
     ServiceIdentityConfiguration.RealmConfigEntry entry =
         serviceIdentityConfiguration.forRealm(realmContext);
     this.realm = entry.realm();
     this.config = entry.config();
-    this.credentialCache = credentialCache;
+    this.credentialsProviderHolder = credentialsProviderHolder;
   }
 
   @Override
@@ -156,7 +156,8 @@ public class DefaultServiceIdentityProvider implements ServiceIdentityProvider {
           new AwsIamServiceIdentityCredential(
               ref,
               awsConfig.iamArn(),
-              awsConfig.awsCredentialsProvider(credentialCache::defaultCredentialsProvider)));
+              awsConfig.awsCredentialsProvider(
+                  credentialsProviderHolder::defaultCredentialsProvider)));
     }
     return identityConfig.asServiceIdentityCredential(ref);
   }

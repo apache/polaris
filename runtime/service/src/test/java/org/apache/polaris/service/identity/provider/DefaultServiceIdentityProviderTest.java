@@ -59,7 +59,7 @@ public class DefaultServiceIdentityProviderTest {
 
   @InjectMock RealmContext realmContext;
   @Inject ServiceIdentityConfiguration serviceIdentityConfiguration;
-  @Inject ServiceIdentityCredentialCache credentialCache;
+  @Inject DefaultAwsCredentialsProviderHolder credentialsProviderHolder;
 
   public static class Profile implements QuarkusTestProfile {
     @Override
@@ -136,7 +136,7 @@ public class DefaultServiceIdentityProviderTest {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(DEFAULT_REALM_KEY);
     DefaultServiceIdentityProvider defaultProvider =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     Optional<AwsIamServiceIdentityConfiguration> awsConfig =
         defaultProvider.getRealmConfig().awsIamServiceIdentity();
@@ -149,7 +149,7 @@ public class DefaultServiceIdentityProviderTest {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(MY_REALM_KEY);
     DefaultServiceIdentityProvider myRealmProvider =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     awsConfig = myRealmProvider.getRealmConfig().awsIamServiceIdentity();
     Assertions.assertThat(awsConfig).isPresent();
@@ -164,7 +164,7 @@ public class DefaultServiceIdentityProviderTest {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn("other-realm");
     DefaultServiceIdentityProvider otherProvider =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     awsConfig = otherProvider.getRealmConfig().awsIamServiceIdentity();
     Assertions.assertThat(awsConfig).isPresent();
@@ -178,7 +178,7 @@ public class DefaultServiceIdentityProviderTest {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(DEFAULT_REALM_KEY);
     DefaultServiceIdentityProvider provider =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     ConnectionConfigInfo connectionConfig =
         IcebergRestConnectionConfigInfo.builder()
@@ -207,7 +207,7 @@ public class DefaultServiceIdentityProviderTest {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(DEFAULT_REALM_KEY);
     DefaultServiceIdentityProvider provider =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     ConnectionConfigInfo connectionConfig =
         IcebergRestConnectionConfigInfo.builder()
@@ -230,7 +230,7 @@ public class DefaultServiceIdentityProviderTest {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(DEFAULT_REALM_KEY);
     DefaultServiceIdentityProvider provider =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     ConnectionConfigInfo connectionConfig =
         IcebergRestConnectionConfigInfo.builder()
@@ -254,7 +254,7 @@ public class DefaultServiceIdentityProviderTest {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(DEFAULT_REALM_KEY);
     DefaultServiceIdentityProvider provider =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     ConnectionConfigInfo connectionConfig =
         IcebergRestConnectionConfigInfo.builder()
@@ -273,7 +273,7 @@ public class DefaultServiceIdentityProviderTest {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(DEFAULT_REALM_KEY);
     DefaultServiceIdentityProvider provider =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     ServiceIdentityInfoDpo serviceIdentityDpo =
         new AwsIamServiceIdentityInfoDpo(
@@ -298,7 +298,7 @@ public class DefaultServiceIdentityProviderTest {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(MY_REALM_KEY);
     DefaultServiceIdentityProvider provider =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     ServiceIdentityInfoDpo serviceIdentityDpo =
         new AwsIamServiceIdentityInfoDpo(
@@ -334,10 +334,10 @@ public class DefaultServiceIdentityProviderTest {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(DEFAULT_REALM_KEY);
     DefaultServiceIdentityProvider firstRequest =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
     DefaultServiceIdentityProvider secondRequest =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     ServiceIdentityInfoDpo serviceIdentityDpo =
         new AwsIamServiceIdentityInfoDpo(
@@ -374,7 +374,7 @@ public class DefaultServiceIdentityProviderTest {
     AwsCredentialsProvider defaultProvider =
         awsCredentialsProvider(
             new DefaultServiceIdentityProvider(
-                realmContext, serviceIdentityConfiguration, credentialCache),
+                realmContext, serviceIdentityConfiguration, credentialsProviderHolder),
             defaultIdentity);
 
     // A realm without its own configuration falls back to the default identity
@@ -382,7 +382,7 @@ public class DefaultServiceIdentityProviderTest {
     AwsCredentialsProvider otherRealmProvider =
         awsCredentialsProvider(
             new DefaultServiceIdentityProvider(
-                realmContext, serviceIdentityConfiguration, credentialCache),
+                realmContext, serviceIdentityConfiguration, credentialsProviderHolder),
             defaultIdentity);
 
     // A realm with static credentials gets its own provider
@@ -390,11 +390,12 @@ public class DefaultServiceIdentityProviderTest {
     AwsCredentialsProvider myRealmProvider =
         awsCredentialsProvider(
             new DefaultServiceIdentityProvider(
-                realmContext, serviceIdentityConfiguration, credentialCache),
+                realmContext, serviceIdentityConfiguration, credentialsProviderHolder),
             myRealmIdentity);
 
     // Identities without static credentials all use the one shared default provider
-    Assertions.assertThat(defaultProvider).isSameAs(credentialCache.defaultCredentialsProvider());
+    Assertions.assertThat(defaultProvider)
+        .isSameAs(credentialsProviderHolder.defaultCredentialsProvider());
     Assertions.assertThat(otherRealmProvider).isSameAs(defaultProvider);
     Assertions.assertThat(myRealmProvider)
         .isNotSameAs(defaultProvider)
@@ -436,12 +437,12 @@ public class DefaultServiceIdentityProviderTest {
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(DEFAULT_REALM_KEY);
     DefaultServiceIdentityProvider defaultProvider =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     Mockito.when(realmContext.getRealmIdentifier()).thenReturn(MY_REALM_KEY);
     DefaultServiceIdentityProvider myRealmProvider =
         new DefaultServiceIdentityProvider(
-            realmContext, serviceIdentityConfiguration, credentialCache);
+            realmContext, serviceIdentityConfiguration, credentialsProviderHolder);
 
     // Verify different IAM ARNs from configuration
     Assertions.assertThat(defaultProvider.getRealmConfig().awsIamServiceIdentity()).isPresent();

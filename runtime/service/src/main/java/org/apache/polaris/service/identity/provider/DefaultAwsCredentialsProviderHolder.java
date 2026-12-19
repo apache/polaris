@@ -19,8 +19,9 @@
 
 package org.apache.polaris.service.identity.provider;
 
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
-import jakarta.inject.Singleton;
+import jakarta.enterprise.context.ApplicationScoped;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 
@@ -34,13 +35,19 @@ import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
  * environment, so one provider serves all realms, and it refreshes the underlying session
  * credentials itself.
  */
-@Singleton
-public class ServiceIdentityCredentialCache {
+@ApplicationScoped
+public class DefaultAwsCredentialsProviderHolder {
 
-  private final DefaultCredentialsProvider defaultCredentialsProvider =
-      DefaultCredentialsProvider.builder().build();
+  // Built in @PostConstruct rather than a field initializer, so the client proxy ArC generates for
+  // this normal-scoped bean does not build (and never close) a second provider.
+  private DefaultCredentialsProvider defaultCredentialsProvider;
 
-  AwsCredentialsProvider defaultCredentialsProvider() {
+  @PostConstruct
+  void init() {
+    defaultCredentialsProvider = DefaultCredentialsProvider.builder().build();
+  }
+
+  public AwsCredentialsProvider defaultCredentialsProvider() {
     return defaultCredentialsProvider;
   }
 
