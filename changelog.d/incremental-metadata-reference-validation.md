@@ -5,4 +5,13 @@
   location validation on a commit no longer depends on the table's snapshot history. All of them
   are still validated when a table is created or registered, when its base location changes, and
   on the first commit of a table created before Polaris 1.3.0. Changing only `write.data.path` or
-  `write.metadata.path` validates the new paths but not the existing files.
+  `write.metadata.path` validates the new paths but not the existing files. If a catalog's allowed
+  locations are narrowed, the files a table already references are not checked against them again
+  until the table is registered again or its base location changes.
+
+### Upgrade notes
+
+- Polaris 1.3.0 to 1.6.x did not validate the locations of manifest lists, statistics files and
+  partition statistics files on table commits. References added to a table by those versions are
+  no longer validated on regular commits, only when the table is registered again or its base
+  location changes.

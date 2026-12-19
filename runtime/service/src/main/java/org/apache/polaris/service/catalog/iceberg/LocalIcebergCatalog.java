@@ -2184,15 +2184,19 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
                   .getRawLeafEntity()
                   .getInternalPropertiesAsMap()
                   .containsKey(IcebergTableLikeEntity.LOCATION);
+      boolean baseLocationChanged = base != null && !metadata.location().equals(base.location());
       boolean tableLocationsChanged =
-          base == null || !entityRecordsLocations || requestedTableLocationsChanged(base, metadata);
+          base == null
+              || !entityRecordsLocations
+              || baseLocationChanged
+              || writePathsChanged(base, metadata);
       // Direct metadata references already in the base metadata were validated when they were
       // committed, so a regular commit only validates the ones it adds. All of them are validated
       // when the table is created, when its entity predates recorded locations, and when its base
       // location changes. A change to write.data.path or write.metadata.path alone does not move
       // existing files, so their references are not validated again.
       boolean validateAllMetadataReferences =
-          base == null || !entityRecordsLocations || !metadata.location().equals(base.location());
+          base == null || !entityRecordsLocations || baseLocationChanged;
       Set<String> locationsToValidate =
           tableLocationsChanged ? new HashSet<>(requestedLocations) : new HashSet<>();
       locationsToValidate.addAll(
@@ -2339,9 +2343,8 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       }
     }
 
-    private boolean requestedTableLocationsChanged(TableMetadata base, TableMetadata metadata) {
-      return !metadata.location().equals(base.location())
-          || !Objects.equal(
+    private boolean writePathsChanged(TableMetadata base, TableMetadata metadata) {
+      return !Objects.equal(
               base.properties().get(IcebergTableLikeEntity.USER_SPECIFIED_WRITE_DATA_LOCATION_KEY),
               metadata
                   .properties()
