@@ -21,6 +21,7 @@ package org.apache.polaris.service.exception;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.azure.core.exception.AzureException;
+import com.azure.core.exception.ClientAuthenticationException;
 import com.azure.core.exception.HttpResponseException;
 import com.google.cloud.storage.StorageException;
 import com.microsoft.aad.msal4j.MsalServiceException;
@@ -64,6 +65,14 @@ public class IcebergExceptionMapperTest {
     return Stream.concat(
         Stream.of(
             Arguments.of(new AzureException("Unknown"), 500),
+            // azure-identity reports a failed sign-in without an HTTP response.
+            Arguments.of(new ClientAuthenticationException("Authentication failed", null), 500),
+            Arguments.of(
+                new RuntimeException(
+                    "Failed to fetch Azure access token for tenant tenant-id",
+                    new ClientAuthenticationException(
+                        "AADSTS7000215: Invalid client secret", null)),
+                500),
             Arguments.of(new AzureException("Forbidden"), 403),
             Arguments.of(new AzureException("FORBIDDEN"), 403),
             Arguments.of(new AzureException("Not Authorized"), 403),
