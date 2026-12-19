@@ -20,6 +20,8 @@ package org.apache.polaris.service.catalog.iceberg;
 
 import io.smallrye.common.annotation.Identifier;
 import jakarta.enterprise.context.ApplicationScoped;
+import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import org.apache.iceberg.catalog.Catalog;
 import org.apache.iceberg.catalog.SessionCatalog;
@@ -61,14 +63,30 @@ public class IcebergRESTFederatedCatalogFactory implements FederatedCatalogFacto
 
     // Merge properties with precedence: connection config properties override catalog properties
     // to ensure required settings like URI and authentication cannot be accidentally overwritten.
+    // Normalize header.* names to lowercase before merging because HTTP header names are
+    // case-insensitive while RESTUtil.merge keys are case-sensitive.
     Map<String, String> mergedProperties =
         RESTUtil.merge(
-            catalogProperties != null ? catalogProperties : Map.of(),
-            connectionConfig.asIcebergCatalogProperties(polarisCredentialManager));
+            normalizeHeaderKeys(catalogProperties != null ? catalogProperties : Map.of()),
+            normalizeHeaderKeys(
+                connectionConfig.asIcebergCatalogProperties(polarisCredentialManager)));
 
     federatedCatalog.initialize(icebergConfig.getRemoteCatalogName(), mergedProperties);
 
     return federatedCatalog;
+  }
+
+  private static Map<String, String> normalizeHeaderKeys(Map<String, String> properties) {
+    Map<String, String> normalized = new HashMap<>(properties.size());
+    properties.forEach((key, value) -> {
+      if (key != null && key.startsWith("header.")) {
+        normalized.put(
+            "header." + key.substring("header.".length()).toLowerCase(Locale.ROOT), value);
+      } else {
+        normalized.put(key, value);
+      }
+    });
+    return normalized;
   }
 
   @Override

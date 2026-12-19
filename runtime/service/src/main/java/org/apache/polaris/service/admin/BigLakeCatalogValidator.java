@@ -102,10 +102,13 @@ public class BigLakeCatalogValidator implements CatalogConfigValidator {
         quotaProjectProperties.put(key, value);
       }
     });
-    // Only the exact connection key is forwarded, and it overrides only the same spelling.
-    if (connectionProperties != null && connectionProperties.containsKey(QUOTA_PROJECT_HEADER)) {
-      quotaProjectProperties.put(
-          QUOTA_PROJECT_HEADER, connectionProperties.get(QUOTA_PROJECT_HEADER));
+    // All connection header.* properties are forwarded, so check case variants across both maps.
+    if (connectionProperties != null) {
+      connectionProperties.forEach((key, value) -> {
+        if (key.startsWith("header.") && QUOTA_PROJECT_HEADER.equalsIgnoreCase(key)) {
+          quotaProjectProperties.put(key, value);
+        }
+      });
     }
     if (quotaProjectProperties.size() > 1) {
       throw new IllegalArgumentException(
