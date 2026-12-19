@@ -68,9 +68,11 @@ public interface PolarisMetaStoreManager
         PolarisEventManager {
 
   /**
-   * Bootstrap the Polaris service, creating the root catalog, root principal, and associated
-   * service admin role. If the service has already been bootstrapped, this is a no-op that returns
-   * a result with {@link BaseResult.ReturnStatus#ENTITY_ALREADY_EXISTS}.
+   * Bootstrap the Polaris service, creating the root container, root principal, and associated
+   * service admin role. Each step is idempotent, so a bootstrap that was interrupted part way
+   * through is completed by running it again. If the root principal already exists the result
+   * carries {@link BaseResult.ReturnStatus#ENTITY_ALREADY_EXISTS}, and the role and its grants are
+   * still re-asserted.
    *
    * @param callCtx call context
    * @return the result of the bootstrap attempt; {@code alreadyExists()} is true if the service was
