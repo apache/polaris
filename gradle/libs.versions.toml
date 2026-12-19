@@ -19,6 +19,7 @@
 
 [versions]
 checkstyle = "14.5.0"
+flink23 = "2.3.1"
 hadoop = "3.5.0"
 iceberg = "1.12.0" # Ensure to update the iceberg version in regtests and getting-started to keep them up-to-date
 immutables = "2.12.3"
@@ -63,6 +64,10 @@ docker-java-api = { module = "com.github.docker-java:docker-java-api", version =
 errorprone = { module = "com.google.errorprone:error_prone_core", version = "2.54.0" } # required by the polaris-java plugin
 google-cloud-iamcredentials = { module = "com.google.cloud:google-cloud-iamcredentials", version = "2.105.0" }
 google-java-format = { module = "com.google.googlejavaformat:google-java-format", version = "2.0.0" } # required by the polaris-spotless plugin
+flink23-clients = { module = "org.apache.flink:flink-clients", version.ref = "flink23" }
+flink23-connector-files = { module = "org.apache.flink:flink-connector-files", version.ref = "flink23" }
+flink23-table-planner-loader = { module = "org.apache.flink:flink-table-planner-loader", version.ref = "flink23" }
+flink23-table-runtime = { module = "org.apache.flink:flink-table-runtime", version.ref = "flink23" }
 floci-testcontainers = { module = "io.floci:testcontainers-floci", version = "2.18.0" }
 graalvm-js-js-scriptengine = { module = "org.graalvm.js:js-scriptengine", version.ref = "ranger-graalvm" }
 graalvm-polyglot-js = { module = "org.graalvm.polyglot:js", version.ref = "ranger-graalvm" }
