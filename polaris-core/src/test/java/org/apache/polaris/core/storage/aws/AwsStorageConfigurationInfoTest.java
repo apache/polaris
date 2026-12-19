@@ -197,7 +197,9 @@ public class AwsStorageConfigurationInfoTest {
         // parts are irrelevant for those URNs.
         Arguments.of(
             "urn:ecs:sts::namespace:assumed-role/s3assumeRole/user1-105-temp", "namespace", "ecs"),
-        Arguments.of("urn:sgws:identity::12345:group/foo-bar-abcdef", "12345", "sgws"));
+        Arguments.of("urn:sgws:identity::12345:group/foo-bar-abcdef", "12345", "sgws"),
+        Arguments.of(
+            "prn::iam:array-id/local:obj-account-id/12345:role/vend", "obj-account-id/12345", ""));
   }
 
   @Test

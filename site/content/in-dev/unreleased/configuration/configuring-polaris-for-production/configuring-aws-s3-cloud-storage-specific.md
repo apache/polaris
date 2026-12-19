@@ -220,6 +220,13 @@ For Dell ECS, set `roleArn` to the ECS role URN, for example
 `urn:ecs:iam::namespace:role/s3assumeRole`. Polaris sends this URN unchanged to STS, but uses
 `arn:aws:s3:::` for S3 bucket and object resources in the inline session policy, as required by ECS.
 
+For Everpure FlashBlade, set `roleArn` to the FlashBlade role PRN, for example
+`prn::iam:array-id/local:obj-account-id/<n>:role/vend`, and set `kmsUnavailable: true` because
+FlashBlade STS rejects AWS `arn:` KMS resources in inline session policies. Polaris sends this PRN
+unchanged to STS, formats S3 bucket and object resources in the inline session policy as
+`prn::s3:array-id/local:obj-account-id/<n>:...` using the array and account fields from the role
+PRN, and skips synthetic AWS `arn:*:kms:...` wildcard resources when no KMS keys are configured.
+
 For S3-compatible backends without STS (Apache Ozone S3 gateway, or Ceph RGW without STS enabled),
 set `stsUnavailable: true`. Polaris will then skip subscoped credential vending entirely, and the
 client must omit `X-Iceberg-Access-Delegation: vended-credentials` and authenticate to the object
