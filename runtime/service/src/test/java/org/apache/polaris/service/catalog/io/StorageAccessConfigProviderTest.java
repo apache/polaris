@@ -101,6 +101,36 @@ class StorageAccessConfigProviderTest {
         .returns(Optional.of("tbl"), CredentialVendingContext::tableName);
   }
 
+  static Stream<Arguments> namespaceLeafPaths() {
+    return Stream.of(
+        Arguments.of(TABLE, List.of("ns1", "ns2"), Optional.of("ns1.ns2")),
+        Arguments.of(
+            TableIdentifier.of(Namespace.of("ns1"), "tbl"), List.of("ns1"), Optional.of("ns1")));
+  }
+
+  @ParameterizedTest
+  @MethodSource("namespaceLeafPaths")
+  void testContextFromResolvedNamespacePathUsesTableIdentifier(
+      TableIdentifier tableIdentifier,
+      List<String> namespaceLevels,
+      Optional<String> expectedNamespace) {
+    // A table that does not exist yet resolves only as far as its parent namespace, so the
+    // namespace and the table name come from the request's identifier.
+    var namespacePath =
+        resolvedPath(
+            Stream.concat(
+                    Stream.of(entity(PolarisEntityType.CATALOG, "cat")),
+                    namespaceLevels.stream().map(n -> entity(PolarisEntityType.NAMESPACE, n)))
+                .toArray(PolarisEntity[]::new));
+    provider.getStorageAccessConfig(
+        tableIdentifier, LOCATIONS, ACTIONS, Optional.empty(), namespacePath);
+
+    assertThat(capturedContext())
+        .returns(Optional.of("cat"), CredentialVendingContext::catalogName)
+        .returns(expectedNamespace, CredentialVendingContext::namespace)
+        .returns(Optional.of("tbl"), CredentialVendingContext::tableName);
+  }
+
   @Test
   void testContextFromResolvedPathWithoutCatalogRoot() {
     provider.getStorageAccessConfig(
@@ -112,8 +142,8 @@ class StorageAccessConfigProviderTest {
 
     assertThat(capturedContext())
         .returns(Optional.empty(), CredentialVendingContext::catalogName)
-        .returns(Optional.empty(), CredentialVendingContext::namespace)
-        .returns(Optional.empty(), CredentialVendingContext::tableName);
+        .returns(Optional.of("ns1.ns2"), CredentialVendingContext::namespace)
+        .returns(Optional.of("tbl"), CredentialVendingContext::tableName);
   }
 
   static Stream<Arguments> taskContexts() {
