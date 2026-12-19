@@ -25,9 +25,12 @@ import jakarta.inject.Inject;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.iceberg.CatalogUtil;
+import org.apache.iceberg.aws.AwsClientProperties;
 import org.apache.iceberg.aws.HttpClientProperties;
+import org.apache.iceberg.aws.s3.S3FileIOProperties;
 import org.apache.iceberg.io.FileIO;
 import org.apache.polaris.core.storage.StorageAccessConfig;
+import org.apache.polaris.core.storage.aws.SharedDefaultCredentialsProvider;
 import org.apache.polaris.service.storage.aws.S3AccessConfig;
 import org.jspecify.annotations.NonNull;
 
@@ -67,6 +70,13 @@ public class DefaultFileIOFactory implements FileIOFactory {
     properties.putAll(storageAccessConfig.credentials());
     properties.putAll(storageAccessConfig.extraProperties());
     properties.putAll(storageAccessConfig.internalProperties());
+    // With no keys, Iceberg would create a new DefaultCredentialsProvider per S3 client and fetch
+    // the credentials again each time. A provider configured above still wins.
+    if (!properties.containsKey(S3FileIOProperties.ACCESS_KEY_ID)) {
+      properties.putIfAbsent(
+          AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER,
+          SharedDefaultCredentialsProvider.class.getName());
+    }
 
     // Apply polaris.storage.* HTTP client settings to Iceberg S3FileIO (and other AWS FileIOs).
     // Previously only applied to the STS client pool. Empty config is a no-op (tests/fixtures).
