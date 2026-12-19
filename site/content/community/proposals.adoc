@@ -28,6 +28,8 @@ type: docs
 * https://github.com/apache/polaris/issues?q=is%3Aissue%20state%3Aopen%20label%3Aproposal[Active]
 * https://github.com/apache/polaris/issues?q=is%3Aissue%20state%3Aclosed%20label%3Aproposal[Past]
 
+* link:{{% ref "design-proposals" %}}[Design proposal documents]
+
 
 == Polaris Roadmap
 
