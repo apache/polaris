@@ -62,11 +62,6 @@ rootProject.name = "polaris"
 val baseVersion =
   providers.fileContents(layout.settingsDirectory.file("version.txt")).asText.map { it.trim() }
 
-gradle.beforeProject {
-  version = baseVersion.get()
-  group = "org.apache.polaris"
-}
-
 fun loadProperties(file: File): Properties {
   val props = Properties()
   file.reader().use { reader -> props.load(reader) }
@@ -110,6 +105,48 @@ for (sparkVersion in sparkVersions) {
     }
   }
 }
+
+// Load the project attributes, see gradle/projects.attributes.properties
+val knownProjectAttributes = setOf("unpublished", "no-source-checks")
+val projectAttributes =
+  loadProperties(file("gradle/projects.attributes.properties")).entries.associate {
+    (name, attributes) ->
+    val path = ":$name"
+    // IDE imports skip some projects, see above
+    if (!ideImportActive && findProject(path) == null) {
+      throw GradleException("Unknown project '$name' in gradle/projects.attributes.properties")
+    }
+    val attrs = attributes.toString().split(",").map { it.trim() }.toSet()
+    val unknown = attrs - knownProjectAttributes
+    if (unknown.isNotEmpty()) {
+      throw GradleException(
+        "Unknown attributes $unknown for project '$name' in gradle/projects.attributes.properties",
+      )
+    }
+    path to attrs
+  }
+val unpublishedProjects = projectAttributes.filterValues { "unpublished" in it }.keys.toSet()
+val noSourceChecksProjects =
+  projectAttributes.filterValues { "no-source-checks" in it }.keys.toSet()
+
+// Isolated action, executed for each project before its build script is evaluated.
+// The extra properties are read via the accessors in build-logic/src/main/kotlin/Utilities.kt.
+// The action must not capture the settings script object, so all values are passed as parameters.
+fun configureProjects(
+  projectVersion: String,
+  unpublished: Set<String>,
+  noSourceChecks: Set<String>,
+) {
+  gradle.lifecycle.beforeProject {
+    version = projectVersion
+    group = "org.apache.polaris"
+    extensions.extraProperties["polaris.published"] = path !in unpublished
+    extensions.extraProperties["polaris.unpublishedProjects"] = unpublished
+    extensions.extraProperties["polaris.sourceChecks"] = path !in noSourceChecks
+  }
+}
+
+configureProjects(baseVersion.get(), unpublishedProjects, noSourceChecksProjects)
 
 plugins {
   // When updating the develocity plugin version, verify that the version that
