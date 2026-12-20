@@ -320,7 +320,8 @@ view (`VIEW_LIST`). Clients such as Spark look up a name as a view and as a tabl
 answer to move on to the other.
 
 Privileges granted through catalog roles apply only within their catalog, so requests to the catalog
-API of a catalog that does not exist are answered with `403 Forbidden`.
+API of a catalog that does not exist are answered with `403 Forbidden`, except for listings with
+entity-level filtering (see below).
 
 Two settings affect these responses:
 
@@ -328,7 +329,8 @@ Two settings affect these responses:
   Otherwise, it answers `404 Not Found` for a warehouse that does not exist.
 - With `ENABLE_ENTITY_LEVEL_LIST_FILTERING`, a caller that may not list a namespace gets the
   children it has access to, rather than `403 Forbidden`. For a namespace that does not exist, that
-  is an empty list.
+  is an empty list. The same applies to a catalog that does not exist, according to the realm
+  setting, since it has no catalog setting of its own.
 
 The same rule applies with an external authorizer, with these differences:
 
