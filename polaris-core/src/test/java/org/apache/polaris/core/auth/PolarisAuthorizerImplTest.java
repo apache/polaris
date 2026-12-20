@@ -349,8 +349,9 @@ public class PolarisAuthorizerImplTest {
     PolarisResolvedPathWrapper principalRoleWrapper = mock(PolarisResolvedPathWrapper.class);
     PolarisPrincipal principal = PolarisPrincipal.of("alice", AttributeMap.EMPTY, Set.of("role"));
 
-    when(manifest.getResolvedRootContainerEntityAsPath()).thenReturn(rootWrapper);
-    when(manifest.getResolvedTopLevelEntity("analytics-admin", PolarisEntityType.PRINCIPAL_ROLE))
+    when(manifest.getRootContainerAuthorizationPath()).thenReturn(rootWrapper);
+    when(manifest.getTopLevelEntityAuthorizationPath(
+            "analytics-admin", PolarisEntityType.PRINCIPAL_ROLE))
         .thenReturn(principalRoleWrapper);
     when(manifest.getAllActivatedCatalogRoleAndPrincipalRoles()).thenReturn(Set.of());
     doReturn(List.of())
@@ -391,7 +392,7 @@ public class PolarisAuthorizerImplTest {
     PolarisResolvedPathWrapper rootWrapper = mock(PolarisResolvedPathWrapper.class);
     PolarisPrincipal principal = PolarisPrincipal.of("alice", AttributeMap.EMPTY, Set.of("role"));
 
-    when(manifest.getResolvedRootContainerEntityAsPath()).thenReturn(rootWrapper);
+    when(manifest.getRootContainerAuthorizationPath()).thenReturn(rootWrapper);
     when(manifest.getAllActivatedCatalogRoleAndPrincipalRoles()).thenReturn(Set.of());
     doReturn(List.of())
         .when(authorizer)
@@ -427,7 +428,7 @@ public class PolarisAuthorizerImplTest {
     PolarisResolvedPathWrapper namespaceWrapper = mock(PolarisResolvedPathWrapper.class);
     PolarisPrincipal principal = PolarisPrincipal.of("alice", AttributeMap.EMPTY, Set.of("role"));
 
-    when(manifest.getResolvedPath(
+    when(manifest.getAuthorizationPath(
             ResolvedPathKey.of(List.of("ns"), PolarisEntityType.NAMESPACE), true))
         .thenReturn(namespaceWrapper);
     when(manifest.getAllActivatedCatalogRoleAndPrincipalRoles()).thenReturn(Set.of());
@@ -453,7 +454,7 @@ public class PolarisAuthorizerImplTest {
 
     assertThat(decision.isAllowed()).isTrue();
     verify(manifest)
-        .getResolvedPath(ResolvedPathKey.of(List.of("ns"), PolarisEntityType.NAMESPACE), true);
+        .getAuthorizationPath(ResolvedPathKey.of(List.of("ns"), PolarisEntityType.NAMESPACE), true);
     verify(authorizer)
         .findMissingPrivileges(
             eq(principal),
@@ -471,7 +472,7 @@ public class PolarisAuthorizerImplTest {
     PolarisResolvedPathWrapper secondCatalogWrapper = mock(PolarisResolvedPathWrapper.class);
     PolarisPrincipal principal = PolarisPrincipal.of("alice", AttributeMap.EMPTY, Set.of("role"));
 
-    when(manifest.getResolvedReferenceCatalogEntity(true))
+    when(manifest.getReferenceCatalogAuthorizationPath(true))
         .thenReturn(firstCatalogWrapper, secondCatalogWrapper);
     when(manifest.getAllActivatedCatalogRoleAndPrincipalRoles()).thenReturn(Set.of());
     doReturn(List.of())
@@ -520,7 +521,7 @@ public class PolarisAuthorizerImplTest {
     PolarisResolvedPathWrapper tableWrapper = mock(PolarisResolvedPathWrapper.class);
     PolarisPrincipal principal = PolarisPrincipal.of("alice", AttributeMap.EMPTY, Set.of("role"));
 
-    when(manifest.getResolvedPath(
+    when(manifest.getAuthorizationPath(
             ResolvedPathKey.of(List.of("ns", "table"), PolarisEntityType.TABLE_LIKE), true))
         .thenReturn(tableWrapper);
     when(manifest.getAllActivatedCatalogRoleAndPrincipalRoles()).thenReturn(Set.of());
@@ -582,7 +583,7 @@ public class PolarisAuthorizerImplTest {
     PolarisResolvedPathWrapper catalogWrapper = mock(PolarisResolvedPathWrapper.class);
     PolarisPrincipal principal = PolarisPrincipal.of("alice", AttributeMap.EMPTY, Set.of("role"));
 
-    when(manifest.getResolvedReferenceCatalogEntity(true)).thenReturn(catalogWrapper);
+    when(manifest.getReferenceCatalogAuthorizationPath(true)).thenReturn(catalogWrapper);
     when(manifest.getAllActivatedCatalogRoleAndPrincipalRoles()).thenReturn(Set.of());
     doReturn(false)
         .when(authorizer)
@@ -616,7 +617,7 @@ public class PolarisAuthorizerImplTest {
     PolarisResolvedPathWrapper namespace = resolvedPath(namespaceEntity("ns1"));
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     when(manifest.getAllActivatedCatalogRoleAndPrincipalRoles()).thenReturn(Set.of());
-    when(manifest.getResolvedPath(
+    when(manifest.getAuthorizationPath(
             eq(ResolvedPathKey.of(List.of("ns1"), PolarisEntityType.NAMESPACE)),
             ArgumentMatchers.anyBoolean()))
         .thenReturn(namespace);
@@ -653,7 +654,7 @@ public class PolarisAuthorizerImplTest {
     PolarisResolvedPathWrapper namespace = resolvedPath(namespaceEntity("ns1"));
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     when(manifest.getAllActivatedCatalogRoleAndPrincipalRoles()).thenReturn(Set.of());
-    when(manifest.getResolvedPath(
+    when(manifest.getAuthorizationPath(
             eq(ResolvedPathKey.of(List.of("ns1"), PolarisEntityType.NAMESPACE)),
             ArgumentMatchers.anyBoolean()))
         .thenReturn(namespace);
@@ -690,11 +691,11 @@ public class PolarisAuthorizerImplTest {
     PolarisResolvedPathWrapper dstNamespace = resolvedPath(namespaceEntity("dst_ns"));
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     when(manifest.getAllActivatedCatalogRoleAndPrincipalRoles()).thenReturn(Set.of());
-    when(manifest.getResolvedPath(
+    when(manifest.getAuthorizationPath(
             eq(ResolvedPathKey.of(List.of("namespace", "src_t"), PolarisEntityType.TABLE_LIKE)),
             ArgumentMatchers.anyBoolean()))
         .thenReturn(srcTable);
-    when(manifest.getResolvedPath(
+    when(manifest.getAuthorizationPath(
             eq(ResolvedPathKey.of(List.of("dst_ns"), PolarisEntityType.NAMESPACE)),
             ArgumentMatchers.anyBoolean()))
         .thenReturn(dstNamespace);

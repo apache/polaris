@@ -20,6 +20,7 @@ package org.apache.polaris.service.catalog.policy;
 
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.noSuchNamespaceException;
 
+import com.google.common.base.Preconditions;
 import com.google.common.base.Strings;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -173,14 +174,15 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
     authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
 
+    // Authorize before checking that the entity exists.
+    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     PolarisResolvedPathWrapper target =
         resolutionManifest.getResolvedPath(
             ResolvedPathKey.ofPolicy(identifier.namespace(), identifier.name()), true);
     if (target == null) {
       throw new NoSuchPolicyException(String.format("Policy does not exist: %s", identifier));
     }
-
-    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
 
     initializeCatalog();
   }
@@ -219,12 +221,14 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
     authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
 
+    // Authorize before checking that the entity exists.
+    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     PolarisResolvedPathWrapper targetCatalog =
         resolutionManifest.getResolvedReferenceCatalogEntity();
     if (targetCatalog == null) {
       throw new NotFoundException("Catalog not found");
     }
-    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
 
     initializeCatalog();
   }
@@ -259,16 +263,17 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
     PolarisAuthorizableOperation requestedOp =
         determineRequestedPolicyMappingOperation(target, isAttach);
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
-    authorizer()
-        .resolveAuthorizationInputs(
-            authorizationState,
-            new AuthorizationRequest(
-                polarisPrincipal(),
-                List.of(
-                    new PolicyAttachmentAuthorizationIntent(
-                        requestedOp,
-                        PolarisSecurableMapper.policy(catalogName(), identifier),
-                        PolarisSecurableMapper.policyAttachmentTarget(catalogName(), target)))));
+    AuthorizationRequest authorizationRequest =
+        new AuthorizationRequest(
+            polarisPrincipal(),
+            List.of(
+                new PolicyAttachmentAuthorizationIntent(
+                    requestedOp,
+                    PolarisSecurableMapper.policy(catalogName(), identifier),
+                    PolarisSecurableMapper.policyAttachmentTarget(catalogName(), target))));
+    authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before checking that the entity exists.
+    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
 
     throwNotFoundExceptionIfFailToResolve(status, identifier);
@@ -284,20 +289,12 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
     PolarisResolvedPathWrapper targetWrapper =
         PolicyCatalogUtils.getResolvedPathWrapper(resolutionManifest, target);
 
+    // Rejects targets that policies cannot be attached to. For any other target, the operation
+    // is the one authorized above.
     PolarisAuthorizableOperation op =
         determinePolicyMappingOperation(target, targetWrapper, isAttach);
-
-    authorizer()
-        .authorize(
-            authorizationState,
-            new AuthorizationRequest(
-                polarisPrincipal(),
-                List.of(
-                    new PolicyAttachmentAuthorizationIntent(
-                        op,
-                        PolarisSecurableMapper.policy(catalogName(), identifier),
-                        PolarisSecurableMapper.policyAttachmentTarget(catalogName(), target)))))
-        .throwIfDenied();
+    Preconditions.checkState(
+        op == requestedOp, "Authorized %s but the target requires %s", requestedOp, op);
 
     initializeCatalog();
   }

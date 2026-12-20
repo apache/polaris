@@ -285,14 +285,22 @@ public class Resolver {
   }
 
   /**
+   * The resolved state can be read once the resolver has run and found the caller principal. When a
+   * requested entity or path is missing, whatever could be resolved is still available, so that
+   * callers can make an authorization decision from the ancestors of the missing entity.
+   */
+  private void checkResolved() {
+    this.diagnostics.checkNotNull(resolverStatus, "resolver_must_be_called_first");
+    this.diagnostics.check(
+        resolverStatus.getStatus() != ResolverStatus.StatusEnum.CALLER_PRINCIPAL_DOES_NOT_EXIST,
+        "resolver_must_be_successful");
+  }
+
+  /**
    * @return the principal we resolved
    */
   public @NonNull ResolvedPolarisEntity getResolvedCallerPrincipal() {
-    // can only be called if the resolver has been called and was success
-    this.diagnostics.checkNotNull(resolverStatus, "resolver_must_be_called_first");
-    this.diagnostics.check(
-        resolverStatus.getStatus() == ResolverStatus.StatusEnum.SUCCESS,
-        "resolver_must_be_successful");
+    checkResolved();
     this.diagnostics.check(resolvedCallerPrincipal != null, "caller_principal_not_resolved");
 
     return resolvedCallerPrincipal;
@@ -302,11 +310,7 @@ public class Resolver {
    * @return all principal roles which were activated. The list can be empty
    */
   public @NonNull List<ResolvedPolarisEntity> getResolvedCallerPrincipalRoles() {
-    // can only be called if the resolver has been called and was success
-    this.diagnostics.checkNotNull(resolverStatus, "resolver_must_be_called_first");
-    this.diagnostics.check(
-        resolverStatus.getStatus() == ResolverStatus.StatusEnum.SUCCESS,
-        "resolver_must_be_successful");
+    checkResolved();
     return resolvedCallerPrincipalRoles;
   }
 
@@ -315,11 +319,7 @@ public class Resolver {
    *     the parameter referenceCatalogName when the Resolver was constructed.
    */
   public @Nullable ResolvedPolarisEntity getResolvedReferenceCatalog() {
-    // can only be called if the resolver has been called and was success
-    this.diagnostics.checkNotNull(resolverStatus, "resolver_must_be_called_first");
-    this.diagnostics.check(
-        resolverStatus.getStatus() == ResolverStatus.StatusEnum.SUCCESS,
-        "resolver_must_be_successful");
+    checkResolved();
 
     return resolvedReferenceCatalog;
   }
@@ -331,11 +331,7 @@ public class Resolver {
    * @return map of activated catalog roles or null if no referenceCatalogName was specified
    */
   public @Nullable Map<Long, ResolvedPolarisEntity> getResolvedCatalogRoles() {
-    // can only be called if the resolver has been called and was success
-    this.diagnostics.checkNotNull(resolverStatus, "resolver_must_be_called_first");
-    this.diagnostics.check(
-        resolverStatus.getStatus() == ResolverStatus.StatusEnum.SUCCESS,
-        "resolver_must_be_successful");
+    checkResolved();
 
     return resolvedCatalogRoles;
   }
@@ -348,11 +344,7 @@ public class Resolver {
    * @return single resolved path
    */
   public @NonNull List<ResolvedPolarisEntity> getResolvedPath() {
-    // can only be called if the resolver has been called and was success
-    this.diagnostics.checkNotNull(resolverStatus, "resolver_must_be_called_first");
-    this.diagnostics.check(
-        resolverStatus.getStatus() == ResolverStatus.StatusEnum.SUCCESS,
-        "resolver_must_be_successful");
+    checkResolved();
     this.diagnostics.check(this.resolvedPaths.size() == 1, "only_if_single");
 
     return resolvedPaths.get(0);
@@ -364,11 +356,7 @@ public class Resolver {
    * @return list of resolved path
    */
   public @NonNull List<List<ResolvedPolarisEntity>> getResolvedPaths() {
-    // can only be called if the resolver has been called and was success
-    this.diagnostics.checkNotNull(resolverStatus, "resolver_must_be_called_first");
-    this.diagnostics.check(
-        resolverStatus.getStatus() == ResolverStatus.StatusEnum.SUCCESS,
-        "resolver_must_be_successful");
+    checkResolved();
     this.diagnostics.check(!this.resolvedPaths.isEmpty(), "no_path_resolved");
 
     return resolvedPaths;
@@ -385,11 +373,7 @@ public class Resolver {
    */
   public @Nullable ResolvedPolarisEntity getResolvedEntity(
       @NonNull PolarisEntityType entityType, @NonNull String entityName) {
-    // can only be called if the resolver has been called and was success
-    this.diagnostics.checkNotNull(resolverStatus, "resolver_must_be_called_first");
-    this.diagnostics.check(
-        resolverStatus.getStatus() == ResolverStatus.StatusEnum.SUCCESS,
-        "resolver_must_be_successful");
+    checkResolved();
 
     // validate input
     diagnostics.check(
@@ -445,19 +429,16 @@ public class Resolver {
                 toValidate, this.referenceCatalogName, plan.resolveCallerCatalogRoles());
       }
 
-      // if success, continue resolving
-      if (status.getStatus() == ResolverStatus.StatusEnum.SUCCESS) {
-        // then resolve all the additional entities we were asked to resolve
-        if (plan.resolveRequestedTopLevelEntities()) {
-          status = this.resolveEntities(toValidate, this.entitiesToResolve);
-        }
+      // Keep resolving past a missing entity: the status reports the first one that is missing,
+      // and everything else that exists stays available.
+      // then resolve all the additional entities we were asked to resolve
+      if (plan.resolveRequestedTopLevelEntities()) {
+        status = firstFailure(status, this.resolveEntities(toValidate, this.entitiesToResolve));
+      }
 
-        // if success, continue resolving
-        if (status.getStatus() == ResolverStatus.StatusEnum.SUCCESS
-            && plan.resolveRequestedPaths()) {
-          // finally, resolve all paths we need to resolve
-          status = this.resolvePaths(toValidate, this.pathsToResolve);
-        }
+      // finally, resolve all paths we need to resolve, which requires their catalog
+      if (plan.resolveRequestedPaths() && this.resolvedReferenceCatalog != null) {
+        status = firstFailure(status, this.resolvePaths(toValidate, this.pathsToResolve));
       }
     }
 
@@ -474,6 +455,10 @@ public class Resolver {
 
     // if success, we are done, simply return the status.
     return validationSuccess ? status : null;
+  }
+
+  private static ResolverStatus firstFailure(ResolverStatus first, ResolverStatus second) {
+    return first.getStatus() == ResolverStatus.StatusEnum.SUCCESS ? second : first;
   }
 
   private boolean hasRequestedCatalogRoles() {
@@ -687,21 +672,26 @@ public class Resolver {
   private ResolverStatus resolveEntities(
       List<ResolvedPolarisEntity> toValidate, AbstractSet<ResolverEntityName> entitiesToResolve) {
     // resolve each
+    ResolverStatus status = new ResolverStatus(ResolverStatus.StatusEnum.SUCCESS);
     for (ResolverEntityName entityName : entitiesToResolve) {
-      // resolve that entity
+      // resolve that entity; an entity scoped to the reference catalog cannot be looked up, and
+      // is therefore not found, if that catalog could not be resolved
       ResolvedPolarisEntity resolvedEntity =
-          this.resolveByName(toValidate, entityName.entityType(), entityName.entityName());
+          entityName.entityType().isTopLevel() || this.resolvedReferenceCatalog != null
+              ? this.resolveByName(toValidate, entityName.entityType(), entityName.entityName())
+              : null;
 
-      // if not found, we can exit unless the entity is optional
+      // if not found, report it unless the entity is optional
       // TODO: Consider how this interacts with CATALOG_ROLE in the isPassthroughFacade case.
       if (!entityName.optional()
           && (resolvedEntity == null || resolvedEntity.getEntity().isDropped())) {
-        return new ResolverStatus(entityName.entityType(), entityName.entityName());
+        status =
+            firstFailure(
+                status, new ResolverStatus(entityName.entityType(), entityName.entityName()));
       }
     }
 
-    // complete success
-    return new ResolverStatus(ResolverStatus.StatusEnum.SUCCESS);
+    return status;
   }
 
   /**
@@ -715,6 +705,7 @@ public class Resolver {
    */
   private ResolverStatus resolvePaths(
       List<ResolvedPolarisEntity> toValidate, List<ResolverPath> pathsToResolve) {
+    ResolverStatus status = new ResolverStatus(ResolverStatus.StatusEnum.SUCCESS);
     // id of the catalog for all these paths
     final long catalogId = this.resolvedReferenceCatalog.getEntity().getId();
 
@@ -745,12 +736,11 @@ public class Resolver {
         if (segment == null || segment.getEntity().isDropped()) {
           // If we've determined the catalog is a passthrough facade, treat all paths as
           // optional.
-          if (path.optional() || this.isPassthroughFacade) {
-            // we have resolved as much as what we could have
-            break;
-          } else {
-            return new ResolverStatus(path, segmentIndex);
+          if (!path.optional() && !this.isPassthroughFacade) {
+            status = firstFailure(status, new ResolverStatus(path, segmentIndex));
           }
+          // we have resolved as much as what we could have
+          break;
         }
 
         // this is the parent of the next segment
@@ -764,8 +754,7 @@ public class Resolver {
       this.resolvedPaths.add(resolvedPath);
     }
 
-    // complete success
-    return new ResolverStatus(ResolverStatus.StatusEnum.SUCCESS);
+    return status;
   }
 
   /**
@@ -866,6 +855,7 @@ public class Resolver {
     // error out if we couldn't find it
     if (this.resolvedReferenceCatalog == null
         || this.resolvedReferenceCatalog.getEntity().isDropped()) {
+      this.resolvedReferenceCatalog = null;
       return new ResolverStatus(PolarisEntityType.CATALOG, this.referenceCatalogName);
     }
 

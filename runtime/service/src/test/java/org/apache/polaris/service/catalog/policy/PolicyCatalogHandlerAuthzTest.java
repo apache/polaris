@@ -25,7 +25,7 @@ import io.quarkus.test.junit.TestProfile;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Stream;
-import org.apache.iceberg.exceptions.NotFoundException;
+import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
@@ -506,11 +506,12 @@ public class PolicyCatalogHandlerAuthzTest extends PolarisAuthzTestBase {
   }
 
   /**
-   * A catalog-level policy lookup against a catalog that does not exist must report the missing
-   * catalog rather than failing while reading the results of a resolution that did not succeed.
+   * A catalog-level policy lookup against a catalog that does not exist must be denied, since no
+   * caller holds privileges in such a catalog, rather than failing while reading the results of a
+   * resolution that did not succeed.
    */
   @Test
-  void testGetApplicablePoliciesOnMissingCatalogReportsNotFound() {
+  void testGetApplicablePoliciesOnMissingCatalogIsForbidden() {
     PolicyCatalogHandler handler =
         ImmutablePolicyCatalogHandler.builder()
             .catalogName("nonexistent_catalog")
@@ -531,7 +532,6 @@ public class PolicyCatalogHandlerAuthzTest extends PolarisAuthzTestBase {
             .build();
 
     assertThatThrownBy(() -> handler.getApplicablePolicies(null, null, null))
-        .isInstanceOf(NotFoundException.class)
-        .hasMessageContaining("Catalog not found");
+        .isInstanceOf(ForbiddenException.class);
   }
 }

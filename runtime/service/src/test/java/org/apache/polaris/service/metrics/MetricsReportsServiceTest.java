@@ -48,7 +48,6 @@ import java.util.stream.Stream;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.ForbiddenException;
-import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.polaris.core.auth.AuthorizationDecision;
 import org.apache.polaris.core.auth.AuthorizationRequest;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
@@ -59,7 +58,6 @@ import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
-import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.metrics.api.model.CatalogObject;
 import org.apache.polaris.core.metrics.api.model.ListMetricsResponse;
 import org.apache.polaris.core.metrics.api.model.MetricsReport;
@@ -382,15 +380,16 @@ class MetricsReportsServiceTest {
   }
 
   @Test
-  void catalogNotFoundPropagatesNotFoundException() {
-    when(manifest.getPrimaryResolverStatusOrThrow())
-        .thenReturn(new ResolverStatus(PolarisEntityType.CATALOG, CATALOG));
+  void missingCatalogIsReportedLikeDeniedTables() {
+    // No path resolves in a catalog that does not exist.
+    when(manifest.getResolvedPath(
+            any(ResolvedPathKey.class), eq(PolarisEntitySubType.ICEBERG_TABLE), eq(true)))
+        .thenReturn(null);
 
     assertThatThrownBy(() ->
             service.queryTableMetrics(
                 CATALOG, requestFor(SCAN, NAMESPACE, TABLE), realmContext, securityContext))
-        .isInstanceOf(NotFoundException.class)
-        .hasMessageContaining(CATALOG);
+        .isInstanceOf(ForbiddenException.class);
   }
 
   @Test

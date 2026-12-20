@@ -380,6 +380,93 @@ public class PolarisResolutionManifest implements PolarisResolutionManifestCatal
     return resolvedPath;
   }
 
+  /**
+   * Returns the path to authorize an operation on the reference catalog against. Unlike {@link
+   * #getResolvedReferenceCatalogEntity(boolean)}, this never returns null: if the catalog does not
+   * exist, the path holds only the root container if {@code prependRootContainer} is true, and is
+   * empty otherwise. A decision made from such a path says nothing about whether the catalog
+   * exists, so callers must still check for the catalog before acting on it.
+   */
+  public PolarisResolvedPathWrapper getReferenceCatalogAuthorizationPath(
+      boolean prependRootContainer) {
+    diagnostics.checkNotNull(catalogName, "null_catalog_name_for_resolved_reference_catalog");
+    return new PolarisResolvedPathWrapper(referenceCatalogAuthorizationPath(prependRootContainer));
+  }
+
+  /**
+   * Returns the path to authorize an operation on a registered path against. Unlike {@link
+   * #getResolvedPath(ResolvedPathKey, boolean)}, this never returns null: if the target or one of
+   * its parents does not exist, the path stops at the deepest existing ancestor, and may be empty.
+   * A decision made from such a path says nothing about whether the target exists, so callers must
+   * still check for the target before acting on it.
+   */
+  public PolarisResolvedPathWrapper getAuthorizationPath(
+      ResolvedPathKey key, boolean prependRootContainer) {
+    diagnostics.check(
+        pathLookup.containsKey(key),
+        "never_registered_key_for_resolved_path",
+        "key={} pathLookup={}",
+        key,
+        pathLookup);
+    List<ResolvedPolarisEntity> path = referenceCatalogAuthorizationPath(prependRootContainer);
+    if (primaryResolver.getResolvedReferenceCatalog() != null) {
+      path.addAll(primaryResolver.getResolvedPaths().get(pathLookup.get(key)));
+    }
+    return new PolarisResolvedPathWrapper(path);
+  }
+
+  /**
+   * Returns the path to authorize an operation on a top-level entity against. Unlike {@link
+   * #getResolvedTopLevelEntity(String, PolarisEntityType)}, this never returns null: if the entity
+   * does not exist, the path holds only the root container. A decision made from such a path says
+   * nothing about whether the entity exists, so callers must still check for the entity before
+   * acting on it.
+   */
+  public PolarisResolvedPathWrapper getTopLevelEntityAuthorizationPath(
+      String entityName, PolarisEntityType entityType) {
+    diagnostics.check(
+        addedTopLevelNames.containsEntry(entityName, entityType),
+        "never_registered_top_level_name_and_type_for_resolved_entity",
+        "entityName={} entityType={} addedTopLevelNames={}",
+        entityName,
+        entityType,
+        addedTopLevelNames);
+    List<ResolvedPolarisEntity> path = rootContainerAuthorizationPath();
+    ResolvedPolarisEntity resolvedEntity =
+        primaryResolver.getResolvedEntity(entityType, entityName);
+    if (resolvedEntity != null) {
+      path.add(resolvedEntity);
+    }
+    return new PolarisResolvedPathWrapper(path);
+  }
+
+  /** Returns the path to authorize an operation on the root container against. */
+  public PolarisResolvedPathWrapper getRootContainerAuthorizationPath() {
+    return new PolarisResolvedPathWrapper(rootContainerAuthorizationPath());
+  }
+
+  private List<ResolvedPolarisEntity> rootContainerAuthorizationPath() {
+    List<ResolvedPolarisEntity> path = new ArrayList<>();
+    ResolvedPolarisEntity rootContainer =
+        primaryResolver.getResolvedEntity(
+            PolarisEntityType.ROOT, PolarisEntityConstants.getRootContainerName());
+    if (rootContainer != null) {
+      path.add(rootContainer);
+    }
+    return path;
+  }
+
+  private List<ResolvedPolarisEntity> referenceCatalogAuthorizationPath(
+      boolean prependRootContainer) {
+    List<ResolvedPolarisEntity> path =
+        prependRootContainer ? rootContainerAuthorizationPath() : new ArrayList<>();
+    ResolvedPolarisEntity referenceCatalog = primaryResolver.getResolvedReferenceCatalog();
+    if (referenceCatalog != null) {
+      path.add(referenceCatalog);
+    }
+    return path;
+  }
+
   public PolarisResolvedPathWrapper getResolvedTopLevelEntity(
       String entityName, PolarisEntityType entityType) {
     // For now, all top-level entities will have the root container prepended so we don't have

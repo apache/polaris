@@ -279,6 +279,58 @@ graph.
 Granting any of these privileges on a catalog or namespace covers the matching entities beneath it,
 so a namespace-scoped grant satisfies a table- or view-scoped check without a per-entity grant.
 
+## Requests for entities that do not exist
+
+Polaris authorizes every request before it checks that the entity named in the request exists. A
+request is therefore answered in this order:
+
+1. Is the caller allowed to perform the operation? If not, the response is `403 Forbidden`, whether
+   or not the entity exists.
+2. Does the entity exist? If not, the response is `404 Not Found`.
+3. Otherwise, the operation is performed.
+
+Step 1 works the same way for an entity that does not exist, because privileges are inherited: a
+privilege granted on a catalog or namespace applies to everything beneath it. When the entity does
+not exist, Polaris checks the privileges the caller holds on its closest parents that do exist.
+
+In practice, a `404 Not Found` response means that the caller would have been allowed to perform
+the operation, had the entity existed.
+
+The following examples use a namespace `sales` that contains a table `orders`, but no table
+`invoices`. Loading a table requires `TABLE_READ_PROPERTIES`; checking that a table exists (`HEAD`)
+requires `TABLE_LIST`.
+
+| The caller is granted | Request | Response |
+| --------------------- | ------- | -------- |
+| Nothing | Load `sales.orders` | `403 Forbidden` |
+| Nothing | Load `sales.invoices` | `403 Forbidden` |
+| `TABLE_READ_PROPERTIES` on `sales` | Load `sales.orders` | `200 OK` |
+| `TABLE_READ_PROPERTIES` on `sales` | Load `sales.invoices` | `404 Not Found` |
+| `TABLE_READ_PROPERTIES` on `sales.orders` only | Load `sales.invoices` | `403 Forbidden` |
+| `TABLE_LIST` on `sales` | Check that `sales.invoices` exists | `404 Not Found` |
+| `TABLE_LIST` on `sales` | Load `sales.invoices` | `403 Forbidden` |
+
+The last two rows show that the privilege that counts is the one the requested operation requires:
+`TABLE_LIST` is enough to check that a table exists, but not to load it.
+
+Privileges granted through catalog roles apply only within their catalog, so requests to the catalog
+API of a catalog that does not exist are answered with `403 Forbidden`.
+
+Two settings affect these responses:
+
+- `GET /v1/config` is authorized only if `ENFORCE_CATALOG_CONFIG_AUTHORIZATION` is enabled.
+  Otherwise, it answers `404 Not Found` for a warehouse that does not exist.
+- With `ENABLE_ENTITY_LEVEL_LIST_FILTERING`, a caller that may not list a namespace gets the
+  children it has access to, rather than `403 Forbidden`. For a namespace that does not exist, that
+  is an empty list.
+
+The same rule applies with an external authorizer, with these differences:
+
+- The OPA authorizer evaluates the request by name, so the policy receives the same input whether or
+  not the entity exists.
+- The Ranger authorizer builds the resource it evaluates from the entities that exist, and denies
+  requests for which one of them is missing.
+
 ## RBAC example
 
 The following diagram illustrates how RBAC works in Polaris and

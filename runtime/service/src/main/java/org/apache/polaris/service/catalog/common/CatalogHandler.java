@@ -149,13 +149,26 @@ public abstract class CatalogHandler {
             extraPassthroughTableLikes,
             extraPassThroughPolicies)
         .throwIfDenied();
+    requireResolvedNamespace(namespace);
     initializeCatalog();
   }
 
   /**
+   * Reports {@code namespace} as missing if it could not be resolved. Call this only once the
+   * caller is authorized.
+   */
+  protected void requireResolvedNamespace(Namespace namespace) {
+    if (resolutionManifest.getResolvedPath(ResolvedPathKey.ofNamespace(namespace), true) == null) {
+      throw noSuchNamespaceException(namespace);
+    }
+  }
+
+  /**
    * Resolves {@code namespace} and returns the authorization decision for {@code op} on it, without
-   * throwing on denial and without initializing the catalog. Throws if the namespace does not
-   * exist.
+   * throwing on denial, without checking that the namespace exists and without initializing the
+   * catalog. If the namespace does not exist, the decision is made from its existing parents;
+   * callers must then call {@link #requireResolvedNamespace(Namespace)} once the caller is
+   * authorized.
    */
   protected AuthorizationDecision authorizeBasicNamespaceOperation(
       PolarisAuthorizableOperation op, Namespace namespace) {
@@ -210,11 +223,6 @@ public abstract class CatalogHandler {
                         : PolarisSecurableMapper.namespace(catalogName(), namespace))));
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
     authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
-    PolarisResolvedPathWrapper target =
-        resolutionManifest.getResolvedPath(ResolvedPathKey.ofNamespace(namespace), true);
-    if (target == null) {
-      throw noSuchNamespaceException(namespace);
-    }
     return authorizer().authorize(authorizationState, authorizationRequest);
   }
 
@@ -244,12 +252,8 @@ public abstract class CatalogHandler {
                         : PolarisSecurableMapper.namespace(catalogName(), parentNamespace))));
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
     authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
-    PolarisResolvedPathWrapper target =
-        resolutionManifest.getResolvedPath(ResolvedPathKey.ofNamespace(parentNamespace), true);
-    if (target == null) {
-      throw noSuchNamespaceException(parentNamespace);
-    }
     authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
+    requireResolvedNamespace(parentNamespace);
 
     initializeCatalog();
   }
@@ -292,14 +296,8 @@ public abstract class CatalogHandler {
           "Resolved authorization requires resolveAuthorizationInputs to run first");
     }
 
-    PolarisResolvedPathWrapper target =
-        resolutionManifest.getResolvedPath(
-            ResolvedPathKey.ofNamespace(identifier.namespace()), true);
-    if (target == null) {
-      throw noSuchNamespaceException(identifier.namespace());
-    }
-
     authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
+    requireResolvedNamespace(identifier.namespace());
 
     initializeCatalog();
   }
@@ -359,30 +357,28 @@ public abstract class CatalogHandler {
 
     Namespace namespace = identifier.namespace();
 
-    // Early check so that a caller that has table-level REGISTER_TABLE_OVERWRITE but not
-    // namespace-level REGISTER_TABLE doesn't get a permission error instead of
-    // "View with same name already exists"
-    PolarisEntitySubType leafSubType =
-        resolutionManifest.getLeafSubType(ResolvedPathKey.ofTableLike(identifier));
-    if (leafSubType == PolarisEntitySubType.ICEBERG_VIEW) {
-      throw alreadyExistsExceptionWithSameNameForTableLikeEntity(
-          identifier, PolarisEntitySubType.ICEBERG_VIEW);
-    }
-
+    boolean viewExists =
+        resolutionManifest.getLeafSubType(ResolvedPathKey.ofTableLike(identifier))
+            == PolarisEntitySubType.ICEBERG_VIEW;
     PolarisResolvedPathWrapper tableTarget =
         resolutionManifest.getResolvedPath(
             ResolvedPathKey.ofTableLike(identifier), PolarisEntitySubType.ICEBERG_TABLE, true);
 
+    // Authorize before reporting a conflicting view or a missing namespace.
     if (tableTarget != null) {
       authorizer().authorize(authorizationState, overwriteRequest).throwIfDenied();
-    } else {
-      PolarisResolvedPathWrapper namespaceTarget =
-          resolutionManifest.getResolvedPath(ResolvedPathKey.ofNamespace(namespace), true);
-      if (namespaceTarget == null) {
-        throw noSuchNamespaceException(namespace);
-      }
+    } else if (!viewExists
+        || !authorizer().authorize(authorizationState, overwriteRequest).isAllowed()) {
+      // A conflicting view is also reported to a caller that has table-level
+      // REGISTER_TABLE_OVERWRITE but not namespace-level REGISTER_TABLE.
       authorizer().authorize(authorizationState, fallbackRequest).throwIfDenied();
     }
+
+    if (viewExists) {
+      throw alreadyExistsExceptionWithSameNameForTableLikeEntity(
+          identifier, PolarisEntitySubType.ICEBERG_VIEW);
+    }
+    requireResolvedNamespace(namespace);
 
     initializeCatalog();
   }
@@ -425,12 +421,6 @@ public abstract class CatalogHandler {
       PolarisAuthorizableOperation op,
       PolarisEntitySubType subType,
       TableIdentifier identifier) {
-    PolarisResolvedPathWrapper target =
-        resolutionManifest.getResolvedPath(ResolvedPathKey.ofTableLike(identifier), subType, true);
-    if (target == null) {
-      throw notFoundExceptionForTableLikeEntity(identifier, subType);
-    }
-
     authorizer()
         .authorize(
             authorizationState,
@@ -440,6 +430,7 @@ public abstract class CatalogHandler {
                     new SingleTargetAuthorizationIntent(
                         op, PolarisSecurableMapper.tableLike(catalogName(), identifier)))))
         .throwIfDenied();
+    requireResolvedTableLike(identifier, subType);
 
     initializeCatalog();
   }
@@ -461,12 +452,6 @@ public abstract class CatalogHandler {
     checkArgument(!ops.isEmpty(), "No operations provided for table-like authorization");
     resolutionManifest.getPrimaryResolverStatusOrThrow();
 
-    PolarisResolvedPathWrapper target =
-        resolutionManifest.getResolvedPath(ResolvedPathKey.ofTableLike(identifier), subType, true);
-    if (target == null) {
-      throw notFoundExceptionForTableLikeEntity(identifier, subType);
-    }
-
     for (PolarisAuthorizableOperation op : ops) {
       AuthorizationRequest authorizationRequest =
           new AuthorizationRequest(
@@ -476,8 +461,21 @@ public abstract class CatalogHandler {
                       op, PolarisSecurableMapper.tableLike(catalogName(), identifier))));
       authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
     }
+    requireResolvedTableLike(identifier, subType);
 
     initializeCatalog();
+  }
+
+  /**
+   * Reports the table-like entity as missing if it could not be resolved as {@code subType}. Call
+   * this only once the caller is authorized.
+   */
+  protected void requireResolvedTableLike(
+      TableIdentifier identifier, PolarisEntitySubType subType) {
+    if (resolutionManifest.getResolvedPath(ResolvedPathKey.ofTableLike(identifier), subType, true)
+        == null) {
+      throw notFoundExceptionForTableLikeEntity(identifier, subType);
+    }
   }
 
   protected void authorizeCollectionOfTableLikeOperationOrThrow(
@@ -500,6 +498,8 @@ public abstract class CatalogHandler {
                 .toList());
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
     authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before checking that the entity exists.
+    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
 
     // If one of the paths failed to resolve, throw exception based on the one that
@@ -512,12 +512,8 @@ public abstract class CatalogHandler {
     }
 
     for (TableIdentifier identifier : ids) {
-      if (resolutionManifest.getResolvedPath(ResolvedPathKey.ofTableLike(identifier), subType, true)
-          == null) {
-        throw notFoundExceptionForTableLikeEntity(identifier, subType);
-      }
+      requireResolvedTableLike(identifier, subType);
     }
-    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
 
     initializeCatalog();
   }
@@ -549,6 +545,8 @@ public abstract class CatalogHandler {
                     PolarisSecurableMapper.namespace(catalogName(), dst.namespace()))));
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
     authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before reporting a missing or conflicting entity.
+    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
     if (status.getStatus() == ResolverStatus.StatusEnum.PATH_COULD_NOT_BE_FULLY_RESOLVED
         && status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.NAMESPACE) {
@@ -563,8 +561,6 @@ public abstract class CatalogHandler {
     // case the leafSubType will be NULL_SUBTYPE.
     // If there is a conflicting TABLE or VIEW, this leafSubType will indicate that conflicting
     // type.
-    // TODO: Possibly modify the exception thrown depending on whether the caller has privileges
-    // on the parent namespace.
     PolarisEntitySubType dstLeafSubType =
         resolutionManifest.getLeafSubType(ResolvedPathKey.ofTableLike(dst));
 
@@ -579,8 +575,6 @@ public abstract class CatalogHandler {
       default:
         break;
     }
-
-    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
 
     initializeCatalog();
   }

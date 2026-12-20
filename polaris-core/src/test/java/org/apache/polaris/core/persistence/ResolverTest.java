@@ -160,6 +160,65 @@ public class ResolverTest extends BaseResolverTest {
   }
 
   @Test
+  public void testMissingPathsRetainResolvedAncestors() {
+    Resolver resolver = resolverForP1("test");
+    ResolverPath missingTable =
+        new ResolverPath(List.of("N1", "missing-table"), PolarisEntityType.TABLE_LIKE);
+    resolver.addPath(missingTable);
+    resolver.addPath(
+        new ResolverPath(List.of("N5", "missing-ns", "table"), PolarisEntityType.TABLE_LIKE));
+    resolver.addPath(new ResolverPath(List.of("R1"), PolarisEntityType.CATALOG_ROLE));
+
+    ResolverStatus status = resolver.resolveAll();
+
+    // The status reports the first path that is missing, and the paths after it are resolved too.
+    Assertions.assertThat(status.getStatus())
+        .isEqualTo(ResolverStatus.StatusEnum.PATH_COULD_NOT_BE_FULLY_RESOLVED);
+    Assertions.assertThat(status.getFailedToResolvePath()).isEqualTo(missingTable);
+    Assertions.assertThat(resolver.getResolvedPaths())
+        .extracting(path -> path.stream().map(entity -> entity.getEntity().getName()).toList())
+        .containsExactly(List.of("N1"), List.of("N5"), List.of("R1"));
+    Assertions.assertThat(resolver.getResolvedReferenceCatalog()).isNotNull();
+    Assertions.assertThat(resolver.getResolvedCatalogRoles()).isNotEmpty();
+  }
+
+  @Test
+  public void testMissingCatalogRetainsCallerRolesAndTopLevelEntities() {
+    Resolver resolver = resolverForP1("missing-catalog");
+    resolver.addEntityByName(PolarisEntityType.PRINCIPAL, "missing-principal");
+    resolver.addEntityByName(PolarisEntityType.PRINCIPAL, "P2");
+    resolver.addEntityByName(PolarisEntityType.CATALOG_ROLE, "R1");
+    resolver.addPath(new ResolverPath(List.of("N1", "T4"), PolarisEntityType.TABLE_LIKE));
+
+    ResolverStatus status = resolver.resolveAll();
+
+    Assertions.assertThat(status.getStatus())
+        .isEqualTo(ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED);
+    Assertions.assertThat(status.getFailedToResolvedEntityName()).isEqualTo("missing-catalog");
+    Assertions.assertThat(resolver.getResolvedReferenceCatalog()).isNull();
+    Assertions.assertThat(resolver.getResolvedCallerPrincipalRoles()).isNotEmpty();
+    Assertions.assertThat(resolver.getResolvedCatalogRoles()).isEmpty();
+    Assertions.assertThat(resolver.getResolvedEntity(PolarisEntityType.PRINCIPAL, "P2"))
+        .isNotNull();
+    Assertions.assertThat(
+            resolver.getResolvedEntity(PolarisEntityType.PRINCIPAL, "missing-principal"))
+        .isNull();
+  }
+
+  private Resolver resolverForP1(String catalogName) {
+    PolarisPrincipal principal =
+        PolarisPrincipal.of(
+            "P1",
+            ImmutableAttributeMap.builder()
+                .put(
+                    PolarisPrincipalAttributes.PRINCIPAL_ENTITY_ATTRIBUTE_KEY,
+                    PrincipalEntity.of(P1))
+                .build(),
+            Set.of("PR1"));
+    return new Resolver(diagServices, callCtx(), metaStoreManager(), principal, null, catalogName);
+  }
+
+  @Test
   public void testResolveSelectionsSkipsCallerPrincipalForReferenceCatalog() {
     Resolver resolver =
         new Resolver(
