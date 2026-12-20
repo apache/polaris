@@ -334,8 +334,8 @@ The same rule applies with an external authorizer, with these differences:
 
 - The OPA authorizer evaluates the request by name, so the policy receives the same input whether or
   not the entity exists.
-- The Ranger authorizer builds the resource it evaluates from the entities that exist, and denies
-  requests for which one of them is missing.
+- The Ranger authorizer evaluates the resource named in the request, so policies match an entity
+  that does not exist as they would match it if it existed.
 
 ## RBAC example
 

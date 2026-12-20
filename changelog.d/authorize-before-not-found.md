@@ -7,6 +7,8 @@
   Requests to the catalog API of a catalog that does not exist are answered with `403 Forbidden`.
   A table and a view cannot share a name: a request for one whose name belongs to the other is
   answered with `404 Not Found` if the caller may check that the other exists.
+- The Ranger authorizer now evaluates the resource named in the request also for an entity that
+  does not exist, rather than the closest existing parent of that entity.
 
 ### Upgrade notes
 

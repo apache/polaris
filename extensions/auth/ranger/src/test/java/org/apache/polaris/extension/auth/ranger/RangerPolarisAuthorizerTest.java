@@ -29,8 +29,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -71,7 +71,6 @@ import org.apache.polaris.core.persistence.PolarisResolvedPathWrapper;
 import org.apache.polaris.core.persistence.ResolvedPolarisEntity;
 import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
 import org.apache.polaris.core.persistence.resolver.ResolvedPathKey;
-import org.apache.polaris.core.persistence.resolver.ResolverStatus;
 import org.apache.polaris.extension.auth.ranger.utils.RangerUtils;
 import org.apache.ranger.authz.embedded.RangerEmbeddedAuthorizer;
 import org.apache.ranger.authz.model.RangerAuthzResult;
@@ -216,36 +215,118 @@ public class RangerPolarisAuthorizerTest {
         .containsEntry("namespace", "ns1/ns2");
   }
 
-  private static PolarisResolutionManifest resolvedManifest() {
+  /**
+   * The resource is named after the request, so that an entity that does not exist is evaluated as
+   * itself, like an existing one, rather than as its deepest existing parent.
+   */
+  static Stream<Arguments> missingEntities() {
+    return Stream.of(
+        Arguments.of(PolarisAuthorizableOperation.NAMESPACE_EXISTS, PolarisEntityType.NAMESPACE),
+        Arguments.of(PolarisAuthorizableOperation.LOAD_TABLE, PolarisEntityType.TABLE_LIKE),
+        Arguments.of(PolarisAuthorizableOperation.LIST_NAMESPACE, PolarisEntityType.NAMESPACE),
+        Arguments.of(PolarisAuthorizableOperation.LIST_TABLE, PolarisEntityType.TABLE_LIKE),
+        Arguments.of(PolarisAuthorizableOperation.LIST_VIEW, PolarisEntityType.TABLE_LIKE));
+  }
+
+  @ParameterizedTest
+  @MethodSource("missingEntities")
+  void authorizeEvaluatesMissingEntityAsItself(
+      PolarisAuthorizableOperation operation, PolarisEntityType leafType) throws Exception {
+    RangerEmbeddedAuthorizer embeddedAuthorizer = allowingEmbeddedAuthorizer();
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
-    when(manifest.getPrimaryResolverStatusOrThrow())
-        .thenReturn(new ResolverStatus(ResolverStatus.StatusEnum.SUCCESS));
-    return manifest;
+    when(manifest.getAuthorizationPath(
+            eq(ResolvedPathKey.of(List.of("ns", "missing"), leafType)), anyBoolean()))
+        .thenReturn(namespacePath("ns"));
+    String existingResource =
+        RangerUtils.toResourcePath(
+            resolvedPath(
+                PolarisEntityType.ROOT,
+                "root",
+                PolarisEntityType.CATALOG,
+                "catalog",
+                PolarisEntityType.NAMESPACE,
+                "ns",
+                leafType,
+                "missing"),
+            "POLARIS");
+
+    AuthorizationDecision decision =
+        newMockedAuthorizer(embeddedAuthorizer)
+            .authorize(
+                new AuthorizationState(manifest),
+                new AuthorizationRequest(
+                    ALICE, List.of(entityIntent(operation, "ns", leafType, "missing"))));
+
+    assertThat(decision.isAllowed()).isTrue();
+    assertThat(evaluatedResources(embeddedAuthorizer)).containsExactly(existingResource);
   }
 
   @Test
-  void authorizeDeniesWithoutAskingRangerWhenAnEntityIsMissing() throws Exception {
-    RangerEmbeddedAuthorizer embeddedAuthorizer = mock(RangerEmbeddedAuthorizer.class);
-    RangerPolarisAuthorizer authorizer =
-        new RangerPolarisAuthorizer(embeddedAuthorizer, "dev_polaris");
-    authorizer.setRealmContext(createRealmContext());
+  void authorizeEvaluatesMissingCatalogAsItself() throws Exception {
+    RangerEmbeddedAuthorizer embeddedAuthorizer = allowingEmbeddedAuthorizer();
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
-    when(manifest.getPrimaryResolverStatusOrThrow())
-        .thenReturn(new ResolverStatus(PolarisEntityType.CATALOG, "missing"));
+    when(manifest.getReferenceCatalogAuthorizationPath(true))
+        .thenReturn(resolvedPath(PolarisEntityType.ROOT, "root"));
 
     AuthorizationDecision decision =
-        authorizer.authorize(
-            new AuthorizationState(manifest),
-            new AuthorizationRequest(
-                PolarisPrincipal.of("alice", AttributeMap.EMPTY, Collections.emptySet()),
-                List.of(
-                    new SingleTargetAuthorizationIntent(
-                        PolarisAuthorizableOperation.GET_CATALOG,
-                        PolarisSecurable.of(
-                            new PathSegment(PolarisEntityType.CATALOG, "missing"))))));
+        newMockedAuthorizer(embeddedAuthorizer)
+            .authorize(
+                new AuthorizationState(manifest),
+                new AuthorizationRequest(
+                    ALICE,
+                    List.of(
+                        new SingleTargetAuthorizationIntent(
+                            PolarisAuthorizableOperation.GET_CATALOG,
+                            PolarisSecurable.of(
+                                new PathSegment(PolarisEntityType.CATALOG, "missing"))))));
 
-    assertThat(decision.isAllowed()).isFalse();
-    verify(embeddedAuthorizer, never()).authorize(any(RangerMultiAuthzRequest.class));
+    assertThat(decision.isAllowed()).isTrue();
+    assertThat(evaluatedResources(embeddedAuthorizer)).containsExactly("catalog:POLARIS/missing");
+  }
+
+  @Test
+  void batchEvaluatesEachCandidateAsItself() throws Exception {
+    RangerEmbeddedAuthorizer embeddedAuthorizer = allowingEmbeddedAuthorizer();
+    PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
+    stubTablePath(manifest, "ns", "local");
+    when(manifest.getAuthorizationPath(
+            eq(ResolvedPathKey.of(List.of("ns", "remote"), PolarisEntityType.TABLE_LIKE)),
+            anyBoolean()))
+        .thenReturn(namespacePath("ns"));
+
+    List<AuthorizationDecision> decisions =
+        newMockedAuthorizer(embeddedAuthorizer)
+            .authorize(
+                new AuthorizationState(manifest),
+                new AuthorizationBatchRequest(
+                    ALICE,
+                    List.of(
+                        entityIntent(
+                            PolarisAuthorizableOperation.LIST_TABLE,
+                            "ns",
+                            PolarisEntityType.TABLE_LIKE,
+                            "local"),
+                        entityIntent(
+                            PolarisAuthorizableOperation.LIST_TABLE,
+                            "ns",
+                            PolarisEntityType.TABLE_LIKE,
+                            "remote"))));
+
+    assertThat(decisions).extracting(AuthorizationDecision::isAllowed).containsExactly(true, true);
+    assertThat(evaluatedResources(embeddedAuthorizer))
+        .containsExactly("table:POLARIS/catalog/ns/local", "table:POLARIS/catalog/ns/remote");
+  }
+
+  /** The names of the resources that Ranger was asked to evaluate, in order. */
+  private static List<String> evaluatedResources(RangerEmbeddedAuthorizer embeddedAuthorizer)
+      throws Exception {
+    ArgumentCaptor<RangerMultiAuthzRequest> requestCaptor =
+        ArgumentCaptor.forClass(RangerMultiAuthzRequest.class);
+    verify(embeddedAuthorizer, atLeastOnce()).authorize(requestCaptor.capture());
+    return requestCaptor.getAllValues().stream()
+        .flatMap(request -> request.getAccesses().stream())
+        .map(access -> access.getResource().getName())
+        .toList();
   }
 
   @Test
@@ -254,7 +335,7 @@ public class RangerPolarisAuthorizerTest {
     RangerPolarisAuthorizer authorizer =
         new RangerPolarisAuthorizer(embeddedAuthorizer, "dev_polaris");
     authorizer.setRealmContext(createRealmContext());
-    PolarisResolutionManifest manifest = resolvedManifest();
+    PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     PolarisResolvedPathWrapper tablePath =
         resolvedPath(
             PolarisEntityType.ROOT,
@@ -307,7 +388,7 @@ public class RangerPolarisAuthorizerTest {
     RangerPolarisAuthorizer authorizer =
         new RangerPolarisAuthorizer(embeddedAuthorizer, "dev_polaris");
     authorizer.setRealmContext(createRealmContext());
-    PolarisResolutionManifest manifest = resolvedManifest();
+    PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     PolarisResolvedPathWrapper catalogPath =
         resolvedPath(PolarisEntityType.ROOT, "root", PolarisEntityType.CATALOG, "catalog");
     PolarisPrincipal principal =
@@ -340,43 +421,13 @@ public class RangerPolarisAuthorizerTest {
       PolarisPrincipal.of("alice", AttributeMap.EMPTY, Collections.emptySet());
 
   /** A remote-only child of {@code catalog.ns}: the manifest resolves only up to {@code ns}. */
-  static Stream<Arguments> entityListOperations() {
-    return Stream.of(
-        Arguments.of(PolarisAuthorizableOperation.LIST_NAMESPACE, PolarisEntityType.NAMESPACE),
-        Arguments.of(PolarisAuthorizableOperation.LIST_TABLE, PolarisEntityType.TABLE_LIKE),
-        Arguments.of(PolarisAuthorizableOperation.LIST_VIEW, PolarisEntityType.TABLE_LIKE));
-  }
-
-  @ParameterizedTest
-  @MethodSource("entityListOperations")
-  void entityListOperationDeniesRemoteOnlyEntity(
-      PolarisAuthorizableOperation operation, PolarisEntityType leafType) throws Exception {
-    RangerEmbeddedAuthorizer embeddedAuthorizer = allowingEmbeddedAuthorizer();
-    PolarisResolutionManifest manifest = resolvedManifest();
-    when(manifest.getAuthorizationPath(
-            eq(ResolvedPathKey.of(List.of("ns", "remote"), leafType)), anyBoolean()))
-        .thenReturn(namespacePath("ns"));
-
-    AuthorizationDecision decision =
-        newMockedAuthorizer(embeddedAuthorizer)
-            .authorize(
-                new AuthorizationState(manifest),
-                new AuthorizationRequest(
-                    ALICE, List.of(entityIntent(operation, "ns", leafType, "remote"))));
-
-    assertThat(decision.isAllowed()).isFalse();
-    assertThat(decision.getMessage().orElseThrow())
-        .contains("Principal 'alice' is not authorized for op '" + operation.name() + "'");
-    verify(embeddedAuthorizer, never()).authorize(any(RangerMultiAuthzRequest.class));
-  }
-
   @Test
   void entityListOperationUsesRangerForLocalEntity() throws Exception {
     RangerEmbeddedAuthorizer embeddedAuthorizer = mock(RangerEmbeddedAuthorizer.class);
     when(embeddedAuthorizer.authorize(any(RangerMultiAuthzRequest.class)))
         .thenReturn(rangerResult(RangerAuthzResult.AccessDecision.ALLOW))
         .thenReturn(rangerResult(RangerAuthzResult.AccessDecision.DENY));
-    PolarisResolutionManifest manifest = resolvedManifest();
+    PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     stubTablePath(manifest, "ns", "table");
     RangerPolarisAuthorizer authorizer = newMockedAuthorizer(embeddedAuthorizer);
     AuthorizationRequest request =
@@ -402,93 +453,6 @@ public class RangerPolarisAuthorizerTest {
     assertThat(rangerRequest.getAccesses().get(0).getAction()).isEqualTo("LIST_TABLE");
     assertThat(rangerRequest.getAccesses().get(0).getResource().getName())
         .isEqualTo("table:POLARIS/catalog/ns/table");
-  }
-
-  @Test
-  void entityListOperationComparesFullPathNotLeafName() throws Exception {
-    // The table "sales" is remote-only, but its parent namespace is also called "sales": the
-    // partial path ends in an entity with the same name as the target's leaf.
-    RangerEmbeddedAuthorizer embeddedAuthorizer = allowingEmbeddedAuthorizer();
-    PolarisResolutionManifest manifest = resolvedManifest();
-    when(manifest.getAuthorizationPath(
-            eq(ResolvedPathKey.of(List.of("sales", "sales"), PolarisEntityType.TABLE_LIKE)),
-            anyBoolean()))
-        .thenReturn(namespacePath("sales"));
-
-    AuthorizationDecision decision =
-        newMockedAuthorizer(embeddedAuthorizer)
-            .authorize(
-                new AuthorizationState(manifest),
-                new AuthorizationRequest(
-                    ALICE,
-                    List.of(
-                        entityIntent(
-                            PolarisAuthorizableOperation.LIST_TABLE,
-                            "sales",
-                            PolarisEntityType.TABLE_LIKE,
-                            "sales"))));
-
-    assertThat(decision.isAllowed()).isFalse();
-    verify(embeddedAuthorizer, never()).authorize(any(RangerMultiAuthzRequest.class));
-  }
-
-  @Test
-  void nonEntityListOperationKeepsPartialPathBehaviour() throws Exception {
-    // Only the entity-level list checks are denied for a partial path; other operations are
-    // still evaluated by Ranger against the deepest resolved entity.
-    RangerEmbeddedAuthorizer embeddedAuthorizer = allowingEmbeddedAuthorizer();
-    PolarisResolutionManifest manifest = resolvedManifest();
-    when(manifest.getAuthorizationPath(
-            eq(ResolvedPathKey.of(List.of("ns", "remote"), PolarisEntityType.TABLE_LIKE)),
-            anyBoolean()))
-        .thenReturn(namespacePath("ns"));
-
-    AuthorizationDecision decision =
-        newMockedAuthorizer(embeddedAuthorizer)
-            .authorize(
-                new AuthorizationState(manifest),
-                new AuthorizationRequest(
-                    ALICE,
-                    List.of(
-                        entityIntent(
-                            PolarisAuthorizableOperation.LOAD_TABLE,
-                            "ns",
-                            PolarisEntityType.TABLE_LIKE,
-                            "remote"))));
-
-    assertThat(decision.isAllowed()).isTrue();
-    verify(embeddedAuthorizer).authorize(any(RangerMultiAuthzRequest.class));
-  }
-
-  @Test
-  void batchDeniesOnlyRemoteOnlyCandidates() throws Exception {
-    RangerEmbeddedAuthorizer embeddedAuthorizer = allowingEmbeddedAuthorizer();
-    PolarisResolutionManifest manifest = resolvedManifest();
-    stubTablePath(manifest, "ns", "local");
-    when(manifest.getAuthorizationPath(
-            eq(ResolvedPathKey.of(List.of("ns", "remote"), PolarisEntityType.TABLE_LIKE)),
-            anyBoolean()))
-        .thenReturn(namespacePath("ns"));
-
-    List<AuthorizationDecision> decisions =
-        newMockedAuthorizer(embeddedAuthorizer)
-            .authorize(
-                new AuthorizationState(manifest),
-                new AuthorizationBatchRequest(
-                    ALICE,
-                    List.of(
-                        entityIntent(
-                            PolarisAuthorizableOperation.LIST_TABLE,
-                            "ns",
-                            PolarisEntityType.TABLE_LIKE,
-                            "local"),
-                        entityIntent(
-                            PolarisAuthorizableOperation.LIST_TABLE,
-                            "ns",
-                            PolarisEntityType.TABLE_LIKE,
-                            "remote"))));
-
-    assertThat(decisions).extracting(AuthorizationDecision::isAllowed).containsExactly(true, false);
   }
 
   private static RangerEmbeddedAuthorizer allowingEmbeddedAuthorizer() throws Exception {
@@ -552,7 +516,7 @@ public class RangerPolarisAuthorizerTest {
     TestSuite testSuite = getMapper().readValue(reader, TestSuite.class);
 
     for (TestData test : testSuite.tests) {
-      PolarisResolutionManifest manifest = resolvedManifest();
+      PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
       when(manifest.getAllActivatedCatalogRoleAndPrincipalRoles())
           .thenReturn(Collections.emptySet());
       stubResolutionManifest(manifest, test.request.target);
