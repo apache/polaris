@@ -74,10 +74,10 @@ public final class AwsSessionTagsBuilder {
   }
 
   /**
-   * Makes a tag value fit AWS STS limits. Characters that STS does not allow in tag values (such as
-   * the comma separating activated roles) are replaced with underscores, and the value is truncated
-   * to 256 characters. Returns "unknown" placeholder for null or empty values to ensure consistent
-   * tag presence in CloudTrail.
+   * Makes a tag value fit AWS STS limits. Characters that STS does not allow in tag values are
+   * replaced with underscores, and the value is truncated to 256 characters on a code-point
+   * boundary. Returns "unknown" placeholder for null or empty values to ensure consistent tag
+   * presence in CloudTrail.
    *
    * @param value the value to sanitize
    * @return the sanitized value, or "unknown" if value is null or empty
@@ -90,6 +90,10 @@ public final class AwsSessionTagsBuilder {
     if (value.length() <= MAX_TAG_VALUE_LENGTH) {
       return value;
     }
-    return value.substring(0, MAX_TAG_VALUE_LENGTH);
+    int end = MAX_TAG_VALUE_LENGTH;
+    if (Character.isHighSurrogate(value.charAt(end - 1))) {
+      end--;
+    }
+    return value.substring(0, end);
   }
 }

@@ -33,7 +33,7 @@ import org.apache.polaris.immutables.PolarisImmutable;
  *   <li>{@code catalogName} - The name of the catalog vending credentials
  *   <li>{@code namespace} - The namespace/database being accessed (e.g., "db.schema")
  *   <li>{@code tableName} - The name of the table being accessed
- *   <li>{@code activatedRoles} - Comma-separated list of activated principal roles
+ *   <li>{@code activatedRoles} - Colon-separated list of activated principal roles
  *   <li>{@code traceId} - OpenTelemetry trace ID for end-to-end correlation
  * </ul>
  *
@@ -71,7 +71,7 @@ public interface CredentialVendingContext {
   Optional<String> principalName();
 
   /**
-   * The activated roles for the principal, represented as a comma-separated sorted string. This is
+   * The activated roles for the principal, represented as a colon-separated sorted string. This is
    * included in the context (rather than extracted from PolarisPrincipal) to ensure it is part of
    * the cache key when session tags are enabled.
    */

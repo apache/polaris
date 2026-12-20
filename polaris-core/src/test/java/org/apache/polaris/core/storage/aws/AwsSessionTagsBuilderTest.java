@@ -29,18 +29,19 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 
 class AwsSessionTagsBuilderTest {
 
-  static Stream<Arguments> tagValuesRejectedBySts() {
+  static Stream<Arguments> tagValues() {
     return Stream.of(
         Arguments.of("admin,reader", "admin_reader"),
         Arguments.of("role$name", "role_name"),
         Arguments.of("role#name", "role_name"),
         Arguments.of("role%name", "role_name"),
         Arguments.of("admin:reader", "admin:reader"),
-        Arguments.of("db.schema", "db.schema"));
+        Arguments.of("db.schema", "db.schema"),
+        Arguments.of("café", "café"));
   }
 
   @ParameterizedTest
-  @MethodSource("tagValuesRejectedBySts")
+  @MethodSource("tagValues")
   void sanitizeTagValueReplacesCharactersRejectedBySts(String input, String expected) {
     assertThat(AwsSessionTagsBuilder.sanitizeTagValue(input)).isEqualTo(expected);
     assertThat(AwsSessionTagsBuilder.sanitizeTagValue(input))
@@ -59,5 +60,15 @@ class AwsSessionTagsBuilderTest {
     String tooLong = "a".repeat(AwsSessionTagsBuilder.MAX_TAG_VALUE_LENGTH + 10);
     String sanitized = AwsSessionTagsBuilder.sanitizeTagValue(tooLong);
     assertThat(sanitized).hasSize(AwsSessionTagsBuilder.MAX_TAG_VALUE_LENGTH);
+  }
+
+  @Test
+  void sanitizeTagValueTruncatesOnCodePointBoundary() {
+    String supplementary = "\uD840\uDC00";
+    String input = "a" + supplementary.repeat(130);
+    String sanitized = AwsSessionTagsBuilder.sanitizeTagValue(input);
+    assertThat(sanitized.length()).isLessThanOrEqualTo(AwsSessionTagsBuilder.MAX_TAG_VALUE_LENGTH);
+    assertThat(Character.isHighSurrogate(sanitized.charAt(sanitized.length() - 1))).isFalse();
+    assertThat(sanitized).matches("[\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*");
   }
 }

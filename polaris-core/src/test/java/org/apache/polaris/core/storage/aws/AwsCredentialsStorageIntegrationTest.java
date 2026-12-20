@@ -1418,7 +1418,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin,reader"))
+            .activatedRoles(Optional.of("admin:reader"))
             .build();
 
     AwsStorageConfigurationInfo config =
@@ -1448,9 +1448,10 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     Assertions.assertThat(capturedRequest.tags())
         .anyMatch(
             tag -> tag.key().equals("polaris:principal") && tag.value().equals("test-principal"));
-    // Roles are sorted alphabetically; the comma joining them is not allowed in STS tag values
+    // Roles are sorted alphabetically and joined with colon (comma is not allowed in STS tag
+    // values)
     Assertions.assertThat(capturedRequest.tags())
-        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin_reader"));
+        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin:reader"));
     // Verify trace_id is NOT included when not present in context
     Assertions.assertThat(capturedRequest.tags())
         .noneMatch(tag -> tag.key().equals("polaris:trace_id"));
@@ -1489,7 +1490,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin,reader"))
+            .activatedRoles(Optional.of("admin:reader"))
             .traceId(Optional.of("abc123def456"))
             .build();
 
@@ -1521,7 +1522,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         .anyMatch(
             tag -> tag.key().equals("polaris:principal") && tag.value().equals("test-principal"));
     Assertions.assertThat(capturedRequest.tags())
-        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin_reader"));
+        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin:reader"));
     // Verify trace_id IS included when INCLUDE_TRACE_ID_IN_SESSION_TAGS is true
     Assertions.assertThat(capturedRequest.tags())
         .anyMatch(
@@ -1798,7 +1799,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin,reader"))
+            .activatedRoles(Optional.of("admin:reader"))
             .build();
 
     AssumeRoleRequest capturedRequest =
@@ -1809,7 +1810,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         .hasSize(5)
         .allSatisfy(tag -> assertThat(tag.value()).matches("[\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*"));
     Assertions.assertThat(capturedRequest.tags())
-        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin_reader"));
+        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin:reader"));
   }
 
   @Test

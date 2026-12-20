@@ -221,7 +221,8 @@ public class StorageAccessConfigProvider {
 
     Set<String> roles = polarisPrincipal.getRoles();
     if (roles != null && !roles.isEmpty()) {
-      String rolesString = roles.stream().sorted().collect(Collectors.joining(","));
+      // Colon is allowed in STS tag values. Comma is not, and underscore is common in role names.
+      String rolesString = roles.stream().sorted().collect(Collectors.joining(":"));
       builder.activatedRoles(Optional.of(rolesString));
     }
 
