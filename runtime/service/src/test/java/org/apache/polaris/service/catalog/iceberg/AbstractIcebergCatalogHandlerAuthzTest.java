@@ -110,6 +110,7 @@ import org.assertj.core.api.ThrowableAssert;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.mockito.AdditionalAnswers;
 import org.mockito.Mockito;
 
 /**
@@ -2755,6 +2756,36 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
     Assertions.assertThat(newHandler().listTables(missing, null, null).identifiers()).isEmpty();
     Assertions.assertThat(newHandler().listViews(NS2, null, null).identifiers()).isEmpty();
     Assertions.assertThat(newHandler().listViews(missing, null, null).identifiers()).isEmpty();
+  }
+
+  /**
+   * With filtering enabled for the realm, a caller denied the LIST operation in a catalog that does
+   * not exist gets the children it has access to, an empty list, as in a catalog where it holds no
+   * privileges.
+   */
+  @Test
+  public void testEntityLevelListFilteringReturnsEmptyListInMissingCatalog() {
+    RealmConfig filteringRealmConfig =
+        Mockito.mock(RealmConfig.class, AdditionalAnswers.delegatesTo(realmConfig));
+    Mockito.doReturn(true)
+        .when(filteringRealmConfig)
+        .getConfig(FeatureConfiguration.ENABLE_ENTITY_LEVEL_LIST_FILTERING);
+    CallContext filteringCallContext = Mockito.mock(CallContext.class);
+    Mockito.when(filteringCallContext.getRealmContext()).thenReturn(callContext.getRealmContext());
+    Mockito.when(filteringCallContext.getRealmConfig()).thenReturn(filteringRealmConfig);
+    Mockito.when(filteringCallContext.getPolarisCallContext())
+        .thenReturn(callContext.getPolarisCallContext());
+    IcebergCatalogHandler handler =
+        ImmutableIcebergCatalogHandler.builder()
+            .from(
+                icebergCatalogHandlerFactory.createHandler(
+                    "missing_catalog", filteringTestPrincipal()))
+            .callContext(filteringCallContext)
+            .build();
+
+    Assertions.assertThat(handler.listNamespaces(NS1, null, null).namespaces()).isEmpty();
+    Assertions.assertThat(handler.listTables(NS1, null, null).identifiers()).isEmpty();
+    Assertions.assertThat(handler.listViews(NS1, null, null).identifiers()).isEmpty();
   }
 
   /** A caller allowed the LIST operation gets not-found for a container that does not exist. */
