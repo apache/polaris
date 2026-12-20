@@ -220,6 +220,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
   private static final String SNAPSHOTS_ALL = "all";
   private static final String SNAPSHOTS_REFS = "refs";
+  private static final int UNIQUE_TABLE_LOCATION_SUFFIX_HEX_LENGTH = 32;
 
   private CatalogEntity getResolvedCatalogEntity() {
     CatalogEntity catalogEntity = resolutionManifest.getResolvedCatalogEntity();
@@ -682,13 +683,13 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
    * or {@code null} if the segment does not have that shape.
    */
   private static String uniqueLocationStem(String lastSegment) {
-    int hexLength = 32;
-    int suffixLength = hexLength + 1;
+    int suffixLength = UNIQUE_TABLE_LOCATION_SUFFIX_HEX_LENGTH + 1;
     if (lastSegment.length() <= suffixLength
         || lastSegment.charAt(lastSegment.length() - suffixLength) != '-') {
       return null;
     }
-    String suffix = lastSegment.substring(lastSegment.length() - hexLength);
+    String suffix =
+        lastSegment.substring(lastSegment.length() - UNIQUE_TABLE_LOCATION_SUFFIX_HEX_LENGTH);
     if (!suffix.matches("[0-9a-f]{32}")) {
       return null;
     }

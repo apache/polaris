@@ -843,6 +843,76 @@ public class IcebergTableLocationTest {
         .hasMessageContaining("the location field");
   }
 
+  @ParameterizedTest
+  @MethodSource("invalidUniquePrefixedEchoes")
+  @DisplayName(
+      "Staged-create commit with an invalid unique prefixed location is rejected when disabled")
+  void testStagedCreateCommitWithInvalidUniquePrefixedLocationRejectedWhenDisabled(
+      String invalidEcho, @TempDir Path tempDir) throws Exception {
+    TestServices services =
+        TestServices.builder()
+            .config(
+                serverConfig(
+                    ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "false",
+                    DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED.key(), "true",
+                    OPTIMIZED_SIBLING_CHECK.key(), "true"))
+            .build();
+    String baseLocation =
+        LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
+    createCatalogAndNamespace(
+        services,
+        Map.of(
+            DEFAULT_LOCATION_OBJECT_STORAGE_PREFIX_ENABLED.catalogConfig(), "true",
+            ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(), "true"),
+        baseLocation);
+
+    String tableName = "my table";
+    String generatedLocation =
+        LocationUtil.stripTrailingSlash(stageTableWithName(services, tableName));
+    String parent = generatedLocation.substring(0, generatedLocation.lastIndexOf('/'));
+    String stagedSuffix = generatedLocation.substring(generatedLocation.lastIndexOf('-') + 1);
+    String invalidLocation =
+        switch (invalidEcho) {
+          case "raw-name" -> parent + "/my table-" + stagedSuffix;
+          case "other-parent" -> baseLocation + "/other-parent/my+table-" + stagedSuffix;
+          case "uppercase-hex" -> parent + "/my+table-ABCDEF0123456789ABCDEF0123456789";
+          case "short-hex" -> parent + "/my+table-" + stagedSuffix.substring(1);
+          case "long-hex" -> parent + "/my+table-" + stagedSuffix + "a";
+          case "missing-dash" -> parent + "/my+table" + stagedSuffix;
+          default -> throw new IllegalArgumentException(invalidEcho);
+        };
+    TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
+    UpdateTableRequest stagedCommit =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+            List.of(
+                new MetadataUpdate.AddSchema(SCHEMA),
+                new MetadataUpdate.SetCurrentSchema(0),
+                new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
+                new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                new MetadataUpdate.SetDefaultSortOrder(0),
+                new MetadataUpdate.SetLocation(invalidLocation)));
+    assertThatThrownBy(() ->
+            services
+                .restApi()
+                .updateTable(
+                    CATALOG,
+                    NAMESPACE,
+                    tableName,
+                    toCommitTableRequest(stagedCommit),
+                    IDEMPOTENCY_KEY,
+                    services.realmContext(),
+                    services.securityContext()))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("the location field");
+  }
+
+  private static Stream<String> invalidUniquePrefixedEchoes() {
+    return Stream.of(
+        "raw-name", "other-parent", "uppercase-hex", "short-hex", "long-hex", "missing-dash");
+  }
+
   @Test
   @DisplayName("Staged-create commit with a custom location is allowed when the gate is enabled")
   void testStagedCreateCommitWithCustomLocationAllowedWhenEnabled(@TempDir Path tempDir) {
