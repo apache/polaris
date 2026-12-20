@@ -106,6 +106,7 @@ import org.apache.polaris.service.types.NotificationRequest;
 import org.apache.polaris.service.types.NotificationType;
 import org.apache.polaris.service.types.TableUpdateNotification;
 import org.assertj.core.api.Assertions;
+import org.assertj.core.api.ThrowableAssert;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
@@ -667,21 +668,30 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
 
   /**
    * A register with overwrite into a namespace that does not exist must report the missing
-   * namespace rather than failing while reading the results of a resolution that did not succeed.
+   * namespace, to a caller allowed to register tables in the catalog, rather than failing while
+   * reading the results of a resolution that did not succeed.
    */
   @Test
   public void testRegisterTableOverwriteIntoMissingNamespace() {
     RegisterTableRequest registerRequest = Mockito.mock(RegisterTableRequest.class);
     Mockito.when(registerRequest.name()).thenReturn("tbl");
     Mockito.when(registerRequest.overwrite()).thenReturn(true);
-
-    Assertions.assertThatThrownBy(() ->
+    ThrowableAssert.ThrowingCallable register =
+        () ->
             newHandler()
                 .registerTable(
                     Namespace.of("nonexistent_ns"),
                     registerRequest,
                     EnumSet.noneOf(AccessDelegationMode.class),
-                    Optional.empty()))
+                    Optional.empty());
+
+    Assertions.assertThatThrownBy(register).isInstanceOf(ForbiddenException.class);
+
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnCatalogToRole(
+                CATALOG_NAME, CATALOG_ROLE1, PolarisPrivilege.CATALOG_MANAGE_CONTENT));
+    Assertions.assertThatThrownBy(register)
         .isInstanceOf(NoSuchNamespaceException.class)
         .hasMessageContaining("Namespace does not exist: nonexistent_ns");
   }
@@ -2730,10 +2740,28 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         .isInstanceOf(ForbiddenException.class);
   }
 
-  /** Filtering never turns a missing container into an empty list. */
+  /**
+   * A caller denied the LIST operation gets the children it has access to, and there are none in a
+   * container that does not exist.
+   */
   @Test
-  public void testEntityLevelListFilteringKeepsNotFoundForMissingNamespace() {
+  public void testEntityLevelListFilteringReturnsEmptyListForMissingNamespace() {
     enableEntityLevelListFiltering();
+    Namespace missing = Namespace.of("does_not_exist");
+
+    Assertions.assertThat(newHandler().listNamespaces(NS2, null, null).namespaces()).isEmpty();
+    Assertions.assertThat(newHandler().listNamespaces(missing, null, null).namespaces()).isEmpty();
+    Assertions.assertThat(newHandler().listTables(NS2, null, null).identifiers()).isEmpty();
+    Assertions.assertThat(newHandler().listTables(missing, null, null).identifiers()).isEmpty();
+    Assertions.assertThat(newHandler().listViews(NS2, null, null).identifiers()).isEmpty();
+    Assertions.assertThat(newHandler().listViews(missing, null, null).identifiers()).isEmpty();
+  }
+
+  /** A caller allowed the LIST operation gets not-found for a container that does not exist. */
+  @Test
+  public void testEntityLevelListFilteringKeepsNotFoundForListHolders() {
+    enableEntityLevelListFiltering();
+    grantListOnCatalog(CATALOG_NAME);
 
     Assertions.assertThatThrownBy(
             () -> newHandler().listTables(Namespace.of("does_not_exist"), null, null))

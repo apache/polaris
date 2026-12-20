@@ -94,6 +94,18 @@ public class CatalogConfigHandler {
                     PolarisSecurableMapper.catalog(catalogName))));
     authorizer.resolveAuthorizationInputs(authorizationState, configAuthzRequest);
 
+    // GET_CATALOG_CONFIG is opt-in via ENFORCE_CATALOG_CONFIG_AUTHORIZATION (default false).
+    // When false, the endpoint is not authorization-gated so upgrades do not 403 bootstrap.
+    // When true, CATALOG_READ_CONFIG is required for the whole endpoint, and is checked before the
+    // catalog is checked to exist.
+    // Catalog entity properties are not copied into Iceberg defaults. prefix and
+    // namespace-separator stay in overrides. This handler does not emit rest-page-size.
+    boolean enforceAccessChecks =
+        realmConfig.getConfig(FeatureConfiguration.ENFORCE_CATALOG_CONFIG_AUTHORIZATION);
+    if (enforceAccessChecks) {
+      authorizer.authorize(authorizationState, configAuthzRequest).throwIfDenied();
+    }
+
     ResolverStatus resolverStatus = resolutionManifest.getPrimaryResolverStatusOrThrow();
     if (!resolverStatus.getStatus().equals(ResolverStatus.StatusEnum.SUCCESS)) {
       throw new NotFoundException("Unable to find warehouse %s", catalogName);
@@ -102,16 +114,6 @@ public class CatalogConfigHandler {
         resolutionManifest.getResolvedReferenceCatalogEntity();
     if (resolvedCatalog == null) {
       throw new NotFoundException("Unable to find warehouse %s", catalogName);
-    }
-    // GET_CATALOG_CONFIG is opt-in via ENFORCE_CATALOG_CONFIG_AUTHORIZATION (default false).
-    // When false, the endpoint is not authorization-gated so upgrades do not 403 bootstrap.
-    // When true, CATALOG_READ_CONFIG is required for the whole endpoint.
-    // Catalog entity properties are not copied into Iceberg defaults. prefix and
-    // namespace-separator stay in overrides. This handler does not emit rest-page-size.
-    boolean enforceAccessChecks =
-        realmConfig.getConfig(FeatureConfiguration.ENFORCE_CATALOG_CONFIG_AUTHORIZATION);
-    if (enforceAccessChecks) {
-      authorizer.authorize(authorizationState, configAuthzRequest).throwIfDenied();
     }
 
     ConfigResponse.Builder builder =

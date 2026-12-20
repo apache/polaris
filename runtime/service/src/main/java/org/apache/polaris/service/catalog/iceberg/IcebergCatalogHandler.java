@@ -303,7 +303,11 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   public ListNamespacesResponse listNamespaces(
       Namespace parent, String pageToken, Integer pageSize) {
     PolarisAuthorizableOperation op = PolarisAuthorizableOperation.LIST_NAMESPACES;
-    boolean filter = authorizeListOrRequireFiltering(op, parent);
+    ListVisibility visibility = authorizeList(op, parent);
+    if (visibility == ListVisibility.NONE) {
+      return ListNamespacesResponse.builder().build();
+    }
+    boolean filter = visibility == ListVisibility.FILTERED;
 
     if (isFederated) {
       ListNamespacesResponse response =
@@ -415,7 +419,11 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
   public ListTablesResponse listTables(Namespace namespace, String pageToken, Integer pageSize) {
     PolarisAuthorizableOperation op = PolarisAuthorizableOperation.LIST_TABLES;
-    boolean filter = authorizeListOrRequireFiltering(op, namespace);
+    ListVisibility visibility = authorizeList(op, namespace);
+    if (visibility == ListVisibility.NONE) {
+      return ListTablesResponse.builder().build();
+    }
+    boolean filter = visibility == ListVisibility.FILTERED;
 
     if (isFederated) {
       ListTablesResponse response =
@@ -1366,7 +1374,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
                         PolarisSecurableMapper.tableLike(catalogName(), tableIdentifier)))));
 
     EnumSet<PolarisAuthorizableOperation> authorizableOperations =
-        getUpdateTableAuthorizableOperations(request, getResolvedCatalogEntity());
+        getUpdateTableAuthorizableOperations(request);
 
     authorizeBasicTableLikeOperationsOrThrow(
         authorizationState,
@@ -1668,7 +1676,11 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
   public ListTablesResponse listViews(Namespace namespace, String pageToken, Integer pageSize) {
     PolarisAuthorizableOperation op = PolarisAuthorizableOperation.LIST_VIEWS;
-    boolean filter = authorizeListOrRequireFiltering(op, namespace);
+    ListVisibility visibility = authorizeList(op, namespace);
+    if (visibility == ListVisibility.NONE) {
+      return ListTablesResponse.builder().build();
+    }
+    boolean filter = visibility == ListVisibility.FILTERED;
 
     if (isFederated) {
       ListTablesResponse response =
@@ -1823,11 +1835,9 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   }
 
   private EnumSet<PolarisAuthorizableOperation> getUpdateTableAuthorizableOperations(
-      UpdateTableRequest request, CatalogEntity catalogEntity) {
+      UpdateTableRequest request) {
     boolean useFineGrainedOperations =
-        realmConfig()
-            .getConfig(
-                FeatureConfiguration.ENABLE_FINE_GRAINED_UPDATE_TABLE_PRIVILEGES, catalogEntity);
+        catalogFlag(FeatureConfiguration.ENABLE_FINE_GRAINED_UPDATE_TABLE_PRIVILEGES);
 
     if (useFineGrainedOperations) {
       EnumSet<PolarisAuthorizableOperation> actions =
@@ -1977,29 +1987,59 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
         .build();
   }
 
+  /** What a caller may see of the children of a container. */
+  private enum ListVisibility {
+    /** Every child. */
+    ALL,
+    /** Only the children the caller may see individually. */
+    FILTERED,
+    /** Nothing, and the catalog is not initialized. */
+    NONE
+  }
+
   /**
-   * Authorizes a LIST operation on its container and reports whether the results must be filtered
-   * per entity.
+   * Authorizes a LIST operation on its container and reports what the caller may see of it.
    *
    * <p>A caller allowed {@code listOperation} on the container sees every child, so no filtering is
    * needed. A caller denied it is forbidden, unless {@code ENABLE_ENTITY_LEVEL_LIST_FILTERING} is
    * enabled for the catalog, in which case the list is returned filtered to the children the caller
    * may see individually (see {@link #entityVisibilityOperation}).
-   *
-   * @return {@code true} if the caller was denied on the container and the results must be filtered
    */
-  private boolean authorizeListOrRequireFiltering(
+  private ListVisibility authorizeList(
       PolarisAuthorizableOperation listOperation, Namespace container) {
     AuthorizationDecision decision = authorizeBasicNamespaceOperation(listOperation, container);
-    boolean filter =
-        !decision.isAllowed()
-            && realmConfig()
-                .getConfig(ENABLE_ENTITY_LEVEL_LIST_FILTERING, getResolvedCatalogEntity());
-    if (!filter) {
+    if (decision.isAllowed()) {
+      requireResolvedNamespace(container);
+      initializeCatalog();
+      return ListVisibility.ALL;
+    }
+    if (!catalogFlag(ENABLE_ENTITY_LEVEL_LIST_FILTERING)) {
       decision.throwIfDenied();
     }
+    if (resolutionManifest.getResolvedPath(ResolvedPathKey.ofNamespace(container), true) == null) {
+      // The caller sees the children it has access to, and there are none in a container that
+      // does not exist.
+      return ListVisibility.NONE;
+    }
     initializeCatalog();
-    return filter;
+    return ListVisibility.FILTERED;
+  }
+
+  /**
+   * Reads a catalog setting that is needed to authorize the request. The catalog is only checked to
+   * exist once the caller is authorized; if it does not, the realm setting applies.
+   */
+  private boolean catalogFlag(FeatureConfiguration<Boolean> config) {
+    CatalogEntity catalogEntity = resolutionManifest.getResolvedCatalogEntity();
+    if (catalogEntity == null) {
+      // Not available when an entity named in the request is missing, even if the catalog exists.
+      catalogEntity =
+          CatalogEntity.of(
+              resolutionManifest.getReferenceCatalogAuthorizationPath(false).getRawLeafEntity());
+    }
+    return catalogEntity == null
+        ? realmConfig().getConfig(config)
+        : realmConfig().getConfig(config, catalogEntity);
   }
 
   /**

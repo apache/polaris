@@ -42,6 +42,7 @@ import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.persistence.PolarisResolvedPathWrapper;
 import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
 import org.apache.polaris.core.persistence.resolver.Resolvable;
+import org.apache.polaris.core.persistence.resolver.ResolverStatus;
 import org.apache.polaris.extension.auth.ranger.utils.RangerUtils;
 import org.apache.ranger.authz.api.RangerAuthzException;
 import org.apache.ranger.authz.embedded.RangerEmbeddedAuthorizer;
@@ -119,6 +120,15 @@ public class RangerPolarisAuthorizer implements PolarisAuthorizer {
     }
     boolean prependRootContainer =
         semantics.rooting() == RangerPolarisOperationSemantics.ResolvedPathRooting.ROOT;
+
+    // Ranger builds the resource from the resolved local entities, so it has no resource to
+    // evaluate when one of them is missing.
+    if (resolutionManifest.getPrimaryResolverStatusOrThrow().getStatus()
+        != ResolverStatus.StatusEnum.SUCCESS) {
+      return AuthorizationDecision.deny(
+          String.format(
+              RANGER_AUTH_FAILED_ERROR, polarisPrincipal.getName(), intent.operation().name()));
+    }
 
     try {
       AuthorizationIntentResolver.ResolvedIntent resolvedIntent =

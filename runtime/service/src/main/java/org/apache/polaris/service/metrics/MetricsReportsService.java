@@ -45,7 +45,6 @@ import java.util.regex.Pattern;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.ForbiddenException;
-import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.polaris.core.auth.AuthorizationIntent;
 import org.apache.polaris.core.auth.AuthorizationRequest;
 import org.apache.polaris.core.auth.AuthorizationState;
@@ -74,7 +73,6 @@ import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactory;
 import org.apache.polaris.core.persistence.resolver.ResolvedPathKey;
 import org.apache.polaris.core.persistence.resolver.ResolverPath;
-import org.apache.polaris.core.persistence.resolver.ResolverStatus;
 import org.apache.polaris.extension.metrics.spi.MetricsQuerySpi;
 import org.apache.polaris.service.catalog.CatalogPrefixParser;
 import org.apache.polaris.service.catalog.common.PolarisSecurableMapper;
@@ -391,8 +389,9 @@ public class MetricsReportsService implements PolarisCatalogMetricsReportsApiSer
 
   /**
    * Resolves the requested tables and keeps those that exist and that the caller may read metrics
-   * of. Tables that do not exist and tables the caller is not authorized for are omitted alike, so
-   * the response does not reveal which of them exist.
+   * of. Tables that do not exist, including every table of a catalog that does not exist, and
+   * tables the caller is not authorized for are omitted alike, so the response does not reveal
+   * which of them exist.
    */
   private ResolvedTables resolveAndAuthorizeTableMetrics(
       String catalogName, List<TableIdentifier> identifiers) {
@@ -413,13 +412,6 @@ public class MetricsReportsService implements PolarisCatalogMetricsReportsApiSer
     AuthorizationState authorizationState = new AuthorizationState(manifest);
     authorizer.resolveAuthorizationInputs(
         authorizationState, new AuthorizationRequest(polarisPrincipal, intents));
-
-    ResolverStatus status = manifest.getPrimaryResolverStatusOrThrow();
-    if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
-      throw new NotFoundException(
-          "TopLevelEntity of type %s does not exist: %s",
-          status.getFailedToResolvedEntityType(), status.getFailedToResolvedEntityName());
-    }
 
     Map<Long, TableIdentifier> existing = new LinkedHashMap<>();
     for (TableIdentifier identifier : identifiers) {
