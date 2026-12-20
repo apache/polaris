@@ -317,6 +317,45 @@ class MissingEntityAuthzTest extends PolarisAuthzTestBase {
   }
 
   /**
+   * Clients look up a name as a view and as a table, and only move on to the other on a not-found
+   * answer. A caller that may see a table gets not-found for a view of the same name.
+   */
+  @Test
+  void tableIsNotFoundAsViewForCallerThatMaySeeIt() {
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnNamespaceToRole(
+                CATALOG_NAME, CATALOG_ROLE1, NS1, PolarisPrivilege.TABLE_READ_DATA));
+
+    assertThatThrownBy(() -> newHandler(CATALOG_NAME).loadView(TABLE_NS1_1))
+        .isInstanceOf(NoSuchViewException.class);
+    assertThatThrownBy(() -> newHandler(CATALOG_NAME).viewExists(TABLE_NS1_1))
+        .isInstanceOf(NoSuchViewException.class);
+    assertThatThrownBy(() -> newHandler(CATALOG_NAME).loadView(VIEW_NS1_1))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
+  /** A caller that may see a view gets not-found for a table of the same name. */
+  @Test
+  void viewIsNotFoundAsTableForCallerThatMaySeeIt() {
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnNamespaceToRole(
+                CATALOG_NAME, CATALOG_ROLE1, NS1, PolarisPrivilege.VIEW_READ_PROPERTIES));
+
+    assertThatThrownBy(() -> loadTable(VIEW_NS1_1)).isInstanceOf(NoSuchTableException.class);
+    assertThatThrownBy(() -> newHandler(CATALOG_NAME).tableExists(VIEW_NS1_1))
+        .isInstanceOf(NoSuchTableException.class);
+    assertThatThrownBy(() -> loadTable(TABLE_NS1_1)).isInstanceOf(ForbiddenException.class);
+  }
+
+  private void loadTable(TableIdentifier table) {
+    newHandler(CATALOG_NAME)
+        .loadTable(
+            table, "all", null, EnumSet.noneOf(AccessDelegationMode.class), Optional.empty());
+  }
+
+  /**
    * Privileges on the roles of a catalog are granted through the roles of that catalog, so no
    * caller holds them in a catalog that does not exist, not even root.
    */

@@ -313,6 +313,12 @@ requires `TABLE_LIST`.
 The last two rows show that the privilege that counts is the one the requested operation requires:
 `TABLE_LIST` is enough to check that a table exists, but not to load it.
 
+A table and a view cannot have the same name. A request for a view whose name belongs to a table is
+answered with `404 Not Found` if the caller may check that the table exists (`TABLE_LIST`), even if
+the caller is not allowed the requested operation, and likewise for a table whose name belongs to a
+view (`VIEW_LIST`). Clients such as Spark look up a name as a view and as a table, and rely on that
+answer to move on to the other.
+
 Privileges granted through catalog roles apply only within their catalog, so requests to the catalog
 API of a catalog that does not exist are answered with `403 Forbidden`.
 

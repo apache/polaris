@@ -46,6 +46,7 @@ import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.CatalogEntity;
+import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
@@ -421,15 +422,7 @@ public abstract class CatalogHandler {
       PolarisAuthorizableOperation op,
       PolarisEntitySubType subType,
       TableIdentifier identifier) {
-    authorizer()
-        .authorize(
-            authorizationState,
-            new AuthorizationRequest(
-                polarisPrincipal(),
-                List.of(
-                    new SingleTargetAuthorizationIntent(
-                        op, PolarisSecurableMapper.tableLike(catalogName(), identifier)))))
-        .throwIfDenied();
+    authorizeTableLikeOperationOrThrow(authorizationState, op, subType, identifier);
     requireResolvedTableLike(identifier, subType);
 
     initializeCatalog();
@@ -453,17 +446,57 @@ public abstract class CatalogHandler {
     resolutionManifest.getPrimaryResolverStatusOrThrow();
 
     for (PolarisAuthorizableOperation op : ops) {
-      AuthorizationRequest authorizationRequest =
-          new AuthorizationRequest(
-              polarisPrincipal(),
-              List.of(
-                  new SingleTargetAuthorizationIntent(
-                      op, PolarisSecurableMapper.tableLike(catalogName(), identifier))));
-      authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
+      authorizeTableLikeOperationOrThrow(authorizationState, op, subType, identifier);
     }
     requireResolvedTableLike(identifier, subType);
 
     initializeCatalog();
+  }
+
+  /**
+   * Authorizes {@code op} on the table-like entity {@code identifier} as {@code subType}.
+   *
+   * <p>If the caller is denied, but the entity exists as another subtype that the caller may see,
+   * the entity is reported as missing instead: clients look up a name as a view and as a table, and
+   * only move on to the other on a not-found answer. A caller that may see the entity learns
+   * nothing new from that answer.
+   */
+  private void authorizeTableLikeOperationOrThrow(
+      AuthorizationState authorizationState,
+      PolarisAuthorizableOperation op,
+      PolarisEntitySubType subType,
+      TableIdentifier identifier) {
+    AuthorizationDecision decision =
+        authorizer().authorize(authorizationState, tableLikeRequest(op, identifier));
+    if (decision.isAllowed()) {
+      return;
+    }
+    PolarisResolvedPathWrapper resolved =
+        resolutionManifest.getResolvedPath(ResolvedPathKey.ofTableLike(identifier), true);
+    PolarisEntity entity = resolved == null ? null : resolved.getRawLeafEntity();
+    if (entity != null
+        && entity.getType() == PolarisEntityType.TABLE_LIKE
+        && entity.getSubType() != subType) {
+      PolarisAuthorizableOperation existsOp =
+          entity.getSubType() == PolarisEntitySubType.ICEBERG_VIEW
+              ? PolarisAuthorizableOperation.VIEW_EXISTS
+              : PolarisAuthorizableOperation.TABLE_EXISTS;
+      if (authorizer()
+          .authorize(authorizationState, tableLikeRequest(existsOp, identifier))
+          .isAllowed()) {
+        throw notFoundExceptionForTableLikeEntity(identifier, subType);
+      }
+    }
+    decision.throwIfDenied();
+  }
+
+  private AuthorizationRequest tableLikeRequest(
+      PolarisAuthorizableOperation op, TableIdentifier identifier) {
+    return new AuthorizationRequest(
+        polarisPrincipal(),
+        List.of(
+            new SingleTargetAuthorizationIntent(
+                op, PolarisSecurableMapper.tableLike(catalogName(), identifier))));
   }
 
   /**
