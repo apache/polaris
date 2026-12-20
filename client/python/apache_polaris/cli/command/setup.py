@@ -81,6 +81,7 @@ class SetupCommand(Command):
     _existing_principal_roles: Optional[Set[str]] = None
     _existing_catalog_roles: Optional[Dict[str, Set[str]]] = None
     _existing_catalogs: Optional[Set[str]] = None
+    _dry_run_catalogs: Set[str] = field(default_factory=set, init=False, repr=False)
     _existing_principals: Optional[Set[str]] = None
     _catalog_api: Optional[Any] = None
     _failure_count: int = field(default=0, init=False, repr=False)
@@ -135,14 +136,16 @@ class SetupCommand(Command):
             self._existing_catalog_roles = {}
 
         if catalog_name:
-            if catalog_name not in self._existing_catalog_roles:
+            if self._is_dry_run_catalog(catalog_name):
+                self._existing_catalog_roles.setdefault(catalog_name, set())
+            elif catalog_name not in self._existing_catalog_roles:
                 try:
                     roles = api.list_catalog_roles(catalog_name).roles
                     self._existing_catalog_roles[catalog_name] = {
                         role.name for role in roles
                     }
                 except Exception as e:
-                    # In dry-run, a 404 is expected if the catalog doesn't exist yet
+                    # In dry-run, older servers answer 404 for a catalog that does not exist yet
                     is_404 = getattr(e, "status", None) == 404 or "(404)" in str(e)
                     if not (self.dry_run and is_404):
                         self._record_failure(
@@ -151,6 +154,14 @@ class SetupCommand(Command):
                     self._existing_catalog_roles[catalog_name] = set()
             return self._existing_catalog_roles[catalog_name]
         return set()
+
+    def _is_dry_run_catalog(self, catalog_name: str) -> bool:
+        """Whether the catalog does not exist yet and is only created by the dry-run.
+
+        Nothing exists in such a catalog, so there is nothing to look up in it: requests to
+        a catalog that does not exist are denied rather than answered with not found.
+        """
+        return catalog_name in self._dry_run_catalogs
 
     def _get_existing_catalogs(self, api: PolarisDefaultApi) -> Set[str]:
         """Fetch and cache the set of existing catalog names."""
@@ -1117,6 +1128,7 @@ class SetupCommand(Command):
                     del details["name"]
                 self._log_dry_run("create", "catalog", catalog_name, details)
                 existing_catalogs.add(catalog_name)
+                self._dry_run_catalogs.add(catalog_name)
             else:
                 try:
                     logger.info(f"Creating catalog: {catalog_name}")
@@ -1405,7 +1417,7 @@ class SetupCommand(Command):
 
         listed_parents.add(())
         confirmed_existing_namespaces: Set[tuple[str, ...]] = set()
-        if dry_run:
+        if dry_run and not self._is_dry_run_catalog(catalog_name):
             try:
                 for resp in paginate(
                     catalog_api.list_namespaces,
@@ -1557,10 +1569,11 @@ class SetupCommand(Command):
             namespace_str = UNIT_SEPARATOR.join(namespace_parts)
             table_exists = False
             try:
-                catalog_api.table_exists(
-                    prefix=catalog_name, namespace=namespace_str, table=table_name
-                )
-                table_exists = True
+                if not self._is_dry_run_catalog(catalog_name):
+                    catalog_api.table_exists(
+                        prefix=catalog_name, namespace=namespace_str, table=table_name
+                    )
+                    table_exists = True
             except NotFoundException:
                 table_exists = False
             except Exception:
@@ -1643,10 +1656,11 @@ class SetupCommand(Command):
             namespace_str = UNIT_SEPARATOR.join(namespace_parts)
             view_exists = False
             try:
-                catalog_api.view_exists(
-                    prefix=catalog_name, namespace=namespace_str, view=view_name
-                )
-                view_exists = True
+                if not self._is_dry_run_catalog(catalog_name):
+                    catalog_api.view_exists(
+                        prefix=catalog_name, namespace=namespace_str, view=view_name
+                    )
+                    view_exists = True
             except NotFoundException:
                 view_exists = False
             except Exception:
@@ -1718,12 +1732,13 @@ class SetupCommand(Command):
             # Check if policy exists
             policy_exists = False
             try:
-                policy_api.load_policy(
-                    prefix=catalog_name,
-                    namespace=namespace_str,
-                    policy_name=policy_name,
-                )
-                policy_exists = True
+                if not self._is_dry_run_catalog(catalog_name):
+                    policy_api.load_policy(
+                        prefix=catalog_name,
+                        namespace=namespace_str,
+                        policy_name=policy_name,
+                    )
+                    policy_exists = True
             except NotFoundException:
                 policy_exists = False
             except Exception:
