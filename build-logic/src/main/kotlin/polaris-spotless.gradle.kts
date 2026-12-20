@@ -52,7 +52,7 @@ spotless {
         "gradle/license-check-plugin/src/**/*.kt",
       )
     }
-  } else if (!noSourceCheckProjects.contains(project.path)) {
+  } else if (project.isSourceChecksEnabled) {
     java {
       target("src/*/java/**/*.java")
       googleJavaFormat(
