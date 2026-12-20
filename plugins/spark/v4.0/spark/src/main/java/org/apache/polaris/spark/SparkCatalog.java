@@ -58,6 +58,13 @@ public class SparkCatalog extends BasePolarisSparkCatalog
     if (PolarisCatalogUtils.isTableWithSparkManagedLocation(properties)) {
       throw new UnsupportedOperationException("Delta CTAS requires an explicit location");
     }
+
+    // Delta commits data before registering the table in Polaris.
+    // Validate the namespace first to avoid leaving orphaned files.
+    if (!namespaceExists(ident.namespace())) {
+      throw new NoSuchNamespaceException(ident.namespace());
+    }
+
     StagingTableCatalog deltaCatalog =
         (StagingTableCatalog)
             deltaHelper.createDeltaCatalog(polarisSparkCatalog.forDelegatedCreate(properties));

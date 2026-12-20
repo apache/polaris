@@ -21,7 +21,9 @@ package org.apache.polaris.spark.quarkus.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Path;
 import org.apache.polaris.spark.rest.GenericTable;
+import org.apache.spark.sql.catalyst.analysis.NoSuchNamespaceException;
 import org.junit.jupiter.api.Test;
 
 public class SparkDeltaIT extends SparkDeltaBaseIT {
@@ -69,6 +71,34 @@ public class SparkDeltaIT extends SparkDeltaBaseIT {
     String deltatb = getTableNameWithRandomSuffix();
     assertThatThrownBy(() -> sql("CREATE TABLE %s USING DELTA AS SELECT 1 AS id", deltatb))
         .isInstanceOf(UnsupportedOperationException.class);
+  }
+
+  @Test
+  public void testCreateTableAsSelectWithMissingNamespace() {
+    String namespace = generateName("missing");
+    String deltatb = getTableNameWithRandomSuffix();
+    Path location = Path.of(warehouseDir).resolve(namespace).resolve(deltatb);
+
+    assertThatThrownBy(() ->
+            sql(
+                "CREATE TABLE %s.%s USING DELTA LOCATION '%s' AS SELECT 1 AS id",
+                namespace, deltatb, location))
+        .isInstanceOf(NoSuchNamespaceException.class);
+
+    // Delta must not commit any data before namespace validation.
+    assertThat(location).doesNotExist();
+
+    sql("CREATE NAMESPACE %s", namespace);
+    try {
+      sql(
+          "CREATE TABLE %s.%s USING DELTA LOCATION '%s' AS SELECT 1 AS id",
+          namespace, deltatb, location);
+
+      assertThat(sql("SELECT id FROM %s.%s", namespace, deltatb)).containsExactly(new Object[] {1});
+    } finally {
+      sql("DROP TABLE IF EXISTS %s.%s", namespace, deltatb);
+      sql("DROP NAMESPACE %s", namespace);
+    }
   }
 
   @Test
