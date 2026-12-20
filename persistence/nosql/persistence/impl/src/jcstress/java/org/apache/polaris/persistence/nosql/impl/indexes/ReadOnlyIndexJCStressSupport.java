@@ -59,7 +59,7 @@ final class ReadOnlyIndexJCStressSupport {
   }
 
   private static ByteBuffer serialized() {
-    var writer = newStoreIndex(new Codec(new AtomicInteger()));
+    var writer = newStoreIndex(new Codec(new AtomicInteger()), IndexImpl.VERSION);
     for (var i = 0; i < KEYS.length; i++) {
       writer.add(indexElement(KEYS[i], i == 63 ? null : new Value(i)));
     }
