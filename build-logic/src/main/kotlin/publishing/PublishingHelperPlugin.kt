@@ -17,6 +17,7 @@
 package publishing
 
 import com.github.jengelman.gradle.plugins.shadow.ShadowPlugin
+import isPublished
 import javax.inject.Inject
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -80,15 +81,13 @@ constructor(private val softwareComponentFactory: SoftwareComponentFactory) : Pl
       manifest { MemoizedJarInfo.applyJarManifestAttributes(project, attributes) }
     }
 
-    apply(plugin = "maven-publish")
-    apply(plugin = "signing")
-
     // Generate a source tarball for a release to be uploaded to
     // https://dist.apache.org/repos/dist/dev/<name>/apache-<name>-<version-with-rc>/
     if (project == rootProject) {
       configureOnRootProject(project)
     }
 
+    // Also applies to unpublished projects that sign other artifacts, like :polaris-distribution
     if (isSigningEnabled()) {
       plugins.withType<SigningPlugin>().configureEach {
         configure<SigningExtension> {
@@ -103,66 +102,71 @@ constructor(private val softwareComponentFactory: SoftwareComponentFactory) : Pl
       }
     }
 
-    // Gradle complains when a Gradle module metadata ("pom on steroids") is generated with an
-    // enforcedPlatform() dependency - but Quarkus requires enforcedPlatform(), so we have to
-    // allow it.
-    tasks.withType<GenerateModuleMetadata>().configureEach {
-      suppressedValidationErrors.add("enforced-platform")
-    }
+    if (project.isPublished) {
+      apply(plugin = "maven-publish")
+      apply(plugin = "signing")
 
-    plugins.withType<MavenPublishPlugin>().configureEach {
-      configure<PublishingExtension> {
-        publications {
-          register<MavenPublication>("maven") {
-            val mavenPublication = this
-            if (project.plugins.hasPlugin(ShadowPlugin::class.java)) {
-              configureShadowPublishing(project, mavenPublication, softwareComponentFactory)
-            } else {
-              val component = components.firstOrNull { c ->
-                c.name == "javaPlatform" || c.name == "java"
-              }
-              if (component is AdhocComponentWithVariants) {
-                listOf("testFixturesApiElements", "testFixturesRuntimeElements").forEach { cfg ->
-                  configurations.findByName(cfg)?.apply {
-                    component.addVariantsFromConfiguration(this) { skip() }
+      // Gradle complains when a Gradle module metadata ("pom on steroids") is generated with an
+      // enforcedPlatform() dependency - but Quarkus requires enforcedPlatform(), so we have to
+      // allow it.
+      tasks.withType<GenerateModuleMetadata>().configureEach {
+        suppressedValidationErrors.add("enforced-platform")
+      }
+
+      plugins.withType<MavenPublishPlugin>().configureEach {
+        configure<PublishingExtension> {
+          publications {
+            register<MavenPublication>("maven") {
+              val mavenPublication = this
+              if (project.plugins.hasPlugin(ShadowPlugin::class.java)) {
+                configureShadowPublishing(project, mavenPublication, softwareComponentFactory)
+              } else {
+                val component = components.firstOrNull { c ->
+                  c.name == "javaPlatform" || c.name == "java"
+                }
+                if (component is AdhocComponentWithVariants) {
+                  listOf("testFixturesApiElements", "testFixturesRuntimeElements").forEach { cfg ->
+                    configurations.findByName(cfg)?.apply {
+                      component.addVariantsFromConfiguration(this) { skip() }
+                    }
                   }
                 }
-              }
-              if (component != null) {
-                from(component)
-              }
-            }
-
-            suppressPomMetadataWarningsFor("testFixturesApiElements")
-            suppressPomMetadataWarningsFor("testFixturesRuntimeElements")
-
-            if (project.isSigningEnabled()) {
-              configure<SigningExtension> { sign(mavenPublication) }
-            }
-
-            if (
-              plugins.hasPlugin("java-test-fixtures") &&
-                project.layout.projectDirectory.dir("src/testFixtures").asFile.exists()
-            ) {
-              val testFixturesSourcesJar =
-                tasks.register<Jar>("testFixturesSourcesJar") {
-                  val sourceSets = project.extensions.getByType<SourceSetContainer>()
-                  from(sourceSets.named("testFixtures").map { it.allSource })
-                  archiveClassifier.set("test-fixtures-sources")
+                if (component != null) {
+                  from(component)
                 }
-              tasks.named<Javadoc>("testFixturesJavadoc") { isFailOnError = false }
-              val testFixturesJavadocJar =
-                tasks.register<Jar>("testFixturesJavadocJar") {
-                  from(tasks.named("testFixturesJavadoc"))
-                  archiveClassifier.set("test-fixtures-javadoc")
-                }
+              }
 
-              artifact(testFixturesSourcesJar)
-              artifact(testFixturesJavadocJar)
-            }
+              suppressPomMetadataWarningsFor("testFixturesApiElements")
+              suppressPomMetadataWarningsFor("testFixturesRuntimeElements")
 
-            tasks.named("generatePomFileForMavenPublication").configure {
-              configurePom(project, project.parentPomCoordinates(), mavenPublication, this)
+              if (project.isSigningEnabled()) {
+                configure<SigningExtension> { sign(mavenPublication) }
+              }
+
+              if (
+                plugins.hasPlugin("java-test-fixtures") &&
+                  project.layout.projectDirectory.dir("src/testFixtures").asFile.exists()
+              ) {
+                val testFixturesSourcesJar =
+                  tasks.register<Jar>("testFixturesSourcesJar") {
+                    val sourceSets = project.extensions.getByType<SourceSetContainer>()
+                    from(sourceSets.named("testFixtures").map { it.allSource })
+                    archiveClassifier.set("test-fixtures-sources")
+                  }
+                tasks.named<Javadoc>("testFixturesJavadoc") { isFailOnError = false }
+                val testFixturesJavadocJar =
+                  tasks.register<Jar>("testFixturesJavadocJar") {
+                    from(tasks.named("testFixturesJavadoc"))
+                    archiveClassifier.set("test-fixtures-javadoc")
+                  }
+
+                artifact(testFixturesSourcesJar)
+                artifact(testFixturesJavadocJar)
+              }
+
+              tasks.named("generatePomFileForMavenPublication").configure {
+                configurePom(project, project.parentPomCoordinates(), mavenPublication, this)
+              }
             }
           }
         }
