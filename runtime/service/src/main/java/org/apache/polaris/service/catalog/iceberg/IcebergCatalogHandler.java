@@ -619,9 +619,10 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   /**
    * Rejects a staged-create commit that specifies its own location. The Iceberg REST client echoes
    * the location returned by stageCreate in a {@code SetLocation} update when it commits, so a
-   * {@code SetLocation} carrying the location Polaris generates for this table is not
-   * caller-specified and is allowed. Any other {@code SetLocation}, or a write-path property, is
-   * rejected unless caller-specified locations are allowed.
+   * {@code SetLocation} that matches the generated location is not caller-specified and is allowed.
+   * With unique table locations enabled, a location under the generated parent with the same stem
+   * and a {@code -<32 hex>} suffix is also allowed. Any other {@code SetLocation}, or a write-path
+   * property, is rejected unless caller-specified locations are allowed.
    */
   private void rejectClientSpecifiedLocationIfDisallowedForStagedCreate(
       TableIdentifier tableIdentifier, UpdateTableRequest request) {
@@ -632,8 +633,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
           request.updates().stream()
               .filter(update ->
                   !(update instanceof MetadataUpdate.SetLocation setLocation
-                      && isServerGeneratedLocation(
-                          tableIdentifier, setLocation.location(), generatedLocation)))
+                      && isServerGeneratedLocation(setLocation.location(), generatedLocation)))
               .toList();
       request = UpdateTableRequest.create(request.identifier(), request.requirements(), updates);
     }
@@ -641,15 +641,16 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   }
 
   /**
-   * Returns whether {@code location} is the location Polaris generated for {@code tableIdentifier}
-   * at stage time. With unique table locations enabled, the generated location carries a fresh
-   * random suffix on every call, so the staged location can never be recomputed exactly; in that
-   * case, a location under the generated parent with the {@code <table>-<32 hex>} shape is the echo
-   * of the staged location. The parent is derived from the current namespace location, so an echo
-   * is not recognised if that location changed between staging and committing.
+   * Returns whether {@code location} is the location Polaris generated for this table at stage
+   * time. With unique table locations enabled, the generated location carries a fresh random suffix
+   * on every call, so the staged location can never be recomputed exactly; in that case, a location
+   * under the generated parent whose last segment matches the generated last segment after
+   * stripping the {@code -<32 hex>} suffix is the echo of the staged location. Comparing those last
+   * segments keeps the check aligned with object-storage prefixing, which URL-encodes the last
+   * segment. The parent is derived from the current namespace location, so an echo is not
+   * recognised if that location changed between staging and committing.
    */
-  private boolean isServerGeneratedLocation(
-      TableIdentifier tableIdentifier, String location, String generatedLocation) {
+  private boolean isServerGeneratedLocation(String location, String generatedLocation) {
     String normalizedLocation = LocationUtil.stripTrailingSlash(location);
     String normalizedGenerated = LocationUtil.stripTrailingSlash(generatedLocation);
     if (normalizedLocation.equals(normalizedGenerated)) {
@@ -661,14 +662,37 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
             getResolvedCatalogEntity())) {
       return false;
     }
-    int slash = normalizedGenerated.lastIndexOf('/');
-    if (slash < 0) {
+    int generatedSlash = normalizedGenerated.lastIndexOf('/');
+    int locationSlash = normalizedLocation.lastIndexOf('/');
+    if (generatedSlash < 0 || locationSlash < 0) {
       return false;
     }
-    String expectedPrefix =
-        normalizedGenerated.substring(0, slash + 1) + tableIdentifier.name() + "-";
-    return normalizedLocation.startsWith(expectedPrefix)
-        && normalizedLocation.substring(expectedPrefix.length()).matches("[0-9a-f]{32}");
+    if (!normalizedGenerated
+        .substring(0, generatedSlash)
+        .equals(normalizedLocation.substring(0, locationSlash))) {
+      return false;
+    }
+    String generatedStem = uniqueLocationStem(normalizedGenerated.substring(generatedSlash + 1));
+    String locationStem = uniqueLocationStem(normalizedLocation.substring(locationSlash + 1));
+    return generatedStem != null && generatedStem.equals(locationStem);
+  }
+
+  /**
+   * Returns {@code lastSegment} with a trailing {@code -<32 hex>} unique-location suffix removed,
+   * or {@code null} if the segment does not have that shape.
+   */
+  private static String uniqueLocationStem(String lastSegment) {
+    int hexLength = 32;
+    int suffixLength = hexLength + 1;
+    if (lastSegment.length() <= suffixLength
+        || lastSegment.charAt(lastSegment.length() - suffixLength) != '-') {
+      return null;
+    }
+    String suffix = lastSegment.substring(lastSegment.length() - hexLength);
+    if (!suffix.matches("[0-9a-f]{32}")) {
+      return null;
+    }
+    return lastSegment.substring(0, lastSegment.length() - suffixLength);
   }
 
   private void enforceClientSpecifiedLocationAllowed(String specifiedBy) {

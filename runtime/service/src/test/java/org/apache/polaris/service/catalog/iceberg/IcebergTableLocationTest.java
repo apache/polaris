@@ -732,6 +732,118 @@ public class IcebergTableLocationTest {
   }
 
   @Test
+  @DisplayName("Staged-create commit echoing a unique prefixed location is allowed when disabled")
+  void testStagedCreateCommitWithUniquePrefixedGeneratedLocationAllowedWhenDisabled(
+      @TempDir Path tempDir) throws Exception {
+    TestServices services =
+        TestServices.builder()
+            .config(
+                serverConfig(
+                    ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "false",
+                    DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED.key(), "true",
+                    OPTIMIZED_SIBLING_CHECK.key(), "true"))
+            .build();
+    String baseLocation =
+        LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
+    createCatalogAndNamespace(
+        services,
+        Map.of(
+            DEFAULT_LOCATION_OBJECT_STORAGE_PREFIX_ENABLED.catalogConfig(), "true",
+            ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(), "true"),
+        baseLocation);
+
+    // Object-storage prefixing URL-encodes the last segment, so a table named "my table" is
+    // staged at .../my+table-<hex>. The unique-location echo check must recognise that encoded
+    // location rather than looking for the raw table name.
+    String tableName = "my table";
+    String generatedLocation = stageTableWithName(services, tableName);
+    assertThat(LocationUtil.stripTrailingSlash(generatedLocation)).contains("/my+table-");
+    TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
+    UpdateTableRequest stagedCommit =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+            List.of(
+                new MetadataUpdate.AddSchema(SCHEMA),
+                new MetadataUpdate.SetCurrentSchema(0),
+                new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
+                new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                new MetadataUpdate.SetDefaultSortOrder(0),
+                new MetadataUpdate.SetLocation(generatedLocation)));
+    try (Response response =
+        services
+            .restApi()
+            .updateTable(
+                CATALOG,
+                NAMESPACE,
+                tableName,
+                toCommitTableRequest(stagedCommit),
+                IDEMPOTENCY_KEY,
+                services.realmContext(),
+                services.securityContext())) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Staged-create commit with a custom unique prefixed location is rejected when disabled")
+  void testStagedCreateCommitWithCustomUniquePrefixedLocationRejectedWhenDisabled(
+      @TempDir Path tempDir) throws Exception {
+    TestServices services =
+        TestServices.builder()
+            .config(
+                serverConfig(
+                    ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "false",
+                    DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED.key(), "true",
+                    OPTIMIZED_SIBLING_CHECK.key(), "true"))
+            .build();
+    String baseLocation =
+        LocationUtil.stripTrailingSlash(tempDir.toAbsolutePath().toUri().toString());
+    createCatalogAndNamespace(
+        services,
+        Map.of(
+            DEFAULT_LOCATION_OBJECT_STORAGE_PREFIX_ENABLED.catalogConfig(), "true",
+            ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(), "true"),
+        baseLocation);
+
+    // Unique-location matching accepts a different random suffix under the generated parent, so a
+    // caller-specified sibling with the same <stem>-<32 hex> shape but a different stem must still
+    // be rejected. Using "my table" keeps the encoded stem (my+table) in play.
+    String tableName = "my table";
+    String generatedLocation =
+        LocationUtil.stripTrailingSlash(stageTableWithName(services, tableName));
+    String customLocation =
+        generatedLocation.substring(0, generatedLocation.lastIndexOf('/'))
+            + "/custom-location-0123456789abcdef0123456789abcdef";
+    TableIdentifier tableId = TableIdentifier.of(Namespace.of(NAMESPACE), tableName);
+    UpdateTableRequest stagedCommit =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(new UpdateRequirement.AssertTableDoesNotExist()),
+            List.of(
+                new MetadataUpdate.AddSchema(SCHEMA),
+                new MetadataUpdate.SetCurrentSchema(0),
+                new MetadataUpdate.AddPartitionSpec(PartitionSpec.unpartitioned()),
+                new MetadataUpdate.AddSortOrder(SortOrder.unsorted()),
+                new MetadataUpdate.SetDefaultSortOrder(0),
+                new MetadataUpdate.SetLocation(customLocation)));
+    assertThatThrownBy(() ->
+            services
+                .restApi()
+                .updateTable(
+                    CATALOG,
+                    NAMESPACE,
+                    tableName,
+                    toCommitTableRequest(stagedCommit),
+                    IDEMPOTENCY_KEY,
+                    services.realmContext(),
+                    services.securityContext()))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("the location field");
+  }
+
+  @Test
   @DisplayName("Staged-create commit with a custom location is allowed when the gate is enabled")
   void testStagedCreateCommitWithCustomLocationAllowedWhenEnabled(@TempDir Path tempDir) {
     TestServices services =
