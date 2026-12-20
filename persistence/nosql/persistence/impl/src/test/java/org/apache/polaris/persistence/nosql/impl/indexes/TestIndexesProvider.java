@@ -399,6 +399,8 @@ class TestIndexesProvider {
             BuildablePersistenceParams.builder()
                 .maxEmbeddedIndexSize(MemorySize.valueOf("128"))
                 .maxIndexStripeSize(MemorySize.valueOf("16k"))
+                // The fixture's indexes and the expectations of the tests use version 1.
+                .preferredIndexWriteVersion(IndexImpl.VERSION)
                 .build());
     var ids = new AtomicLong(1000);
     when(persistence.generateId()).thenAnswer(call -> ids.incrementAndGet());

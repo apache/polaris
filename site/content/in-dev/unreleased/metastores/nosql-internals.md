@@ -165,12 +165,13 @@ The serialized format is compact, too: keys are stored sorted and prefix-compres
 common beginnings of names are not repeated.
 
 > [!NOTE]
-> **Index format version 2.** A second index format is available and opt-in, see
-> [NoSQL index formats]({{% relref "nosql-index-format" %}}). It splits each index into small
-> blocks with a directory, so finding one entry in a large catalog no longer requires scanning a
-> whole stripe. Only enable version 2 when all Polaris nodes, and the version you may roll back
-> to, can read version 2 indexes. Indexes written in version 2 keep using version 2, even after
-> setting `polaris.persistence.preferred-index-write-version` back to `1`.
+> **Index format version 2.** New and changed indexes are written in a second index format by
+> default, see [NoSQL index formats]({{% relref "nosql-index-format" %}}). It splits each index
+> into small blocks with a directory, so finding one entry in a large catalog no longer requires
+> scanning a whole stripe. Polaris versions older than 1.10 cannot read version 2 indexes. Set
+> `polaris.persistence.preferred-index-write-version` to `1` as long as a Polaris node, or the
+> version you may roll back to, is older than 1.10. Indexes written in version 2 keep using
+> version 2, even after setting the option to `1`.
 
 ## Big objects
 
