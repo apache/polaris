@@ -25,7 +25,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -35,16 +37,19 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDefaultDiagServiceImpl;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisChangeTrackingVersions;
 import org.apache.polaris.core.entity.PolarisEntity;
+import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.PolarisGrantRecord;
 import org.apache.polaris.core.entity.PolarisPrivilege;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
+import org.apache.polaris.core.persistence.dao.entity.DropEntityResult;
 import org.apache.polaris.core.persistence.dao.entity.EntityResult;
 import org.apache.polaris.core.persistence.dao.entity.PrivilegeResult;
 import org.apache.polaris.core.persistence.dao.entity.ResolvedEntityResult;
@@ -314,8 +319,150 @@ public class AtomicOperationMetaStoreManagerTest {
         grant, times(1), List.of(role.withGrantRecordsVersion(4)), List.of(role));
   }
 
+  /**
+   * Dropping a table increments the grant records version of the roles it was granted to. When such
+   * a role is concurrently modified, for example because another table granted to it is dropped at
+   * the same time, the role is re-read and the increment is retried. The table is already deleted
+   * at this point, so a failure would leave its files without a cleanup task.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void testDropRetriesGrantRecordsVersionUpdateOnConcurrentModification(
+      boolean concurrentGrantChange) {
+    PolarisBaseEntity role = buildRole(1, 3);
+    PolarisBaseEntity updatedRole =
+        concurrentGrantChange
+            ? role.withGrantRecordsVersion(4)
+            : new PolarisBaseEntity.Builder(role).entityVersion(2).build();
+    PolarisBaseEntity table = buildTable(5, 3);
+    stubDropOfGrantedTable(table, role);
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(ROLE_ID), anyInt()))
+        .thenReturn(updatedRole);
+    doThrow(new RetryOnConcurrencyException("concurrent update"))
+        .when(metaStore)
+        .writeEntity(any(), any(), anyBoolean(), eq(role));
+
+    DropEntityResult result = manager.dropEntityIfExists(callCtx, null, table, Map.of(), true);
+
+    assertThat(result.isSuccess()).isTrue();
+    assertThat(result.getCleanupTaskId()).isEqualTo(TASK_ID);
+    verify(metaStore)
+        .writeEntity(
+            any(),
+            eq(updatedRole.withGrantRecordsVersion(updatedRole.getGrantRecordsVersion() + 1)),
+            eq(false),
+            eq(updatedRole));
+    verifyCleanupTaskCreated();
+  }
+
+  /** A role that is dropped while the table is being dropped needs no version increment. */
+  @Test
+  public void testDropSkipsGrantRecordsVersionUpdateOfConcurrentlyDroppedEntity() {
+    PolarisBaseEntity role = buildRole(1, 3);
+    PolarisBaseEntity table = buildTable(5, 3);
+    stubDropOfGrantedTable(table, role);
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(ROLE_ID), anyInt())).thenReturn(null);
+    doThrow(new RetryOnConcurrencyException("concurrent drop"))
+        .when(metaStore)
+        .writeEntity(any(), any(), anyBoolean(), eq(role));
+
+    DropEntityResult result = manager.dropEntityIfExists(callCtx, null, table, Map.of(), true);
+
+    assertThat(result.isSuccess()).isTrue();
+    verifyCleanupTaskCreated();
+  }
+
+  /**
+   * The table cannot be restored when the role is still concurrently modified after all attempts,
+   * so the drop completes without the version increment rather than losing the cleanup task.
+   */
+  @Test
+  public void testDropCompletesAfterRepeatedConcurrentModifications() {
+    PolarisBaseEntity role = buildRole(1, 3);
+    PolarisBaseEntity table = buildTable(5, 3);
+    stubDropOfGrantedTable(table, role);
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(ROLE_ID), anyInt())).thenReturn(role);
+    doThrow(new RetryOnConcurrencyException("concurrent update"))
+        .when(metaStore)
+        .writeEntity(any(), any(), anyBoolean(), eq(role));
+
+    DropEntityResult result = manager.dropEntityIfExists(callCtx, null, table, Map.of(), true);
+
+    assertThat(result.isSuccess()).isTrue();
+    verify(metaStore, times(10)).writeEntity(any(), any(), anyBoolean(), eq(role));
+    verifyCleanupTaskCreated();
+  }
+
+  /** The secrets of a principal are deleted even if one of its roles is concurrently modified. */
+  @Test
+  public void testDropPrincipalDeletesSecretsOnConcurrentModificationOfItsRole() {
+    metaStore =
+        Mockito.mock(
+            BasePersistence.class,
+            Mockito.withSettings().extraInterfaces(IntegrationPersistence.class));
+    callCtx = new PolarisCallContext(() -> "testRealm", metaStore);
+    PolarisBaseEntity role = buildRole(1, 3);
+    PolarisBaseEntity updatedRole = role.withGrantRecordsVersion(4);
+    PolarisBaseEntity principal =
+        new PolarisBaseEntity.Builder(buildEntity(1, 1))
+            .catalogId(0L)
+            .typeCode(PolarisEntityType.PRINCIPAL.getCode())
+            .name("my_principal")
+            .internalPropertiesAsMap(
+                Map.of(PolarisEntityConstants.getClientIdPropertyName(), "my_client_id"))
+            .build();
+    when(metaStore.lookupEntity(any(), eq(0L), eq(ENTITY_ID), anyInt())).thenReturn(principal);
+    when(metaStore.loadAllGrantRecordsOnGrantee(any(), eq(0L), eq(ENTITY_ID)))
+        .thenReturn(
+            List.of(
+                new PolarisGrantRecord(
+                    CATALOG_ID,
+                    ROLE_ID,
+                    0L,
+                    ENTITY_ID,
+                    PolarisPrivilege.PRINCIPAL_ROLE_USAGE.getCode())));
+    when(metaStore.lookupEntities(any(), anyList())).thenReturn(List.of(role));
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(ROLE_ID), anyInt()))
+        .thenReturn(updatedRole);
+    doThrow(new RetryOnConcurrencyException("concurrent update"))
+        .when(metaStore)
+        .writeEntity(any(), any(), anyBoolean(), eq(role));
+
+    DropEntityResult result = manager.dropEntityIfExists(callCtx, null, principal, Map.of(), false);
+
+    assertThat(result.isSuccess()).isTrue();
+    verify((IntegrationPersistence) metaStore)
+        .deletePrincipalSecrets(any(), eq("my_client_id"), eq(ENTITY_ID));
+  }
+
   private static final long ROLE_ID = 300L;
   private static final long TABLE_ID = 400L;
+  private static final long TASK_ID = 500L;
+
+  /** Stubs a table that is granted to the role, as seen by a drop. */
+  private void stubDropOfGrantedTable(PolarisBaseEntity table, PolarisBaseEntity role) {
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(TABLE_ID), anyInt())).thenReturn(table);
+    when(metaStore.loadAllGrantRecordsOnSecurable(any(), eq(CATALOG_ID), eq(TABLE_ID)))
+        .thenReturn(
+            List.of(
+                new PolarisGrantRecord(
+                    CATALOG_ID,
+                    TABLE_ID,
+                    CATALOG_ID,
+                    ROLE_ID,
+                    PolarisPrivilege.TABLE_WRITE_DATA.getCode())));
+    when(metaStore.lookupEntities(any(), anyList())).thenReturn(List.of(role));
+    when(metaStore.generateNewId(any())).thenReturn(TASK_ID);
+  }
+
+  private void verifyCleanupTaskCreated() {
+    verify(metaStore)
+        .writeEntity(
+            any(),
+            argThat(entity -> entity != null && entity.getType() == PolarisEntityType.TASK),
+            anyBoolean(),
+            isNull());
+  }
 
   @SuppressWarnings("SameParameterValue")
   private PolarisBaseEntity buildRole(int entityVersion, int grantRecordsVersion) {

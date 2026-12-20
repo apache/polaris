@@ -264,9 +264,7 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
       if (originalEntity == null) {
         continue; // entity was concurrently dropped/purged after grants were removed
       }
-      PolarisBaseEntity entityGrantChanged =
-          originalEntity.withGrantRecordsVersion(originalEntity.getGrantRecordsVersion() + 1);
-      ms.writeEntity(callCtx, entityGrantChanged, false, originalEntity);
+      incrementGrantRecordsVersion(callCtx, ms, originalEntity);
     }
 
     // if it is a principal, we also need to drop the secrets
@@ -275,6 +273,48 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
       String clientId = principalEntity.getClientId();
       // delete it from the secret slice
       ((IntegrationPersistence) ms).deletePrincipalSecrets(callCtx, clientId, entity.getId());
+    }
+  }
+
+  /**
+   * Increment the grant records version of an entity whose grants to or from a dropped entity were
+   * removed. If the entity was concurrently modified, it is re-read and the increment is retried.
+   *
+   * <p>The dropped entity is already deleted at this point, so this never fails the drop because of
+   * a concurrent modification: the remaining steps, such as deleting the secrets of a principal or
+   * creating the cleanup task, could not be repeated by a retry of the request.
+   *
+   * @param callCtx call context
+   * @param ms meta store
+   * @param entity the entity to update, as last read
+   */
+  private void incrementGrantRecordsVersion(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull BasePersistence ms,
+      @NonNull PolarisBaseEntity entity) {
+    PolarisBaseEntity current = entity;
+    for (int attempt = 1; current != null; attempt++) {
+      try {
+        ms.writeEntity(
+            callCtx,
+            current.withGrantRecordsVersion(current.getGrantRecordsVersion() + 1),
+            false,
+            current);
+        return;
+      } catch (RetryOnConcurrencyException e) {
+        if (attempt >= MAX_GRANT_RECORD_CHANGE_ATTEMPTS) {
+          LOGGER.warn(
+              "Could not increment the grant records version of entity {} after dropping an entity"
+                  + " it had grants with",
+              entity.getId(),
+              e);
+          return;
+        }
+        LOGGER.debug("Retrying grant records version update after concurrent modification", e);
+      }
+      // null means it was concurrently dropped, which leaves nothing to update
+      current =
+          ms.lookupEntity(callCtx, entity.getCatalogId(), entity.getId(), entity.getTypeCode());
     }
   }
 
