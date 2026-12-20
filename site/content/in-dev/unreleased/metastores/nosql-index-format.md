@@ -30,10 +30,10 @@ format. Polaris can read two versions of this format:
   reading few entries from large indexes and of updating them.
 
 The configuration option `polaris.persistence.preferred-index-write-version` defines which version
-is used to write new and changed indexes. It accepts `1` and `2` and defaults to `1`.
+is used to write new and changed indexes. It accepts `1` and `2` and defaults to `2`.
 
 ```properties
-polaris.persistence.preferred-index-write-version=2
+polaris.persistence.preferred-index-write-version=1
 ```
 
 Changing the option does not convert stored indexes. Indexes are converted when they are changed,
@@ -44,10 +44,13 @@ version 2, even if the option is set to `1`.
 
 ## Upgrades and rollbacks
 
-Polaris versions older than 1.10 cannot read indexes in version 2.
+Polaris versions older than 1.10 cannot read indexes in version 2. Polaris 1.10 writes version 1
+by default, newer versions write version 2 by default.
 
-1. Upgrade all Polaris nodes to a version that can read version 2, keeping the option at `1`.
+When upgrading from a version older than 1.10, or when you may need to roll back to such a version:
+
+1. Set the option to `1` and upgrade all Polaris nodes.
 2. Make sure that you will not need to roll back to a version that cannot read version 2.
-3. Set the option to `2` and restart the Polaris nodes.
+3. Set the option to `2`, or remove it, and restart the Polaris nodes.
 
 Setting the option back to `1` does not make the stored data readable by older Polaris versions.

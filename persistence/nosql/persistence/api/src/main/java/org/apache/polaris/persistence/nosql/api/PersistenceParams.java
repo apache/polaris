@@ -84,15 +84,15 @@ public interface PersistenceParams {
   @WithDefault(DEFAULT_MAX_SERIALIZED_VALUE_SIZE_STRING)
   MemorySize maxSerializedValueSize();
 
-  String DEFAULT_PREFERRED_INDEX_WRITE_VERSION_STRING = "1";
+  String DEFAULT_PREFERRED_INDEX_WRITE_VERSION_STRING = "2";
   int DEFAULT_PREFERRED_INDEX_WRITE_VERSION =
       Integer.parseInt(DEFAULT_PREFERRED_INDEX_WRITE_VERSION_STRING);
 
   /**
    * The serialization format version of new and rewritten NoSQL indexes, either {@code 1} or {@code
    * 2}. Both versions can always be read. Indexes that already use version 2 keep using version 2.
-   * Only set this to {@code 2} when all nodes, including the binaries for a potential rollback, can
-   * read version 2.
+   * Set this to {@code 1} as long as any node, including the binaries for a potential rollback,
+   * cannot read version 2.
    */
   @WithDefault(DEFAULT_PREFERRED_INDEX_WRITE_VERSION_STRING)
   int preferredIndexWriteVersion();

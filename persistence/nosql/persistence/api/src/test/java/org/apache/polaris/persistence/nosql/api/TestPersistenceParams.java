@@ -40,8 +40,8 @@ public class TestPersistenceParams {
             PersistenceParams.BuildablePersistenceParams.builder()
                 .build()
                 .preferredIndexWriteVersion())
-        .isEqualTo(1);
-    assertThat(mapping(Map.of()).preferredIndexWriteVersion()).isEqualTo(1);
+        .isEqualTo(2);
+    assertThat(mapping(Map.of()).preferredIndexWriteVersion()).isEqualTo(2);
   }
 
   @ParameterizedTest
