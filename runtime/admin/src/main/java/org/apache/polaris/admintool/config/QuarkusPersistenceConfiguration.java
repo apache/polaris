@@ -19,6 +19,8 @@
 package org.apache.polaris.admintool.config;
 
 import io.smallrye.config.ConfigMapping;
+import io.smallrye.config.WithDefault;
+import java.util.Set;
 
 @ConfigMapping(prefix = "polaris.persistence")
 public interface QuarkusPersistenceConfiguration {
@@ -28,4 +30,11 @@ public interface QuarkusPersistenceConfiguration {
    * org.apache.polaris.core.persistence.MetaStoreManagerFactory} identifier.
    */
   String type();
+
+  /**
+   * The persistence types for which the server bootstraps realms at startup. Not used by the admin
+   * tool, but mapped so that the tool accepts the server's configuration, which may set it.
+   */
+  @WithDefault("in-memory")
+  Set<String> autoBootstrapTypes();
 }
