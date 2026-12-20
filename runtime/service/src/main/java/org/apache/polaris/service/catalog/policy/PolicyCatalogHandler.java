@@ -19,8 +19,8 @@
 package org.apache.polaris.service.catalog.policy;
 
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.noSuchNamespaceException;
+import static org.apache.polaris.service.catalog.common.ExceptionUtils.notFoundExceptionForTableLikeEntity;
 
-import com.google.common.base.Preconditions;
 import com.google.common.base.Strings;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -37,6 +37,7 @@ import org.apache.polaris.core.auth.PolarisAuthorizableOperation;
 import org.apache.polaris.core.auth.PolicyAttachmentAuthorizationIntent;
 import org.apache.polaris.core.auth.SingleTargetAuthorizationIntent;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
+import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.persistence.PolarisResolvedPathWrapper;
@@ -289,12 +290,30 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
     PolarisResolvedPathWrapper targetWrapper =
         PolicyCatalogUtils.getResolvedPathWrapper(resolutionManifest, target);
 
+    // In a passthrough facade catalog, the resolved path of a target that exists only in the remote
+    // catalog stops at its deepest local parent.
+    List<String> resolvedNames =
+        targetWrapper.getRawFullPath().stream()
+            .filter(entity ->
+                entity.getType() != PolarisEntityType.ROOT
+                    && entity.getType() != PolarisEntityType.CATALOG)
+            .map(PolarisEntity::getName)
+            .toList();
+    if (!resolvedNames.equals(target.getPath() == null ? List.of() : target.getPath())) {
+      throw switch (target.getType()) {
+        case NAMESPACE ->
+            noSuchNamespaceException(Namespace.of(target.getPath().toArray(new String[0])));
+        case TABLE_LIKE ->
+            notFoundExceptionForTableLikeEntity(
+                TableIdentifier.of(target.getPath().toArray(new String[0])),
+                PolarisEntitySubType.ICEBERG_TABLE);
+        default -> new IllegalStateException("Unexpected resolved path for target " + target);
+      };
+    }
+
     // Rejects targets that policies cannot be attached to. For any other target, the operation
     // is the one authorized above.
-    PolarisAuthorizableOperation op =
-        determinePolicyMappingOperation(target, targetWrapper, isAttach);
-    Preconditions.checkState(
-        op == requestedOp, "Authorized %s but the target requires %s", requestedOp, op);
+    determinePolicyMappingOperation(target, targetWrapper, isAttach);
 
     initializeCatalog();
   }
