@@ -249,7 +249,9 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "reject the folder requests, and a failure never blocks vending. The folders/ clauses\n"
                   + "count against Google's 2,048-character limit on access boundary conditions. When\n"
                   + "false (the default), vended credentials have no folders/ clause, and writes that\n"
-                  + "create folders on HNS buckets fail.")
+                  + "create folders on HNS buckets fail. This flag is in beta: it is expected to\n"
+                  + "be replaced by a per-catalog setting in the GCS storage configuration and\n"
+                  + "removed in a future release.")
           .defaultValue(false)
           .buildFeatureConfiguration();
 
