@@ -20,6 +20,7 @@ package org.apache.polaris.core.persistence;
 
 import static org.apache.polaris.core.persistence.AtomicOperationMetaStoreManager.MAX_GRANT_RECORD_CHANGE_ATTEMPTS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -58,6 +59,7 @@ import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.PolarisGrantRecord;
 import org.apache.polaris.core.entity.PolarisPrivilege;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
+import org.apache.polaris.core.persistence.dao.entity.CreateCatalogResult;
 import org.apache.polaris.core.persistence.dao.entity.DropEntityResult;
 import org.apache.polaris.core.persistence.dao.entity.EntityResult;
 import org.apache.polaris.core.persistence.dao.entity.PrivilegeResult;
@@ -68,6 +70,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 import org.mockito.stubbing.Answer;
 import org.mockito.verification.VerificationMode;
@@ -326,6 +329,184 @@ public class AtomicOperationMetaStoreManagerTest {
         times(MAX_GRANT_RECORD_CHANGE_ATTEMPTS),
         List.of(role.withGrantRecordsVersion(4), table.withGrantRecordsVersion(4)),
         List.of(role, table));
+    // neither waits nor reads after the last attempt
+    assertThat(retryDelays).hasSize(MAX_GRANT_RECORD_CHANGE_ATTEMPTS - 1);
+    verifyEntityReads(ROLE_ID, MAX_GRANT_RECORD_CHANGE_ATTEMPTS);
+    verifyEntityReads(TABLE_ID, MAX_GRANT_RECORD_CHANGE_ATTEMPTS);
+    assertThat(Thread.currentThread().isInterrupted()).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void testGrantRecordChangeWithoutConflictDoesNotWait(boolean grant) {
+    PolarisBaseEntity role = buildRole(1, 3);
+    PolarisBaseEntity table = buildTable(5, 3);
+    stubEntityReads(role, table);
+
+    PrivilegeResult result = grantOrRevoke(grant, role, table);
+
+    assertThat(result.isSuccess()).isTrue();
+    assertThat(retryDelays).isEmpty();
+    verifyEntityReads(ROLE_ID, 1);
+    verifyEntityReads(TABLE_ID, 1);
+  }
+
+  /** The entities are read again after the wait, so that the retry uses their latest versions. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void testGrantRecordChangeWaitsBeforeReadingEntitiesAgain(boolean grant) throws Exception {
+    PolarisBaseEntity role = buildRole(1, 3);
+    PolarisBaseEntity table = buildTable(5, 3);
+    stubEntityReads(role, table);
+    stubGrantRecordChangeFailure(grant, new RetryOnConcurrencyException("concurrent update"));
+    RetryBackoff.Sleeper sleeper = Mockito.mock(RetryBackoff.Sleeper.class);
+    manager = newManager(sleeper);
+
+    PrivilegeResult result = grantOrRevoke(grant, role, table);
+
+    assertThat(result.isSuccess()).isTrue();
+    InOrder inOrder = Mockito.inOrder(metaStore, sleeper);
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      inOrder.verify(metaStore).lookupEntity(any(), eq(CATALOG_ID), eq(ROLE_ID), anyInt());
+      inOrder.verify(metaStore).lookupEntity(any(), eq(CATALOG_ID), eq(TABLE_ID), anyInt());
+      if (grant) {
+        inOrder.verify(metaStore).writeToGrantRecords(any(), any(), anyList(), anyList());
+      } else {
+        inOrder.verify(metaStore).deleteFromGrantRecords(any(), any(), anyList(), anyList());
+      }
+      if (attempt == 1) {
+        inOrder.verify(sleeper).sleep(anyLong());
+      }
+    }
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  /**
+   * An interrupt while waiting for a retry fails the grant change like repeated concurrent
+   * modifications do, without another attempt.
+   */
+  @ParameterizedTest
+  @CsvSource({"false, false", "true, false", "false, true", "true, true"})
+  public void testInterruptedGrantRecordChangeIsNotRetried(boolean grant, boolean usage) {
+    PolarisBaseEntity role = buildRole(1, 3);
+    PolarisBaseEntity table = buildTable(5, 3);
+    stubEntityReads(role, table);
+    stubGrantRecordChangeFailure(grant, new RetryOnConcurrencyException("concurrent update"));
+    manager = newManager(INTERRUPTED_SLEEPER);
+
+    PrivilegeResult result = grantOrRevoke(grant, usage, role, table);
+
+    // also clears the status
+    assertThat(Thread.interrupted()).isTrue();
+    assertThat(result.getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED);
+    verifyGrantRecordChange(
+        grant,
+        times(1),
+        List.of(role.withGrantRecordsVersion(4), table.withGrantRecordsVersion(4)),
+        List.of(role, table));
+    verifyEntityReads(ROLE_ID, 1);
+    verifyEntityReads(TABLE_ID, 1);
+  }
+
+  /** The message of a concurrent modification can contain the entity name, so it isn't logged. */
+  @ParameterizedTest
+  @CsvSource({"true, true", "true, false", "false, true", "false, false"})
+  public void testGrantRecordChangeDoesNotLogNamesOnConcurrentModification(
+      boolean grant, boolean interrupted) {
+    PolarisBaseEntity role = buildRole(1, 3);
+    PolarisBaseEntity table = buildTable(5, 3);
+    stubEntityReads(role, table);
+    RetryOnConcurrencyException failure =
+        new RetryOnConcurrencyException(
+            "Entities '%s' and '%s' concurrently modified", role.getName(), table.getName());
+    if (grant) {
+      doThrow(failure).when(metaStore).writeToGrantRecords(any(), any(), anyList(), anyList());
+    } else {
+      doThrow(failure).when(metaStore).deleteFromGrantRecords(any(), any(), anyList(), anyList());
+    }
+    if (interrupted) {
+      manager = newManager(INTERRUPTED_SLEEPER);
+    }
+
+    List<ILoggingEvent> events = captureLogs(() -> grantOrRevoke(grant, role, table));
+
+    assertThat(events)
+        .hasSize(interrupted ? 1 : MAX_GRANT_RECORD_CHANGE_ATTEMPTS)
+        .allSatisfy(event -> {
+          assertThat(event.getLevel()).isEqualTo(Level.DEBUG);
+          assertThat(event.getThrowableProxy()).isNull();
+          assertThat(event.getFormattedMessage())
+              .contains(
+                  "grantee: catalogId=" + CATALOG_ID + ", id=" + ROLE_ID + ", type=CATALOG_ROLE",
+                  "securable: catalogId=" + CATALOG_ID + ", id=" + TABLE_ID + ", type=TABLE_LIKE")
+              .doesNotContain(role.getName(), table.getName());
+        });
+    assertThat(events.get(events.size() - 1).getFormattedMessage())
+        .contains(interrupted ? "interrupted" : "giving up");
+    assertThat(events.subList(0, events.size() - 1))
+        .allSatisfy(event -> assertThat(event.getFormattedMessage()).contains("retrying"));
+  }
+
+  /**
+   * Each new catalog grants its admin role to the service admin role, so concurrent creations
+   * modify the same entity. The catalog already exists at this point, so a failure would leave it
+   * without this grant.
+   */
+  @Test
+  public void testCreateCatalogRetriesOnConcurrentModificationOfServiceAdminRole() {
+    BasePersistence metaStore = mockIntegrationPersistence();
+    PolarisCallContext callCtx = new PolarisCallContext(() -> "testRealm", metaStore);
+    PolarisBaseEntity serviceAdminRole = buildServiceAdminRole(3);
+    PolarisBaseEntity catalog = stubCreateCatalog(metaStore, serviceAdminRole);
+    PolarisBaseEntity updatedServiceAdminRole = serviceAdminRole.withGrantRecordsVersion(5);
+    when(metaStore.lookupEntity(any(), eq(0L), eq(ROLE_ID), anyInt()))
+        .thenReturn(
+            serviceAdminRole, serviceAdminRole.withGrantRecordsVersion(4), updatedServiceAdminRole);
+    RetryOnConcurrencyException failure = new RetryOnConcurrencyException("concurrent update");
+    doThrow(failure, failure)
+        .doNothing()
+        .when(metaStore)
+        .writeToGrantRecords(any(), argThat(this::isServiceAdminGrant), anyList(), anyList());
+
+    CreateCatalogResult result = manager.createCatalog(callCtx, catalog, List.of());
+
+    assertThat(result.isSuccess()).isTrue();
+    assertThat(retryDelays).hasSize(2);
+    verify(metaStore, times(3))
+        .writeToGrantRecords(any(), argThat(this::isServiceAdminGrant), anyList(), anyList());
+    verify(metaStore)
+        .writeToGrantRecords(
+            any(),
+            argThat(this::isServiceAdminGrant),
+            argThat(
+                entities -> entities.contains(updatedServiceAdminRole.withGrantRecordsVersion(6))),
+            argThat(entities -> entities.contains(updatedServiceAdminRole)));
+  }
+
+  /** An interrupted retry fails a catalog creation with the same exception as the last attempt. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void testCreateCatalogFailsWithConcurrentModification(boolean interrupted) {
+    BasePersistence metaStore = mockIntegrationPersistence();
+    PolarisCallContext callCtx = new PolarisCallContext(() -> "testRealm", metaStore);
+    PolarisBaseEntity serviceAdminRole = buildServiceAdminRole(3);
+    PolarisBaseEntity catalog = stubCreateCatalog(metaStore, serviceAdminRole);
+    when(metaStore.lookupEntity(any(), eq(0L), eq(ROLE_ID), anyInt())).thenReturn(serviceAdminRole);
+    RetryOnConcurrencyException failure = new RetryOnConcurrencyException("concurrent update");
+    doThrow(failure)
+        .when(metaStore)
+        .writeToGrantRecords(any(), argThat(this::isServiceAdminGrant), anyList(), anyList());
+    if (interrupted) {
+      manager = newManager(INTERRUPTED_SLEEPER);
+    }
+
+    assertThatThrownBy(() -> manager.createCatalog(callCtx, catalog, List.of())).isSameAs(failure);
+
+    // also clears the status
+    assertThat(Thread.interrupted()).isEqualTo(interrupted);
+    verify(metaStore, times(interrupted ? 1 : MAX_GRANT_RECORD_CHANGE_ATTEMPTS))
+        .writeToGrantRecords(any(), argThat(this::isServiceAdminGrant), anyList(), anyList());
   }
 
   /** A grant whose securable is the grantee itself updates that entity only once. */
@@ -455,20 +636,10 @@ public class AtomicOperationMetaStoreManagerTest {
     when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(ROLE_ID), anyInt())).thenReturn(role);
     stubConcurrentModification(metaStore, role);
 
-    Logger logger = (Logger) LoggerFactory.getLogger(AtomicOperationMetaStoreManager.class);
-    Level originalLevel = logger.getLevel();
-    ListAppender<ILoggingEvent> appender = new ListAppender<>();
-    appender.start();
-    logger.addAppender(appender);
-    logger.setLevel(Level.DEBUG);
-    try {
-      manager.dropEntityIfExists(callCtx, null, table, Map.of(), true);
-    } finally {
-      logger.setLevel(originalLevel);
-      logger.detachAppender(appender);
-    }
+    List<ILoggingEvent> events =
+        captureLogs(() -> manager.dropEntityIfExists(callCtx, null, table, Map.of(), true));
 
-    assertThat(appender.list)
+    assertThat(events)
         .hasSize(MAX_GRANT_RECORD_CHANGE_ATTEMPTS)
         .allSatisfy(event -> {
           assertThat(event.getThrowableProxy()).isNull();
@@ -476,7 +647,7 @@ public class AtomicOperationMetaStoreManagerTest {
               .contains("catalogId=" + CATALOG_ID, "id=" + ROLE_ID, "type=CATALOG_ROLE")
               .doesNotContain(role.getName(), table.getName());
         });
-    assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN).hasSize(1);
+    assertThat(events).filteredOn(event -> event.getLevel() == Level.WARN).hasSize(1);
   }
 
   /**
@@ -568,6 +739,23 @@ public class AtomicOperationMetaStoreManagerTest {
         throw new InterruptedException();
       };
 
+  /** Runs the action and returns the events the manager logged at debug level or above. */
+  private static List<ILoggingEvent> captureLogs(Runnable action) {
+    Logger logger = (Logger) LoggerFactory.getLogger(AtomicOperationMetaStoreManager.class);
+    Level originalLevel = logger.getLevel();
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    logger.setLevel(Level.DEBUG);
+    try {
+      action.run();
+    } finally {
+      logger.setLevel(originalLevel);
+      logger.detachAppender(appender);
+    }
+    return appender.list;
+  }
+
   private static Answer<Void> recordInterruptStatus(List<Boolean> statuses) {
     return invocation -> {
       statuses.add(Thread.currentThread().isInterrupted());
@@ -631,6 +819,53 @@ public class AtomicOperationMetaStoreManagerTest {
                 "Entity '%s' id '%s' concurrently modified", entity.getName(), entity.getId()))
         .when(metaStore)
         .writeEntity(any(), any(), anyBoolean(), eq(entity));
+  }
+
+  private void stubEntityReads(PolarisBaseEntity... entities) {
+    for (PolarisBaseEntity entity : entities) {
+      when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(entity.getId()), anyInt()))
+          .thenReturn(entity);
+    }
+  }
+
+  private void verifyEntityReads(long entityId, int reads) {
+    verify(metaStore, times(reads)).lookupEntity(any(), eq(CATALOG_ID), eq(entityId), anyInt());
+  }
+
+  private PolarisBaseEntity buildServiceAdminRole(int grantRecordsVersion) {
+    return new PolarisBaseEntity.Builder(buildRole(1, grantRecordsVersion))
+        .catalogId(0L)
+        .parentId(0L)
+        .typeCode(PolarisEntityType.PRINCIPAL_ROLE.getCode())
+        .name(PolarisEntityConstants.getNameOfPrincipalServiceAdminRole())
+        .build();
+  }
+
+  private boolean isServiceAdminGrant(PolarisGrantRecord grantRecord) {
+    return grantRecord != null && grantRecord.getGranteeId() == ROLE_ID;
+  }
+
+  /** Stubs the creation of a catalog, except for reads of the service admin role by id. */
+  private PolarisBaseEntity stubCreateCatalog(
+      BasePersistence metaStore, PolarisBaseEntity serviceAdminRole) {
+    PolarisBaseEntity catalog =
+        new PolarisBaseEntity.Builder(buildEntity(1, 1))
+            .catalogId(0L)
+            .id(CATALOG_ID)
+            .parentId(0L)
+            .typeCode(PolarisEntityType.CATALOG.getCode())
+            .name("my_catalog")
+            .build();
+    // not found when checking whether the catalog already exists
+    when(metaStore.lookupEntity(any(), eq(0L), eq(CATALOG_ID), anyInt())).thenReturn(null, catalog);
+    when(metaStore.generateNewId(any())).thenReturn(ENTITY_ID);
+    PolarisBaseEntity adminRole = buildEntity(1, 1);
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(ENTITY_ID), anyInt()))
+        .thenReturn(adminRole);
+    when(metaStore.lookupEntityByName(
+            any(), anyLong(), anyLong(), anyInt(), eq(serviceAdminRole.getName())))
+        .thenReturn(serviceAdminRole);
+    return catalog;
   }
 
   private void verifyWriteAttempts(long entityId, int attempts) {

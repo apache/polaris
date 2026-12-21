@@ -450,9 +450,10 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
    * the persistence, which applies them atomically if it supports it (see {@link
    * BasePersistence#writeToGrantRecords(PolarisCallContext, PolarisGrantRecord, List, List)}).
    *
-   * <p>If the grantee or the securable was concurrently modified, the entities are re-read and the
-   * whole change is submitted again. Re-submitting is safe even when the persistence applied part
-   * of the change, since writing and deleting grant records are idempotent.
+   * <p>If the grantee or the securable was concurrently modified, the entities are re-read after a
+   * short wait and the whole change is submitted again. Re-submitting is safe even when the
+   * persistence applied part of the change, since writing and deleting grant records are
+   * idempotent. If the wait is interrupted, the change fails as if all attempts were used.
    *
    * @param callCtx call context
    * @param ms meta store
@@ -461,7 +462,7 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
    * @param grantRecord the grant record to write or delete
    * @param delete whether to delete the grant record instead of writing it
    * @throws RetryOnConcurrencyException if the entities were still concurrently modified after
-   *     {@value #MAX_GRANT_RECORD_CHANGE_ATTEMPTS} attempts
+   *     {@value #MAX_GRANT_RECORD_CHANGE_ATTEMPTS} attempts, or when a wait was interrupted
    */
   private void persistGrantRecordChange(
       @NonNull PolarisCallContext callCtx,
@@ -470,38 +471,57 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
       @NonNull PolarisEntityCore grantee,
       @NonNull PolarisGrantRecord grantRecord,
       boolean delete) {
-    for (int attempt = 1; ; attempt++) {
-      PolarisBaseEntity granteeEntity =
-          ms.lookupEntity(callCtx, grantee.getCatalogId(), grantee.getId(), grantee.getTypeCode());
-      getDiagnostics().checkNotNull(granteeEntity, "grantee_not_found", "grantee={}", grantee);
-      PolarisBaseEntity securableEntity =
-          ms.lookupEntity(
-              callCtx, securable.getCatalogId(), securable.getId(), securable.getTypeCode());
-      getDiagnostics()
-          .checkNotNull(securableEntity, "securable_not_found", "securable={}", securable);
+    try (RetryBackoff backoff = new RetryBackoff(retrySleeper)) {
+      for (int attempt = 1; ; attempt++) {
+        PolarisBaseEntity granteeEntity =
+            ms.lookupEntity(
+                callCtx, grantee.getCatalogId(), grantee.getId(), grantee.getTypeCode());
+        getDiagnostics().checkNotNull(granteeEntity, "grantee_not_found", "grantee={}", grantee);
+        PolarisBaseEntity securableEntity =
+            ms.lookupEntity(
+                callCtx, securable.getCatalogId(), securable.getId(), securable.getTypeCode());
+        getDiagnostics()
+            .checkNotNull(securableEntity, "securable_not_found", "securable={}", securable);
 
-      // a grant on the grantee itself updates that entity only once
-      List<PolarisBaseEntity> originalEntities =
-          granteeEntity.getId() == securableEntity.getId()
-              ? List.of(granteeEntity)
-              : List.of(granteeEntity, securableEntity);
-      List<PolarisBaseEntity> updatedEntities =
-          originalEntities.stream()
-              .map(entity -> entity.withGrantRecordsVersion(entity.getGrantRecordsVersion() + 1))
-              .toList();
+        // a grant on the grantee itself updates that entity only once
+        List<PolarisBaseEntity> originalEntities =
+            granteeEntity.getId() == securableEntity.getId()
+                ? List.of(granteeEntity)
+                : List.of(granteeEntity, securableEntity);
+        List<PolarisBaseEntity> updatedEntities =
+            originalEntities.stream()
+                .map(entity -> entity.withGrantRecordsVersion(entity.getGrantRecordsVersion() + 1))
+                .toList();
 
-      try {
-        if (delete) {
-          ms.deleteFromGrantRecords(callCtx, grantRecord, updatedEntities, originalEntities);
-        } else {
-          ms.writeToGrantRecords(callCtx, grantRecord, updatedEntities, originalEntities);
+        try {
+          if (delete) {
+            ms.deleteFromGrantRecords(callCtx, grantRecord, updatedEntities, originalEntities);
+          } else {
+            ms.writeToGrantRecords(callCtx, grantRecord, updatedEntities, originalEntities);
+          }
+          return;
+        } catch (RetryOnConcurrencyException e) {
+          boolean lastAttempt = attempt >= MAX_GRANT_RECORD_CHANGE_ATTEMPTS;
+          // wait before re-reading the entities, so that a retry uses their latest versions
+          boolean retry = !lastAttempt && backoff.sleep(attempt);
+          // do not log the exception, its message can contain the name of an entity
+          LOGGER.debug(
+              "Grant record change failed after concurrent modification on attempt {} / {}, {}"
+                  + " (grantee: catalogId={}, id={}, type={};"
+                  + " securable: catalogId={}, id={}, type={})",
+              attempt,
+              MAX_GRANT_RECORD_CHANGE_ATTEMPTS,
+              retry ? "retrying" : lastAttempt ? "giving up" : "interrupted",
+              grantee.getCatalogId(),
+              grantee.getId(),
+              grantee.getType(),
+              securable.getCatalogId(),
+              securable.getId(),
+              securable.getType());
+          if (!retry) {
+            throw e;
+          }
         }
-        return;
-      } catch (RetryOnConcurrencyException e) {
-        if (attempt >= MAX_GRANT_RECORD_CHANGE_ATTEMPTS) {
-          throw e;
-        }
-        LOGGER.debug("Retrying grant record change after concurrent modification", e);
       }
     }
   }
