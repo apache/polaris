@@ -456,10 +456,18 @@ public abstract class CatalogHandler {
   /**
    * Authorizes {@code op} on the table-like entity {@code identifier} as {@code subType}.
    *
-   * <p>If the caller is denied, but the entity exists as another subtype that the caller may see,
-   * the entity is reported as missing instead: clients look up a name as a view and as a table, and
-   * only move on to the other on a not-found answer. A caller that may see the entity learns
-   * nothing new from that answer.
+   * <p>If the caller is denied, the entity is reported as missing instead in two cases, as clients
+   * only move on to their next lookup on a not-found answer:
+   *
+   * <ul>
+   *   <li>The entity exists as another subtype that the caller may see: clients look up a name as a
+   *       view and as a table.
+   *   <li>The namespace of {@code identifier} names a table that the caller may see: clients look
+   *       up a metadata table or a branch of table {@code ns.tbl} as an entity in namespace {@code
+   *       ns.tbl} first. Whether that namespace exists does not change the answer.
+   * </ul>
+   *
+   * <p>A caller that may see that table or view learns nothing new from that answer.
    */
   private void authorizeTableLikeOperationOrThrow(
       AuthorizationState authorizationState,
@@ -487,7 +495,59 @@ public abstract class CatalogHandler {
         throw notFoundExceptionForTableLikeEntity(identifier, subType);
       }
     }
+    TableIdentifier tableNamedByNamespace = tableNamedByNamespace(identifier);
+    if (tableNamedByNamespace != null && isVisibleTable(tableNamedByNamespace)) {
+      throw notFoundExceptionForTableLikeEntity(identifier, subType);
+    }
     decision.throwIfDenied();
+  }
+
+  /**
+   * The table that the namespace of {@code identifier} would name, if it has a parent namespace.
+   * Clients load the metadata table {@code ns.tbl.snapshots} or the branch {@code
+   * ns.tbl.branch_dev} of table {@code ns.tbl} as table {@code snapshots} or {@code branch_dev} in
+   * namespace {@code ns.tbl} first.
+   */
+  private static @Nullable TableIdentifier tableNamedByNamespace(TableIdentifier identifier) {
+    String[] levels = identifier.namespace().levels();
+    if (levels.length < 2) {
+      return null;
+    }
+    return TableIdentifier.of(
+        Namespace.of(Arrays.copyOf(levels, levels.length - 1)), levels[levels.length - 1]);
+  }
+
+  /**
+   * Whether {@code table} exists and the caller may check that it does, so that the answer tells
+   * the caller nothing that it could not learn otherwise. The table is resolved separately, as it
+   * is needed only once a request has been denied.
+   */
+  private boolean isVisibleTable(TableIdentifier table) {
+    PolarisResolutionManifest manifest = newResolutionManifest();
+    manifest.addPath(
+        new ResolverPath(
+            PolarisCatalogHelpers.tableIdentifierToList(table),
+            PolarisEntityType.TABLE_LIKE,
+            true /* optional */));
+    AuthorizationState authorizationState = new AuthorizationState(manifest);
+    AuthorizationRequest request =
+        tableLikeRequest(PolarisAuthorizableOperation.TABLE_EXISTS, table);
+    authorizer().resolveAuthorizationInputs(authorizationState, request);
+    return authorizer().authorize(authorizationState, request).isAllowed()
+        && manifest.getResolvedPath(
+                ResolvedPathKey.ofTableLike(table), PolarisEntitySubType.ICEBERG_TABLE, true)
+            != null;
+  }
+
+  /**
+   * Whether the caller is allowed {@code op} on the table-like entity {@code identifier}, without
+   * reporting a denied request as not found.
+   */
+  protected boolean isTableLikeOperationAllowed(
+      AuthorizationState authorizationState,
+      PolarisAuthorizableOperation op,
+      TableIdentifier identifier) {
+    return authorizer().authorize(authorizationState, tableLikeRequest(op, identifier)).isAllowed();
   }
 
   private AuthorizationRequest tableLikeRequest(

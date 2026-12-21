@@ -48,6 +48,10 @@ import org.apache.iceberg.rest.requests.UpdateTableRequest;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
+import org.apache.polaris.core.entity.NamespaceEntity;
+import org.apache.polaris.core.entity.PolarisEntity;
+import org.apache.polaris.core.entity.PolarisEntitySubType;
+import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.PolarisPrivilege;
 import org.apache.polaris.core.entity.PrincipalRoleEntity;
 import org.apache.polaris.service.Profiles;
@@ -59,6 +63,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Verifies the responses to requests for entities that do not exist: not found if the grants of the
@@ -72,6 +77,10 @@ class MissingEntityAuthzTest extends PolarisAuthzTestBase {
   private static final Namespace MISSING_NS = Namespace.of("missing-ns");
   private static final Namespace MISSING_NS_IN_NS1 = Namespace.of("ns1", "missing-ns");
   private static final Namespace NS_IN_MISSING_NS = Namespace.of("missing-ns", "child");
+
+  /** The namespace that clients look up metadata tables and branches of {@link #TABLE_NS1_1} in. */
+  private static final Namespace NS_NAMED_LIKE_TABLE_NS1_1 =
+      Namespace.of(TABLE_NS1_1.namespace().level(0), TABLE_NS1_1.name());
 
   /**
    * A principal role without any catalog role. A denial names the roles of the caller, which
@@ -347,6 +356,113 @@ class MissingEntityAuthzTest extends PolarisAuthzTestBase {
     assertThatThrownBy(() -> newHandler(CATALOG_NAME).tableExists(VIEW_NS1_1))
         .isInstanceOf(NoSuchTableException.class);
     assertThatThrownBy(() -> loadTable(TABLE_NS1_1)).isInstanceOf(ForbiddenException.class);
+  }
+
+  /**
+   * Clients look up the metadata table {@code ns.tbl.snapshots} or the branch {@code
+   * ns.tbl.branch_dev} of table {@code ns.tbl} as a view and as a table in namespace {@code ns.tbl}
+   * first, and fall back to table {@code ns.tbl} only on a not-found answer. A caller that may see
+   * that table gets one, whether its grants are on the table or on its namespace.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void lookupInNamespaceNamedLikeTableIsNotFoundForCallerThatMaySeeTable(boolean grantOnTable) {
+    PolarisAdminService root = newRootAdminService();
+    assertSuccess(
+        grantOnTable
+            ? root.grantPrivilegeOnTableToRole(
+                CATALOG_NAME, CATALOG_ROLE1, TABLE_NS1_1, PolarisPrivilege.TABLE_READ_DATA)
+            : root.grantPrivilegeOnNamespaceToRole(
+                CATALOG_NAME, CATALOG_ROLE1, NS1, PolarisPrivilege.TABLE_READ_DATA));
+
+    for (String name : List.of("snapshots", "branch_dev")) {
+      TableIdentifier identifier = TableIdentifier.of(NS_NAMED_LIKE_TABLE_NS1_1, name);
+      assertThatThrownBy(() -> loadTable(identifier)).isInstanceOf(NoSuchTableException.class);
+      assertThatThrownBy(() -> newHandler(CATALOG_NAME).tableExists(identifier))
+          .isInstanceOf(NoSuchTableException.class);
+      assertThatThrownBy(() -> newHandler(CATALOG_NAME).loadView(identifier))
+          .isInstanceOf(NoSuchViewException.class);
+      assertThatThrownBy(() -> newHandler(CATALOG_NAME).viewExists(identifier))
+          .isInstanceOf(NoSuchViewException.class);
+    }
+  }
+
+  /**
+   * The not-found answer requires that the table the namespace names exists, and that the caller
+   * may check that it does.
+   */
+  @Test
+  void lookupInNamespaceNamedLikeMissingTableIsForbidden() {
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnTableToRole(
+                CATALOG_NAME, CATALOG_ROLE1, TABLE_NS1_1, PolarisPrivilege.TABLE_READ_DATA));
+
+    TableIdentifier underMissingTable =
+        TableIdentifier.of(child(TABLE_NS1_1.namespace(), MISSING), "snapshots");
+    assertThatThrownBy(() -> loadTable(underMissingTable)).isInstanceOf(ForbiddenException.class);
+    assertThatThrownBy(() -> newHandler(CATALOG_NAME).loadView(underMissingTable))
+        .isInstanceOf(ForbiddenException.class);
+
+    // TABLE_LIST on the namespace lets the caller check that the table does not exist.
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnNamespaceToRole(
+                CATALOG_NAME, CATALOG_ROLE1, NS1, PolarisPrivilege.TABLE_READ_DATA));
+    assertThatThrownBy(() -> newHandler(CATALOG_NAME).loadView(underMissingTable))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
+  /**
+   * A namespace and a table can have the same name. Whether that namespace exists, and what it
+   * holds, does not change the answer to a caller that may see the table but nothing in the
+   * namespace. A caller that may read a table in that namespace still loads it.
+   */
+  @Test
+  void lookupInNamespaceNamedLikeTableDoesNotDependOnThatNamespace() {
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnTableToRole(
+                CATALOG_NAME, CATALOG_ROLE1, TABLE_NS1_1, PolarisPrivilege.TABLE_READ_DATA));
+    TableIdentifier snapshots = TableIdentifier.of(NS_NAMED_LIKE_TABLE_NS1_1, "snapshots");
+    assertThatThrownBy(() -> loadTable(snapshots)).isInstanceOf(NoSuchTableException.class);
+
+    // Created directly: the default location of the namespace is the location of the table, and
+    // namespaces cannot have a custom location here.
+    PolarisEntity catalog = PolarisEntity.of(catalogEntity);
+    PolarisEntity ns1 =
+        PolarisEntity.of(
+            metaStoreManager.readEntityByName(
+                polarisContext,
+                PolarisEntity.toCoreList(List.of(catalog)),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.ANY_SUBTYPE,
+                NS1.level(0)));
+    metaStoreManager.createEntityIfNotExists(
+        polarisContext,
+        PolarisEntity.toCoreList(List.of(catalog, ns1)),
+        new NamespaceEntity.Builder(NS_NAMED_LIKE_TABLE_NS1_1)
+            .setCatalogId(catalog.getId())
+            .setParentId(ns1.getId())
+            .setId(metaStoreManager.generateNewEntityId(polarisContext).getId())
+            .setBaseLocation("file:///tmp/authz/ns1/layer1_table_ns/")
+            .setCreateTimestamp(System.currentTimeMillis())
+            .build());
+    baseCatalog.buildTable(snapshots, SCHEMA).create();
+    assertThatThrownBy(() -> loadTable(snapshots)).isInstanceOf(NoSuchTableException.class);
+
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnTableToRole(
+                CATALOG_NAME, CATALOG_ROLE1, snapshots, PolarisPrivilege.TABLE_READ_DATA));
+    loadTable(snapshots);
+    newHandler(CATALOG_NAME)
+        .loadTable(
+            snapshots,
+            "all",
+            null,
+            EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS),
+            Optional.empty());
   }
 
   private void loadTable(TableIdentifier table) {

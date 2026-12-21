@@ -1020,11 +1020,13 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
     Set<PolarisStorageActions> actionsRequested =
         new HashSet<>(Set.of(PolarisStorageActions.READ, PolarisStorageActions.LIST));
-    try {
-      authorizeResolvedBasicTableLikeOperationOrThrow(
-          authorizationState, write, PolarisEntitySubType.ICEBERG_TABLE, tableIdentifier);
+    // Only the read fallback may report a denied request as not found: the caller may still read
+    // a table it may not write to.
+    if (isTableLikeOperationAllowed(authorizationState, write, tableIdentifier)) {
+      requireResolvedTableLike(tableIdentifier, PolarisEntitySubType.ICEBERG_TABLE);
+      initializeCatalog();
       actionsRequested.add(PolarisStorageActions.WRITE);
-    } catch (ForbiddenException e) {
+    } else {
       // Reuse the already-resolved table view for the read-delegation fallback.
       authorizeResolvedBasicTableLikeOperationOrThrow(
           authorizationState, read, PolarisEntitySubType.ICEBERG_TABLE, tableIdentifier);
