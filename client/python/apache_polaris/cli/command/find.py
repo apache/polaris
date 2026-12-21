@@ -27,7 +27,6 @@ from apache_polaris.cli.command.utils import (
     crawl_namespace,
     is_fuzzy_match,
     handle_api_exception,
-    validate_page_size,
 )
 from apache_polaris.cli.constants import EntityType
 from apache_polaris.sdk.catalog import IcebergCatalogAPI
@@ -57,7 +56,6 @@ class FindCommand(Command):
     def validate(self) -> None:
         if not self.identifier or not self.identifier.strip():
             raise CliError("The search identifier cannot be empty.")
-        validate_page_size(self.page_size)
 
     def execute(self, api: PolarisDefaultApi) -> None:
         identifier = cast(str, self.identifier)
