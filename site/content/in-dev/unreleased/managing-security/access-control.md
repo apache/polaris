@@ -319,6 +319,11 @@ the caller is not allowed the requested operation, and likewise for a table whos
 view (`VIEW_LIST`). Clients such as Spark look up a name as a view and as a table, and rely on that
 answer to move on to the other.
 
+Clients look up the metadata table `ns.tbl.snapshots` or the branch `ns.tbl.branch_dev` of table
+`ns.tbl` as an entity in namespace `ns.tbl` first, and fall back to table `ns.tbl` on a
+`404 Not Found` answer. Such a request is answered with `404 Not Found` if table `ns.tbl` exists
+and the caller may check that it does (`TABLE_LIST`), whether or not a namespace `ns.tbl` exists.
+
 Privileges granted through catalog roles apply only within their catalog, so requests to the catalog
 API of a catalog that does not exist are answered with `403 Forbidden`, except for listings with
 entity-level filtering (see below).

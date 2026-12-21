@@ -6,7 +6,9 @@
   the privileges the caller holds on the existing parents of that entity allow the operation.
   Requests to the catalog API of a catalog that does not exist are answered with `403 Forbidden`.
   A table and a view cannot share a name: a request for one whose name belongs to the other is
-  answered with `404 Not Found` if the caller may check that the other exists.
+  answered with `404 Not Found` if the caller may check that the other exists. A request for an
+  entity in namespace `ns.tbl`, such as a metadata table or a branch of table `ns.tbl`, is answered
+  with `404 Not Found` if table `ns.tbl` exists and the caller may check that it does.
 - The Ranger authorizer now evaluates the resource named in the request also for an entity that
   does not exist, rather than the closest existing parent of that entity.
 
