@@ -23,7 +23,6 @@ import static org.apache.polaris.core.persistence.PrincipalSecretsGenerator.RAND
 import java.io.IOException;
 import java.io.InputStream;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -164,66 +163,6 @@ public abstract class AtomicMetastoreManagerWithJdbcBasePersistenceImplTest
             metaStoreManager.hasOverlappingSiblings(
                 callContext, renamedNamespace, Set.of(catalog.getId()), null))
         .isEqualTo(new LocationOverlapResult.NoOverlap());
-  }
-
-  @Test
-  void testVisitsCatalogNamespacesAndTables() {
-    var metaStoreManager = polarisTestMetaStoreManager.polarisMetaStoreManager();
-    var callContext = polarisTestMetaStoreManager.polarisCallContext();
-    var catalog =
-        new PolarisBaseEntity(
-            PolarisEntityConstants.getNullId(),
-            metaStoreManager.generateNewEntityId(callContext).getId(),
-            PolarisEntityType.CATALOG,
-            PolarisEntitySubType.NULL_SUBTYPE,
-            PolarisEntityConstants.getRootEntityId(),
-            "catalog_location_traversal");
-    catalog = metaStoreManager.createCatalog(callContext, catalog, List.of()).getCatalog();
-    var namespace =
-        buildLocationBasedNamespace(
-            catalog,
-            metaStoreManager.generateNewEntityId(callContext).getId(),
-            "namespace",
-            "s3://bucket/namespace");
-    var table =
-        new PolarisBaseEntity(
-            catalog.getId(),
-            metaStoreManager.generateNewEntityId(callContext).getId(),
-            PolarisEntityType.TABLE_LIKE,
-            PolarisEntitySubType.ICEBERG_TABLE,
-            namespace.getId(),
-            "table");
-    var root = PolarisEntity.toCore(catalog);
-    Assertions.assertThat(
-            metaStoreManager
-                .createEntityIfNotExists(callContext, List.of(root), namespace)
-                .isSuccess())
-        .isTrue();
-    Assertions.assertThat(
-            metaStoreManager
-                .createEntityIfNotExists(
-                    callContext, List.of(root, PolarisEntity.toCore(namespace)), table)
-                .isSuccess())
-        .isTrue();
-
-    var visitorFailure = new IllegalArgumentException("Invalid stored location");
-    Assertions.assertThatThrownBy(() ->
-            metaStoreManager.visitCatalogNamespacesAndTables(
-                callContext,
-                root.getId(),
-                entity -> {
-                  throw visitorFailure;
-                }))
-        .isSameAs(visitorFailure);
-
-    List<PolarisBaseEntity> visited = new ArrayList<>();
-    Assertions.assertThat(
-            metaStoreManager.visitCatalogNamespacesAndTables(
-                callContext, catalog.getId(), visited::add))
-        .isTrue();
-    Assertions.assertThat(visited)
-        .extracting(PolarisBaseEntity::getId)
-        .containsExactlyInAnyOrder(namespace.getId(), table.getId());
   }
 
   @Test

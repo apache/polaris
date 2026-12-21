@@ -20,7 +20,6 @@ package org.apache.polaris.core.persistence;
 
 import java.util.List;
 import java.util.Set;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.apache.polaris.core.PolarisCallContext;
@@ -324,16 +323,6 @@ public interface BasePersistence extends PolicyMappingPersistence {
       @NonNull Predicate<PolarisBaseEntity> entityFilter,
       @NonNull Function<PolarisBaseEntity, T> transformer,
       PageToken pageToken);
-
-  /**
-   * @see PolarisMetaStoreManager#visitCatalogNamespacesAndTables
-   */
-  default boolean visitCatalogNamespacesAndTables(
-      @NonNull PolarisCallContext callCtx,
-      long catalogId,
-      @NonNull Consumer<PolarisBaseEntity> visitor) {
-    return false;
-  }
 
   /**
    * Lookup the current entityGrantRecordsVersion for the specified entity. That version is changed

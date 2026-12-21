@@ -197,7 +197,7 @@ public class DatasourceOperations {
       throws SQLException {
     withRetries(() -> {
       try (Connection connection = borrowConnection()) {
-        executeSelectOverStreamWithConnection(query, converterInstance, consumer, connection, 0);
+        executeSelectOverStreamWithConnection(query, converterInstance, consumer, connection);
         return null;
       }
     });
@@ -211,21 +211,9 @@ public class DatasourceOperations {
       @NonNull Consumer<Stream<T>> consumer)
       throws SQLException {
     withRetries(() -> {
-      executeSelectOverStreamWithConnection(query, converterInstance, consumer, connection, 0);
+      executeSelectOverStreamWithConnection(query, converterInstance, consumer, connection);
       return null;
     });
-  }
-
-  /** Select with an explicit fetch size. The transaction owner handles retries. */
-  <T> void executeSelectOverStream(
-      @NonNull Connection connection,
-      @NonNull PreparedQuery query,
-      @NonNull Converter<T> converterInstance,
-      @NonNull Consumer<Stream<T>> consumer,
-      int fetchSize)
-      throws SQLException {
-    executeSelectOverStreamWithConnection(
-        query, converterInstance, consumer, connection, fetchSize);
   }
 
   /**
@@ -236,14 +224,10 @@ public class DatasourceOperations {
       @NonNull PreparedQuery query,
       @NonNull Converter<T> converterInstance,
       @NonNull Consumer<Stream<T>> consumer,
-      @NonNull Connection connection,
-      int fetchSize)
+      @NonNull Connection connection)
       throws SQLException {
     logQuery(query);
     try (PreparedStatement statement = connection.prepareStatement(query.sql())) {
-      if (fetchSize > 0) {
-        statement.setFetchSize(fetchSize);
-      }
       List<Object> params = query.parameters();
       for (int i = 0; i < params.size(); i++) {
         statement.setObject(i + 1, params.get(i));

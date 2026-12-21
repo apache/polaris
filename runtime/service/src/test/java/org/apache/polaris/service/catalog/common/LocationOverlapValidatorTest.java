@@ -29,7 +29,6 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Consumer;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.ForbiddenException;
@@ -42,7 +41,6 @@ import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.NamespaceEntity;
-import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
@@ -169,10 +167,7 @@ class LocationOverlapValidatorTest {
   @ParameterizedTest
   @MethodSource("stagedViewMetadataConflicts")
   void testStagedLocationDoesNotDiscloseStoredViewMetadata(
-      boolean catalogWideRead,
-      String metadata,
-      Class<? extends RuntimeException> errorType,
-      String error) {
+      String metadata, Class<? extends RuntimeException> errorType, String error) {
     CatalogEntity catalog = new CatalogEntity.Builder().setName("catalog").setId(1L).build();
     var view =
         new IcebergTableLikeEntity.Builder(
@@ -181,22 +176,13 @@ class LocationOverlapValidatorTest {
             .setCatalogId(catalog.getId())
             .setParentId(catalog.getId())
             .build();
-    if (catalogWideRead) {
-      when(metaStoreManager.visitCatalogNamespacesAndTables(any(), eq(catalog.getId()), any()))
-          .thenAnswer(invocation -> {
-            Consumer<PolarisBaseEntity> visitor = invocation.getArgument(2);
-            visitor.accept(view);
-            return true;
-          });
-    } else {
-      when(metaStoreManager.listFullEntities(
-              any(),
-              eq(List.of(PolarisEntity.toCore(catalog))),
-              eq(PolarisEntityType.TABLE_LIKE),
-              eq(PolarisEntitySubType.ANY_SUBTYPE),
-              any()))
-          .thenReturn(Page.fromItems(List.of(view)));
-    }
+    when(metaStoreManager.listFullEntities(
+            any(),
+            eq(List.of(PolarisEntity.toCore(catalog))),
+            eq(PolarisEntityType.TABLE_LIKE),
+            eq(PolarisEntitySubType.ANY_SUBTYPE),
+            any()))
+        .thenReturn(Page.fromItems(List.of(view)));
 
     Assertions.assertThatThrownBy(() ->
             validator.validateStagedLocation(
@@ -209,22 +195,10 @@ class LocationOverlapValidatorTest {
   static List<Arguments> stagedViewMetadataConflicts() {
     return List.of(
         Arguments.of(
-            false,
             "s3://bucket/path/metadata/old.json",
             ForbiddenException.class,
             "Staged location overlaps an existing catalog location"),
         Arguments.of(
-            true,
-            "s3://bucket/path/metadata/old.json",
-            ForbiddenException.class,
-            "Staged location overlaps an existing catalog location"),
-        Arguments.of(
-            false,
-            "file:/invalid path/metadata/old.json",
-            IllegalArgumentException.class,
-            "Staged credential vending requires valid stored locations"),
-        Arguments.of(
-            true,
             "file:/invalid path/metadata/old.json",
             IllegalArgumentException.class,
             "Staged credential vending requires valid stored locations"));

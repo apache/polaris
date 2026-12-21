@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.auth.AuthBootstrapUtil;
@@ -197,20 +196,6 @@ public interface PolarisMetaStoreManager
     return listFullEntities(
             callCtx, catalogPath, entityType, entitySubType, PageToken.readEverything())
         .items();
-  }
-
-  /**
-   * Visits active namespaces and table-like entities anywhere in the catalog. The visitor must be
-   * read-only because the backend can retry a read.
-   *
-   * @return true if the traversal completed, or false if the backend does not support a
-   *     catalog-wide read and did not call the visitor
-   */
-  default boolean visitCatalogNamespacesAndTables(
-      @NonNull PolarisCallContext callCtx,
-      long catalogId,
-      @NonNull Consumer<PolarisBaseEntity> visitor) {
-    return false;
   }
 
   /**
