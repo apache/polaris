@@ -299,7 +299,8 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
                     && entity.getType() != PolarisEntityType.CATALOG)
             .map(PolarisEntity::getName)
             .toList();
-    if (!resolvedNames.equals(target.getPath() == null ? List.of() : target.getPath())) {
+    if (target.getType() != PolicyAttachmentTarget.TypeEnum.CATALOG
+        && !resolvedNames.equals(target.getPath())) {
       throw switch (target.getType()) {
         case NAMESPACE ->
             noSuchNamespaceException(Namespace.of(target.getPath().toArray(new String[0])));

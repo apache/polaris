@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.service.catalog.policy;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.quarkus.test.junit.QuarkusTest;
@@ -540,6 +541,33 @@ public class PolicyCatalogHandlerAuthzTest extends PolarisAuthzTestBase {
 
     assertThatThrownBy(() -> handler.getApplicablePolicies(null, null, null))
         .isInstanceOf(ForbiddenException.class);
+  }
+
+  /** The path of a catalog target is not used: the policy is attached to the catalog. */
+  @Test
+  void testAttachPolicyToCatalogIgnoresTargetPath() {
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnCatalogToRole(
+                CATALOG_NAME, CATALOG_ROLE1, PolarisPrivilege.CATALOG_MANAGE_CONTENT));
+    PolicyAttachmentTarget catalogTargetWithPath =
+        PolicyAttachmentTarget.builder()
+            .setType(PolicyAttachmentTarget.TypeEnum.CATALOG)
+            .setPath(List.of(NS1.level(0)))
+            .build();
+    PolicyAttachmentTarget catalogTarget =
+        PolicyAttachmentTarget.builder().setType(PolicyAttachmentTarget.TypeEnum.CATALOG).build();
+    PolicyCatalogHandler handler = newHandler(Set.of(PRINCIPAL_ROLE1));
+
+    assertThat(
+            handler.attachPolicy(
+                POLICY_NS1_1,
+                AttachPolicyRequest.builder().setTarget(catalogTargetWithPath).build()))
+        .isTrue();
+    assertThat(
+            handler.detachPolicy(
+                POLICY_NS1_1, DetachPolicyRequest.builder().setTarget(catalogTarget).build()))
+        .isTrue();
   }
 
   /**
