@@ -103,7 +103,9 @@ public class AuthBootstrapUtil {
         rootContainer,
         PolarisPrivilege.SERVICE_MANAGE_ACCESS);
 
-    return metaStoreManager.loadPrincipalSecrets(ctx, rootPrincipal.getClientId());
+    // Return the secrets as they were created: a metastore that stores only secret hashes cannot
+    // give the client secret back when the secrets are loaded again.
+    return new PrincipalSecretsResult(principalResult.getPrincipalSecrets());
   }
 
   private static long generateId(PolarisMetaStoreManager metaStoreManager, PolarisCallContext ctx) {
