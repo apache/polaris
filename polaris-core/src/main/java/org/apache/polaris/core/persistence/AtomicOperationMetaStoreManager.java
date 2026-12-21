@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.core.persistence;
 
+import com.google.common.annotations.VisibleForTesting;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -91,16 +92,25 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
       LoggerFactory.getLogger(AtomicOperationMetaStoreManager.class);
 
   /**
-   * Maximum number of attempts to persist a grant record change when the grantee or the securable
-   * is concurrently modified.
+   * Maximum number of attempts to persist a grant record change, or to increment the grant records
+   * version of an entity that had grants with a dropped entity, when an entity to update is
+   * concurrently modified.
    */
-  private static final int MAX_GRANT_RECORD_CHANGE_ATTEMPTS = 10;
+  @VisibleForTesting static final int MAX_GRANT_RECORD_CHANGE_ATTEMPTS = 10;
 
   private final Clock clock;
+  private final RetryBackoff.Sleeper retrySleeper;
 
   public AtomicOperationMetaStoreManager(Clock clock, PolarisDiagnostics diagnostics) {
+    this(clock, diagnostics, Thread::sleep);
+  }
+
+  @VisibleForTesting
+  AtomicOperationMetaStoreManager(
+      Clock clock, PolarisDiagnostics diagnostics, RetryBackoff.Sleeper retrySleeper) {
     super(diagnostics);
     this.clock = clock;
+    this.retrySleeper = retrySleeper;
   }
 
   /**
@@ -186,11 +196,13 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
    * @param callCtx call context
    * @param ms meta store
    * @param entity the entity being dropped
+   * @param backoff waits between retries after concurrent modifications of related entities
    */
   private void dropEntity(
       @NonNull PolarisCallContext callCtx,
       @NonNull BasePersistence ms,
-      @NonNull PolarisBaseEntity entity) {
+      @NonNull PolarisBaseEntity entity,
+      @NonNull RetryBackoff backoff) {
 
     // validate the entity type and subtype
     getDiagnostics().checkNotNull(entity, "unexpected_null_dpo");
@@ -264,7 +276,7 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
       if (originalEntity == null) {
         continue; // entity was concurrently dropped/purged after grants were removed
       }
-      incrementGrantRecordsVersion(callCtx, ms, originalEntity);
+      incrementGrantRecordsVersion(callCtx, ms, originalEntity, backoff);
     }
 
     // if it is a principal, we also need to drop the secrets
@@ -281,17 +293,20 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
    * removed. If the entity was concurrently modified, it is re-read and the increment is retried.
    *
    * <p>The dropped entity is already deleted at this point, so this never fails the drop because of
-   * a concurrent modification: the remaining steps, such as deleting the secrets of a principal or
-   * creating the cleanup task, could not be repeated by a retry of the request.
+   * a concurrent modification or an interrupted wait: the remaining steps, such as deleting the
+   * secrets of a principal or creating the cleanup task, could not be repeated by a retry of the
+   * request.
    *
    * @param callCtx call context
    * @param ms meta store
    * @param entity the entity to update, as last read
+   * @param backoff waits between the attempts
    */
   private void incrementGrantRecordsVersion(
       @NonNull PolarisCallContext callCtx,
       @NonNull BasePersistence ms,
-      @NonNull PolarisBaseEntity entity) {
+      @NonNull PolarisBaseEntity entity,
+      @NonNull RetryBackoff backoff) {
     PolarisBaseEntity current = entity;
     for (int attempt = 1; current != null; attempt++) {
       try {
@@ -302,15 +317,39 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
             current);
         return;
       } catch (RetryOnConcurrencyException e) {
+        // do not log the exception, its message can contain the name of the entity
         if (attempt >= MAX_GRANT_RECORD_CHANGE_ATTEMPTS) {
           LOGGER.warn(
-              "Could not increment the grant records version of entity {} after dropping an entity"
-                  + " it had grants with",
+              "Could not increment the grant records version of an entity after dropping an entity"
+                  + " it had grants with: still concurrently modified after {} attempts"
+                  + " (catalogId={}, id={}, type={})",
+              MAX_GRANT_RECORD_CHANGE_ATTEMPTS,
+              entity.getCatalogId(),
               entity.getId(),
-              e);
+              entity.getType());
           return;
         }
-        LOGGER.debug("Retrying grant records version update after concurrent modification", e);
+        LOGGER.debug(
+            "Retrying grant records version increment after concurrent modification on attempt"
+                + " {} / {} (catalogId={}, id={}, type={})",
+            attempt,
+            MAX_GRANT_RECORD_CHANGE_ATTEMPTS,
+            entity.getCatalogId(),
+            entity.getId(),
+            entity.getType());
+      }
+      // wait before re-reading the entity, so that the next attempt uses its latest versions
+      if (!backoff.sleep(attempt)) {
+        LOGGER.warn(
+            "Could not increment the grant records version of an entity after dropping an entity"
+                + " it had grants with: interrupted after attempt {} / {}"
+                + " (catalogId={}, id={}, type={})",
+            attempt,
+            MAX_GRANT_RECORD_CHANGE_ATTEMPTS,
+            entity.getCatalogId(),
+            entity.getId(),
+            entity.getType());
+        return;
       }
       // null means it was concurrently dropped, which leaves nothing to update
       current =
@@ -1155,6 +1194,18 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
       @NonNull PolarisBaseEntity entityToDrop,
       @Nullable Map<String, String> cleanupProperties,
       boolean cleanup) {
+    // closed only after the whole drop, since an interrupted thread could not complete it
+    try (RetryBackoff backoff = new RetryBackoff(retrySleeper)) {
+      return dropEntityIfExists(callCtx, entityToDrop, cleanupProperties, cleanup, backoff);
+    }
+  }
+
+  private @NonNull DropEntityResult dropEntityIfExists(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull PolarisBaseEntity entityToDrop,
+      @Nullable Map<String, String> cleanupProperties,
+      boolean cleanup,
+      @NonNull RetryBackoff backoff) {
     // get metastore we should be using
     BasePersistence ms = callCtx.getMetaStore();
 
@@ -1246,7 +1297,7 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
                 lastCatalogRole.getTypeCode());
         // null means it was dropped concurrently, which leaves nothing to do
         if (catalogRoleToDrop != null) {
-          this.dropEntity(callCtx, ms, catalogRoleToDrop);
+          this.dropEntity(callCtx, ms, catalogRoleToDrop, backoff);
         }
       }
     } else if (refreshEntityToDrop.getType() == PolarisEntityType.NAMESPACE) {
@@ -1273,7 +1324,7 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
 
     // simply delete that entity. Will be removed from entities_active, added to the
     // entities_dropped and its version will be changed.
-    this.dropEntity(callCtx, ms, refreshEntityToDrop);
+    this.dropEntity(callCtx, ms, refreshEntityToDrop, backoff);
 
     // if cleanup, schedule a cleanup task for the entity. do this here, so that drop and scheduling
     // the cleanup task is transactional. Otherwise, we'll be unable to schedule the cleanup task
