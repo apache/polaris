@@ -200,6 +200,15 @@ client-setup-env: $(VENV_DIR) ## Set up Python client environment (venv + depend
 	@$(ACTIVATE_AND_CD) && uv lock && uv sync --active --all-extras
 	@echo "--- Python client environment setup complete ---"
 
+.PHONY: client-deps-upgrade
+client-deps-upgrade: $(VENV_DIR) ## Upgrade Python client dependencies (refreshes uv.lock)
+	@echo "--- Upgrading Python client dependencies ---"
+	@if [ ! -f "$(VENV_DIR)/bin/uv" ]; then \
+		$(VENV_DIR)/bin/pip install --upgrade "uv$(UV_VERSION)"; \
+	fi
+	@$(ACTIVATE_AND_CD) && uv lock --upgrade && uv sync --active --all-extras
+	@echo "--- Python client dependency upgrade complete ---"
+
 run-client-integration-test: client-setup-env
 	@echo "--- Starting client integration tests ---"
 	@echo "Ensuring Docker Compose services are stopped and removed..."
