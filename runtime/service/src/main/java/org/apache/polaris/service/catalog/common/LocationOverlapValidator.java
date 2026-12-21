@@ -251,6 +251,9 @@ public final class LocationOverlapValidator {
           }
         };
     PolarisEntity catalog = parentPath.getFirst();
+    if (metaStoreManager.visitCatalogNamespacesAndTables(callCtx, catalog.getId(), validate)) {
+      return;
+    }
 
     Deque<List<PolarisEntityCore>> pending = new ArrayDeque<>();
     pending.add(List.of(PolarisEntity.toCore(catalog)));
