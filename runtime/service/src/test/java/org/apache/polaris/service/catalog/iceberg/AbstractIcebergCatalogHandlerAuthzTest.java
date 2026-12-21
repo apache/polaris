@@ -2515,6 +2515,21 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         .build();
   }
 
+  /**
+   * In a federated catalog without local entities, the resolved path of {@code ns1.ns1a} stops at
+   * the catalog. No table {@code ns1.ns1a} exists, so a denied request for {@code ns1.ns1a.table1}
+   * is answered with 403.
+   */
+  @Test
+  public void testDeniedRequestInFederatedCatalogIsForbidden() {
+    assertSuccess(
+        adminService.grantPrivilegeOnCatalogToRole(
+            FEDERATED_CATALOG_NAME, CATALOG_ROLE1, PolarisPrivilege.TABLE_READ_DATA));
+
+    Assertions.assertThatThrownBy(() -> newFederatedHandler().dropTableWithoutPurge(TABLE_NS1A_1))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
   // The tests below grant no LIST privilege on the container, so the caller is denied the LIST
   // operation and, with filtering enabled, falls through to the per-entity check.
 

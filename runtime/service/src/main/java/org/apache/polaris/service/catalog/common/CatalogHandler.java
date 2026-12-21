@@ -533,10 +533,15 @@ public abstract class CatalogHandler {
     AuthorizationRequest request =
         tableLikeRequest(PolarisAuthorizableOperation.TABLE_EXISTS, table);
     authorizer().resolveAuthorizationInputs(authorizationState, request);
-    return authorizer().authorize(authorizationState, request).isAllowed()
-        && manifest.getResolvedPath(
-                ResolvedPathKey.ofTableLike(table), PolarisEntitySubType.ICEBERG_TABLE, true)
-            != null;
+    // In a passthrough facade catalog, the resolved path of a table that is missing locally stops
+    // at its deepest local parent, so check the leaf entity itself.
+    PolarisResolvedPathWrapper resolved =
+        manifest.getResolvedPath(ResolvedPathKey.ofTableLike(table), true);
+    PolarisEntity entity = resolved == null ? null : resolved.getRawLeafEntity();
+    return entity != null
+        && entity.getType() == PolarisEntityType.TABLE_LIKE
+        && entity.getSubType() == PolarisEntitySubType.ICEBERG_TABLE
+        && authorizer().authorize(authorizationState, request).isAllowed();
   }
 
   /**
