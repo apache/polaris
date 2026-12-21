@@ -147,11 +147,17 @@ class LocationOverlapValidatorTest {
             .setId(1L)
             .setCatalogType(Catalog.TypeEnum.INTERNAL.name())
             .build();
+    var parent =
+        new NamespaceEntity.Builder(Namespace.of("other"))
+            .setCatalogId(catalog.getId())
+            .setId(3L)
+            .setParentId(catalog.getId())
+            .build();
     var generic =
         new GenericTableEntity.Builder(TableIdentifier.of("other", "generic"), "delta")
             .setCatalogId(catalog.getId())
             .setId(2L)
-            .setParentId(3L)
+            .setParentId(parent.getId())
             .setBaseLocation("s3://bucket/target/data")
             .build();
     when(metaStoreManager.visitCatalogEntities(
@@ -165,6 +171,22 @@ class LocationOverlapValidatorTest {
           visitor.accept(generic);
           return true;
         });
+
+    var update = new GenericTableEntity(generic);
+    Assertions.assertThatCode(
+            () -> validator.validate(metaStoreManager, update, List.of(catalog, parent), null))
+        .doesNotThrowAnyException();
+
+    var otherTable =
+        new GenericTableEntity.Builder(TableIdentifier.of("other", "another"), "delta")
+            .setCatalogId(catalog.getId())
+            .setId(6L)
+            .setParentId(parent.getId())
+            .setBaseLocation(generic.getBaseLocation())
+            .build();
+    Assertions.assertThatThrownBy(
+            () -> validator.validate(metaStoreManager, otherTable, List.of(catalog, parent), null))
+        .isInstanceOf(ForbiddenException.class);
 
     NamespaceEntity overlapping =
         new NamespaceEntity.Builder(Namespace.of("target"))

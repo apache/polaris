@@ -816,7 +816,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
       });
       return true;
     } catch (SQLException e) {
-      throw new RuntimeException("Failed to read catalog entities", e);
+      throw new RuntimeException("Failed to read entities for catalog " + catalogId, e);
     }
   }
 
