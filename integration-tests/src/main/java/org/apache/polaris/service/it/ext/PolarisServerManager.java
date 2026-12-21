@@ -65,6 +65,7 @@ public interface PolarisServerManager {
         // matches the more specific "application/json" media type. That reader can fail with an NPE
         // when it races with the client closing the request context, so give this provider a
         // higher priority to have it used for all JSON responses.
+        // See https://github.com/quarkusio/quarkus/issues/59542
         .register(new JacksonJsonProvider(buildObjectMapper()), Priorities.USER - 1)
         .build();
   }
