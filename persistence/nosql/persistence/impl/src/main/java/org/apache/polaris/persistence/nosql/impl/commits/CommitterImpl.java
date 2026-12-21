@@ -146,7 +146,10 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     } catch (RetryTimeoutException | RuntimeException e) {
       failure = e;
       LOGGER.debug("commit() failed");
-      committerState.deleteIds.addAll(committerState.allPersistedIds);
+      // The objects of a published head must not be deleted, even if the commit fails afterwards.
+      if (!committerState.referenceUpdated) {
+        committerState.deleteIds.addAll(committerState.allPersistedIds);
+      }
       throw e;
     } finally {
       committerState.deleteIds.removeAll(committerState.mustNotDelete);
@@ -180,6 +183,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     final Set<ObjRef> deleteIds = new HashSet<>();
     final Map<Object, Obj> objs = new HashMap<>();
     boolean noCommit;
+    boolean referenceUpdated;
     RESULT result;
 
     CommitterStateImpl(Persistence persistence) {
@@ -442,7 +446,16 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
         (Supplier<Optional<REF_OBJ>>)
             () -> {
               var reference = persistence.fetchReferenceForUpdate(refName);
-              var refObj = reference.pointer().map(id -> persistence.fetch(id, referenceType));
+              // A missing head object means a corrupt reference, not an empty one.
+              var refObj =
+                  reference
+                      .pointer()
+                      .map(id -> {
+                        var head = persistence.fetch(id, referenceType);
+                        checkState(
+                            head != null, "%s referenced by '%s' does not exist", id, refName);
+                        return head;
+                      });
               refObjHolder[0] = refObj;
               referenceHolder[0] = reference;
               LOGGER.debug(
@@ -497,6 +510,13 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
               + referenceType.getName());
     }
 
+    // Check before persisting anything: failing after the reference update would be too late.
+    checkState(
+        state.result != null || resultType.isAssignableFrom(referenceType),
+        "CommitRetryable.attempt() did not set a non-null result via CommitterState.commitResult and the result type %s cannot be casted to the reference obj type %s",
+        resultType.getName(),
+        referenceType.getName());
+
     state.previousAttemptWrites.putAll(state.forAttempt);
     state.previousAttemptWrites.remove(resultObjRef);
     var pending = state.previousAttemptWrites.values();
@@ -535,20 +555,14 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
           resultObjRef);
     } else {
       state.allPersistedIds.add(resultObjRef);
+      state.referenceUpdated = true;
     }
     return newReference.map(newRef -> {
       LOGGER.debug("Successfully committed change from {} to {}", reference, newRef);
       if (state.result != null) {
         return state.result;
       }
-      if (resultType.isAssignableFrom(referenceType)) {
-        return resultType.cast(persistedResultObj);
-      }
-      throw new IllegalStateException(
-          "CommitRetryable.attempt() did not set a non-null result via CommitterState.commitResult and the result type "
-              + resultType.getName()
-              + " cannot be casted to the reference obj type "
-              + referenceType.getName());
+      return resultType.cast(persistedResultObj);
     });
   }
 }

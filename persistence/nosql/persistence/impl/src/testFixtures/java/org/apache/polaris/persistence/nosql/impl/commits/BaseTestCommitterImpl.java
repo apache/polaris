@@ -45,6 +45,7 @@ import org.apache.polaris.persistence.nosql.api.obj.Obj;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.apache.polaris.persistence.nosql.api.obj.VersionedTestObj;
 import org.apache.polaris.persistence.nosql.api.ref.Reference;
+import org.apache.polaris.persistence.nosql.impl.commits.retry.RetryStatsConsumer;
 import org.apache.polaris.persistence.nosql.testextension.PersistenceTestExtension;
 import org.apache.polaris.persistence.nosql.testextension.PolarisPersistence;
 import org.assertj.core.api.SoftAssertions;
@@ -528,6 +529,155 @@ public abstract class BaseTestCommitterImpl {
         .get()
         .extracting(CommitTestObj::text)
         .isEqualTo("result");
+  }
+
+  @Test
+  public void missingHeadObjectFailsCommit(TestInfo testInfo) {
+    var referenceName = testInfo.getTestMethod().orElseThrow().getName();
+    var missingHead = objRef(CommitTestObj.TYPE, persistence.generateId(), 1);
+    var callbackSawHead = new AtomicBoolean();
+
+    persistence.createReference(referenceName, Optional.of(missingHead));
+
+    var committer =
+        new CommitterImpl<>(persistence, referenceName, CommitTestObj.class, String.class);
+    soft.assertThatIllegalStateException()
+        .isThrownBy(() ->
+            committer.commit((state, refObjSupplier) -> {
+              var refObj = refObjSupplier.get();
+              callbackSawHead.set(true);
+              return state.commitResult("result", CommitTestObj.builder().text("result"), refObj);
+            }))
+        .withMessage("%s referenced by '%s' does not exist", missingHead, referenceName);
+
+    soft.assertThat(callbackSawHead).isFalse();
+    soft.assertThat(persistence.fetchReference(referenceName).pointer()).contains(missingHead);
+  }
+
+  @Test
+  public void missingResultFailsBeforePersisting(TestInfo testInfo) {
+    var initialObj =
+        persistence.write(
+            CommitTestObj.builder()
+                .id(persistence.generateId())
+                .text("initial")
+                .seq(1)
+                .tail(new long[0])
+                .build(),
+            CommitTestObj.class);
+    var referenceName = testInfo.getTestMethod().orElseThrow().getName();
+    var child = AnotherTestObj.builder().id(persistence.generateId()).text("child").build();
+    var writes = new AtomicInteger();
+    var pointerUpdates = new AtomicInteger();
+
+    persistence.createReference(referenceName, Optional.of(objRef(initialObj)));
+
+    var countingPersistence =
+        new DelegatingPersistence(persistence) {
+          @Override
+          @SafeVarargs
+          public final <T extends Obj> T[] writeMany(Class<T> clazz, T... objs) {
+            writes.incrementAndGet();
+            return delegate.writeMany(clazz, objs);
+          }
+
+          @Override
+          public Optional<Reference> updateReferencePointer(
+              Reference reference, ObjRef newPointer) {
+            pointerUpdates.incrementAndGet();
+            return delegate.updateReferencePointer(reference, newPointer);
+          }
+        };
+
+    var committer =
+        new CommitterImpl<>(countingPersistence, referenceName, CommitTestObj.class, String.class);
+    soft.assertThatIllegalStateException()
+        .isThrownBy(() ->
+            committer.commit((state, refObjSupplier) -> {
+              var refObj = refObjSupplier.get();
+              state.writeIfNew("child", child);
+              // A new head without a result via 'commitResult()' is a bug in the calling code.
+              return Optional.of(
+                  CommitTestObj.builder()
+                      .id(persistence.generateId())
+                      .seq(refObj.map(CommitTestObj::seq).orElse(0L) + 1)
+                      .tail(new long[0])
+                      .text("result")
+                      .build());
+            }))
+        .withMessageStartingWith(
+            "CommitRetryable.attempt() did not set a non-null result via CommitterState.commitResult");
+
+    soft.assertThat(writes).hasValue(0);
+    soft.assertThat(pointerUpdates).hasValue(0);
+    soft.assertThat(persistence.fetchReferenceHead(referenceName, CommitTestObj.class))
+        .get()
+        .extracting(CommitTestObj::text)
+        .isEqualTo("initial");
+  }
+
+  @Test
+  public void failureAfterPointerUpdateRetainsPublishedObjects(TestInfo testInfo) {
+    var initialObj =
+        persistence.write(
+            CommitTestObj.builder()
+                .id(persistence.generateId())
+                .text("initial")
+                .seq(1)
+                .tail(new long[0])
+                .build(),
+            CommitTestObj.class);
+    var referenceName = testInfo.getTestMethod().orElseThrow().getName();
+    var child = AnotherTestObj.builder().id(persistence.generateId()).text("child").build();
+    var statsFailure = new RuntimeException("simulated stats consumer failure");
+    var newPointers = new ArrayList<ObjRef>();
+
+    persistence.createReference(referenceName, Optional.of(objRef(initialObj)));
+
+    var conflictOncePersistence =
+        new DelegatingPersistence(persistence) {
+          @Override
+          public Optional<Reference> updateReferencePointer(
+              Reference reference, ObjRef newPointer) {
+            newPointers.add(newPointer);
+            if (newPointers.size() == 1) {
+              return Optional.empty();
+            }
+            return delegate.updateReferencePointer(reference, newPointer);
+          }
+
+          @Override
+          public PersistenceParams params() {
+            return ONE_RETRY_PARAMS;
+          }
+        };
+
+    var committer =
+        new CommitterImpl<>(
+            conflictOncePersistence, referenceName, CommitTestObj.class, String.class);
+    soft.assertThatThrownBy(() ->
+            committer.commit(
+                (state, refObjSupplier) -> {
+                  state.writeIfNew("child", child);
+                  return state.commitResult(
+                      "result", CommitTestObj.builder().text("result"), refObjSupplier.get());
+                },
+                (result, retries, sleepTimeMillis, totalDurationNanos) -> {
+                  if (result == RetryStatsConsumer.Result.SUCCESS) {
+                    throw statsFailure;
+                  }
+                }))
+        .isSameAs(statsFailure);
+
+    soft.assertThat(newPointers).hasSize(2);
+    soft.assertThat(persistence.fetchReferenceHead(referenceName, CommitTestObj.class))
+        .get()
+        .extracting(CommitTestObj::text)
+        .isEqualTo("result");
+    soft.assertThat(persistence.fetch(objRef(child.withNumParts(1)), AnotherTestObj.class))
+        .isEqualTo(child.withNumParts(1));
+    // The head of the attempt that lost the pointer update is still cleaned up.
+    soft.assertThat(persistence.fetch(newPointers.getFirst(), CommitTestObj.class)).isNull();
   }
 
   @Test
