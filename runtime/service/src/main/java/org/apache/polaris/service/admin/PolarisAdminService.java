@@ -296,22 +296,24 @@ public class PolarisAdminService {
                 new SingleTargetAuthorizationIntent(
                     op, PolarisSecurable.of(new PathSegment(entityType, topLevelEntityName)))));
     authorizer.resolveAuthorizationInputs(authorizationState, authorizationRequest);
-    ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
-    if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
-      throw new NotFoundException(
-          "TopLevelEntity of type %s does not exist: %s", entityType, topLevelEntityName);
-    }
     PolarisResolvedPathWrapper topLevelEntityWrapper =
         resolutionManifest.getResolvedTopLevelEntity(topLevelEntityName, entityType);
 
-    PolarisEntity entity = topLevelEntityWrapper.getResolvedLeafEntity().getEntity();
-    if (isSelfEntity(entity) && isSelfOperation(op) && hasFullPrincipalRoleScope()) {
+    if (topLevelEntityWrapper != null
+        && isSelfEntity(topLevelEntityWrapper.getRawLeafEntity())
+        && isSelfOperation(op)
+        && hasFullPrincipalRoleScope()) {
       LOGGER
           .atDebug()
           .addKeyValue(StructuredLogKeys.PRINCIPAL_NAME, topLevelEntityName)
           .log("Allowing rotate own credentials");
     } else {
       authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
+    }
+    // Check that the entity exists only once the caller is authorized.
+    if (topLevelEntityWrapper == null) {
+      throw new NotFoundException(
+          "TopLevelEntity of type %s does not exist: %s", entityType, topLevelEntityName);
     }
     return resolutionManifest;
   }
@@ -374,12 +376,13 @@ public class PolarisAdminService {
                 new SingleTargetAuthorizationIntent(
                     op, PolarisSecurableMapper.catalogRole(catalogName, catalogRoleName))));
     authorizer.resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before checking that the entity exists.
+    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
     PolarisResolvedPathWrapper target =
         resolutionManifest.getResolvedPath(ResolvedPathKey.ofCatalogRole(catalogRoleName), true);
     if (target == null) {
       throw new NotFoundException("CatalogRole does not exist: %s", catalogRoleName);
     }
-    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
     return resolutionManifest;
   }
 
@@ -398,6 +401,9 @@ public class PolarisAdminService {
                     PolarisSecurable.of(
                         new PathSegment(PolarisEntityType.PRINCIPAL_ROLE, principalRoleName)))));
     authorizer.resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before checking that the entity exists.
+    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
 
     if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
@@ -412,7 +418,6 @@ public class PolarisAdminService {
         resolutionManifest.getResolvedTopLevelEntity(
             principalRoleName, PolarisEntityType.PRINCIPAL_ROLE);
 
-    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
     return resolutionManifest;
   }
 
@@ -435,6 +440,9 @@ public class PolarisAdminService {
                     PolarisSecurable.of(
                         new PathSegment(PolarisEntityType.PRINCIPAL, principalName)))));
     authorizer.resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before checking that the entity exists.
+    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
 
     if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
@@ -449,7 +457,6 @@ public class PolarisAdminService {
     PolarisResolvedPathWrapper principalWrapper =
         resolutionManifest.getResolvedTopLevelEntity(principalName, PolarisEntityType.PRINCIPAL);
 
-    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
     return resolutionManifest;
   }
 
@@ -473,6 +480,9 @@ public class PolarisAdminService {
                     PolarisSecurable.of(
                         new PathSegment(PolarisEntityType.PRINCIPAL_ROLE, principalRoleName)))));
     authorizer.resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before checking that the entity exists.
+    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
 
     if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
@@ -491,7 +501,6 @@ public class PolarisAdminService {
     PolarisResolvedPathWrapper catalogRoleWrapper =
         resolutionManifest.getResolvedPath(ResolvedPathKey.ofCatalogRole(catalogRoleName), true);
 
-    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
     return resolutionManifest;
   }
 
@@ -511,6 +520,9 @@ public class PolarisAdminService {
                     PolarisSecurable.of(new PathSegment(PolarisEntityType.CATALOG, catalogName)),
                     PolarisSecurableMapper.catalogRole(catalogName, catalogRoleName))));
     authorizer.resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before checking that the entity exists.
+    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
 
     if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
@@ -523,7 +535,6 @@ public class PolarisAdminService {
         resolutionManifest.getResolvedTopLevelEntity(catalogName, PolarisEntityType.CATALOG);
     PolarisResolvedPathWrapper catalogRoleWrapper =
         resolutionManifest.getResolvedPath(ResolvedPathKey.ofCatalogRole(catalogRoleName), true);
-    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
     return resolutionManifest;
   }
 
@@ -546,6 +557,9 @@ public class PolarisAdminService {
                     PolarisSecurableMapper.namespace(catalogName, namespace),
                     PolarisSecurableMapper.catalogRole(catalogName, catalogRoleName))));
     authorizer.resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before checking that the entity exists.
+    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
 
     if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
@@ -564,7 +578,6 @@ public class PolarisAdminService {
     PolarisResolvedPathWrapper catalogRoleWrapper =
         resolutionManifest.getResolvedPath(ResolvedPathKey.ofCatalogRole(catalogRoleName), true);
 
-    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
     return resolutionManifest;
   }
 
@@ -592,6 +605,9 @@ public class PolarisAdminService {
                     PolarisSecurableMapper.tableLike(catalogName, identifier),
                     PolarisSecurableMapper.catalogRole(catalogName, catalogRoleName))));
     authorizer.resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before checking that the entity exists.
+    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
 
     if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
@@ -622,7 +638,6 @@ public class PolarisAdminService {
     PolarisResolvedPathWrapper catalogRoleWrapper =
         resolutionManifest.getResolvedPath(ResolvedPathKey.ofCatalogRole(catalogRoleName), true);
 
-    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
     return resolutionManifest;
   }
 
@@ -647,6 +662,9 @@ public class PolarisAdminService {
                     PolarisSecurableMapper.policy(catalogName, identifier),
                     PolarisSecurableMapper.catalogRole(catalogName, catalogRoleName))));
     authorizer.resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before checking that the entity exists.
+    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
     if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
       throw new NotFoundException("Catalog not found: %s", catalogName);
@@ -664,7 +682,6 @@ public class PolarisAdminService {
     PolarisResolvedPathWrapper catalogRoleWrapper =
         resolutionManifest.getResolvedPath(ResolvedPathKey.ofCatalogRole(catalogRoleName), true);
 
-    authorizer.authorize(authorizationState, authorizationRequest).throwIfDenied();
     return resolutionManifest;
   }
 

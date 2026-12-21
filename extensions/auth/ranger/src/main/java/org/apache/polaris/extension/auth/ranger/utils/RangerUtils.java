@@ -25,11 +25,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.polaris.core.auth.PathSegment;
 import org.apache.polaris.core.auth.PolarisAuthorizableOperation;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisPrincipalAttributePrefixes;
+import org.apache.polaris.core.auth.PolarisSecurable;
 import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.persistence.PolarisResolvedPathWrapper;
@@ -39,6 +40,7 @@ import org.apache.ranger.authz.model.RangerAccessInfo;
 import org.apache.ranger.authz.model.RangerResourceInfo;
 import org.apache.ranger.authz.model.RangerUserInfo;
 import org.apache.ranger.authz.util.RangerResourceNameParser;
+import org.jspecify.annotations.Nullable;
 
 public class RangerUtils {
 
@@ -77,26 +79,43 @@ public class RangerUtils {
         principal.getName(), getUserAttributes(principal), null, principal.getRoles());
   }
 
+  /**
+   * Builds the access to evaluate for {@code securable}, or for {@code resolvedPath} if no
+   * securable is given. The resource is named after the securable, so that an entity that does not
+   * exist is evaluated as itself rather than as its deepest existing parent, which {@code
+   * resolvedPath} ends at. The resource attributes come from the entities of {@code resolvedPath}.
+   */
   public static RangerAccessInfo toAccessInfo(
-      PolarisResolvedPathWrapper entity,
+      PolarisResolvedPathWrapper resolvedPath,
+      @Nullable PolarisSecurable securable,
       PolarisAuthorizableOperation authzOp,
       Set<String> privileges,
       String realmContextId) {
-    return new RangerAccessInfo(
-        RangerUtils.toResourceInfo(entity, realmContextId), authzOp.name(), privileges);
-  }
-
-  public static String toResourcePath(
-      List<PolarisResolvedPathWrapper> resolvedPaths, String realmContextId) {
-    return resolvedPaths.stream()
-        .map(s -> RangerUtils.toResourcePath(s, realmContextId))
-        .collect(Collectors.joining(","));
+    RangerResourceInfo resource = new RangerResourceInfo();
+    resource.setName(
+        securable == null
+            ? toResourcePath(resolvedPath, realmContextId)
+            : toResourcePath(securable.getPathSegments(), realmContextId));
+    resource.setAttributes(getResourceAttributes(resolvedPath));
+    return new RangerAccessInfo(resource, authzOp.name(), privileges);
   }
 
   public static String toResourcePath(
       PolarisResolvedPathWrapper resolvedPath, String realmContextId) {
+    return toResourcePath(
+        resolvedPath.getResolvedFullPath().stream()
+            .map(ResolvedPolarisEntity::getEntity)
+            .filter(entity -> entity.getType() != PolarisEntityType.ROOT)
+            .map(entity -> new PathSegment(entity.getType(), entity.getName()))
+            .toList(),
+        realmContextId);
+  }
+
+  private static String toResourcePath(List<PathSegment> path, String realmContextId) {
     String resourceType =
-        toResourceType(resolvedPath.getResolvedLeafEntity().getEntity().getType());
+        path.isEmpty()
+            ? toResourceType(PolarisEntityType.ROOT)
+            : toResourceType(path.get(path.size() - 1).entityType());
 
     List<String> values = new ArrayList<>();
     values.add(realmContextId);
@@ -106,18 +125,14 @@ public class RangerUtils {
     // toResourceName() escapes the separator between them so that the value is not read back
     // as several resources.
     StringBuilder namespaceLevels = null;
-    for (ResolvedPolarisEntity resolved : resolvedPath.getResolvedFullPath()) {
-      PolarisEntity entity = resolved.getEntity();
-
-      if (entity.getType() == PolarisEntityType.ROOT) {
-        continue;
-      } else if (entity.getType() == PolarisEntityType.NAMESPACE) {
+    for (PathSegment segment : path) {
+      if (segment.entityType() == PolarisEntityType.NAMESPACE) {
         if (namespaceLevels == null) {
-          namespaceLevels = new StringBuilder(entity.getName());
+          namespaceLevels = new StringBuilder(segment.name());
         } else {
           namespaceLevels
               .append(RangerResourceNameParser.DEFAULT_RRN_RESOURCE_SEP)
-              .append(entity.getName());
+              .append(segment.name());
         }
 
         continue;
@@ -128,7 +143,7 @@ public class RangerUtils {
         namespaceLevels = null;
       }
 
-      values.add(entity.getName());
+      values.add(segment.name());
     }
 
     if (namespaceLevels != null) {
@@ -146,16 +161,6 @@ public class RangerUtils {
     } catch (RangerAuthzException excp) {
       throw new IllegalStateException(template + ": invalid resource template", excp);
     }
-  }
-
-  private static RangerResourceInfo toResourceInfo(
-      PolarisResolvedPathWrapper resourcePath, String realmContextId) {
-    RangerResourceInfo ret = new RangerResourceInfo();
-
-    ret.setName(toResourcePath(resourcePath, realmContextId));
-    ret.setAttributes(getResourceAttributes(resourcePath));
-
-    return ret;
   }
 
   private static Map<String, Object> getResourceAttributes(

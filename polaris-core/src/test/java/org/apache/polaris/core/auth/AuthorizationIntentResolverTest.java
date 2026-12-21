@@ -19,7 +19,6 @@
 package org.apache.polaris.core.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -60,7 +59,7 @@ public class AuthorizationIntentResolverTest {
   void resolve_targetless_prependRootContainer_targetsRootContainerAndNoSecondaries() {
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     PolarisResolvedPathWrapper root = mock(PolarisResolvedPathWrapper.class);
-    when(manifest.getResolvedRootContainerEntityAsPath()).thenReturn(root);
+    when(manifest.getRootContainerAuthorizationPath()).thenReturn(root);
 
     ResolvedIntent resolved =
         AuthorizationIntentResolver.resolve(manifest, new TargetlessAuthorizationIntent(OP), true);
@@ -84,7 +83,7 @@ public class AuthorizationIntentResolverTest {
   void resolve_singleTarget_catalogLeaf_resolvedViaReferenceCatalog() {
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     PolarisResolvedPathWrapper catalog = mock(PolarisResolvedPathWrapper.class);
-    when(manifest.getResolvedReferenceCatalogEntity(true)).thenReturn(catalog);
+    when(manifest.getReferenceCatalogAuthorizationPath(true)).thenReturn(catalog);
 
     ResolvedIntent resolved =
         AuthorizationIntentResolver.resolve(
@@ -98,7 +97,7 @@ public class AuthorizationIntentResolverTest {
   void resolve_singleTarget_topLevelLeaf_resolvedViaTopLevelEntity() {
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     PolarisResolvedPathWrapper role = mock(PolarisResolvedPathWrapper.class);
-    when(manifest.getResolvedTopLevelEntity("admin", PolarisEntityType.PRINCIPAL_ROLE))
+    when(manifest.getTopLevelEntityAuthorizationPath("admin", PolarisEntityType.PRINCIPAL_ROLE))
         .thenReturn(role);
 
     ResolvedIntent resolved =
@@ -116,7 +115,7 @@ public class AuthorizationIntentResolverTest {
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     PolarisResolvedPathWrapper namespace = mock(PolarisResolvedPathWrapper.class);
     // The CATALOG segment is stripped, so the lookup key is just ["ns"].
-    when(manifest.getResolvedPath(
+    when(manifest.getAuthorizationPath(
             ResolvedPathKey.of(List.of("ns"), PolarisEntityType.NAMESPACE), true))
         .thenReturn(namespace);
 
@@ -133,9 +132,10 @@ public class AuthorizationIntentResolverTest {
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     PolarisResolvedPathWrapper from = mock(PolarisResolvedPathWrapper.class);
     PolarisResolvedPathWrapper to = mock(PolarisResolvedPathWrapper.class);
-    when(manifest.getResolvedTopLevelEntity("from", PolarisEntityType.PRINCIPAL_ROLE))
+    when(manifest.getTopLevelEntityAuthorizationPath("from", PolarisEntityType.PRINCIPAL_ROLE))
         .thenReturn(from);
-    when(manifest.getResolvedTopLevelEntity("to", PolarisEntityType.PRINCIPAL_ROLE)).thenReturn(to);
+    when(manifest.getTopLevelEntityAuthorizationPath("to", PolarisEntityType.PRINCIPAL_ROLE))
+        .thenReturn(to);
 
     ResolvedIntent resolved =
         AuthorizationIntentResolver.resolve(
@@ -153,9 +153,10 @@ public class AuthorizationIntentResolverTest {
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     PolarisResolvedPathWrapper policy = mock(PolarisResolvedPathWrapper.class);
     PolarisResolvedPathWrapper attachedTo = mock(PolarisResolvedPathWrapper.class);
-    when(manifest.getResolvedTopLevelEntity("policy", PolarisEntityType.PRINCIPAL_ROLE))
+    when(manifest.getTopLevelEntityAuthorizationPath("policy", PolarisEntityType.PRINCIPAL_ROLE))
         .thenReturn(policy);
-    when(manifest.getResolvedTopLevelEntity("attachedTo", PolarisEntityType.PRINCIPAL_ROLE))
+    when(manifest.getTopLevelEntityAuthorizationPath(
+            "attachedTo", PolarisEntityType.PRINCIPAL_ROLE))
         .thenReturn(attachedTo);
 
     ResolvedIntent resolved =
@@ -174,9 +175,9 @@ public class AuthorizationIntentResolverTest {
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     PolarisResolvedPathWrapper role = mock(PolarisResolvedPathWrapper.class);
     PolarisResolvedPathWrapper assignee = mock(PolarisResolvedPathWrapper.class);
-    when(manifest.getResolvedTopLevelEntity("role", PolarisEntityType.PRINCIPAL_ROLE))
+    when(manifest.getTopLevelEntityAuthorizationPath("role", PolarisEntityType.PRINCIPAL_ROLE))
         .thenReturn(role);
-    when(manifest.getResolvedTopLevelEntity("assignee", PolarisEntityType.PRINCIPAL_ROLE))
+    when(manifest.getTopLevelEntityAuthorizationPath("assignee", PolarisEntityType.PRINCIPAL_ROLE))
         .thenReturn(assignee);
 
     ResolvedIntent resolved =
@@ -195,8 +196,8 @@ public class AuthorizationIntentResolverTest {
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     PolarisResolvedPathWrapper grantTarget = mock(PolarisResolvedPathWrapper.class);
     PolarisResolvedPathWrapper grantee = mock(PolarisResolvedPathWrapper.class);
-    when(manifest.getResolvedReferenceCatalogEntity(true)).thenReturn(grantTarget);
-    when(manifest.getResolvedTopLevelEntity("grantee", PolarisEntityType.PRINCIPAL_ROLE))
+    when(manifest.getReferenceCatalogAuthorizationPath(true)).thenReturn(grantTarget);
+    when(manifest.getTopLevelEntityAuthorizationPath("grantee", PolarisEntityType.PRINCIPAL_ROLE))
         .thenReturn(grantee);
 
     ResolvedIntent resolved =
@@ -215,8 +216,8 @@ public class AuthorizationIntentResolverTest {
     PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
     PolarisResolvedPathWrapper root = mock(PolarisResolvedPathWrapper.class);
     PolarisResolvedPathWrapper grantee = mock(PolarisResolvedPathWrapper.class);
-    when(manifest.getResolvedRootContainerEntityAsPath()).thenReturn(root);
-    when(manifest.getResolvedTopLevelEntity("grantee", PolarisEntityType.PRINCIPAL_ROLE))
+    when(manifest.getRootContainerAuthorizationPath()).thenReturn(root);
+    when(manifest.getTopLevelEntityAuthorizationPath("grantee", PolarisEntityType.PRINCIPAL_ROLE))
         .thenReturn(grantee);
 
     ResolvedIntent resolved =
@@ -227,17 +228,5 @@ public class AuthorizationIntentResolverTest {
 
     assertThat(resolved.targets()).containsExactly(root);
     assertThat(resolved.secondaries()).containsExactly(grantee);
-  }
-
-  @Test
-  void resolve_unresolvableSecurable_throwsIllegalState() {
-    PolarisResolutionManifest manifest = mock(PolarisResolutionManifest.class);
-    // Manifest returns null (default) for the reference catalog lookup -> checkState should trip.
-
-    assertThatThrownBy(() ->
-            AuthorizationIntentResolver.resolve(
-                manifest, new SingleTargetAuthorizationIntent(OP, catalogSecurable()), true))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("Resolved path for securable is null");
   }
 }

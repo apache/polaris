@@ -29,16 +29,18 @@ import org.apache.polaris.core.auth.AuthorizationIntentResolver;
 import org.apache.polaris.core.auth.AuthorizationRequest;
 import org.apache.polaris.core.auth.AuthorizationState;
 import org.apache.polaris.core.auth.NonRBACResolutionSemantics;
-import org.apache.polaris.core.auth.PathSegment;
 import org.apache.polaris.core.auth.PolarisAuthorizableOperation;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisSecurable;
+import org.apache.polaris.core.auth.PolicyAttachmentAuthorizationIntent;
+import org.apache.polaris.core.auth.PrivilegeGrantAuthorizationIntent;
+import org.apache.polaris.core.auth.RenameAuthorizationIntent;
+import org.apache.polaris.core.auth.RoleAssignmentAuthorizationIntent;
+import org.apache.polaris.core.auth.RootPrivilegeGrantAuthorizationIntent;
 import org.apache.polaris.core.auth.SingleTargetAuthorizationIntent;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
-import org.apache.polaris.core.entity.PolarisEntity;
-import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.persistence.PolarisResolvedPathWrapper;
 import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
 import org.apache.polaris.core.persistence.resolver.Resolvable;
@@ -123,53 +125,63 @@ public class RangerPolarisAuthorizer implements PolarisAuthorizer {
     try {
       AuthorizationIntentResolver.ResolvedIntent resolvedIntent =
           AuthorizationIntentResolver.resolve(resolutionManifest, intent, prependRootContainer);
-      // Ranger builds the resource from the resolved local entities. For a remote-only entity of a
-      // federated catalog, the resolved path stops at its deepest local parent, so Ranger would
-      // evaluate the parent instead of the entity itself. Until the resource can be derived from
-      // the intent, deny entity list operations whose resolved path does not reach the target.
-      if (isEntityListOperation(intent.operation())
-          && intent instanceof SingleTargetAuthorizationIntent singleTargetIntent
-          && !reachesTarget(resolvedIntent.targets().get(0), singleTargetIntent.target())) {
-        return AuthorizationDecision.deny(
-            String.format(
-                RANGER_AUTH_FAILED_ERROR, polarisPrincipal.getName(), intent.operation().name()));
-      }
       authorizeRangerOrThrow(
           polarisPrincipal,
           resolutionManifest.getAllActivatedCatalogRoleAndPrincipalRoles(),
           intent.operation(),
-          resolvedIntent.targets(),
-          resolvedIntent.secondaries());
+          resources(resolvedIntent.targets(), targetSecurable(intent)),
+          resources(resolvedIntent.secondaries(), secondarySecurable(intent)));
       return AuthorizationDecision.allow();
     } catch (ForbiddenException e) {
       return AuthorizationDecision.deny(e.getMessage());
     }
   }
 
-  private static boolean isEntityListOperation(PolarisAuthorizableOperation operation) {
-    return operation == PolarisAuthorizableOperation.LIST_NAMESPACE
-        || operation == PolarisAuthorizableOperation.LIST_TABLE
-        || operation == PolarisAuthorizableOperation.LIST_VIEW;
+  /**
+   * A resource to evaluate: the resolved path of an entity, which stops at its deepest existing
+   * parent if the entity does not exist, and the securable the request names, if any.
+   */
+  private record Resource(
+      PolarisResolvedPathWrapper resolvedPath, @Nullable PolarisSecurable securable) {}
+
+  private static @Nullable List<Resource> resources(
+      @Nullable List<PolarisResolvedPathWrapper> resolvedPaths,
+      @Nullable PolarisSecurable securable) {
+    return resolvedPaths == null
+        ? null
+        : resolvedPaths.stream().map(path -> new Resource(path, securable)).toList();
   }
 
-  /** Whether {@code resolved} is the full path of {@code target}, ignoring the root container. */
-  private static boolean reachesTarget(
-      PolarisResolvedPathWrapper resolved, PolarisSecurable target) {
-    List<String> resolvedNames =
-        resolved.getRawFullPath().stream()
-            .filter(entity -> entity.getType() != PolarisEntityType.ROOT)
-            .map(PolarisEntity::getName)
-            .toList();
-    List<String> targetNames = target.getPathSegments().stream().map(PathSegment::name).toList();
-    return resolvedNames.equals(targetNames);
+  /** The securable that {@link AuthorizationIntentResolver} resolves into the target, if any. */
+  private static @Nullable PolarisSecurable targetSecurable(AuthorizationIntent intent) {
+    return switch (intent) {
+      case SingleTargetAuthorizationIntent single -> single.target();
+      case RenameAuthorizationIntent rename -> rename.from();
+      case PolicyAttachmentAuthorizationIntent attachment -> attachment.policy();
+      case RoleAssignmentAuthorizationIntent assignment -> assignment.role();
+      case PrivilegeGrantAuthorizationIntent grant -> grant.grantTarget();
+      default -> null;
+    };
+  }
+
+  /** The securable that {@link AuthorizationIntentResolver} resolves into the secondary, if any. */
+  private static @Nullable PolarisSecurable secondarySecurable(AuthorizationIntent intent) {
+    return switch (intent) {
+      case RenameAuthorizationIntent rename -> rename.to();
+      case PolicyAttachmentAuthorizationIntent attachment -> attachment.attachedTo();
+      case RoleAssignmentAuthorizationIntent assignment -> assignment.assignee();
+      case PrivilegeGrantAuthorizationIntent grant -> grant.grantee();
+      case RootPrivilegeGrantAuthorizationIntent rootGrant -> rootGrant.grantee();
+      default -> null;
+    };
   }
 
   private void authorizeRangerOrThrow(
       @NonNull PolarisPrincipal polarisPrincipal,
       @NonNull Set<PolarisBaseEntity> activatedEntities,
       @NonNull PolarisAuthorizableOperation authzOp,
-      @Nullable List<PolarisResolvedPathWrapper> targets,
-      @Nullable List<PolarisResolvedPathWrapper> secondaries) {
+      @Nullable List<Resource> targets,
+      @Nullable List<Resource> secondaries) {
 
     RangerPolarisOperationSemantics semantics =
         RangerPolarisOperationSemantics.forOperation(authzOp);
@@ -205,8 +217,8 @@ public class RangerPolarisAuthorizer implements PolarisAuthorizer {
   private boolean isAccessAuthorized(
       @NonNull PolarisPrincipal principal,
       @NonNull PolarisAuthorizableOperation authzOp,
-      @Nullable List<PolarisResolvedPathWrapper> targets,
-      @Nullable List<PolarisResolvedPathWrapper> secondaries)
+      @Nullable List<Resource> targets,
+      @Nullable List<Resource> secondaries)
       throws RangerAuthzException {
     boolean isTargetSpecified = targets != null && !targets.isEmpty();
     boolean isSecondarySpecified = secondaries != null && !secondaries.isEmpty();
@@ -222,15 +234,19 @@ public class RangerPolarisAuthorizer implements PolarisAuthorizer {
           authzOp,
           semantics.targetPrivileges());
 
-      for (PolarisResolvedPathWrapper target : targets) {
+      for (Resource target : targets) {
         accessInfos.add(
             RangerUtils.toAccessInfo(
-                target, authzOp, semantics.targetPrivileges(), realmContextIdentifier));
+                target.resolvedPath(),
+                target.securable(),
+                authzOp,
+                semantics.targetPrivileges(),
+                realmContextIdentifier));
       }
     } else if (isTargetSpecified) {
       LOG.warn(
           "No privileges specified for target authorization. Ignoring target {}, op: {}, user: {}",
-          RangerUtils.toResourcePath(targets, realmContextIdentifier),
+          targets,
           authzOp.name(),
           principal.getName());
     }
@@ -242,15 +258,19 @@ public class RangerPolarisAuthorizer implements PolarisAuthorizer {
           authzOp,
           semantics.secondaryPrivileges());
 
-      for (PolarisResolvedPathWrapper secondary : secondaries) {
+      for (Resource secondary : secondaries) {
         accessInfos.add(
             RangerUtils.toAccessInfo(
-                secondary, authzOp, semantics.secondaryPrivileges(), realmContextIdentifier));
+                secondary.resolvedPath(),
+                secondary.securable(),
+                authzOp,
+                semantics.secondaryPrivileges(),
+                realmContextIdentifier));
       }
     } else if (isSecondarySpecified) {
       LOG.warn(
           "No privileges specified for secondary authorization. Ignoring secondaries {}, op: {}, user: {}",
-          RangerUtils.toResourcePath(secondaries, realmContextIdentifier),
+          secondaries,
           authzOp.name(),
           principal.getName());
     }

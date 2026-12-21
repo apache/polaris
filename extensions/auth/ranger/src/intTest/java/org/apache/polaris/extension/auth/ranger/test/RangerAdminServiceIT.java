@@ -90,7 +90,7 @@ public class RangerAdminServiceIT extends RangerIntegrationTestBase {
             principalRole,
             baseCatalogName)
         .then()
-        .statusCode(404);
+        .statusCode(403);
   }
 
   @Test
@@ -215,7 +215,7 @@ public class RangerAdminServiceIT extends RangerIntegrationTestBase {
             catalogName,
             catalogRole)
         .then()
-        .statusCode(404);
+        .statusCode(403);
 
     given()
         .contentType(ContentType.JSON)
@@ -226,7 +226,7 @@ public class RangerAdminServiceIT extends RangerIntegrationTestBase {
             catalogName,
             catalogRole)
         .then()
-        .statusCode(404);
+        .statusCode(403);
   }
 
   @Test
@@ -265,7 +265,7 @@ public class RangerAdminServiceIT extends RangerIntegrationTestBase {
             principalRole,
             baseCatalogName)
         .then()
-        .statusCode(404);
+        .statusCode(403);
 
     given()
         .header("Authorization", "Bearer " + strangerToken)
@@ -274,7 +274,7 @@ public class RangerAdminServiceIT extends RangerIntegrationTestBase {
             baseCatalogName,
             catalogRole)
         .then()
-        .statusCode(404);
+        .statusCode(403);
 
     given()
         .header("Authorization", "Bearer " + rootToken)
@@ -283,7 +283,7 @@ public class RangerAdminServiceIT extends RangerIntegrationTestBase {
             baseCatalogName,
             catalogRole)
         .then()
-        .statusCode(404);
+        .statusCode(403);
   }
 
   @Test
@@ -344,7 +344,7 @@ public class RangerAdminServiceIT extends RangerIntegrationTestBase {
             catalogName,
             catalogRole)
         .then()
-        .statusCode(404);
+        .statusCode(403);
 
     given()
         .header("Authorization", "Bearer " + strangerToken)
@@ -353,7 +353,7 @@ public class RangerAdminServiceIT extends RangerIntegrationTestBase {
             catalogName,
             catalogRole)
         .then()
-        .statusCode(404);
+        .statusCode(403);
 
     given()
         .header("Authorization", "Bearer " + rootToken)
@@ -362,7 +362,7 @@ public class RangerAdminServiceIT extends RangerIntegrationTestBase {
             catalogName,
             catalogRole)
         .then()
-        .statusCode(404);
+        .statusCode(403);
   }
 
   private Map<String, Object> buildRegisterTableRequest(

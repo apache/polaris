@@ -106,9 +106,11 @@ import org.apache.polaris.service.types.NotificationRequest;
 import org.apache.polaris.service.types.NotificationType;
 import org.apache.polaris.service.types.TableUpdateNotification;
 import org.assertj.core.api.Assertions;
+import org.assertj.core.api.ThrowableAssert;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.mockito.AdditionalAnswers;
 import org.mockito.Mockito;
 
 /**
@@ -667,21 +669,30 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
 
   /**
    * A register with overwrite into a namespace that does not exist must report the missing
-   * namespace rather than failing while reading the results of a resolution that did not succeed.
+   * namespace, to a caller allowed to register tables in the catalog, rather than failing while
+   * reading the results of a resolution that did not succeed.
    */
   @Test
   public void testRegisterTableOverwriteIntoMissingNamespace() {
     RegisterTableRequest registerRequest = Mockito.mock(RegisterTableRequest.class);
     Mockito.when(registerRequest.name()).thenReturn("tbl");
     Mockito.when(registerRequest.overwrite()).thenReturn(true);
-
-    Assertions.assertThatThrownBy(() ->
+    ThrowableAssert.ThrowingCallable register =
+        () ->
             newHandler()
                 .registerTable(
                     Namespace.of("nonexistent_ns"),
                     registerRequest,
                     EnumSet.noneOf(AccessDelegationMode.class),
-                    Optional.empty()))
+                    Optional.empty());
+
+    Assertions.assertThatThrownBy(register).isInstanceOf(ForbiddenException.class);
+
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnCatalogToRole(
+                CATALOG_NAME, CATALOG_ROLE1, PolarisPrivilege.CATALOG_MANAGE_CONTENT));
+    Assertions.assertThatThrownBy(register)
         .isInstanceOf(NoSuchNamespaceException.class)
         .hasMessageContaining("Namespace does not exist: nonexistent_ns");
   }
@@ -2504,6 +2515,21 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         .build();
   }
 
+  /**
+   * In a federated catalog without local entities, the resolved path of {@code ns1.ns1a} stops at
+   * the catalog. No table {@code ns1.ns1a} exists, so a denied request for {@code ns1.ns1a.table1}
+   * is answered with 403.
+   */
+  @Test
+  public void testDeniedRequestInFederatedCatalogIsForbidden() {
+    assertSuccess(
+        adminService.grantPrivilegeOnCatalogToRole(
+            FEDERATED_CATALOG_NAME, CATALOG_ROLE1, PolarisPrivilege.TABLE_READ_DATA));
+
+    Assertions.assertThatThrownBy(() -> newFederatedHandler().dropTableWithoutPurge(TABLE_NS1A_1))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
   // The tests below grant no LIST privilege on the container, so the caller is denied the LIST
   // operation and, with filtering enabled, falls through to the per-entity check.
 
@@ -2730,10 +2756,58 @@ public abstract class AbstractIcebergCatalogHandlerAuthzTest extends PolarisAuth
         .isInstanceOf(ForbiddenException.class);
   }
 
-  /** Filtering never turns a missing container into an empty list. */
+  /**
+   * A caller denied the LIST operation gets the children it has access to, and there are none in a
+   * container that does not exist.
+   */
   @Test
-  public void testEntityLevelListFilteringKeepsNotFoundForMissingNamespace() {
+  public void testEntityLevelListFilteringReturnsEmptyListForMissingNamespace() {
     enableEntityLevelListFiltering();
+    Namespace missing = Namespace.of("does_not_exist");
+
+    Assertions.assertThat(newHandler().listNamespaces(NS2, null, null).namespaces()).isEmpty();
+    Assertions.assertThat(newHandler().listNamespaces(missing, null, null).namespaces()).isEmpty();
+    Assertions.assertThat(newHandler().listTables(NS2, null, null).identifiers()).isEmpty();
+    Assertions.assertThat(newHandler().listTables(missing, null, null).identifiers()).isEmpty();
+    Assertions.assertThat(newHandler().listViews(NS2, null, null).identifiers()).isEmpty();
+    Assertions.assertThat(newHandler().listViews(missing, null, null).identifiers()).isEmpty();
+  }
+
+  /**
+   * With filtering enabled for the realm, a caller denied the LIST operation in a catalog that does
+   * not exist gets the children it has access to, an empty list, as in a catalog where it holds no
+   * privileges.
+   */
+  @Test
+  public void testEntityLevelListFilteringReturnsEmptyListInMissingCatalog() {
+    RealmConfig filteringRealmConfig =
+        Mockito.mock(RealmConfig.class, AdditionalAnswers.delegatesTo(realmConfig));
+    Mockito.doReturn(true)
+        .when(filteringRealmConfig)
+        .getConfig(FeatureConfiguration.ENABLE_ENTITY_LEVEL_LIST_FILTERING);
+    CallContext filteringCallContext = Mockito.mock(CallContext.class);
+    Mockito.when(filteringCallContext.getRealmContext()).thenReturn(callContext.getRealmContext());
+    Mockito.when(filteringCallContext.getRealmConfig()).thenReturn(filteringRealmConfig);
+    Mockito.when(filteringCallContext.getPolarisCallContext())
+        .thenReturn(callContext.getPolarisCallContext());
+    IcebergCatalogHandler handler =
+        ImmutableIcebergCatalogHandler.builder()
+            .from(
+                icebergCatalogHandlerFactory.createHandler(
+                    "missing_catalog", filteringTestPrincipal()))
+            .callContext(filteringCallContext)
+            .build();
+
+    Assertions.assertThat(handler.listNamespaces(NS1, null, null).namespaces()).isEmpty();
+    Assertions.assertThat(handler.listTables(NS1, null, null).identifiers()).isEmpty();
+    Assertions.assertThat(handler.listViews(NS1, null, null).identifiers()).isEmpty();
+  }
+
+  /** A caller allowed the LIST operation gets not-found for a container that does not exist. */
+  @Test
+  public void testEntityLevelListFilteringKeepsNotFoundForListHolders() {
+    enableEntityLevelListFiltering();
+    grantListOnCatalog(CATALOG_NAME);
 
     Assertions.assertThatThrownBy(
             () -> newHandler().listTables(Namespace.of("does_not_exist"), null, null))
