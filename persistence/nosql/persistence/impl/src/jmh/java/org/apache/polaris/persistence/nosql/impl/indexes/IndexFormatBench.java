@@ -129,7 +129,7 @@ public class IndexFormatBench {
 
     @Override
     IndexAccess access() {
-      return mutable ? IndexAccess.MUTABLE : IndexAccess.READ_ONLY;
+      return mutable ? IndexAccess.forWrite(IndexImpl.VERSION) : IndexAccess.READ_ONLY;
     }
   }
 
@@ -137,7 +137,7 @@ public class IndexFormatBench {
   public static class WriteData extends Data {
     @Override
     IndexAccess access() {
-      return IndexAccess.MUTABLE;
+      return IndexAccess.forWrite(IndexImpl.VERSION);
     }
   }
 
