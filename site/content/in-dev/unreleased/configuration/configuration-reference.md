@@ -109,19 +109,25 @@ credential lifetime. If you set the credential lifetime to `900` seconds, reduce
 cache lifetime of `1800` seconds to a value below `900`.
 
 When signing staged S3 tokens, set `max-token-lifetime` to at least `PT15M6S`. The extra second
-accounts for rounding the deadline down. Allow additional time for request processing before STS
-vending and for the staged operation itself.
+accounts for rounding the deadline down. The token lifetime starts after staged location validation
+and before initial STS vending. Allow additional time for vending and for the staged operation
+itself.
 
-To configure staged location token signing, set these properties on every Polaris replica.
+To configure staged location token signing and encryption, set these properties on every Polaris
+replica.
 
 ```properties
 polaris.staged-credential-refresh.active-key-id=key-a
 polaris.staged-credential-refresh.private-key-file=/etc/polaris/staged/key-a.pk8
 polaris.staged-credential-refresh.public-key-files.key-a=/etc/polaris/staged/key-a.pub
+polaris.staged-credential-refresh.active-encryption-key-id=enc-a
+polaris.staged-credential-refresh.encryption-key-files.enc-a=/etc/polaris/staged/enc-a.key
 ```
 
 Mount the key files read-only. The active key ID must match an entry in `public-key-files`, and
-the matching RSA key pair must be at least 2048 bits.
+the matching RSA key pair must be at least 2048 bits. The active encryption key ID must match an
+entry in `encryption-key-files`. Each AES encryption key file must contain exactly 32 random raw
+bytes. Use keys dedicated to staged credential refresh.
 
 Use a rolling deployment to rotate from `key-a` to `key-b`.
 
@@ -133,6 +139,12 @@ Use a rolling deployment to rotate from `key-a` to `key-b`.
    signed with `key-a` plus the configured clock skew. Then remove `public-key-files.key-a` in a
    final rollout. During a rollback, retain the public keys for every signer whose tokens can still
    be valid.
+
+For encryption key rotation, first add `encryption-key-files.enc-b` on every replica. Roll out
+`active-encryption-key-id=enc-b` while retaining both encryption keys. After the last replica stops
+issuing tokens encrypted with `enc-a`, wait for the same maximum token lifetime and clock skew
+before removing `encryption-key-files.enc-a`. Retain the keys needed to decrypt outstanding tokens
+during a rollback.
 
 ### `polaris.credential-manager`
 

@@ -148,16 +148,17 @@ Before commit, a tokenless request for the missing table returns `404`. Staged r
 the bound principal, current delegated staged-create authorization, and a target name that is
 free of both tables and views. On each renewal, Polaris revalidates the location in the signed
 token against current storage policy and rejects overlap with persisted catalog entities. It
-vends credentials only for that location. Initial issuance and renewal both check persisted
-locations across the catalog, so the cost of the check grows with the catalog size.
+vends credentials only for that location. Initial issuance and each pre-commit renewal check
+persisted locations across the catalog, including renewals served from the credential cache.
+The cost of validation grows with the catalog size.
 
-The token's fixed lifetime defaults to 24 hours. Initial and renewed storage grants must expire
-by the token's deadline. AWS STS requires at least 900 seconds for a new session. If the remaining
-time is too short to mint a new session, Polaris returns HTTP `400` with Iceberg error type
-`StagedCredentialDeadlineException`. An expired token returns `403` before commit. Transient
-STS failures return `503` with type `ServiceUnavailableException` and can be retried within the
-deadline. Polaris returns `503` with type `ServiceFailureException` if it cannot verify that a
-provider grant expires within the deadline.
+The token's fixed lifetime starts after the initial staged location validation and defaults to 24
+hours. Initial and renewed storage grants must expire by the token's deadline. AWS STS requires
+at least 900 seconds for a new session. If the remaining time is too short to mint a new session,
+Polaris returns HTTP `400` with Iceberg error type `StagedCredentialDeadlineException`. An expired
+token returns `403` before commit. Transient STS failures return `503` with type
+`ServiceUnavailableException` and can be retried within the deadline. Polaris returns `503` with type
+`ServiceFailureException` if it cannot verify that a provider grant expires within the deadline.
 
 Once a table exists, the credentials endpoint uses normal table authorization and the persisted
 table's locations. Polaris ignores the staged token. If a drop or rename frees the identifier,
