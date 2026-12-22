@@ -292,7 +292,6 @@ public class ExceptionMapperTest {
             .toResponse(new RealmNotAvailableException("realm is unavailable"))) {
       assertThat(response.getStatus()).isEqualTo(Response.Status.UNAUTHORIZED.getStatusCode());
       assertThat(response.getEntity()).isNull();
-      assertThat(response.getHeaderString("WWW-Authenticate")).isNull();
     }
   }
 

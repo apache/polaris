@@ -51,24 +51,39 @@ class TestPolarisCallContext {
   }
 
   @Test
-  void failedPersistenceInitializationCanBeRetried() {
-    BasePersistence persistence = mock(BasePersistence.class);
+  void failedPersistenceInitializationIsNotRetried() {
+    var failure = new IllegalStateException("failure");
     AtomicInteger opens = new AtomicInteger();
     var context =
         new PolarisCallContext(
             () -> "realm",
             () -> {
-              if (opens.incrementAndGet() == 1) {
-                throw new IllegalStateException("failure");
-              }
-              return persistence;
+              opens.incrementAndGet();
+              throw failure;
             },
             RealmConfigurationSource.EMPTY_CONFIG);
 
-    assertThatThrownBy(context::getMetaStore)
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("failure");
-    assertThat(context.getMetaStore()).isSameAs(persistence);
-    assertThat(opens).hasValue(2);
+    assertThatThrownBy(context::getMetaStore).isSameAs(failure);
+    assertThatThrownBy(context::getMetaStore).isSameAs(failure);
+    assertThatThrownBy(context::copy).isSameAs(failure);
+    assertThat(opens).hasValue(1);
+  }
+
+  @Test
+  void failedPersistenceInitializationDoesNotWrapErrors() {
+    var failure = new AssertionError("failure");
+    AtomicInteger opens = new AtomicInteger();
+    var context =
+        new PolarisCallContext(
+            () -> "realm",
+            () -> {
+              opens.incrementAndGet();
+              throw failure;
+            },
+            RealmConfigurationSource.EMPTY_CONFIG);
+
+    assertThatThrownBy(context::getMetaStore).isSameAs(failure);
+    assertThatThrownBy(context::getMetaStore).isSameAs(failure);
+    assertThat(opens).hasValue(1);
   }
 }

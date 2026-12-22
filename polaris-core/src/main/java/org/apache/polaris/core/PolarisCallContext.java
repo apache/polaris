@@ -73,7 +73,7 @@ public class PolarisCallContext implements CallContext {
       @NonNull Supplier<BasePersistence> metaStore,
       @NonNull RealmConfigurationSource configurationSource) {
     this.realmContext = realmContext;
-    this.metaStore = Suppliers.memoize(metaStore::get);
+    this.metaStore = memoizePersistence(metaStore);
     this.configurationSource = configurationSource;
     this.realmConfig = new RealmConfigImpl(this.configurationSource, this.realmContext);
   }
@@ -113,5 +113,20 @@ public class PolarisCallContext implements CallContext {
     String realmId = this.realmContext.getRealmIdentifier();
     RealmContext realmContext = () -> realmId;
     return new PolarisCallContext(realmContext, getMetaStore(), this.configurationSource);
+  }
+
+  private static Supplier<BasePersistence> memoizePersistence(Supplier<BasePersistence> source) {
+    Supplier<Supplier<BasePersistence>> result =
+        Suppliers.memoize(() -> {
+          try {
+            BasePersistence persistence = source.get();
+            return () -> persistence;
+          } catch (RuntimeException | Error failure) {
+            return () -> {
+              throw failure;
+            };
+          }
+        });
+    return () -> result.get().get();
   }
 }
