@@ -182,7 +182,7 @@ class TableCommand(Command):
             current_schema = next(
                 (
                     schema
-                    for schema in metadata.schemas
+                    for schema in metadata.schemas or []
                     if schema.schema_id == metadata.current_schema_id
                 ),
                 None,
@@ -211,7 +211,7 @@ class TableCommand(Command):
             current_spec = next(
                 (
                     spec
-                    for spec in metadata.partition_specs
+                    for spec in metadata.partition_specs or []
                     if spec.spec_id == metadata.default_spec_id
                 ),
                 None,
@@ -226,6 +226,8 @@ class TableCommand(Command):
                     " " * 2 + line for line in table.get_string().splitlines()
                 )
                 print(indented_table)
+            elif metadata.partition_specs is None:
+                print("  No partition information available")
             else:
                 print("  Table is un-partitioned.")
 
@@ -234,7 +236,7 @@ class TableCommand(Command):
             current_sort_order = next(
                 (
                     sort_order
-                    for sort_order in metadata.sort_orders
+                    for sort_order in metadata.sort_orders or []
                     if sort_order.order_id == metadata.default_sort_order_id
                 ),
                 None,
@@ -257,6 +259,8 @@ class TableCommand(Command):
                     " " * 2 + line for line in table.get_string().splitlines()
                 )
                 print(indented_table)
+            elif metadata.sort_orders is None:
+                print("  No sort order information available")
             else:
                 print("  Table is un-sorted.")
         except Exception as e:
