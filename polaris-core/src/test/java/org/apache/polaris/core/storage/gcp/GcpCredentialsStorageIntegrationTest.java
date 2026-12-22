@@ -999,6 +999,40 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     assertThat(keyFor(false, writer)).isNotEqualTo(keyFor(true, writer));
   }
 
+  /** Builds the cache key for a write grant on {@link #L}, with the given catalog setting. */
+  private GcpStorageCredentialCacheKey hierarchicalKeyFor(
+      Boolean hierarchical, boolean folderCreationEnabled) {
+    return (GcpStorageCredentialCacheKey)
+        withFakeTime(
+                new GcpCredentialsStorageIntegration(
+                    sourceCredentials(),
+                    folderTransport(new ArrayList<>(), 200),
+                    ImmutableGcpStorageConfigurationInfo.copyOf(GCS_CONFIG)
+                        .withHierarchical(hierarchical),
+                    configWith(
+                        Map.of(
+                            "GCS_HNS_PARENT_FOLDER_CREATION_ENABLED",
+                            String.valueOf(folderCreationEnabled))),
+                    credentialOps(new AtomicReference<>(), new Date())))
+            .buildCacheKey(
+                List.of(new LocationGrant(Set.of(L), Set.of(PolarisStorageActions.WRITE))),
+                CredentialVendingContext.empty());
+  }
+
+  @ParameterizedTest
+  @CsvSource({", false, false", ", true, true", "true, false, true", "false, true, false"})
+  public void testCreateParentFoldersUsesHierarchicalThenFlag(
+      Boolean hierarchical, boolean flag, boolean expected) {
+    assertThat(hierarchicalKeyFor(hierarchical, flag).createParentFolders()).isEqualTo(expected);
+  }
+
+  @Test
+  public void testCacheKeyDiffersWhenOnlyHierarchicalDiffers() {
+    assertThat(hierarchicalKeyFor(true, false)).isNotEqualTo(hierarchicalKeyFor(false, false));
+    assertThat(hierarchicalKeyFor(true, true)).isNotEqualTo(hierarchicalKeyFor(false, true));
+    assertThat(hierarchicalKeyFor(null, false)).isNotEqualTo(hierarchicalKeyFor(false, false));
+  }
+
   @Test
   public void testComputeCreatesFoldersFromKeyWhenFlagIsUnset() {
     // The flag is unset in EMPTY_REALM_CONFIG; compute() follows the key's createParentFolders()

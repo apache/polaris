@@ -389,6 +389,7 @@ class SetupCommand(Command):
                 elif storage_type.lower() == StorageType.GCS.value:
                     gcs_info = {
                         "service_account": c.storage_config_info.gcs_service_account,
+                        "hierarchical": c.storage_config_info.hierarchical,
                     }
                     catalog_info.update(
                         {k: v for k, v in gcs_info.items() if v is not None and v != []}

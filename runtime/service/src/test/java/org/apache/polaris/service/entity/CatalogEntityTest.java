@@ -45,10 +45,12 @@ import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.config.RealmConfigImpl;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.CatalogEntity;
+import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.identity.credential.AwsIamServiceIdentityCredential;
 import org.apache.polaris.core.identity.dpo.AwsIamServiceIdentityInfoDpo;
 import org.apache.polaris.core.identity.provider.ServiceIdentityProvider;
 import org.apache.polaris.core.storage.aws.AwsStorageConfigurationInfo;
+import org.apache.polaris.core.storage.gcp.GcpStorageConfigurationInfo;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,6 +58,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import tools.jackson.databind.ObjectMapper;
@@ -649,6 +652,71 @@ public class CatalogEntityTest {
   public void testAzureConfigJsonPropertiesPresence() {
     AzureStorageConfigInfo.Builder b =
         AzureStorageConfigInfo.builder().setStorageType(StorageConfigInfo.StorageTypeEnum.AZURE);
+    assertThat(MAPPER.writeValueAsString(b.build())).contains("storageType");
+    assertThat(MAPPER.writeValueAsString(b.build())).doesNotContain("hierarchical");
+
+    b.setHierarchical(true);
+    assertThat(MAPPER.writeValueAsString(b.build())).contains("hierarchical");
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(booleans = {true, false})
+  public void testGcsHierarchicalRoundTrip(Boolean hierarchical) {
+    GcpStorageConfigInfo config =
+        GcpStorageConfigInfo.builder()
+            .setStorageType(StorageConfigInfo.StorageTypeEnum.GCS)
+            .setAllowedLocations(List.of("gs://bucket/path/"))
+            .setHierarchical(hierarchical)
+            .build();
+    CatalogEntity catalogEntity =
+        new CatalogEntity.Builder()
+            .setName("gcs-hierarchical")
+            .setDefaultBaseLocation("gs://bucket/path/")
+            .setCatalogType(Catalog.TypeEnum.INTERNAL.name())
+            .setStorageConfigurationInfo(realmConfig, config)
+            .build();
+
+    GcpStorageConfigurationInfo stored =
+        (GcpStorageConfigurationInfo) catalogEntity.getStorageConfigurationInfo();
+    assertThat(stored.isHierarchical()).isEqualTo(hierarchical);
+    GcpStorageConfigInfo returned =
+        (GcpStorageConfigInfo)
+            catalogEntity.asCatalog(serviceIdentityProvider).getStorageConfigInfo();
+    assertThat(returned.getHierarchical()).isEqualTo(hierarchical);
+    assertThat(returned).isEqualTo(config);
+  }
+
+  @Test
+  public void testGcsStoredConfigWithoutHierarchicalReadsBackAsNull() {
+    // Stored by a server that predates the hierarchical field.
+    String storedConfig =
+        "{\"@type\":\"GcpStorageConfigurationInfo\",\"allowedLocations\":[\"gs://bucket/path/\"],"
+            + "\"storageType\":\"GCS\",\"fileIoImplClassName\":\"org.apache.iceberg.gcp.gcs.GCSFileIO\"}";
+    CatalogEntity catalogEntity =
+        new CatalogEntity.Builder()
+            .setName("gcs-old-config")
+            .setDefaultBaseLocation("gs://bucket/path/")
+            .setCatalogType(Catalog.TypeEnum.INTERNAL.name())
+            .addInternalProperty(
+                PolarisEntityConstants.getStorageConfigInfoPropertyName(), storedConfig)
+            .build();
+
+    assertThat(
+            ((GcpStorageConfigurationInfo) catalogEntity.getStorageConfigurationInfo())
+                .isHierarchical())
+        .isNull();
+    assertThat(
+            ((GcpStorageConfigInfo)
+                    catalogEntity.asCatalog(serviceIdentityProvider).getStorageConfigInfo())
+                .getHierarchical())
+        .isNull();
+  }
+
+  @Test
+  public void testGcsConfigJsonPropertiesPresence() {
+    GcpStorageConfigInfo.Builder b =
+        GcpStorageConfigInfo.builder().setStorageType(StorageConfigInfo.StorageTypeEnum.GCS);
     assertThat(MAPPER.writeValueAsString(b.build())).contains("storageType");
     assertThat(MAPPER.writeValueAsString(b.build())).doesNotContain("hierarchical");
 

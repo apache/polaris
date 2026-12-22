@@ -252,5 +252,8 @@ catalogs:
   #   # --- GCS-Specific Properties ---
   #   # The GCS service account Polaris uses to access the bucket.
   #   service_account: "quickstart-service-account@gcs-project.iam.gserviceaccount.com"
+  #   # Set to true when the bucket uses hierarchical namespace (HNS). Leave it out to use
+  #   # the server's deprecated GCS_HNS_PARENT_FOLDER_CREATION_ENABLED flag.
+  #   hierarchical: true
   #   properties:
   #     catalog: quickstart_catalog_gcs

@@ -196,7 +196,7 @@ AWS S3 Storage Options:
 Azure Storage Options:
   --tenant-id TENANT_ID                                                (Required) A tenant ID to use when connecting to Azure Storage
   --multi-tenant-app-name MULTI_TENANT_APP_NAME                        The app name to use when connecting to Azure Storage
-  --hierarchical                                                       Indicates whether the referenced Azure storage location(s) support hierarchical namespaces
+  --hierarchical                                                       Indicates whether the referenced Azure or GCS storage location(s) support hierarchical namespaces. For GCS, leaving it out means the server's GCS_HNS_PARENT_FOLDER_CREATION_ENABLED flag applies
   --consent-url CONSENT_URL                                            A consent URL granting permissions for the Azure Storage location
 
 GCP Storage Options:

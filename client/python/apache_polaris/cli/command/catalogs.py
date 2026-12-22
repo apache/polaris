@@ -135,7 +135,8 @@ class CatalogsCommand(Command):
             self.properties = {}
         if self.set_properties is None:
             self.set_properties = {}
-        if self.hierarchical is None:
+        # For GCS, None means "not set": the server then uses its deprecated flag.
+        if self.hierarchical is None and self.storage_type != StorageType.GCS.value:
             self.hierarchical = False
         if self.sts_unavailable is None:
             self.sts_unavailable = False
@@ -234,7 +235,11 @@ class CatalogsCommand(Command):
                 )
 
         if self.storage_type == StorageType.S3.value:
-            if self._has_azure_storage_info() or self._has_gcs_storage_info():
+            if (
+                self._has_azure_storage_info()
+                or self._has_gcs_storage_info()
+                or self.hierarchical
+            ):
                 raise CliError(
                     f"Storage type 's3' supports the options"
                     f" {Argument.to_flag_name(Arguments.ROLE_ARN)},"
@@ -270,8 +275,9 @@ class CatalogsCommand(Command):
         elif self.storage_type == StorageType.GCS.value:
             if self._has_aws_storage_info() or self._has_azure_storage_info():
                 raise CliError(
-                    "Storage type 'gcs' supports the storage credential"
-                    f" {Argument.to_flag_name(Arguments.SERVICE_ACCOUNT)} and"
+                    "Storage type 'gcs' supports the options"
+                    f" {Argument.to_flag_name(Arguments.SERVICE_ACCOUNT)},"
+                    f" {Argument.to_flag_name(Arguments.HIERARCHICAL)}, and"
                     f" {Argument.to_flag_name(Arguments.STORAGE_NAME)}"
                 )
         elif self.storage_type == StorageType.FILE.value:
@@ -279,6 +285,7 @@ class CatalogsCommand(Command):
                 self._has_aws_storage_info()
                 or self._has_azure_storage_info()
                 or self._has_gcs_storage_info()
+                or self.hierarchical
             ):
                 raise CliError(
                     "Storage type 'file' does not support any additional options"
@@ -303,12 +310,7 @@ class CatalogsCommand(Command):
         )
 
     def _has_azure_storage_info(self) -> bool:
-        return bool(
-            self.tenant_id
-            or self.multi_tenant_app_name
-            or self.consent_url
-            or self.hierarchical
-        )
+        return bool(self.tenant_id or self.multi_tenant_app_name or self.consent_url)
 
     def _has_gcs_storage_info(self) -> bool:
         return bool(self.service_account)
@@ -359,6 +361,7 @@ class CatalogsCommand(Command):
                 storage_name=self.storage_name,
                 allowed_locations=self.allowed_locations,
                 gcs_service_account=self.service_account,
+                hierarchical=self.hierarchical,
             )
         elif self.storage_type == StorageType.FILE.value:
             config = StorageConfigInfo(

@@ -1322,6 +1322,14 @@ components:
             gcsServiceAccount:
               type: string
               description: a Google cloud storage service account
+            hierarchical:
+              type: boolean
+              description: >-
+                Whether Polaris supports Google Cloud Storage hierarchical namespace (HNS) buckets for this
+                catalog. If set to `true`, vended write credentials also cover the folders inside each write
+                location, and Polaris creates the missing parent folders of the write locations when it vends
+                credentials. If set to `false`, Polaris does neither. If unset, the deprecated
+                GCS_HNS_PARENT_FOLDER_CREATION_ENABLED server flag decides.
 
     FileStorageConfigInfo:
       type: object

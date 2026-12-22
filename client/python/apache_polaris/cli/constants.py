@@ -325,12 +325,17 @@ class Hints:
     ## Azure
     AZURE_TENANT_ID = "(Required) A tenant ID to use when connecting to Azure Storage"
     AZURE_MULTI_TENANT_APP_NAME = "The app name to use when connecting to Azure Storage"
-    AZURE_HIERARCHICAL = "Indicates whether the referenced Azure storage location(s) support hierarchical namespaces"
     AZURE_CONSENT_URL = (
         "A consent URL granting permissions for the Azure Storage location"
     )
     ## GCP
     GCS_SERVICE_ACCOUNT = "The service account to use when connecting to GCS"
+    ## Azure and GCP
+    HIERARCHICAL = (
+        "Indicates whether the referenced Azure or GCS storage location(s) support hierarchical"
+        " namespaces. For GCS, leaving it out means the server's"
+        " GCS_HNS_PARENT_FOLDER_CREATION_ENABLED flag applies"
+    )
 
     # Federation Hints
     EXTERNAL_CATALOG_URI = "The URI of the external catalog"
