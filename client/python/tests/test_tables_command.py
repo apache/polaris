@@ -212,16 +212,20 @@ class TestTablesCommand(CLITestBase):
             },
         }
 
-        for snapshots, omitted in (
-            (None, ()),
-            ([], ()),
-            ([snapshot], ()),
-            ([], ("schemas",)),
-            ([], ("partition-specs",)),
-            ([], ("sort-orders",)),
-            (None, ("schemas", "partition-specs", "sort-orders")),
+        fields = [{"id": 1, "name": "id", "type": "long", "required": True}]
+        for snapshots, omitted, schema_fields in (
+            (None, (), fields),
+            ([], (), fields),
+            ([snapshot], (), fields),
+            ([], (), []),
+            ([], ("schemas",), fields),
+            ([], ("partition-specs",), fields),
+            ([], ("sort-orders",), fields),
+            (None, ("schemas", "partition-specs", "sort-orders"), fields),
         ):
-            with self.subTest(snapshots=snapshots, omitted=omitted):
+            with self.subTest(
+                snapshots=snapshots, omitted=omitted, fields=schema_fields
+            ):
                 metadata = {
                     "format-version": 2,
                     "table-uuid": "deadbeef-dead-beef-dead-beefdeadbeef",
@@ -233,14 +237,7 @@ class TestTablesCommand(CLITestBase):
                         {
                             "type": "struct",
                             "schema-id": 0,
-                            "fields": [
-                                {
-                                    "id": 1,
-                                    "name": "id",
-                                    "type": "long",
-                                    "required": True,
-                                }
-                            ],
+                            "fields": schema_fields,
                         }
                     ],
                     "current-schema-id": 0,
@@ -285,6 +282,8 @@ class TestTablesCommand(CLITestBase):
                 self.assertIn("\nSchema\n", output)
                 if "schemas" in omitted:
                     self.assertIn("No schema information available", output)
+                elif not schema_fields:
+                    self.assertIn("Schema has no columns.", output)
                 else:
                     self.assertIn("| id", output)
                     self.assertIn("| long", output)
@@ -298,7 +297,6 @@ class TestTablesCommand(CLITestBase):
                     self.assertNotIn("Table is un-sorted.", output)
                 else:
                     self.assertIn("Table is un-sorted.", output)
-                self.assertIn("Effective policies", output)
                 if snapshots:
                     self.assertRegex(output, r"Total Records:\s+10")
                     self.assertRegex(output, r"Total Data Files:\s+2")

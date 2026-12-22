@@ -203,6 +203,8 @@ class TableCommand(Command):
                     " " * 2 + line for line in table.get_string().splitlines()
                 )
                 print(indented_table)
+            elif current_schema is not None:
+                print("  Schema has no columns.")
             else:
                 print("  No schema information available")
 
