@@ -18,9 +18,12 @@
  */
 package org.apache.polaris.persistence.relational.jdbc;
 
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import org.apache.polaris.persistence.relational.jdbc.QueryGenerator.PreparedQuery;
+import org.apache.polaris.persistence.relational.jdbc.models.Converter;
 
 /**
  * A {@link RealmDataPurger} that deletes rows from a single realm-scoped table in bounded batches.
@@ -76,6 +79,40 @@ public class TableRealmDataPurger implements RealmDataPurger {
               "Failed to purge batch from %s for realm %s due to %s",
               tableName, realmId, e.getMessage()),
           e);
+    }
+  }
+
+  @Override
+  public boolean hasPendingRows(String realmId, long cutoffMs) {
+    String sql =
+        "SELECT 1 FROM "
+            + tableName
+            + " WHERE realm_id = ? AND "
+            + TIMESTAMP_COLUMN
+            + " < ? LIMIT 1";
+    try {
+      return !datasourceOperations
+          .executeSelect(new PreparedQuery(sql, List.of(realmId, cutoffMs)), new RowPresent())
+          .isEmpty();
+    } catch (SQLException e) {
+      throw new RuntimeException(
+          String.format(
+              "Failed to check %s for remaining rows of realm %s due to %s",
+              tableName, realmId, e.getMessage()),
+          e);
+    }
+  }
+
+  /** Reads nothing: the presence of a row is the answer. */
+  private static final class RowPresent implements Converter<Boolean> {
+    @Override
+    public Boolean fromResultSet(ResultSet rs) {
+      return Boolean.TRUE;
+    }
+
+    @Override
+    public Map<String, Object> toMap(DatabaseType databaseType) {
+      throw new UnsupportedOperationException();
     }
   }
 }

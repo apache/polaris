@@ -86,6 +86,10 @@ public abstract class PurgeDrainCommandTestBase {
   @Test
   @Launch(value = {"relational-jdbc", "purge-drain"})
   public void testPurgeDrain(LaunchResult result) {
-    assertThat(result.getOutput()).contains("Drained 2 realm purge(s).");
+    // Both realms count as drained even if every batch deleted nothing, so the per-realm row count
+    // is what shows the events really went away on the database under test.
+    assertThat(result.getOutput())
+        .contains("Drained 2 realm purge(s).")
+        .doesNotContain("deleted 0 row(s)");
   }
 }

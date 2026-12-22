@@ -322,8 +322,8 @@ The table below maps each released Polaris version to the JDBC schema version it
 | v3             | 1.2.0&#8209;incubating – 1.3.0&#8209;incubating | Added `events` table                                                                                                                               | [PG][v3-pg]                 |
 | v4             | 1.4.0 – 1.6.0                                   | Added `scan_metrics_report` and `commit_metrics_report` tables; added `idempotency_records` table; added indexes on `entities` and `grant_records` | [PG][v4-pg] · [CRD][v4-crd] |
 | v5             | 1.7.0                                           | `events.catalog_id` made nullable; `idempotency_records` removed                                                                                   | [PG][v5-pg] · [CRD][v5-crd] |
-| v6             | 1.8.0                                           | Changed `idx_locations` index definition; added missing indexes on CockroachDB                                                                     | [PG][v6-pg] · [CRD][v6-crd] |
-| v7             | 1.10.0                                          | Added `realm_purge` table                                                                                                                          | [PG][v7-pg] · [CRD][v7-crd] |
+| v6             | 1.8.0 – 1.10.0                                  | Changed `idx_locations` index definition; added missing indexes on CockroachDB                                                                     | [PG][v6-pg] · [CRD][v6-crd] |
+| v7             | 1.11.0                                          | Added `realm_purge` table                                                                                                                          | [PG][v7-pg] · [CRD][v7-crd] |
 
 [Quarkus configuration reference]: https://quarkus.io/guides/config-reference
 [Quarkus datasource documentation]: https://quarkus.io/guides/datasource
@@ -337,5 +337,5 @@ The table below maps each released Polaris version to the JDBC schema version it
 [v5-crd]: https://github.com/apache/polaris/blob/apache-polaris-1.7.0/persistence/relational-jdbc/src/main/resources/cockroachdb/schema-v5.sql
 [v6-pg]: https://github.com/apache/polaris/blob/apache-polaris-1.8.0/persistence/relational-jdbc/src/main/resources/postgres/schema-v6.sql
 [v6-crd]: https://github.com/apache/polaris/blob/apache-polaris-1.8.0/persistence/relational-jdbc/src/main/resources/cockroachdb/schema-v6.sql
-[v7-pg]: https://github.com/apache/polaris/blob/apache-polaris-1.10.0/persistence/relational-jdbc/src/main/resources/postgres/schema.sql
-[v7-crd]: https://github.com/apache/polaris/blob/apache-polaris-1.10.0/persistence/relational-jdbc/src/main/resources/cockroachdb/schema.sql
+[v7-pg]: https://github.com/apache/polaris/blob/apache-polaris-1.11.0/persistence/relational-jdbc/src/main/resources/postgres/schema.sql
+[v7-crd]: https://github.com/apache/polaris/blob/apache-polaris-1.11.0/persistence/relational-jdbc/src/main/resources/cockroachdb/schema.sql

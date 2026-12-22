@@ -36,7 +36,23 @@ public interface RealmDataPurger {
    * cutoff. Separating two incarnations of a realm name does not need better resolution than that:
    * a realm is bootstrapped again by an operator, long after the purge in every practical case.
    *
-   * @return the number of rows deleted; {@code 0} means the store is fully drained for the realm.
+   * @return the number of rows deleted. A batch that deletes nothing does not on its own mean the
+   *     store is drained, because a drain running at the same time can delete the rows this batch
+   *     selected; {@link #hasPendingRows} settles it.
    */
   long purgeBatch(String realmId, long cutoffMs, int batchSize);
+
+  /**
+   * Whether the store still holds a row of {@code realmId} older than {@code cutoffMs}.
+   *
+   * <p>Asked once a batch deletes nothing, to tell a drained store apart from one whose batch lost
+   * its rows to a drain running at the same time. Retiring the realm's marker on the latter would
+   * leave the remaining rows with nothing pointing at them.
+   *
+   * <p>The default reports no rows, which takes an empty batch at face value as this interface
+   * originally specified. A store that can be asked should override it.
+   */
+  default boolean hasPendingRows(String realmId, long cutoffMs) {
+    return false;
+  }
 }

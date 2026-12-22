@@ -22,6 +22,7 @@ import jakarta.inject.Inject;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 import org.apache.polaris.admintool.config.QuarkusPersistenceConfiguration;
 import org.apache.polaris.persistence.relational.jdbc.RealmPurgeService;
 import picocli.CommandLine;
@@ -99,10 +100,20 @@ public class PurgeDrainCommand extends BaseCommand {
 
   /**
    * Claim owner recorded on the realms this run drains: the host name and the process id, so that a
-   * claim left behind by an interrupted run points at the run that took it.
+   * claim left behind by an interrupted run points at the run that took it, and a random suffix
+   * that makes it unique to the run.
+   *
+   * <p>The host name and the pid do not identify a run on their own. A container is usually pid 1,
+   * and its host name can be fixed or unobtainable, so two runs can arrive at the same id. Claims
+   * are held by comparing this string, so runs sharing one would each renew and retire the other's
+   * claim, which is what the claim exists to prevent.
    */
   private static String localNodeId() {
-    return hostName() + "-" + ProcessHandle.current().pid();
+    return hostName()
+        + "-"
+        + ProcessHandle.current().pid()
+        + "-"
+        + String.format("%08x", ThreadLocalRandom.current().nextInt());
   }
 
   private static String hostName() {

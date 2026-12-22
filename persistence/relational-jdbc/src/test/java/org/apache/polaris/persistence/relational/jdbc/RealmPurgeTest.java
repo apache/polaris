@@ -370,6 +370,64 @@ class RealmPurgeTest {
         .anyMatch(line -> line.contains("Drained realm R1") && line.contains("3 row(s)"));
   }
 
+  /**
+   * A batch deletes nothing either because the store is drained or because a drain running at the
+   * same time deleted the rows it had selected: the statement skips the rows that went away rather
+   * than selecting the next ones, and reports zero. Retiring the marker on the second case would
+   * strand every row the batch never reached, so the store is asked before it is dropped.
+   */
+  @Test
+  void drainKeepsAStoreThatReportsRowsLeftAfterAnEmptyBatch() throws IOException, SQLException {
+    DatasourceOperations ops = newH2("drain-empty-batch-rows-left");
+    RealmPurgeStore store = new RealmPurgeStore(ops);
+    AtomicInteger batches = new AtomicInteger();
+    AtomicInteger probes = new AtomicInteger();
+    // Deletes nothing on the first two rounds, as a batch overtaken by another drain does, and
+    // only then reports the store empty.
+    RealmDataPurger overtaken =
+        new RealmDataPurger() {
+          @Override
+          public long purgeBatch(String realmId, long cutoffMs, int batchSize) {
+            return batches.incrementAndGet() == 3 ? 4L : 0L;
+          }
+
+          @Override
+          public boolean hasPendingRows(String realmId, long cutoffMs) {
+            return probes.incrementAndGet() < 3;
+          }
+        };
+    RealmPurgeService service = new RealmPurgeService(store, List.of(overtaken), fixedClock());
+    enqueue(ops, "R1", PURGE_REQUESTED_AT);
+
+    List<String> progress = new ArrayList<>();
+    assertThat(service.drainOnce("nodeA", 10, 60_000L, List.of(), progress::add).drained())
+        .isEqualTo(1);
+
+    // The two empty batches did not end the drain, so the rows behind them were still collected.
+    assertThat(batches).hasValue(4);
+    assertThat(probes).hasValue(3);
+    assertThat(progress)
+        .anyMatch(line -> line.contains("Drained realm R1") && line.contains("4 row(s)"));
+    assertThat(claimableRealms(store, Long.MAX_VALUE)).isEmpty();
+  }
+
+  /** The probe backing that decision reads the realm and the cutoff the drain holds. */
+  @Test
+  void hasPendingRowsSeesOnlyARealmsOwnRowsBelowTheCutoff() throws IOException, SQLException {
+    DatasourceOperations ops = newH2("pending-rows");
+    TableRealmDataPurger purger = new TableRealmDataPurger(ops, ModelEvent.TABLE_NAME, "event_id");
+
+    assertThat(purger.hasPendingRows("R1", PURGE_REQUESTED_AT)).isFalse();
+
+    writeEvents(ops, "R1", 1);
+
+    assertThat(purger.hasPendingRows("R1", PURGE_REQUESTED_AT)).isTrue();
+    assertThat(purger.hasPendingRows("R2", PURGE_REQUESTED_AT)).isFalse();
+    // A row at the cutoff belongs to the realm bootstrapped after the purge, as the delete reads
+    // it.
+    assertThat(purger.hasPendingRows("R1", DEFAULT_ROW_TIMESTAMP)).isFalse();
+  }
+
   /** An exhausted store is not queried again, so a long drain costs no scans on the empty ones. */
   @Test
   void drainRealmStopsQueryingAStoreOnceItIsEmpty() throws IOException, SQLException {

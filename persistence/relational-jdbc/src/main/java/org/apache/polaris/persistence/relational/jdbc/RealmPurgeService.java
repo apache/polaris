@@ -162,11 +162,12 @@ public class RealmPurgeService {
       PendingPurge pending, String node, int batchSize, Consumer<String> progress) {
     String realmId = pending.realmId();
     long rows = 0;
-    // A store is dropped only once a round deletes nothing. A partial batch does not mean it is
-    // finished: an event carries the timestamp of the operation that emitted it and is persisted
-    // asynchronously, so a row below the cutoff can still arrive after an earlier round of this
-    // drain. Dropping on an empty round still spares the later rounds a scan of a store that has
-    // nothing left, which matters where the table has no index for the realm.
+    // A store is dropped only once a round deletes nothing and the store confirms it holds
+    // nothing. A partial batch does not mean it is finished: an event carries the timestamp of the
+    // operation that emitted it and is persisted asynchronously, so a row below the cutoff can
+    // still arrive after an earlier round of this drain. Dropping a confirmed-empty store still
+    // spares the later rounds a scan of one that has nothing left, which matters where the table
+    // has no index for the realm.
     List<RealmDataPurger> remaining = new ArrayList<>(purgers);
     while (!remaining.isEmpty()) {
       if (!store.renew(realmId, node, clock.millis())) {
@@ -183,11 +184,17 @@ public class RealmPurgeService {
                 + ".");
         return new Outcome(false, rows);
       }
-      for (Iterator<RealmDataPurger> purger = remaining.iterator(); purger.hasNext(); ) {
-        long deleted = purger.next().purgeBatch(realmId, pending.requestedAtMs(), batchSize);
+      for (Iterator<RealmDataPurger> iterator = remaining.iterator(); iterator.hasNext(); ) {
+        RealmDataPurger purger = iterator.next();
+        long deleted = purger.purgeBatch(realmId, pending.requestedAtMs(), batchSize);
         rows += deleted;
-        if (deleted == 0) {
-          purger.remove();
+        // A batch deletes nothing either because the store is drained or because a drain running
+        // at the same time deleted the rows this batch had selected, which a statement does not
+        // tell apart: it skips the rows that went away rather than selecting the next ones. Ask
+        // the store before dropping it, so a realm whose marker is about to be retired is known
+        // to have nothing left rather than assumed to.
+        if (deleted == 0 && !purger.hasPendingRows(realmId, pending.requestedAtMs())) {
+          iterator.remove();
         }
       }
     }
