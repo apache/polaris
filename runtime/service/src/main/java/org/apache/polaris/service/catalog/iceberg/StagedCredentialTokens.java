@@ -68,6 +68,7 @@ public class StagedCredentialTokens {
   private static final String TOKEN_VERSION = "1";
   private static final String ENCRYPTED_CONTENT_TYPE = "JWT";
   private static final int MAX_TOKEN_LENGTH = 8192;
+  private static final long ISSUED_AT_LEEWAY_SECONDS = 5;
   // STS requires 15 minutes, plus the vending margin and a second for deadline truncation.
   private static final long MIN_SIGNING_LIFETIME_SECONDS = 906;
 
@@ -138,9 +139,6 @@ public class StagedCredentialTokens {
           "polaris.staged-credential-refresh.max-token-lifetime must be at least "
               + MIN_SIGNING_LIFETIME_SECONDS
               + " seconds when signing staged S3 tokens");
-    }
-    if (config.allowedClockSkewSeconds() < 0) {
-      throw new IllegalArgumentException("The staged token clock skew must be nonnegative");
     }
   }
 
@@ -218,7 +216,7 @@ public class StagedCredentialTokens {
           || issued == null
           || expires == null
           || !expires.isAfter(now)
-          || issued.isAfter(now.plusSeconds(config.allowedClockSkewSeconds()))
+          || issued.isAfter(now.plusSeconds(ISSUED_AT_LEEWAY_SECONDS))
           || !expires.isAfter(issued)
           || !target.realm().equals(token.getClaim("realm").asString())
           || !Objects.equals(target.catalog(), token.getClaim("catalog").asLong())

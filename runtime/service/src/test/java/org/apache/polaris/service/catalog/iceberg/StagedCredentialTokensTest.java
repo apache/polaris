@@ -36,6 +36,7 @@ import java.security.interfaces.RSAPrivateKey;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
@@ -149,6 +150,25 @@ class StagedCredentialTokensTest {
   }
 
   @Test
+  void testAllowsUpToFiveSecondsOfIssuedAtClockSkew() throws Exception {
+    var config = tokenConfiguration("a", Map.of(), Map.of());
+    var clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
+    var issuer = new StagedCredentialTokens(clock, config);
+    var target =
+        new StagedCredentialTokens.Target("realm", 1, 2, "table", List.of("principal", "3"));
+    String location = "s3://bucket/namespace/table";
+    String token = issuer.issue(target, location, UUID.randomUUID(), issuer.deadline());
+
+    var fiveSecondsBehind =
+        new StagedCredentialTokens(Clock.offset(clock, Duration.ofSeconds(-5)), config);
+    var sixSecondsBehind =
+        new StagedCredentialTokens(Clock.offset(clock, Duration.ofSeconds(-6)), config);
+    assertThat(fiveSecondsBehind.verify(token, target).location()).isEqualTo(location);
+    assertThatThrownBy(() -> sixSecondsBehind.verify(token, target))
+        .isInstanceOf(ForbiddenException.class);
+  }
+
+  @Test
   void testRotationPreservesOutstandingTokensAndRejectsExpiry() throws Exception {
     var first = tokenConfiguration("a", Map.of(), Map.of());
     var second = tokenConfiguration("b", first.publicKeyFiles(), first.encryptionKeyFiles());
@@ -215,6 +235,18 @@ class StagedCredentialTokensTest {
                 second.encryptionKeyFiles()));
     assertThatThrownBy(() -> retiredSigningKey.verify(oldToken, target))
         .isInstanceOf(ForbiddenException.class);
+
+    var sameIdDifferentKey =
+        new StagedCredentialTokens(
+            Clock.systemUTC(),
+            configuration(
+                "a",
+                second.privateKeyFile().orElseThrow(),
+                Map.of("a", second.publicKeyFiles().get("b")),
+                second.encryptionKeyFiles()));
+    assertThatThrownBy(() -> sameIdDifferentKey.verify(oldToken, target))
+        .isInstanceOf(ForbiddenException.class);
+
     var expired =
         new StagedCredentialTokens(Clock.offset(Clock.systemUTC(), Duration.ofHours(25)), second);
     assertThatThrownBy(() -> expired.verify(oldToken, target))

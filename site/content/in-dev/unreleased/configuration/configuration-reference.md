@@ -136,7 +136,7 @@ Use a rolling deployment to rotate from `key-a` to `key-b`.
 2. Roll out the new private key and set `active-key-id` to `key-b`. Keep both public keys deployed
    so every replica can verify outstanding tokens signed with either key.
 3. Once every replica has stopped signing with `key-a`, wait for the maximum lifetime of tokens
-   signed with `key-a` plus the configured clock skew. Then remove `public-key-files.key-a` in a
+   signed with `key-a` plus five seconds for clock skew. Then remove `public-key-files.key-a` in a
    final rollout. During a rollback, retain the public keys for every signer whose tokens can still
    be valid.
 
