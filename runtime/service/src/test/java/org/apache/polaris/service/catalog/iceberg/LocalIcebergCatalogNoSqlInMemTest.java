@@ -20,13 +20,22 @@ package org.apache.polaris.service.catalog.iceberg;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
+import io.quarkus.test.junit.mockito.InjectSpy;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
+import org.apache.polaris.persistence.nosql.api.backend.Backend;
+import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
 import org.apache.polaris.service.Profiles;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 @QuarkusTest
 @TestProfile(Profiles.NoSqlIcebergCatalogProfile.class)
 public class LocalIcebergCatalogNoSqlInMemTest extends AbstractLocalIcebergCatalogTest {
+  @InjectSpy Backend backend;
+
   @Override
   protected void bootstrapRealm(String realmName) {
     metaStoreManagerFactory
@@ -34,5 +43,30 @@ public class LocalIcebergCatalogNoSqlInMemTest extends AbstractLocalIcebergCatal
             List.of(realmName),
             RootCredentialsSet.fromList(List.of(realmName + ",aClientId,aSecret")))
         .get(realmName);
+  }
+
+  /** The database applies the commit, but its reply is lost. */
+  @Test
+  public void tableCommitWithLostReplyKeepsMetadataReadable() {
+    catalog().createNamespace(NS);
+    catalog().buildTable(TABLE, SCHEMA).create();
+
+    var lost = new AtomicBoolean();
+    Mockito.doAnswer(
+            invocation -> {
+              var result = invocation.callRealMethod();
+              if (lost.compareAndSet(false, true)) {
+                throw new UnknownOperationResultException("simulated lost reply", null);
+              }
+              return result;
+            })
+        .when(backend)
+        .updateReference(Mockito.any(), Mockito.any(), Mockito.any());
+
+    catalog().loadTable(TABLE).updateProperties().set("lost-reply", "test").commit();
+
+    Assertions.assertThat(lost).isTrue();
+    Assertions.assertThat(catalog().loadTable(TABLE).properties())
+        .containsEntry("lost-reply", "test");
   }
 }

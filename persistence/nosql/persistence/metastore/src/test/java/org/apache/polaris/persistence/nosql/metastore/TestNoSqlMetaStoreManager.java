@@ -47,6 +47,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import org.apache.iceberg.catalog.Namespace;
@@ -57,6 +58,7 @@ import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.NamespaceEntity;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
+import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
@@ -73,6 +75,7 @@ import org.apache.polaris.core.persistence.dao.entity.BaseResult;
 import org.apache.polaris.core.persistence.dao.entity.CreateCatalogResult;
 import org.apache.polaris.core.persistence.dao.entity.CreatePrincipalResult;
 import org.apache.polaris.core.persistence.dao.entity.EntityResult;
+import org.apache.polaris.core.persistence.dao.entity.EntityWithPath;
 import org.apache.polaris.core.persistence.dao.entity.LoadGrantsResult;
 import org.apache.polaris.core.persistence.dao.entity.LoadPolicyMappingsResult;
 import org.apache.polaris.core.persistence.dao.entity.PolicyAttachmentResult;
@@ -84,7 +87,9 @@ import org.apache.polaris.core.storage.StorageLocation;
 import org.apache.polaris.ids.api.MonotonicClock;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.RealmPersistenceFactory;
+import org.apache.polaris.persistence.nosql.api.backend.Backend;
 import org.apache.polaris.persistence.nosql.api.commit.CommitterState;
+import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.index.UpdatableIndex;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
@@ -574,6 +579,185 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("Catalog change callback returned a null result");
     soft.assertThat(fetchCatalogState(catalogId)).isEqualTo(stateBefore);
+  }
+
+  @Test
+  public void updateWithLostReplySucceeds() {
+    var catalog = createCatalogForLostReply();
+    var tableA = createTableForLostReply(catalog, "tableA");
+    var tableB = createTableForLostReply(catalog, "tableB");
+    var path = List.<PolarisEntityCore>of(catalog);
+
+    var updated =
+        metaStore.updateEntityPropertiesIfNotChanged(
+            losingNextReply(), path, withProperty(tableA, "first"));
+    assertThat(updated.getReturnStatus()).isEqualTo(BaseResult.ReturnStatus.SUCCESS);
+    soft.assertThat(updated.getEntity().getEntityVersion())
+        .isEqualTo(tableA.getEntityVersion() + 1);
+
+    // The change of a multi-table transaction
+    var both =
+        metaStore.updateEntitiesPropertiesIfNotChanged(
+            losingNextReply(),
+            List.of(
+                new EntityWithPath(path, withProperty(updated.getEntity(), "second")),
+                new EntityWithPath(path, withProperty(tableB, "second"))));
+    assertThat(both.getReturnStatus()).isEqualTo(BaseResult.ReturnStatus.SUCCESS);
+    for (var table : List.of(tableA, tableB)) {
+      soft.assertThat(
+              metaStore
+                  .loadEntity(
+                      newCallContext(readPersistence()),
+                      catalog.getId(),
+                      table.getId(),
+                      PolarisEntityType.TABLE_LIKE)
+                  .getEntity()
+                  .getPropertiesAsMap())
+          .containsEntry("key", "second");
+    }
+  }
+
+  @Test
+  public void renameWithLostReplySucceeds() {
+    var catalog = createCatalogForLostReply();
+    var table = createTableForLostReply(catalog, "table");
+    var path = List.<PolarisEntityCore>of(catalog);
+
+    var renamed =
+        metaStore.renameEntity(
+            losingNextReply(),
+            path,
+            table,
+            null,
+            new PolarisEntity.Builder(PolarisEntity.of(table)).setName("renamed").build());
+
+    assertThat(renamed.getReturnStatus()).isEqualTo(BaseResult.ReturnStatus.SUCCESS);
+    soft.assertThat(renamed.getEntity())
+        .extracting(PolarisBaseEntity::getName)
+        .isEqualTo("renamed");
+  }
+
+  @Test
+  public void purgeWithLostReplyCreatesCleanupTask() {
+    var catalog = createCatalogForLostReply();
+    var table = createTableForLostReply(catalog, "table");
+
+    var dropped =
+        metaStore.dropEntityIfExists(losingNextReply(), List.of(catalog), table, Map.of(), true);
+
+    soft.assertThat(dropped.getReturnStatus()).isEqualTo(BaseResult.ReturnStatus.SUCCESS);
+    soft.assertThat(dropped.getCleanupTaskId()).isNotNull();
+    soft.assertThat(
+            metaStore
+                .listFullEntities(
+                    newCallContext(readPersistence()),
+                    null,
+                    PolarisEntityType.TASK,
+                    NULL_SUBTYPE,
+                    PageToken.readEverything())
+                .items())
+        .extracting(PolarisBaseEntity::getName)
+        .containsExactly("entityCleanup_" + table.getId());
+  }
+
+  @Test
+  public void createPrincipalWithLostReplyReturnsSecret() {
+    var created = createPrincipalForLostReply(losingNextReply());
+
+    var secrets = created.getPrincipalSecrets();
+    soft.assertThat(secrets.getMainSecret()).isNotNull();
+    soft.assertThat(
+            metaStore
+                .loadPrincipalSecrets(
+                    newCallContext(readPersistence()), secrets.getPrincipalClientId())
+                .getPrincipalSecrets()
+                .getCredentialsVersionForSecret(secrets.getMainSecret()))
+        .isPresent();
+  }
+
+  @Test
+  public void revokeWithLostReplySucceeds() {
+    var catalog = createCatalogForLostReply();
+    var table = createTableForLostReply(catalog, "table");
+    var role =
+        createEntity(
+                List.of(catalog), PolarisEntityType.CATALOG_ROLE, NULL_SUBTYPE, "role", Map.of())
+            .getEntity();
+    var path = List.<PolarisEntityCore>of(catalog);
+    metaStore.grantPrivilegeOnSecurableToRole(
+        callContext, role, path, table, PolarisPrivilege.TABLE_READ_DATA);
+
+    var revoked =
+        metaStore.revokePrivilegeOnSecurableFromRole(
+            losingNextReply(), role, path, table, PolarisPrivilege.TABLE_READ_DATA);
+
+    soft.assertThat(revoked.getReturnStatus()).isEqualTo(BaseResult.ReturnStatus.SUCCESS);
+  }
+
+  private PolarisBaseEntity createCatalogForLostReply() {
+    var catalogId = createCatalogForCommit("lostReplyCatalog");
+    return metaStore.loadEntity(callContext, 0L, catalogId, CATALOG).getEntity();
+  }
+
+  private PolarisBaseEntity createTableForLostReply(PolarisBaseEntity catalog, String name) {
+    return createEntity(
+            List.of(catalog),
+            PolarisEntityType.TABLE_LIKE,
+            PolarisEntitySubType.ICEBERG_TABLE,
+            name,
+            Map.of())
+        .getEntity();
+  }
+
+  private CreatePrincipalResult createPrincipalForLostReply(PolarisCallContext callCtx) {
+    return metaStore.createPrincipal(
+        callCtx,
+        new PrincipalEntity.Builder()
+            .setId(metaStore.generateNewEntityId(callCtx).getId())
+            .setName("lostReplyPrincipal")
+            .setCreateTimestamp(1L)
+            .build());
+  }
+
+  private static PolarisBaseEntity withProperty(PolarisBaseEntity entity, String value) {
+    return new PolarisBaseEntity.Builder(entity).propertiesAsMap(Map.of("key", value)).build();
+  }
+
+  private PolarisCallContext newCallContext(Persistence persistence) {
+    return new PolarisCallContext(
+        realmContext, new NoSqlMetaStore(persistence, privileges), configurationSource);
+  }
+
+  /**
+   * Returns a call context whose first reference update is applied, but fails with an unknown
+   * outcome, like a lost reply from the database.
+   */
+  private PolarisCallContext losingNextReply() {
+    var lost = new AtomicBoolean();
+    return newCallContext(
+        realmPersistenceFactory
+            .newBuilder()
+            .realmId(realmId)
+            .backendWrapper(backend ->
+                (Backend)
+                    Proxy.newProxyInstance(
+                        Backend.class.getClassLoader(),
+                        new Class<?>[] {Backend.class},
+                        (proxy, method, args) -> {
+                          try {
+                            var result = method.invoke(backend, args);
+                            if (method.getName().equals("updateReference")
+                                && lost.compareAndSet(false, true)) {
+                              assertThat(result).isEqualTo(true);
+                              throw new UnknownOperationResultException(
+                                  "simulated lost reply", null);
+                            }
+                            return result;
+                          } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                          }
+                        }))
+            .build());
   }
 
   private long createCatalogForCommit(String name) {

@@ -32,6 +32,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.PersistenceParams;
 import org.apache.polaris.persistence.nosql.api.commit.CommitException;
@@ -55,6 +56,7 @@ import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @ExtendWith({PersistenceTestExtension.class, SoftAssertionsExtension.class})
 public abstract class BaseTestCommitterImpl {
@@ -426,6 +428,160 @@ public abstract class BaseTestCommitterImpl {
         .isEqualTo("result");
     soft.assertThat(persistence.fetch(objRef(child.withNumParts(1)), AnotherTestObj.class))
         .isEqualTo(child.withNumParts(1));
+  }
+
+  /**
+   * The reference update is applied, but its reply is lost. The retry must return the result of the
+   * applied attempt, also after other commits, and must not apply the change again.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1, 45})
+  public void lostReplyReturnsResultOfAppliedAttempt(int laterCommits, TestInfo testInfo)
+      throws Exception {
+    var referenceName = testInfo.getTestMethod().orElseThrow().getName() + laterCommits;
+    persistence.createReference(referenceName, Optional.empty());
+    commitText(referenceName, "initial");
+
+    var updates = new AtomicInteger();
+    var losingReply =
+        new DelegatingPersistence(persistence) {
+          @Override
+          public Optional<Reference> updateReferencePointer(
+              Reference reference, ObjRef newPointer) {
+            if (updates.incrementAndGet() > 1) {
+              return delegate.updateReferencePointer(reference, newPointer);
+            }
+            delegate.updateReferencePointer(reference, newPointer);
+            for (int i = 0; i < laterCommits; i++) {
+              commitText(referenceName, "later");
+            }
+            throw new UnknownOperationResultException(new RuntimeException("simulated lost reply"));
+          }
+        };
+
+    var attempts = new AtomicInteger();
+    var result =
+        new CommitterImpl<>(losingReply, referenceName, CommitTestObj.class, String.class)
+            .commit((state, refObjSupplier) ->
+                state.commitResult(
+                    "attempt-" + attempts.incrementAndGet(),
+                    CommitTestObj.builder().text("mine"),
+                    refObjSupplier.get()));
+
+    soft.assertThat(result).contains("attempt-1");
+    soft.assertThat(attempts).hasValue(1);
+    soft.assertThat(updates).hasValue(1);
+    soft.assertThat(persistence.fetchReferenceHead(referenceName, CommitTestObj.class))
+        .get()
+        .extracting(CommitTestObj::seq)
+        .isEqualTo(2L + laterCommits);
+  }
+
+  /**
+   * The reply is lost before the reference update is applied. The update is applied never, or only
+   * after the retry has read the reference.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void lostReplyOfUnappliedUpdateRetries(boolean appliedLate, TestInfo testInfo)
+      throws Exception {
+    var referenceName = testInfo.getTestMethod().orElseThrow().getName() + appliedLate;
+    persistence.createReference(referenceName, Optional.empty());
+    commitText(referenceName, "initial");
+
+    var updates = new AtomicInteger();
+    var delayedUpdate = new AtomicReference<Runnable>();
+    var losingReply =
+        new DelegatingPersistence(persistence) {
+          @Override
+          public Optional<Reference> updateReferencePointer(
+              Reference reference, ObjRef newPointer) {
+            if (updates.incrementAndGet() == 1) {
+              delayedUpdate.set(() -> delegate.updateReferencePointer(reference, newPointer));
+              throw new UnknownOperationResultException(
+                  new RuntimeException("simulated lost reply"));
+            }
+            if (appliedLate) {
+              delayedUpdate.get().run();
+            }
+            return delegate.updateReferencePointer(reference, newPointer);
+          }
+        };
+
+    var attempts = new AtomicInteger();
+    var result =
+        new CommitterImpl<>(losingReply, referenceName, CommitTestObj.class, String.class)
+            .commit((state, refObjSupplier) -> {
+              var attempt = "attempt-" + attempts.incrementAndGet();
+              return state.commitResult(
+                  attempt, CommitTestObj.builder().text(attempt), refObjSupplier.get());
+            });
+
+    var expected = appliedLate ? "attempt-1" : "attempt-2";
+    soft.assertThat(result).contains(expected);
+    soft.assertThat(attempts).hasValue(2);
+    soft.assertThat(persistence.fetchReferenceHead(referenceName, CommitTestObj.class))
+        .get()
+        .extracting(CommitTestObj::seq, CommitTestObj::text)
+        .containsExactly(2L, expected);
+  }
+
+  /** The update is applied after the retry has looked for it, but before the attempt reads. */
+  @Test
+  public void retryDoesNotSeeUpdateAppliedAfterCheck(TestInfo testInfo) throws Exception {
+    var referenceName = testInfo.getTestMethod().orElseThrow().getName();
+    persistence.createReference(referenceName, Optional.empty());
+    commitText(referenceName, "initial");
+
+    var delayedUpdate = new AtomicReference<Runnable>();
+    var losingReply =
+        new DelegatingPersistence(persistence) {
+          boolean replyLost;
+
+          @Override
+          public Reference fetchReferenceForUpdate(String name) {
+            var reference = delegate.fetchReferenceForUpdate(name);
+            var update = delayedUpdate.getAndSet(null);
+            if (update != null) {
+              update.run();
+            }
+            return reference;
+          }
+
+          @Override
+          public Optional<Reference> updateReferencePointer(
+              Reference reference, ObjRef newPointer) {
+            if (!replyLost) {
+              replyLost = true;
+              delayedUpdate.set(() -> delegate.updateReferencePointer(reference, newPointer));
+              throw new UnknownOperationResultException(
+                  new RuntimeException("simulated lost reply"));
+            }
+            return delegate.updateReferencePointer(reference, newPointer);
+          }
+        };
+
+    var result =
+        new CommitterImpl<>(losingReply, referenceName, CommitTestObj.class, String.class)
+            .commit((state, refObjSupplier) -> {
+              var head = refObjSupplier.get();
+              if (head.orElseThrow().text().equals("mine")) {
+                return state.noCommit("conflict");
+              }
+              return state.commitResult("committed", CommitTestObj.builder().text("mine"), head);
+            });
+
+    soft.assertThat(result).contains("committed");
+    soft.assertThat(persistence.fetchReferenceHead(referenceName, CommitTestObj.class))
+        .get()
+        .extracting(CommitTestObj::seq)
+        .isEqualTo(2L);
+  }
+
+  private void commitText(String referenceName, String text) {
+    new CommitterImpl<>(persistence, referenceName, CommitTestObj.class, String.class)
+        .commitRuntimeException((state, refObjSupplier) ->
+            state.commitResult(text, CommitTestObj.builder().text(text), refObjSupplier.get()));
   }
 
   @Test

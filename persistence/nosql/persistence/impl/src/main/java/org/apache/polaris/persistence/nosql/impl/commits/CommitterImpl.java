@@ -179,6 +179,10 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     final Set<ObjRef> mustNotDelete = new HashSet<>();
     final Set<ObjRef> deleteIds = new HashSet<>();
     final Map<Object, Obj> objs = new HashMap<>();
+
+    /** Attempts whose reference update may have been applied, with their results. */
+    final Map<REF_OBJ, RESULT> unknownAttempts = new LinkedHashMap<>();
+
     boolean noCommit;
     RESULT result;
 
@@ -450,7 +454,24 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
               return refObj;
             };
 
-    var attemptResult = commitRetryable.attempt(state, refObjSupplier);
+    var retryableRefObjSupplier = refObjSupplier;
+    if (!state.unknownAttempts.isEmpty()) {
+      // Without this check, the retryable would mistake the change of the earlier attempt for a
+      // concurrent change, or apply it again. It must see the same head as the check, because the
+      // earlier reference update can still be applied in between.
+      var head = refObjSupplier.get();
+      if (head.isPresent()) {
+        for (var unknownAttempt : state.unknownAttempts.entrySet()) {
+          if (isInHistory(unknownAttempt.getKey(), head.get())) {
+            LOGGER.debug("Earlier commit attempt to {} was applied", unknownAttempt.getKey());
+            return Optional.of(unknownAttempt.getValue());
+          }
+        }
+      }
+      retryableRefObjSupplier = () -> head;
+    }
+
+    var attemptResult = commitRetryable.attempt(state, retryableRefObjSupplier);
     if (state.noCommit) {
       LOGGER.debug("Commit-retryable instructs to not commit");
       return Optional.of(noResultSentinel());
@@ -525,6 +546,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
       // an earlier attempt, so preserve all persisted objects along with the new head.
       state.mustNotDelete.addAll(state.allPersistedIds);
       state.mustNotDelete.add(resultObjRef);
+      state.unknownAttempts.put(persistedResultObj, resultOf(state, persistedResultObj));
       throw e;
     }
     if (newReference.isEmpty()) {
@@ -538,17 +560,41 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     }
     return newReference.map(newRef -> {
       LOGGER.debug("Successfully committed change from {} to {}", reference, newRef);
-      if (state.result != null) {
-        return state.result;
-      }
-      if (resultType.isAssignableFrom(referenceType)) {
-        return resultType.cast(persistedResultObj);
-      }
-      throw new IllegalStateException(
-          "CommitRetryable.attempt() did not set a non-null result via CommitterState.commitResult and the result type "
-              + resultType.getName()
-              + " cannot be casted to the reference obj type "
-              + referenceType.getName());
+      return resultOf(state, persistedResultObj);
     });
+  }
+
+  private RESULT resultOf(CommitterStateImpl<REF_OBJ, RESULT> state, REF_OBJ persistedResultObj) {
+    if (state.result != null) {
+      return state.result;
+    }
+    if (resultType.isAssignableFrom(referenceType)) {
+      return resultType.cast(persistedResultObj);
+    }
+    throw new IllegalStateException(
+        "CommitRetryable.attempt() did not set a non-null result via CommitterState.commitResult and the result type "
+            + resultType.getName()
+            + " cannot be casted to the reference obj type "
+            + referenceType.getName());
+  }
+
+  /** Whether {@code commit} is {@code head} or one of its ancestors. */
+  private boolean isInHistory(REF_OBJ commit, REF_OBJ head) {
+    var current = head;
+    while (current.id() != commit.id()) {
+      var tail = current.tail();
+      for (var ancestorId : tail) {
+        if (ancestorId == commit.id()) {
+          return true;
+        }
+      }
+      if (tail.length == 0 || current.seq() - tail.length <= commit.seq()) {
+        return false;
+      }
+      var oldest = objRef(current.type(), tail[tail.length - 1]);
+      current = persistence.fetch(oldest, referenceType);
+      checkState(current != null, "Commit %s of reference '%s' does not exist", oldest, refName);
+    }
+    return true;
   }
 }
