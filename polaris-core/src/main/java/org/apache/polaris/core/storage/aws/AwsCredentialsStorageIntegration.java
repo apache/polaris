@@ -439,8 +439,7 @@ public class AwsCredentialsStorageIntegration
 
     boolean hasEncryptionKeys = hasKmsKeys(encryptionKeys);
     boolean hasDecryptionKeys = hasKmsKeys(decryptionKeys);
-    // FlashBlade PRN roles reject synthetic arn:*:kms:*:key/* resources in STS session policies.
-    boolean isAwsS3 = allowWildcardKms && region != null && accountId != null;
+    boolean isAwsS3 = region != null && accountId != null;
 
     // Nothing to do if no keys are configured and not AWS S3
     if (!hasEncryptionKeys && !hasDecryptionKeys && !isAwsS3) {
@@ -474,9 +473,11 @@ public class AwsCredentialsStorageIntegration
     }
 
     // Only add wildcard KMS access for read-only operations on AWS S3 when no specific keys are
-    // configured. This does not apply to services like Minio where region and accountId are not
-    // available.
-    boolean shouldAddWildcard = !hasEncryptionKeys && !hasDecryptionKeys && !canWrite && isAwsS3;
+    // configured and wildcard KMS ARNs are allowed (e.g. FlashBlade PRN roles reject synthetic
+    // arn:*:kms:*:key/* resources). This does not apply to services like Minio where region and
+    // accountId are not available.
+    boolean shouldAddWildcard =
+        !hasEncryptionKeys && !hasDecryptionKeys && !canWrite && isAwsS3 && allowWildcardKms;
     if (shouldAddWildcard) {
       IamStatement.Builder allowKms = buildKmsDecryptionStatement();
       addAllKeysResource(awsPartition, region, accountId, allowKms);
