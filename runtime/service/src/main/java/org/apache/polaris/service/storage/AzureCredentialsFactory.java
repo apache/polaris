@@ -21,7 +21,9 @@ package org.apache.polaris.service.storage;
 import com.azure.core.credential.TokenCredential;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.google.common.base.Strings;
 import com.google.common.base.Suppliers;
+import io.quarkus.runtime.Startup;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.ArrayList;
@@ -40,9 +42,12 @@ import org.apache.polaris.service.storage.StorageConfiguration.AzureStorageConfi
  * it remembers which credential of its chain works, and that credential caches its tokens. The
  * vended credentials are cached by the caller.
  *
- * <p>The messages can reach API clients, so they never include a configured value.
+ * <p>The unnamed properties are checked at startup: Polaris does not start when only some of them
+ * are set. The error messages at vend time can reach API clients, so they never include a
+ * configured value.
  */
 @ApplicationScoped
+@Startup
 class AzureCredentialsFactory {
 
   private static final String PREFIX = "polaris.storage.azure.";
@@ -65,21 +70,44 @@ class AzureCredentialsFactory {
   AzureCredentialsFactory(StorageConfiguration storageConfiguration, RealmConfig realmConfig) {
     this.azure = storageConfiguration.azure();
     this.realmConfig = realmConfig;
+    checkUnnamedPropertiesComplete(azure);
+  }
+
+  /** The three unnamed properties are set together or not at all. */
+  private static void checkUnnamedPropertiesComplete(AzureStorageConfig azure) {
+    List<String> missing = new ArrayList<>();
+    if (azure.tenantId().isEmpty()) {
+      missing.add(PREFIX + "tenant-id");
+    }
+    if (azure.clientId().isEmpty()) {
+      missing.add(PREFIX + "client-id");
+    }
+    if (azure.clientSecret().isEmpty()) {
+      missing.add(PREFIX + "client-secret");
+    }
+    if (!missing.isEmpty() && missing.size() < 3) {
+      throw new IllegalStateException(
+          "Incomplete "
+              + PREFIX
+              + "* properties: set tenant-id, client-id and client-secret together or not at"
+              + " all, missing: "
+              + String.join(", ", missing));
+    }
   }
 
   /**
    * Returns the credential of the storage configuration. With {@code
    * RESOLVE_CREDENTIALS_BY_STORAGE_NAME}, a storage name selects its named credential and never
-   * falls back. Otherwise the unnamed properties are used if set, else the {@code
-   * DefaultAzureCredential} chain.
+   * falls back; an empty name counts as no name. Otherwise the unnamed properties are used if set,
+   * else the {@code DefaultAzureCredential} chain.
    */
   TokenCredential credential(AzureStorageConfigurationInfo storageConfig) {
     String storageName = storageConfig.getStorageName();
-    if (storageName != null
+    if (!Strings.isNullOrEmpty(storageName)
         && realmConfig.getConfig(FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME)) {
       AzureNamedStorageConfig named = azure.storages().get(storageName);
       if (named == null) {
-        throw new IllegalArgumentException(
+        throw new IllegalStateException(
             "Storage name '" + storageName + "' is not configured on the server");
       }
       checkTenant(
@@ -92,23 +120,10 @@ class AzureCredentialsFactory {
           named.clientId(),
           named.clientSecret());
     }
-    List<String> missing = new ArrayList<>();
     if (azure.tenantId().isEmpty()) {
-      missing.add(PREFIX + "tenant-id");
-    }
-    if (azure.clientId().isEmpty()) {
-      missing.add(PREFIX + "client-id");
-    }
-    if (azure.clientSecret().isEmpty()) {
-      missing.add(PREFIX + "client-secret");
-    }
-    if (missing.size() == 3) {
-      // Reads the AZURE_* environment variables, among other sources.
+      // None of the unnamed properties is set (checked at startup). Reads the AZURE_* environment
+      // variables, among other sources.
       return defaultCredential.get();
-    }
-    if (!missing.isEmpty()) {
-      throw new IllegalStateException(
-          "Incomplete Azure credentials on the server, missing: " + String.join(", ", missing));
     }
     checkTenant(azure.tenantId().get(), storageConfig.getTenantId(), PREFIX + "tenant-id");
     return build(
@@ -121,7 +136,7 @@ class AzureCredentialsFactory {
   /** A client secret credential only obtains tokens for its own tenant. */
   private static void checkTenant(String configured, String requested, String what) {
     if (!configured.equalsIgnoreCase(requested)) {
-      throw new IllegalArgumentException(
+      throw new IllegalStateException(
           "The tenantId of this storage configuration does not match " + what);
     }
   }
