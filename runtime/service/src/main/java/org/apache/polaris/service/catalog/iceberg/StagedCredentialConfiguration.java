@@ -32,10 +32,6 @@ public interface StagedCredentialConfiguration {
   @WithDefault("PT24H")
   Duration maxTokenLifetime();
 
-  /** Clock skew allowed when checking a token's issuance time, in seconds. */
-  @WithDefault("5")
-  long allowedClockSkewSeconds();
-
   /** ID of the key that signs new staged location tokens. */
   Optional<String> activeKeyId();
 

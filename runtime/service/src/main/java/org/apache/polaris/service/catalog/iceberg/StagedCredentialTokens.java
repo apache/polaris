@@ -51,6 +51,7 @@ public class StagedCredentialTokens {
   private static final String TOKEN_TYPE = "polaris-staged-location+jwt";
   private static final String TOKEN_VERSION = "1";
   private static final int MAX_TOKEN_LENGTH = 8192;
+  private static final long ISSUED_AT_LEEWAY_SECONDS = 5;
 
   private final Clock clock;
   private final StagedCredentialConfiguration config;
@@ -104,9 +105,6 @@ public class StagedCredentialTokens {
     }
     if (config.maxTokenLifetime().toSeconds() < 1) {
       throw new IllegalArgumentException("The staged token lifetime must be at least one second");
-    }
-    if (config.allowedClockSkewSeconds() < 0) {
-      throw new IllegalArgumentException("The staged token clock skew must be nonnegative");
     }
   }
 
@@ -166,7 +164,7 @@ public class StagedCredentialTokens {
           || issued == null
           || expires == null
           || !expires.isAfter(now)
-          || issued.isAfter(now.plusSeconds(config.allowedClockSkewSeconds()))
+          || issued.isAfter(now.plusSeconds(ISSUED_AT_LEEWAY_SECONDS))
           || !expires.isAfter(issued)
           || !target.realm().equals(token.getClaim("realm").asString())
           || !Objects.equals(target.catalog(), token.getClaim("catalog").asLong())

@@ -26,7 +26,6 @@ build:
 | Property | Default Value | Type | Description |
 |----------|---------------|------|-------------|
 | `polaris.staged-credential-refresh.max-token-lifetime` | `PT24H` | `duration` | Maximum lifetime of a staged location token.  |
-| `polaris.staged-credential-refresh.allowed-clock-skew-seconds` | `5` | `long` | Clock skew allowed when checking a token's issuance time, in seconds.  |
 | `polaris.staged-credential-refresh.active-key-id` |  | `string` | ID of the key that signs new staged location tokens.  |
 | `polaris.staged-credential-refresh.private-key-file` |  | `path` | Path to the PKCS#8 PEM file for the active RSA private key.  |
 | `polaris.staged-credential-refresh.public-key-files.`_`<name>`_ |  | `path` | Paths to PEM files for the RSA public keys, indexed by key ID.  |
