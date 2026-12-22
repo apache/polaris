@@ -75,14 +75,25 @@ quarkus.mongodb.connect-timeout=10S
 quarkus.mongodb.read-timeout=30S
 quarkus.mongodb.server-selection-timeout=30S
 quarkus.mongodb.write-concern.safe=true
-quarkus.mongodb.read-preference=primaryPreferred
 ```
+
+The MongoDB backend always writes with write concern `majority`, reads references with read concern
+`majority`, and reads references and objects from the primary, regardless of the connection string
+and the Quarkus MongoDB properties. A write acknowledged by fewer members could be rolled back after
+a failover, and a secondary could return a reference before it has the objects the reference points
+to. A configured `w` value other than `majority` or a read preference other than `primary` is
+overridden, and a warning is logged at startup. While no primary is available, for example during an
+election, reads wait up to `server-selection-timeout` for a new primary.
+
+On a replica set with a primary, a secondary and an arbiter, writes cannot be acknowledged by a
+majority while the secondary is unavailable. They then wait until the secondary is back or
+`read-timeout` has passed. Set `quarkus.mongodb.write-concern.w-timeout` to let them fail earlier.
 
 Polaris retries a failed commit until
 [`polaris.persistence.retry.timeout`]({{% relref "../configuration/configuration-reference.md" %}}#polarispersistence)
-has passed since its first attempt. Set it to at least twice the longer of `read-timeout` and
-`server-selection-timeout`, so that a commit can still be retried after a MongoDB operation timed
-out:
+has passed since its first attempt. Set it to at least twice the longest of `read-timeout`,
+`server-selection-timeout` and `write-concern.w-timeout`, so that a commit can still be retried
+after a MongoDB operation timed out:
 
 ```properties
 polaris.persistence.retry.timeout=PT60S

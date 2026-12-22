@@ -29,6 +29,7 @@ import com.mongodb.MongoSocketWriteException;
 import com.mongodb.MongoSocketWriteTimeoutException;
 import com.mongodb.MongoWriteConcernException;
 import com.mongodb.ReadConcern;
+import com.mongodb.ReadPreference;
 import com.mongodb.ServerAddress;
 import com.mongodb.WriteConcern;
 import com.mongodb.WriteConcernResult;
@@ -87,6 +88,43 @@ class MongoDbBackendTest {
       assertThat(backend.refs().getWriteConcern()).isEqualTo(expected);
       assertThat(backend.objs().getWriteConcern()).isEqualTo(expected);
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "mongodb://localhost:27017",
+        "mongodb://localhost:27017/?readPreference=primary",
+        "mongodb://localhost:27017/?readPreference=primaryPreferred",
+        "mongodb://localhost:27017/?readPreference=secondary",
+        "mongodb://localhost:27017/?readPreference=secondaryPreferred",
+        "mongodb://localhost:27017/?readPreference=nearest&maxStalenessSeconds=120"
+      })
+  void collectionsReadFromPrimary(String connectionString) {
+    try (var backend =
+        new MongoDbBackend(
+            new MongoDbBackendConfig("test", MongoClients.create(connectionString), true, false))) {
+      backend.setupSchema();
+
+      assertThat(backend.refs().getReadPreference()).isEqualTo(ReadPreference.primary());
+      assertThat(backend.objs().getReadPreference()).isEqualTo(ReadPreference.primary());
+    }
+  }
+
+  @ParameterizedTest
+  @MethodSource("configuredReadPreferences")
+  void overridesConfiguredReadPreference(ReadPreference configured, boolean expected) {
+    assertThat(MongoDbBackend.overridesConfiguredReadPreference(configured)).isEqualTo(expected);
+  }
+
+  private static Stream<Arguments> configuredReadPreferences() {
+    return Stream.of(
+        Arguments.of(ReadPreference.primary(), false),
+        Arguments.of(ReadPreference.primaryPreferred(), true),
+        Arguments.of(ReadPreference.secondary(), true),
+        Arguments.of(ReadPreference.secondaryPreferred(), true),
+        Arguments.of(ReadPreference.nearest(), true),
+        Arguments.of(ReadPreference.nearest(120, SECONDS), true));
   }
 
   @ParameterizedTest

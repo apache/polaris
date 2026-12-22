@@ -60,6 +60,7 @@ import com.mongodb.MongoTimeoutException;
 import com.mongodb.MongoWriteConcernException;
 import com.mongodb.MongoWriteException;
 import com.mongodb.ReadConcern;
+import com.mongodb.ReadPreference;
 import com.mongodb.WriteConcern;
 import com.mongodb.WriteError;
 import com.mongodb.bulk.BulkWriteError;
@@ -151,6 +152,19 @@ final class MongoDbBackend implements Backend {
             databaseName);
       }
 
+      // A reference and the objects it points to are read in separate operations. A secondary can
+      // lag behind the member that returned the reference and miss an object that the reference
+      // already points to. A primary has every write that a majority has acknowledged.
+      var configuredReadPreference = database.getReadPreference();
+      var readPreference = ReadPreference.primary();
+      if (overridesConfiguredReadPreference(configuredReadPreference)) {
+        LOGGER.warn(
+            "Overriding the configured MongoDB read preference {} with {} for database '{}'",
+            configuredReadPreference,
+            readPreference,
+            databaseName);
+      }
+
       // A write acknowledged by fewer than a majority of the replica set members can be rolled
       // back after a failover. Reading a reference with a weaker read concern could observe a
       // reference update that is rolled back later.
@@ -158,8 +172,13 @@ final class MongoDbBackend implements Backend {
           database
               .getCollection(TABLE_REFS)
               .withWriteConcern(writeConcern)
-              .withReadConcern(ReadConcern.MAJORITY);
-      objs = database.getCollection(TABLE_OBJS).withWriteConcern(writeConcern);
+              .withReadConcern(ReadConcern.MAJORITY)
+              .withReadPreference(readPreference);
+      objs =
+          database
+              .getCollection(TABLE_OBJS)
+              .withWriteConcern(writeConcern)
+              .withReadPreference(readPreference);
     }
   }
 
@@ -178,6 +197,14 @@ final class MongoDbBackend implements Backend {
   static boolean overridesConfiguredWriteConcern(WriteConcern configured) {
     var w = configured.getWObject();
     return w != null && !WriteConcern.MAJORITY.getWObject().equals(w);
+  }
+
+  /**
+   * Whether a read preference other than {@code primary} is configured in the connection string or
+   * client settings, which the backend overrides.
+   */
+  static boolean overridesConfiguredReadPreference(ReadPreference configured) {
+    return !ReadPreference.primary().equals(configured);
   }
 
   @Override
