@@ -69,7 +69,7 @@ public class IcebergExceptionMapperTest {
             Arguments.of(new ClientAuthenticationException("Authentication failed", null), 500),
             Arguments.of(
                 new RuntimeException(
-                    "Failed to fetch Azure access token for tenant tenant-id",
+                    "Failed to fetch Azure access token",
                     new ClientAuthenticationException(
                         "AADSTS7000215: Invalid client secret", null)),
                 500),

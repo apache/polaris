@@ -563,8 +563,31 @@ public class AzureCredentialsStorageIntegrationTest {
             realmConfigWithDuration(3600));
 
     Assertions.assertThatThrownBy(key::load)
-        .hasMessage("Failed to fetch Azure access token for tenant tenant-id")
+        .hasMessage("Failed to fetch Azure access token")
+        .hasMessageNotContaining("tenant-id")
         .hasRootCause(failure);
+  }
+
+  @Test
+  void emptyTokenResponseFailsWithoutNamingTheTenant() {
+    TokenCredential credential = Mockito.mock(TokenCredential.class);
+    Mockito.when(credential.getToken(Mockito.any(TokenRequestContext.class)))
+        .thenReturn(Mono.empty());
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            namedConfig("team-a"),
+            false,
+            Set.of(NAMED_LOCATION),
+            Set.of(),
+            credential,
+            realmConfigWithDuration(3600));
+
+    Assertions.assertThatThrownBy(key::load)
+        .isExactlyInstanceOf(RuntimeException.class)
+        .hasMessage("Failed to fetch Azure access token")
+        .hasMessageNotContaining("tenant-id")
+        .hasNoCause();
   }
 
   private static RealmConfig realmConfigWithDuration(int durationSeconds) {
