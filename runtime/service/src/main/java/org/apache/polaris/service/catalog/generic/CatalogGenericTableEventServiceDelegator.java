@@ -84,7 +84,7 @@ public class CatalogGenericTableEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
                   .put(EventAttributes.TABLE_NAME, createGenericTableRequest.getName())
                   .put(EventAttributes.CREATE_GENERIC_TABLE_REQUEST, createGenericTableRequest)
@@ -106,7 +106,7 @@ public class CatalogGenericTableEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
                   .put(EventAttributes.TABLE_NAME, table.getName())
                   .put(EventAttributes.GENERIC_TABLE, table)
@@ -131,7 +131,7 @@ public class CatalogGenericTableEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
                   .put(EventAttributes.TABLE_NAME, genericTable)
                   .build()));
@@ -145,7 +145,7 @@ public class CatalogGenericTableEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
                   .put(EventAttributes.TABLE_NAME, genericTable)
                   .build()));
@@ -170,7 +170,7 @@ public class CatalogGenericTableEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
                   .build()));
     }
@@ -184,7 +184,7 @@ public class CatalogGenericTableEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
                   .build()));
     }
@@ -208,7 +208,7 @@ public class CatalogGenericTableEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
                   .put(EventAttributes.TABLE_NAME, genericTable)
                   .build()));
@@ -228,7 +228,7 @@ public class CatalogGenericTableEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
                   .put(EventAttributes.TABLE_NAME, genericTable)
                   .put(

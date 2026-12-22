@@ -38,7 +38,7 @@ The value of Kafka record is JSON encoded as a String. It consists of a set of k
  * table_identifier 
  * view_identifier 
  * view_name 
- * namespace_name 
+ * namespace_fqn 
  * catalog_name 
  * realm_id 
  * principal 

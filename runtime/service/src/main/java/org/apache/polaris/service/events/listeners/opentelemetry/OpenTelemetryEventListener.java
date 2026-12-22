@@ -95,7 +95,6 @@ public class OpenTelemetryEventListener implements PolarisEventListener {
   static final String TASK_SUCCESS_ATTRIBUTE_NAME = "polaris.task.success";
   static final String HTTP_METHOD_ATTRIBUTE_NAME = "polaris.http.method";
   static final String REQUEST_URI_ATTRIBUTE_NAME = "polaris.http.request_uri";
-  static final String NAMESPACE_NAME_ATTRIBUTE_NAME = "polaris.namespace.name";
   static final String POLICY_NAME_ATTRIBUTE_NAME = "polaris.policy.name";
   static final String POLICY_TYPE_ATTRIBUTE_NAME = "polaris.policy.type";
   static final String TARGET_NAME_ATTRIBUTE_NAME = "polaris.target.name";
@@ -250,7 +249,6 @@ public class OpenTelemetryEventListener implements PolarisEventListener {
     TASK_SUCCESS(booleanAttribute(TASK_SUCCESS_ATTRIBUTE_NAME, EventAttributes.TASK_SUCCESS)),
     HTTP_METHOD(string(HTTP_METHOD_ATTRIBUTE_NAME, EventAttributes.HTTP_METHOD)),
     REQUEST_URI(string(REQUEST_URI_ATTRIBUTE_NAME, EventAttributes.REQUEST_URI)),
-    NAMESPACE_NAME(string(NAMESPACE_NAME_ATTRIBUTE_NAME, EventAttributes.NAMESPACE_NAME)),
     POLICY_NAME(string(POLICY_NAME_ATTRIBUTE_NAME, EventAttributes.POLICY_NAME)),
     POLICY_TYPE(string(POLICY_TYPE_ATTRIBUTE_NAME, EventAttributes.POLICY_TYPE)),
     TARGET_NAME(string(TARGET_NAME_ATTRIBUTE_NAME, EventAttributes.TARGET_NAME)),
