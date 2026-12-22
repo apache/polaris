@@ -36,7 +36,8 @@ public interface CommitRetryable<REF_OBJ extends BaseCommitObj, RESULT> {
    * have the reference object early should call the supplier again shortly before from this
    * function and attempt to perform the required checks against the latest state of the reference
    * object. This helps in reducing unnecessary retries when the attempt can be safely applied to
-   * the latest state of the reference object.
+   * the latest state of the reference object. If the outcome of an earlier attempt is unknown, the
+   * supplier returns the same reference object on each call.
    *
    * <p>Writes must be triggered via the various {@code write*()} functions on {@link
    * CommitterState}, preferable via {@link CommitterState#writeOrReplace(Object, Obj, Class)}. The

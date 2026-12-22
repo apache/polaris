@@ -49,8 +49,8 @@ public interface SupportsCatalogChangeCommit {
    * make them idempotent.
    *
    * <p>If an attempt fails with an {@code UnknownOperationResultException}, its changes may have
-   * been committed, and the next attempt may observe them. Whether to treat that as success or
-   * failure is up to the callback.
+   * been committed. If the retry finds that they were, this method returns the result of that
+   * attempt without invoking the callback again.
    *
    * <p>The callback is responsible for keeping the name, id, change and location indexes consistent
    * with each other. None of the conflict or location-overlap checks of the built-in entity
