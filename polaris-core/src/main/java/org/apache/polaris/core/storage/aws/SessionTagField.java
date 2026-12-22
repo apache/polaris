@@ -66,8 +66,8 @@ public enum SessionTagField {
   ROLES("roles", CredentialVendingContext.TAG_KEY_ROLES) {
     @Override
     public Optional<Tag> buildTag(String principalName, CredentialVendingContext context) {
-      return Optional.of(
-          tag(context.activatedRoles().orElse(AwsSessionTagsBuilder.TAG_VALUE_UNKNOWN)));
+      // Colon is allowed in STS tag values. Comma is not, and underscore is common in role names.
+      return Optional.of(tag(String.join(":", context.activatedRoles())));
     }
   },
   /**

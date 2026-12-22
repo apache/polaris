@@ -26,7 +26,6 @@ import jakarta.inject.Inject;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.polaris.core.StructuredLogKeys;
@@ -221,9 +220,7 @@ public class StorageAccessConfigProvider {
 
     Set<String> roles = polarisPrincipal.getRoles();
     if (roles != null && !roles.isEmpty()) {
-      // Colon is allowed in STS tag values. Comma is not, and underscore is common in role names.
-      String rolesString = roles.stream().sorted().collect(Collectors.joining(":"));
-      builder.activatedRoles(Optional.of(rolesString));
+      builder.activatedRoles(roles.stream().sorted().toList());
     }
 
     if (sessionTagFields.contains(FeatureConfiguration.SESSION_TAG_FIELD_TRACE_ID)) {

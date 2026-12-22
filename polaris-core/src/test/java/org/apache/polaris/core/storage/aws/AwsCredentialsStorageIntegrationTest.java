@@ -1418,7 +1418,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin:reader"))
+            .activatedRoles(List.of("admin", "reader"))
             .build();
 
     AwsStorageConfigurationInfo config =
@@ -1490,7 +1490,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin:reader"))
+            .activatedRoles(List.of("admin", "reader"))
             .traceId(Optional.of("abc123def456"))
             .build();
 
@@ -1758,7 +1758,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin"))
+            .activatedRoles(List.of("admin"))
             .build();
 
     AssumeRoleRequest capturedRequest =
@@ -1799,7 +1799,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin:reader"))
+            .activatedRoles(List.of("admin", "reader"))
             .build();
 
     AssumeRoleRequest capturedRequest =
