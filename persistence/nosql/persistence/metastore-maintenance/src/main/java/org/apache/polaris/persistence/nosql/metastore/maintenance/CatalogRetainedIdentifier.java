@@ -427,7 +427,7 @@ class CatalogRetainedIdentifier implements PerRealmRetainedIdentifier {
       lastScannedKey = aclKey;
 
       var anchor = GrantTriplet.fromRoleName(aclKey.toString());
-      if (!entityLookup.entityExists(anchor.catalogId(), anchor.id(), anchor.typeCode())) {
+      if (!entityLookup.grantEntityExists(anchor.catalogId(), anchor.id(), anchor.typeCode())) {
         candidates.add(new GrantCleanupCandidate(aclKey, List.of()));
       } else {
         var aclObj = persistence.fetch(elem.value(), AclObj.class);
@@ -440,7 +440,7 @@ class CatalogRetainedIdentifier implements PerRealmRetainedIdentifier {
             .acl()
             .forEach((roleId, entry) -> {
               var role = GrantTriplet.fromRoleName(roleId);
-              if (!entityLookup.entityExists(role.catalogId(), role.id(), role.typeCode())) {
+              if (!entityLookup.grantEntityExists(role.catalogId(), role.id(), role.typeCode())) {
                 staleRoleIds.add(roleId);
               }
             });
@@ -688,6 +688,24 @@ class CatalogRetainedIdentifier implements PerRealmRetainedIdentifier {
       return containsStableId(
           new RefIndexKey(format(CATALOG_STATE_REF_NAME_PATTERN, catalogId), CatalogStateObj.class),
           entityId);
+    }
+
+    /**
+     * Whether the securable or grantee of a grant exists. An entity of a catalog exists only while
+     * its catalog exists: a dropped catalog keeps its entities and references until maintenance
+     * purges those references, but the grants on and to its entities are stale with the drop.
+     */
+    boolean grantEntityExists(long catalogId, long entityId, int entityTypeCode) {
+      if (!entityExists(catalogId, entityId, entityTypeCode)) {
+        return false;
+      }
+      if (entityTypeCode == PolarisEntityType.ROOT.getCode()) {
+        return true;
+      }
+      var entityCatalogId =
+          EntityObjMappings.byEntityTypeCode(entityTypeCode).fixCatalogId(catalogId);
+      return entityCatalogId == 0L
+          || entityExists(0L, entityCatalogId, PolarisEntityType.CATALOG.getCode());
     }
 
     boolean entityExists(long catalogId, long entityId, int entityTypeCode) {
