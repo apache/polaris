@@ -24,10 +24,13 @@ import org.apache.polaris.spark.utils.PolarisCatalogSpark3Utils;
 import org.apache.polaris.spark.utils.PolarisCatalogUtils;
 import org.apache.spark.sql.catalyst.analysis.NoSuchNamespaceException;
 import org.apache.spark.sql.catalyst.analysis.NoSuchProcedureException;
+import org.apache.spark.sql.catalyst.analysis.TableAlreadyExistsException;
 import org.apache.spark.sql.catalyst.analysis.ViewAlreadyExistsException;
 import org.apache.spark.sql.connector.catalog.Identifier;
+import org.apache.spark.sql.connector.catalog.StagedTable;
 import org.apache.spark.sql.connector.catalog.View;
 import org.apache.spark.sql.connector.catalog.ViewCatalog;
+import org.apache.spark.sql.connector.expressions.Transform;
 import org.apache.spark.sql.connector.iceberg.catalog.Procedure;
 import org.apache.spark.sql.connector.iceberg.catalog.ProcedureCatalog;
 import org.apache.spark.sql.types.StructType;
@@ -39,6 +42,18 @@ public class SparkCatalog extends BasePolarisSparkCatalog
   @Override
   protected PolarisCatalogUtils createCatalogUtils() {
     return new PolarisCatalogSpark3Utils();
+  }
+
+  @Override
+  @SuppressWarnings({"deprecation", "RedundantSuppression"})
+  public StagedTable stageCreate(
+      Identifier ident, StructType schema, Transform[] transforms, Map<String, String> properties)
+      throws TableAlreadyExistsException, NoSuchNamespaceException {
+    if (PolarisCatalogUtils.useDelta(properties.get(PolarisCatalogUtils.TABLE_PROVIDER_KEY))) {
+      throw new UnsupportedOperationException(
+          "Staged Delta table creation, including CTAS and saveAsTable, is not supported in the Spark 3.5 client");
+    }
+    return super.stageCreate(ident, schema, transforms, properties);
   }
 
   @Override

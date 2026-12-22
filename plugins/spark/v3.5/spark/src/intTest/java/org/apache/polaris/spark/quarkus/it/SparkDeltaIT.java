@@ -30,7 +30,7 @@ public class SparkDeltaIT extends SparkDeltaBaseIT {
             sql(
                 "CREATE TABLE %s USING DELTA LOCATION '%s' AS SELECT 1 AS id",
                 deltatb, getTableLocation(deltatb)))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(UnsupportedOperationException.class);
   }
 
   @Test
@@ -43,6 +43,6 @@ public class SparkDeltaIT extends SparkDeltaBaseIT {
                 .format("delta")
                 .option("path", getTableLocation(deltatb))
                 .saveAsTable(deltatb))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(UnsupportedOperationException.class);
   }
 }

@@ -56,7 +56,8 @@ public class SparkCatalog extends BasePolarisSparkCatalog
     }
 
     if (PolarisCatalogUtils.isTableWithSparkManagedLocation(properties)) {
-      throw new UnsupportedOperationException("Delta CTAS requires an explicit location");
+      throw new UnsupportedOperationException(
+          "Create table without location key is not supported by Polaris. Please provide location or path on table creation.");
     }
 
     // Delta commits data before registering the table in Polaris.
