@@ -30,6 +30,7 @@ OPTIONAL_DEPENDENCIES := jq kubectl minikube
 VENV_DIR := .venv
 PYTHON_CLIENT_DIR := client/python
 ACTIVATE_AND_CD = source $(VENV_DIR)/bin/activate && cd $(PYTHON_CLIENT_DIR)
+UV_LOCK_FLAGS ?=
 
 ## Version information
 BUILD_VERSION := $(shell cat version.txt)
@@ -197,8 +198,12 @@ client-setup-env: $(VENV_DIR) ## Set up Python client environment (venv + depend
 	@if [ ! -f "$(VENV_DIR)/bin/uv" ]; then \
 		$(VENV_DIR)/bin/pip install --upgrade "uv$(UV_VERSION)"; \
 	fi
-	@$(ACTIVATE_AND_CD) && uv lock && uv sync --active --all-extras
+	@$(ACTIVATE_AND_CD) && uv lock $(UV_LOCK_FLAGS) && uv sync --active --all-extras
 	@echo "--- Python client environment setup complete ---"
+
+.PHONY: client-deps-upgrade
+client-deps-upgrade: ## Upgrade Python client dependencies (refreshes uv.lock)
+	@$(MAKE) client-setup-env UV_LOCK_FLAGS=--upgrade
 
 run-client-integration-test: client-setup-env
 	@echo "--- Starting client integration tests ---"
