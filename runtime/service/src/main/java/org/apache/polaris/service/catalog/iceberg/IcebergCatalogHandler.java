@@ -627,7 +627,11 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
    */
   private void rejectClientSpecifiedLocationIfDisallowedForStagedCreate(
       TableIdentifier tableIdentifier, UpdateTableRequest request) {
-    if (!isFederated) {
+    if (isFederated || isClientSpecifiedLocationAllowed()) {
+      return;
+    }
+    // Only resolve the generated location when there is a location to compare it with.
+    if (request.updates().stream().anyMatch(MetadataUpdate.SetLocation.class::isInstance)) {
       String generatedLocation =
           ((LocalIcebergCatalog) baseCatalog).resolveTableLikeLocation(tableIdentifier, null);
       List<MetadataUpdate> updates =
@@ -650,6 +654,11 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
    * segments keeps the check aligned with object-storage prefixing, which URL-encodes the last
    * segment. The parent is derived from the current namespace location, so an echo is not
    * recognised if that location changed between staging and committing.
+   *
+   * <p>Known limit: with unique table locations enabled, this recognises the shape of a generated
+   * location, not the exact one returned by stageCreate, so the caller can still choose the suffix.
+   * In particular, it can reuse the location of a dropped table with the same name, which the
+   * overlap check does not catch. An exact check would require remembering staged locations.
    */
   private boolean isServerGeneratedLocation(String location, String generatedLocation) {
     String normalizedLocation = LocationUtil.stripTrailingSlash(location);
@@ -702,13 +711,16 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     if (specifiedBy == null || isFederated) {
       return;
     }
-    if (!realmConfig()
-        .getConfig(
-            FeatureConfiguration.ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION,
-            getResolvedCatalogEntity())) {
+    if (!isClientSpecifiedLocationAllowed()) {
       throw new BadRequestException(
           "Specifying a table or view location using %s is not allowed.", specifiedBy);
     }
+  }
+
+  private boolean isClientSpecifiedLocationAllowed() {
+    return realmConfig()
+        .getConfig(
+            FeatureConfiguration.ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION, getResolvedCatalogEntity());
   }
 
   /**
