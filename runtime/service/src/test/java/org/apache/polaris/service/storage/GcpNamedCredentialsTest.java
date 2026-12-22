@@ -20,6 +20,7 @@ package org.apache.polaris.service.storage;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.polaris.core.config.FeatureConfiguration.RESOLVE_CREDENTIALS_BY_STORAGE_NAME;
+import static org.apache.polaris.service.storage.StorageConfiguration.DEFAULT_NAME_KEY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -27,6 +28,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.auth.oauth2.ExternalAccountCredentials;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.auth.oauth2.ServiceAccountCredentials;
+import io.smallrye.config.ConfigValidationException;
 import io.smallrye.config.EnvConfigSource;
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
@@ -43,12 +45,15 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import org.apache.polaris.core.config.ProductionReadinessCheck;
+import org.apache.polaris.core.config.ProductionReadinessCheck.Error;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.config.RealmConfigImpl;
 import org.apache.polaris.core.storage.gcp.GcpStorageConfigurationInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -144,7 +149,7 @@ class GcpNamedCredentialsTest {
                 "polaris.storage.gcp.team-b.credentials", serviceAccountJson("b@p.iam")));
     GcpCredentialsFactory factory = factory(config, true);
 
-    assertThat(config.gcp().storages()).containsOnlyKeys("team-a", "team-b");
+    assertThat(config.gcp()).containsOnlyKeys("team-a", "team-b");
     assertThat(clientEmail(factory.credentials(storage("team-a")))).isEqualTo("a@p.iam");
     assertThat(clientEmail(factory.credentials(storage("team-b")))).isEqualTo("b@p.iam");
   }
@@ -268,19 +273,20 @@ class GcpNamedCredentialsTest {
                 "polaris.storage.gcp.credentials",
                 serviceAccountJson("unnamed@p.iam")));
 
-    assertThat(config.gcp().storages()).containsOnlyKeys("team-a");
+    assertThat(config.gcp()).containsOnlyKeys("team-a", DEFAULT_NAME_KEY);
     assertThatThrownBy(() -> factory(config, true).credentials(storage("team-a")))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("polaris.storage.gcp.team-a.credentials-file");
   }
 
   @Test
-  void namesOfTheGcpAccessTokenPropertiesAreOrdinaryNames() {
+  void namesOfTheGcpAccessTokenPropertiesAreOrdinaryNames(@TempDir Path dir) throws Exception {
+    Path file = Files.writeString(dir.resolve("token.json"), serviceAccountJson("token@p.iam"));
     Map<String, String> properties = new HashMap<>();
     properties.put("polaris.storage.gcp.token", "gcp-token");
     properties.put("polaris.storage.gcp.lifespan", "PT20M");
     properties.put("polaris.storage.gcp.expiry", "2027-01-01T00:00:00Z");
-    properties.put("polaris.storage.gcp.token.credentials", serviceAccountJson("token@p.iam"));
+    properties.put("polaris.storage.gcp.token.credentials-file", file.toString());
     properties.put("polaris.storage.gcp.lifespan.credentials-file", "/secrets/lifespan.json");
     properties.put("polaris.storage.gcp.expiry.credentials-file", "/secrets/expiry.json");
     StorageConfiguration config = configFrom(properties);
@@ -288,7 +294,7 @@ class GcpNamedCredentialsTest {
     assertThat(config.gcpAccessToken()).contains("gcp-token");
     assertThat(config.gcpAccessTokenLifespan()).contains(Duration.ofMinutes(20));
     assertThat(config.gcpAccessTokenExpiry()).contains(Instant.parse("2027-01-01T00:00:00Z"));
-    assertThat(config.gcp().storages()).containsOnlyKeys("token", "lifespan", "expiry");
+    assertThat(config.gcp()).containsOnlyKeys("token", "lifespan", "expiry");
     assertThat(clientEmail(factory(config, true).credentials(storage("token"))))
         .isEqualTo("token@p.iam");
   }
@@ -303,9 +309,12 @@ class GcpNamedCredentialsTest {
                 "polaris.storage.gcp.team-a.credentials",
                 serviceAccountJson("a@p.iam")));
 
-    assertThat(config.gcp().storages()).containsOnlyKeys("team-a");
-    assertThat(config.gcp().credentialsFile()).contains(Path.of("/secrets/unnamed.json"));
-    assertThat(config.gcp().credentials()).isEmpty();
+    assertThat(config.gcp()).containsOnlyKeys("team-a", DEFAULT_NAME_KEY);
+    assertThat(config.gcp("team-a").orElseThrow().credentials()).isPresent();
+    assertThat(config.gcp("team-a").orElseThrow().credentialsFile()).isEmpty();
+    assertThat(config.gcp(null).orElseThrow().credentialsFile())
+        .contains(Path.of("/secrets/unnamed.json"));
+    assertThat(config.gcp(null).orElseThrow().credentials()).isEmpty();
   }
 
   @Test
@@ -331,7 +340,7 @@ class GcpNamedCredentialsTest {
             Map.of(),
             Map.of("POLARIS_STORAGE_GCP_TEAM_A_CREDENTIALS", serviceAccountJson("a@p.iam")));
 
-    assertThat(config.gcp().storages()).doesNotContainKey("team-a");
+    assertThat(config.gcp()).doesNotContainKey("team-a");
   }
 
   @Test
@@ -408,5 +417,142 @@ class GcpNamedCredentialsTest {
       assertThat(factory(configFrom(Map.of()), true).credentials(storage(null)))
           .isSameAs(applicationDefault);
     }
+  }
+
+  @Test
+  void theGcpAccessTokenPropertiesDoNotDefineCredentials() {
+    StorageConfiguration config =
+        configFrom(
+            Map.of(
+                "polaris.storage.gcp.token", "gcp-token",
+                "polaris.storage.gcp.lifespan", "PT20M",
+                "polaris.storage.gcp.expiry", "2027-01-01T00:00:00Z"));
+
+    assertThat(config.gcpAccessToken()).contains("gcp-token");
+    assertThat(config.gcpAccessTokenLifespan()).contains(Duration.ofMinutes(20));
+    assertThat(config.gcpAccessTokenExpiry()).contains(Instant.parse("2027-01-01T00:00:00Z"));
+    assertThat(config.gcp()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "polaris.storage.gcp.unknown-prop",
+        "polaris.storage.gcp.team-a.unknown-prop",
+        "polaris.storage.gcp.token.unknown-prop"
+      })
+  void unknownPropertiesAreRejected(String property) {
+    Map<String, String> properties = Map.of(property, "foo");
+
+    assertThatThrownBy(() -> configFrom(properties))
+        .isInstanceOf(ConfigValidationException.class)
+        .hasMessageContaining(property);
+  }
+
+  @Test
+  void theKeyOfTheUnnamedCredentialsIsNotAStorageName() {
+    StorageConfiguration config =
+        configFrom(Map.of("polaris.storage.gcp.credentials", serviceAccountJson("u@p.iam")));
+
+    assertThat(config.gcp(null)).isPresent();
+    assertThat(config.gcp(DEFAULT_NAME_KEY)).isEmpty();
+    assertThatThrownBy(() -> factory(config, true).credentials(storage(DEFAULT_NAME_KEY)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("not configured");
+  }
+
+  @Test
+  void blankUnnamedPropertiesSelectTheDefaultCredentials() {
+    GcpCredentialsFactory factory =
+        factory(
+            configFrom(
+                Map.of(
+                    "polaris.storage.gcp.credentials-file", "",
+                    "polaris.storage.gcp.credentials", "",
+                    "polaris.storage.gcp.token", "gcp-token")),
+            true);
+
+    assertThat(factory.credentials(storage(null)))
+        .isInstanceOf(FixedGcpAccessTokenCredentials.class);
+    assertThat(factory.check().ready()).isTrue();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "polaris.storage.gcp.,        /secrets/file.json, content-secret",
+    "polaris.storage.gcp.team-a., /secrets/file.json, content-secret",
+    "polaris.storage.gcp.team-a., '',                 ''"
+  })
+  void unusableCredentialsAreASevereIssueAndFailWhenUsed(
+      String prefix, String file, String content) {
+    String storageName = prefix.contains("team-a") ? "team-a" : null;
+    GcpCredentialsFactory factory =
+        factory(
+            configFrom(Map.of(prefix + "credentials-file", file, prefix + "credentials", content)),
+            true);
+    String message =
+        "Exactly one of " + prefix + "credentials-file and " + prefix + "credentials must be set.";
+
+    assertThat(factory.check().getErrors())
+        .containsExactly(Error.ofSevere(message, prefix + "credentials-file"));
+    // The severe issue can be ignored at startup, so using the credentials fails too.
+    assertThatThrownBy(() -> factory.credentials(storage(storageName)))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage(message);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"credentials-file", "credentials"})
+  void aGcpAccessTokenIgnoredByUnnamedCredentialsIsReported(String property) {
+    ProductionReadinessCheck result =
+        factory(
+                configFrom(
+                    Map.of(
+                        "polaris.storage.gcp.token",
+                        "gcp-token",
+                        "polaris.storage.gcp." + property,
+                        "/secrets/unnamed.json")),
+                true)
+            .check();
+
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error -> {
+          assertThat(error.severe()).isFalse();
+          assertThat(error.offendingProperty()).isEqualTo("polaris.storage.gcp.token");
+          assertThat(error.message())
+              .doesNotContain("gcp-token")
+              .doesNotContain("/secrets/unnamed.json");
+        });
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "polaris.storage.gcp.token",
+        "polaris.storage.gcp.credentials-file",
+        "polaris.storage.gcp.credentials",
+        "polaris.storage.gcp.team-a.credentials-file",
+        "polaris.storage.gcp.team-a.credentials"
+      })
+  void oneGcpCredentialsSourceIsReady(String property) {
+    assertThat(factory(configFrom(Map.of(property, "value")), true).check().ready()).isTrue();
+  }
+
+  @Test
+  void noGcpCredentialsIsReady() {
+    assertThat(factory(configFrom(Map.of()), true).check().ready()).isTrue();
+  }
+
+  @Test
+  void theReadinessCheckDoesNotUseTheRealmConfig() {
+    // It runs at startup, without a request, when the request-scoped realm configuration fails.
+    RealmConfig realmConfig = Mockito.mock(RealmConfig.class);
+    StorageConfiguration config =
+        configFrom(Map.of("polaris.storage.gcp.team-a.credentials", "content"));
+
+    new GcpCredentialsFactory(config, realmConfig, Clock.systemUTC()).check();
+
+    Mockito.verifyNoInteractions(realmConfig);
   }
 }

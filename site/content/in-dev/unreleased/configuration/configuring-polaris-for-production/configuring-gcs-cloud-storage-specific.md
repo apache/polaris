@@ -54,7 +54,7 @@ Creating parent folders never blocks credential vending. All parent folder creat
 
 By default, Polaris uses one server-side GCP credential to mint vended tokens and to access storage. Catalogs never carry this credential. Polaris uses the first of these that is configured:
 
-1. A credentials file, set with `polaris.storage.gcp.credentials-file`, or its content, set with `polaris.storage.gcp.credentials`. Set one of the two, not both. Only service account key files (`service_account`) and Workload Identity Federation configuration files (`external_account`) are accepted.
+1. A credentials file, set with `polaris.storage.gcp.credentials-file`, or its content, set with `polaris.storage.gcp.credentials`. Set one of the two: with both, a production readiness check stops Polaris from starting. Only service account key files (`service_account`) and Workload Identity Federation configuration files (`external_account`) are accepted.
 2. A static access token, set with `polaris.storage.gcp.token`. Polaris does not refresh it, so it stops working when it expires. It is ignored when one of the properties above is set, and Polaris then reports a production readiness warning at startup.
 3. [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials): the `GOOGLE_APPLICATION_CREDENTIALS` environment variable pointing to a credentials file, or the service account attached to the workload.
 
@@ -92,7 +92,7 @@ The following rules apply:
 - When the feature flag is disabled, `storageName` is ignored for credential selection.
 - If `gcsServiceAccount` is also set, the named credentials are used to impersonate that service account.
 - A `storageName` is refused while `GCS_PRINCIPAL_ATTRIBUTION_ENABLED` is true. Attribution may use a federated identity instead of these credentials, so the name would apply to some requests only.
-- A name's credentials are loaded the first time the name is used, and then kept until Polaris restarts. A name with both a file and content fails. A bad file or content fails only the storages that use its name. A file that cannot be loaded is tried again on the next use.
+- A name's credentials are loaded the first time the name is used, and then kept until Polaris restarts. A name must have either a file or content: with both, or with only blank values, a production readiness check stops Polaris from starting. A bad file or content fails only the storages that use its name. A file that cannot be loaded is tried again on the next use.
 
 In Kubernetes, mount a credentials file from a secret with the Helm chart's `extraVolumes` and `extraVolumeMounts`, or project the content of a secret into the container with `extraEnv`:
 

@@ -18,3 +18,6 @@
   credentials used when no `storageName` selects named ones. When unset, `polaris.storage.gcp.token`
   or the application default credentials are used as before. When set, they take precedence over
   `polaris.storage.gcp.token`, and a production readiness check reports the ignored token.
+- Polaris does not start when unnamed or named GCP credentials set both `credentials-file` and
+  `credentials`, or when named ones set neither, unless `polaris.readiness.ignore-severe-issues` is
+  true. Using such credentials then fails.

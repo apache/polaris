@@ -97,8 +97,8 @@ public class StorageConfigurationTest {
       }
 
       @Override
-      public GcpStorageConfig gcp() {
-        return mock(GcpStorageConfig.class);
+      public Map<String, GcpStorageConfig> gcp() {
+        return Map.of();
       }
 
       @Override
@@ -186,8 +186,8 @@ public class StorageConfigurationTest {
       }
 
       @Override
-      public GcpStorageConfig gcp() {
-        return mock(GcpStorageConfig.class);
+      public Map<String, GcpStorageConfig> gcp() {
+        return Map.of();
       }
 
       @Override
@@ -287,8 +287,8 @@ public class StorageConfigurationTest {
       }
 
       @Override
-      public GcpStorageConfig gcp() {
-        return mock(GcpStorageConfig.class);
+      public Map<String, GcpStorageConfig> gcp() {
+        return Map.of();
       }
 
       @Override
