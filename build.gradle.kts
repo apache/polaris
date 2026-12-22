@@ -73,6 +73,7 @@ tasks.named<RatTask>("rat").configure {
   excludes.add("**/no-license-notice-marker")
 
   // Files copied from Docsy (ASLv2 licensed) don't have header
+  excludes.add("site/assets/json/offline-search-index.json")
   excludes.add("site/layouts/docs/baseof.html")
   excludes.add("site/layouts/guides/baseof.html")
   excludes.add("site/layouts/shortcodes/redoc-polaris.html")
@@ -81,6 +82,9 @@ tasks.named<RatTask>("rat").configure {
   excludes.add("site/layouts/partials/head.html")
   excludes.add("site/layouts/partials/community_links.html")
   excludes.add("layouts/partials/head.html")
+
+  // Files copied from Hugo (ASLv2 licensed) don't have header
+  excludes.add("site/layouts/sitemap.xml")
 
   // Hugo render hook - HTML comments would appear in rendered output
   excludes.add("site/layouts/_default/_markup/render-heading.html")

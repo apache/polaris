@@ -23,7 +23,6 @@ release_version: "1.3.0"
 release_date: "2026-01-16"
 weight: -10300
 hide_summary: true
-exclude_search: true
 type: downloads
 menus:
   main:

@@ -23,7 +23,6 @@ release_version: "1.8.0"
 release_date: "2026-09-28"
 weight: -10800
 hide_summary: true
-exclude_search: false
 type: downloads
 menus:
   main:

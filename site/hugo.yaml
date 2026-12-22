@@ -37,6 +37,9 @@ params:
 
   # Offline search from Docsy theme, uses "Lunr", see https://www.docsy.dev/docs/adding-content/search/#local-search-with-lunr
   # The file layouts/partials/head.html has been adopted to embed the JS
+  # The file assets/json/offline-search-index.json has been adapted to only index the docs and downloads page of the
+  # latest release, which is the first entry in `active_releases`. Unreleased docs and the docs and downloads pages of
+  # older releases are not indexed, see layouts/partials/isNonLatestRelease.html.
   offlineSearch: true
 
   links:
@@ -66,6 +69,8 @@ params:
   active_releases:
     # Mention all active releases here, in semver descending order.
     # Remove any version that should be moved to the "EOL" category.
+    # The first entry is the latest release, only its docs and downloads page are included in the site search and
+    # the sitemap, and indexed by search engines.
     - "1.10.0"
     - "1.9.1"
     - "1.9.0"

@@ -1,11 +1,3 @@
+{{- /* Pages that shall not be indexed must not be disallowed here: search engines have to crawl them to see their `noindex` robots meta tag, see layouts/partials/robotsMeta.html. */ -}}
 User-agent: *
-{{- $byReleaseVersion := where (.Pages.ByParam "release_version") "ne" nil -}}
-{{ $latestRelease := index .Site.Params.active_releases 0 -}}
-{{ range $byReleaseVersion -}}
-    {{ $page := . -}}
-    {{ with $page.Params.release_version -}}
-        {{ if ne . $latestRelease }}
-Disallow: {{ $page.RelPermalink -}}
-        {{ end -}}
-    {{- end -}}
-{{- end }}
+Sitemap: {{ "sitemap.xml" | absURL }}
