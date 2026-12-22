@@ -130,7 +130,14 @@ directly. These credentials are returned as key-value properties in the Iceberg 
 spec&lt;/a&gt;).&lt;/p&gt;
 &lt;p&gt;Properties with kind &lt;code&gt;credential&lt;/code&gt; carry sensitive material and are returned in the &lt;code&gt;credentials&lt;/code&gt;
 map of the API response (never logged). Properties with kind &lt;code&gt;config&lt;/code&gt; carry non-sensitive
-configuration and are returned in the &lt;code&gt;config&lt;/code&gt; map.&lt;/p&gt;</description></item><item><title>Troubleshooting</title><link>https://polaris.apache.org/in-dev/unreleased/troubleshooting/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/troubleshooting/</guid><description>&lt;p&gt;This page lists recurring Polaris errors, their causes, and how to fix them.&lt;/p&gt;
+configuration and are returned in the &lt;code&gt;config&lt;/code&gt; map.&lt;/p&gt;</description></item><item><title>Retrying Iceberg table commits</title><link>https://polaris.apache.org/in-dev/unreleased/table-commit-retries/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/table-commit-retries/</guid><description>&lt;p&gt;If your request times out or Polaris reports an unknown commit state, &lt;strong&gt;keep the files you wrote&lt;/strong&gt;.
+The commit may have succeeded, and the table may already reference those files.
+Before you retry, check whether Polaris supports idempotency keys for the operation and whether
+your client sent one with the original request.&lt;/p&gt;
+&lt;h2 id="which-operations-support-idempotency-keys" id="which-operations-support-idempotency-keys"&gt;Which operations support idempotency keys?&lt;a class="heading-anchor" href="#which-operations-support-idempotency-keys" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;When idempotency is enabled on a native Polaris catalog, Polaris uses the key to recognize
+retries of only two operations.&lt;/p&gt;</description></item><item><title>Troubleshooting</title><link>https://polaris.apache.org/in-dev/unreleased/troubleshooting/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/in-dev/unreleased/troubleshooting/</guid><description>&lt;p&gt;This page lists recurring Polaris errors, their causes, and how to fix them.&lt;/p&gt;
 &lt;h2 id="credential-vending-and-sts" id="credential-vending-and-sts"&gt;Credential vending and STS&lt;a class="heading-anchor" href="#credential-vending-and-sts" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h2&gt;
 &lt;h3 id="cloud-credential-vending-failures-403--500" id="cloud-credential-vending-failures-403--500"&gt;Cloud credential vending failures (&lt;code&gt;403&lt;/code&gt; / &lt;code&gt;500&lt;/code&gt;)&lt;a class="heading-anchor" href="#cloud-credential-vending-failures-403--500" aria-label="Anchor"&gt;🔗&lt;/a&gt;
