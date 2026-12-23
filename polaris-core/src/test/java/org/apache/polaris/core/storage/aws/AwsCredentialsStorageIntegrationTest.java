@@ -134,6 +134,34 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         () -> "realm");
   }
 
+  @Test
+  void returnsStoragePropertiesWithoutVendingCredentialsWhenNoActionsWereRequested() {
+    StsClient stsClient = Mockito.mock(StsClient.class);
+    AwsStorageConfigurationInfo config =
+        AwsStorageConfigurationInfo.builder()
+            .addAllowedLocation("s3://bucket")
+            .region("us-east-1")
+            .endpoint("https://s3.example")
+            .pathStyleAccess(true)
+            .build();
+
+    StorageAccessConfig accessConfig =
+        new AwsCredentialsStorageIntegration(stsClient, config, EMPTY_REALM_CONFIG)
+            .getStorageAccessConfig(
+                List.of(new LocationGrant(Set.of("s3://bucket/table"), Set.of())),
+                Optional.of("/v1/credentials"),
+                CredentialVendingContext.empty());
+
+    assertThat(accessConfig.credentials()).isEmpty();
+    assertThat(accessConfig.extraProperties())
+        .containsEntry(StorageAccessProperty.CLIENT_REGION.getPropertyName(), "us-east-1")
+        .containsEntry(StorageAccessProperty.AWS_ENDPOINT.getPropertyName(), "https://s3.example")
+        .containsEntry(StorageAccessProperty.AWS_PATH_STYLE_ACCESS.getPropertyName(), "true")
+        .doesNotContainKey(
+            StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName());
+    Mockito.verifyNoInteractions(stsClient);
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"s3a", "s3"})
   public void testGetSubscopedCreds(String scheme) {

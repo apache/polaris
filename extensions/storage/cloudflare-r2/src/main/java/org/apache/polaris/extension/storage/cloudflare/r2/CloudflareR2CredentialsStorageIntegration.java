@@ -115,11 +115,28 @@ public class CloudflareR2CredentialsStorageIntegration
   @Override
   protected StorageAccessConfig addExtraProperties(
       @NonNull StorageAccessConfig accessConfig, @NonNull Optional<String> refreshEndpoint) {
-    return refreshEndpoint
-        .map(endpoint ->
-            withExtraProperty(
-                accessConfig, StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT, endpoint))
-        .orElse(accessConfig);
+    return refreshEndpoint.isPresent()
+        ? withExtraProperty(
+            accessConfig,
+            StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT,
+            refreshEndpoint.get())
+        : accessConfig;
+  }
+
+  @Override
+  protected StorageAccessConfig staticClientProperties() {
+    AwsStorageConfigurationInfo config = storageConfig();
+    CloudflareR2Endpoint.parse(config.getEndpoint());
+    R2LocalSigningCredentialVendingMechanism.requirePathStyleAndAutoRegion(config);
+    return staticClientProperties(config);
+  }
+
+  private static StorageAccessConfig staticClientProperties(AwsStorageConfigurationInfo config) {
+    return StorageAccessConfig.builder()
+        .put(StorageAccessProperty.AWS_ENDPOINT, String.valueOf(config.getEndpointUri()))
+        .put(StorageAccessProperty.AWS_PATH_STYLE_ACCESS, "true")
+        .put(StorageAccessProperty.CLIENT_REGION, "auto")
+        .build();
   }
 
   /**
@@ -161,6 +178,7 @@ public class CloudflareR2CredentialsStorageIntegration
     AwsStorageConfigurationInfo config = key.storageConfig();
     CloudflareR2Endpoint endpoint = CloudflareR2Endpoint.parse(config.getEndpoint());
     R2LocalSigningCredentialVendingMechanism.requirePathStyleAndAutoRegion(config);
+    StorageAccessConfig clientProperties = staticClientProperties(config);
     CloudflareR2TemporaryCredentialSigner.Credential credential =
         CloudflareR2TemporaryCredentialSigner.sign(
             new CloudflareR2TemporaryCredentialSigner.Request(
@@ -181,16 +199,13 @@ public class CloudflareR2CredentialsStorageIntegration
         key.scope(),
         key.ttl().toSeconds(),
         credential.expiresAt());
-    StorageAccessConfig.Builder builder = StorageAccessConfig.builder();
+    StorageAccessConfig.Builder builder = StorageAccessConfig.builder().from(clientProperties);
     builder.put(StorageAccessProperty.AWS_KEY_ID, credential.accessKeyId());
     builder.put(StorageAccessProperty.AWS_SECRET_KEY, credential.secretAccessKey());
     builder.put(StorageAccessProperty.AWS_TOKEN, credential.sessionToken());
     builder.put(
         StorageAccessProperty.AWS_SESSION_TOKEN_EXPIRES_AT_MS,
         String.valueOf(credential.expiresAt().toEpochMilli()));
-    builder.put(StorageAccessProperty.AWS_ENDPOINT, String.valueOf(config.getEndpointUri()));
-    builder.put(StorageAccessProperty.AWS_PATH_STYLE_ACCESS, "true");
-    builder.put(StorageAccessProperty.CLIENT_REGION, "auto");
     return builder.build();
   }
 
