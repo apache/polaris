@@ -358,7 +358,7 @@ If true, the semantic-model (Apache Ossie) endpoints are enabled. This is a beta
 
 ##### `polaris.features."ENABLE_SERVER_SIDE_SCAN_PLANNING"`
 
-If true, Polaris plans Iceberg table scans for clients that call the REST planTableScan endpoint. If false, the endpoint returns 406. Planning reads the table's manifests in the Polaris server, which uses its memory and CPU. This is a beta feature and may change in a backward-incompatible way. External catalogs are not supported.
+If true, Polaris plans Iceberg table scans for clients that call the REST planTableScan endpoint. If false, the endpoint returns 406. Callers need TABLE_READ_DATA on the table; OPA policies must allow the PLAN_TABLE_SCAN action. Planning reads the table's manifests in the Polaris server, which uses its memory and CPU. This is a beta feature and may change in a backward-incompatible way. External catalogs are not supported.
 
 - **Type:** `Boolean`
 - **Default:** `false`

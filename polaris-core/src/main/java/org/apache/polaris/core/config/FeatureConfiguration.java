@@ -657,10 +657,11 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .catalogConfig("polaris.config.enable-server-side-scan-planning")
           .description(
               "If true, Polaris plans Iceberg table scans for clients that call the REST planTableScan "
-                  + "endpoint. If false, the endpoint returns 406. Planning reads the table's "
-                  + "manifests in the Polaris server, which uses its memory and CPU. This is a beta "
-                  + "feature and may change in a backward-incompatible way. External catalogs are not "
-                  + "supported.")
+                  + "endpoint. If false, the endpoint returns 406. Callers need TABLE_READ_DATA on the "
+                  + "table; OPA policies must allow the PLAN_TABLE_SCAN action. Planning reads the "
+                  + "table's manifests in the Polaris server, which uses its memory and CPU. This is a "
+                  + "beta feature and may change in a backward-incompatible way. External catalogs are "
+                  + "not supported.")
           .defaultValue(false) // beta feature, keep it off by default
           .buildFeatureConfiguration();
 
