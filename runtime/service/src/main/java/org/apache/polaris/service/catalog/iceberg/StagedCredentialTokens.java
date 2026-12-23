@@ -19,6 +19,7 @@
 
 package org.apache.polaris.service.catalog.iceberg;
 
+import static org.apache.polaris.core.storage.aws.AwsCredentialsStorageIntegration.StagedCredentialRequest.MIN_TOKEN_LIFETIME_SECONDS;
 import static org.jose4j.jwe.ContentEncryptionAlgorithmIdentifiers.AES_256_GCM;
 import static org.jose4j.jwe.KeyManagementAlgorithmIdentifiers.A256KW;
 
@@ -69,8 +70,6 @@ public class StagedCredentialTokens {
   private static final String ENCRYPTED_CONTENT_TYPE = "JWT";
   private static final int MAX_TOKEN_LENGTH = 8192;
   private static final long ISSUED_AT_LEEWAY_SECONDS = 5;
-  // STS requires 15 minutes, plus the vending margin and a second for deadline truncation.
-  private static final long MIN_SIGNING_LIFETIME_SECONDS = 906;
 
   private final Clock clock;
   private final StagedCredentialConfiguration config;
@@ -134,10 +133,10 @@ public class StagedCredentialTokens {
     if (config.maxTokenLifetime().toSeconds() < 1) {
       throw new IllegalArgumentException("The staged token lifetime must be at least one second");
     }
-    if (signer != null && config.maxTokenLifetime().toSeconds() < MIN_SIGNING_LIFETIME_SECONDS) {
+    if (signer != null && config.maxTokenLifetime().toSeconds() < MIN_TOKEN_LIFETIME_SECONDS) {
       throw new IllegalArgumentException(
           "polaris.staged-credential-refresh.max-token-lifetime must be at least "
-              + MIN_SIGNING_LIFETIME_SECONDS
+              + MIN_TOKEN_LIFETIME_SECONDS
               + " seconds when signing staged S3 tokens");
     }
   }
@@ -159,9 +158,9 @@ public class StagedCredentialTokens {
     return Map.copyOf(keys);
   }
 
-  Instant deadline() {
+  Instant deadline(Instant now) {
     requireSigner();
-    return clock.instant().plus(config.maxTokenLifetime()).truncatedTo(ChronoUnit.SECONDS);
+    return now.plus(config.maxTokenLifetime()).truncatedTo(ChronoUnit.SECONDS);
   }
 
   String issue(Target target, String location, UUID attemptId, Instant deadline) {

@@ -24,6 +24,7 @@ import io.opentelemetry.api.trace.SpanContext;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -103,7 +104,8 @@ public class StorageAccessConfigProvider {
       TableIdentifier identifier,
       String location,
       PolarisResolvedPathWrapper resolvedPath,
-      StagedCredentialRequest request) {
+      StagedCredentialRequest request,
+      Instant requestedAt) {
     if (callContext
         .getRealmConfig()
         .getConfig(FeatureConfiguration.SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION)) {
@@ -125,6 +127,7 @@ public class StorageAccessConfigProvider {
         buildCredentialVendingContext(
             catalogName, identifier.namespace(), Optional.of(identifier.name())),
         request,
+        requestedAt,
         clock);
   }
 

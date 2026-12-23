@@ -111,7 +111,7 @@ class StorageAccessConfigProviderTest {
 
     assertThatThrownBy(() ->
             provider.getStagedStorageAccessConfig(
-                TABLE, LOCATION, stagedNamespacePath(), STAGED_REQUEST))
+                TABLE, LOCATION, stagedNamespacePath(), STAGED_REQUEST, NOW))
         .isInstanceOf(UnsupportedOperationException.class)
         .hasMessageContaining("requires scoped credential vending");
     verifyNoInteractions(integrationProvider, integration);
@@ -125,7 +125,7 @@ class StorageAccessConfigProviderTest {
         .thenReturn(missing ? null : integration);
 
     assertThatThrownBy(
-            () -> provider.getStagedStorageAccessConfig(TABLE, LOCATION, path, STAGED_REQUEST))
+            () -> provider.getStagedStorageAccessConfig(TABLE, LOCATION, path, STAGED_REQUEST, NOW))
         .isInstanceOf(UnsupportedOperationException.class)
         .hasMessageContaining("requires an S3 STS storage integration");
     verifyNoInteractions(integration);
@@ -141,9 +141,9 @@ class StorageAccessConfigProviderTest {
             .build();
     var aws = mock(AwsCredentialsStorageIntegration.class);
     when(integrationProvider.getStorageIntegration(path.getRawFullPath())).thenReturn(aws);
-    when(aws.getStagedStorageAccessConfig(any(), any(), any(), any())).thenReturn(access);
+    when(aws.getStagedStorageAccessConfig(any(), any(), any(), any(), any())).thenReturn(access);
 
-    assertThat(provider.getStagedStorageAccessConfig(TABLE, LOCATION, path, STAGED_REQUEST))
+    assertThat(provider.getStagedStorageAccessConfig(TABLE, LOCATION, path, STAGED_REQUEST, NOW))
         .isSameAs(access);
     verify(integrationProvider).getStorageIntegration(path.getRawFullPath());
     var context = ArgumentCaptor.forClass(CredentialVendingContext.class);
@@ -152,6 +152,7 @@ class StorageAccessConfigProviderTest {
             eq(new LocationGrant(LOCATIONS, ACTIONS)),
             context.capture(),
             eq(STAGED_REQUEST),
+            eq(NOW),
             eq(CLOCK));
     assertThat(context.getValue())
         .returns(Optional.of("cat"), CredentialVendingContext::catalogName)

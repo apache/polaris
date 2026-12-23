@@ -25,6 +25,7 @@ import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.LOAD_TAB
 import static org.apache.polaris.core.auth.PolarisPrincipalAttributes.EXTERNAL_PRINCIPAL_ATTRIBUTE_KEY;
 import static org.apache.polaris.core.auth.PolarisPrincipalAttributes.JWT_ATTRIBUTE_KEY;
 import static org.apache.polaris.service.admin.PolarisAuthzTestBase.SCHEMA;
+import static org.apache.polaris.service.catalog.iceberg.StagedCredentialTestKeys.tokenConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -44,16 +45,13 @@ import static org.mockito.Mockito.when;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
 import jakarta.ws.rs.core.SecurityContext;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.KeyPairGenerator;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -61,9 +59,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
-import javax.crypto.KeyGenerator;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.TableProperties;
 import org.apache.iceberg.UpdateRequirement;
@@ -77,6 +72,7 @@ import org.apache.iceberg.inmemory.InMemoryFileIO;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.UpdateTableRequest;
+import org.apache.iceberg.rest.responses.ImmutableLoadCredentialsResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
 import org.apache.polaris.core.admin.model.Catalog;
@@ -88,6 +84,7 @@ import org.apache.polaris.core.auth.AuthorizationDecision;
 import org.apache.polaris.core.auth.AuthorizationRequest;
 import org.apache.polaris.core.auth.AuthorizationState;
 import org.apache.polaris.core.auth.NonRBACResolutionSemantics;
+import org.apache.polaris.core.auth.PolarisAuthorizableOperation;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
@@ -109,7 +106,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.threeten.extra.MutableClock;
@@ -130,58 +126,127 @@ class StagedCredentialRefreshTest {
           FeatureConfiguration.ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "false",
           FeatureConfiguration.VALIDATE_VIEW_LOCATION_OVERLAP.key(), "false");
 
+  private static final TableIdentifier TABLE = TableIdentifier.of(NAMESPACE, "table");
+  private static final CreateTableRequest CREATE =
+      CreateTableRequest.builder().withName(TABLE.name()).withSchema(SCHEMA).stageCreate().build();
+  private static final String ENDPOINT = "renewal-path";
+  private static final String SESSION_TOKEN = StorageAccessProperty.AWS_TOKEN.getPropertyName();
+  private static final String REFRESH_ENDPOINT =
+      StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName();
+
   @TempDir Path tempDir;
 
-  static List<Map<String, Object>> ineligibleRefreshConfigurations() {
-    var refreshOffByDefault = new HashMap<>(STAGED_REFRESH_CONFIG);
-    refreshOffByDefault.remove(FeatureConfiguration.ENABLE_STAGED_CREDENTIAL_REFRESH.key());
-    var uniqueLocationsDisabled = new HashMap<>(STAGED_REFRESH_CONFIG);
-    uniqueLocationsDisabled.put(
-        FeatureConfiguration.DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED.key(), "false");
-    return List.of(refreshOffByDefault, uniqueLocationsDisabled);
+  private final MutableClock clock = MutableClock.of(Instant.now(), ZoneOffset.UTC);
+  private final StsClient sts = mockSts(clock);
+  private final Map<String, Object> config = new HashMap<>(STAGED_REFRESH_CONFIG);
+  private final Set<PolarisAuthorizableOperation> deniedOperations =
+      EnumSet.noneOf(PolarisAuthorizableOperation.class);
+  private final TestServices.Builder builder =
+      TestServices.builder().config(config).clock(clock).stsClient(sts);
+
+  private TestServices createServices() throws Exception {
+    return createServices(new StagedCredentialTokens(clock, tokenConfiguration(tempDir)));
+  }
+
+  private TestServices createServices(StagedCredentialTokens tokens) {
+    var services = builder.stagedCredentialTokens(tokens).build();
+    createCatalog(services);
+    clearInvocations(sts);
+    return services;
+  }
+
+  private static LoadTableResponse stage(TestServices services) throws Exception {
+    return stage(services, services.securityContext(), NAMESPACE, CREATE);
+  }
+
+  private static LoadTableResponse stage(
+      TestServices services,
+      SecurityContext security,
+      Namespace namespace,
+      CreateTableRequest request)
+      throws Exception {
+    try (var handler = services.catalogAdapter().newHandler(security, CATALOG)) {
+      return handler.createTableStaged(
+          namespace,
+          request,
+          EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS),
+          Optional.of(ENDPOINT));
+    }
+  }
+
+  private static ImmutableLoadCredentialsResponse refresh(TestServices services, String token)
+      throws Exception {
+    return loadCredentials(services, services.securityContext(), TABLE, List.of(token));
+  }
+
+  private static ImmutableLoadCredentialsResponse loadCredentials(
+      TestServices services,
+      SecurityContext security,
+      TableIdentifier identifier,
+      List<String> headers)
+      throws Exception {
+    try (var handler = services.catalogAdapter().newHandler(security, CATALOG)) {
+      return handler.loadCredentials(identifier, Optional.empty(), headers);
+    }
+  }
+
+  private enum OrdinaryStage {
+    REFRESH_OFF_BY_DEFAULT,
+    UNIQUE_LOCATIONS_DISABLED,
+    NO_STABLE_IDENTITY,
+    CUSTOM_PROVIDER,
+    EXPLICIT_LOCATION
   }
 
   @ParameterizedTest
-  @MethodSource("ineligibleRefreshConfigurations")
-  void testStagedRefreshRequiresOptInAndUniqueLocations(Map<String, Object> config)
-      throws Exception {
-    var services = TestServices.builder().config(config).stsClient(mockSts()).build();
-    createCatalog(services);
+  @EnumSource(OrdinaryStage.class)
+  void testIneligibleCreatesKeepOrdinaryCredentials(OrdinaryStage scenario) throws Exception {
     var request =
-        CreateTableRequest.builder().withName("table").withSchema(SCHEMA).stageCreate().build();
+        CreateTableRequest.builder().withName(TABLE.name()).withSchema(SCHEMA).stageCreate();
+    switch (scenario) {
+      case REFRESH_OFF_BY_DEFAULT ->
+          config.remove(FeatureConfiguration.ENABLE_STAGED_CREDENTIAL_REFRESH.key());
+      case UNIQUE_LOCATIONS_DISABLED ->
+          config.put(FeatureConfiguration.DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED.key(), "false");
+      case NO_STABLE_IDENTITY -> builder.authorizer(resolvingAuthorizer());
+      case CUSTOM_PROVIDER ->
+          request.setProperty(
+              TableProperties.WRITE_LOCATION_PROVIDER_IMPL, "example.LocationProvider");
+      case EXPLICIT_LOCATION -> {
+        config.put(FeatureConfiguration.ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "true");
+        request.withLocation("s3://bucket/warehouse/db/explicit_location");
+      }
+    }
     var tokens = mock(StagedCredentialTokens.class);
-    try (var handler = services.catalogAdapter().newHandler(services.securityContext(), CATALOG)) {
-      var staged =
-          handler.createTableStaged(
-              NAMESPACE,
-              request,
-              EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS),
-              Optional.of("renewal-path"),
-              tokens);
-      assertThat(staged.config())
-          .containsKey(StorageAccessProperty.AWS_TOKEN.getPropertyName())
-          .doesNotContainKey(StagedCredentialTokens.HEADER_CONFIG)
-          .containsEntry(
-              StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName(),
-              "renewal-path");
+    var services = createServices(tokens);
+    var security =
+        scenario == OrdinaryStage.NO_STABLE_IDENTITY
+            ? externalSecurityContext(
+                ImmutableAttributeMap.builder().put(EXTERNAL_PRINCIPAL_ATTRIBUTE_KEY, true).build())
+            : services.securityContext();
+    var create = request.build();
+    var staged = stage(services, security, NAMESPACE, create);
+    assertThat(staged.config())
+        .containsKey(SESSION_TOKEN)
+        .doesNotContainKey(StagedCredentialTokens.HEADER_CONFIG)
+        .containsEntry(REFRESH_ENDPOINT, ENDPOINT);
+    if (create.location() != null) {
+      assertThat(staged.tableMetadata().location()).isEqualTo(create.location());
     }
     verifyNoInteractions(tokens);
   }
 
   @Test
-  void testStagedDeadlineStartsAfterLocationValidation() throws Exception {
-    var start = Instant.now().truncatedTo(ChronoUnit.SECONDS).plusMillis(500);
-    var validationFinished = start.plusSeconds(2);
-    var clock = MutableClock.of(start, ZoneOffset.UTC);
-    var sts = mockSts(() -> clock.instant().plusSeconds(900));
-    var services =
-        TestServices.builder()
-            .config(STAGED_REFRESH_CONFIG)
-            .clock(clock)
-            .stsClient(sts)
-            .metaStoreManagerDecorator(Mockito::spy)
-            .build();
-    createCatalog(services);
+  void testMinimumLifetimeStartsAfterValidationAndSurvivesSecondBoundary() throws Exception {
+    var validationFinished =
+        clock.instant().truncatedTo(ChronoUnit.SECONDS).plusSeconds(2).plusMillis(999);
+    var keys = tokenConfiguration(tempDir);
+    when(keys.maxTokenLifetime()).thenReturn(Duration.ofSeconds(906));
+    var tokens = Mockito.spy(new StagedCredentialTokens(clock, keys));
+    builder.metaStoreManagerDecorator(Mockito::spy);
+    config.put(FeatureConfiguration.VALIDATE_VIEW_LOCATION_OVERLAP.key(), "true");
+    var services = createServices(tokens);
+    clearInvocations(services.metaStoreManager());
     doAnswer(
             invocation -> {
               var page = invocation.callRealMethod();
@@ -195,127 +260,51 @@ class StagedCredentialRefreshTest {
             eq(PolarisEntityType.NAMESPACE),
             any(),
             argThat(PageToken::paginationRequested));
-    var config = signingConfiguration("a", Map.of());
-    when(config.maxTokenLifetime()).thenReturn(Duration.ofSeconds(906));
-    var tokens = new StagedCredentialTokens(clock, config);
-    var request =
-        CreateTableRequest.builder().withName("table").withSchema(SCHEMA).stageCreate().build();
-    clearInvocations(sts);
+    doAnswer(
+            invocation -> {
+              var deadline = invocation.callRealMethod();
+              clock.add(Duration.ofMillis(2));
+              return deadline;
+            })
+        .when(tokens)
+        .deadline(any());
 
-    try (var handler = services.catalogAdapter().newHandler(services.securityContext(), CATALOG)) {
-      var staged =
-          handler.createTableStaged(
-              NAMESPACE,
-              request,
-              EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS),
-              Optional.of("renewal-path"),
-              tokens);
-      assertThat(stagedToken(staged)).isNotBlank();
-      assertThat(staged.config())
-          .containsEntry(
-              StorageAccessProperty.AWS_SESSION_TOKEN_EXPIRES_AT_MS.getPropertyName(),
-              String.valueOf(validationFinished.plusSeconds(900).toEpochMilli()));
-    }
+    var staged = stage(services);
+    assertThat(stagedToken(staged)).isNotBlank();
+    assertThat(staged.config())
+        .containsEntry(
+            StorageAccessProperty.AWS_SESSION_TOKEN_EXPIRES_AT_MS.getPropertyName(),
+            String.valueOf(clock.instant().plusSeconds(900).toEpochMilli()));
+    verify(tokens).deadline(validationFinished);
+    verify(services.metaStoreManager(), Mockito.never())
+        .listEntities(any(), any(), eq(PolarisEntityType.TABLE_LIKE), any(), any());
     verify(sts)
         .assumeRole(argThat((AssumeRoleRequest assumeRole) -> assumeRole.durationSeconds() == 900));
   }
 
   @Test
-  void testExternalPrincipalWithoutStableIdentityKeepsOrdinaryStaging() throws Exception {
-    PolarisAuthorizer authorizer = resolvingAuthorizer();
-    when(authorizer.authorize(any(), any(AuthorizationRequest.class)))
-        .thenReturn(AuthorizationDecision.allow());
-    var services =
-        TestServices.builder()
-            .config(STAGED_REFRESH_CONFIG)
-            .authorizer(authorizer)
-            .stsClient(mockSts())
-            .build();
-    createCatalog(services);
-    var securityContext = mock(SecurityContext.class);
-    when(securityContext.getUserPrincipal())
-        .thenReturn(
-            PolarisPrincipal.of(
-                "external-writer",
-                ImmutableAttributeMap.builder().put(EXTERNAL_PRINCIPAL_ATTRIBUTE_KEY, true).build(),
-                Set.of()));
-    var tokens = new StagedCredentialTokens(Clock.systemUTC(), signingConfiguration("a", Map.of()));
-    var request =
-        CreateTableRequest.builder().withName("table").withSchema(SCHEMA).stageCreate().build();
-
-    try (var handler = services.catalogAdapter().newHandler(securityContext, CATALOG)) {
-      var staged =
-          handler.createTableStaged(
-              NAMESPACE,
-              request,
-              EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS),
-              Optional.of("renewal-path"),
-              tokens);
-      assertThat(staged.config())
-          .containsKey(StorageAccessProperty.AWS_TOKEN.getPropertyName())
-          .doesNotContainKey(StagedCredentialTokens.HEADER_CONFIG)
-          .containsEntry(
-              StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName(),
-              "renewal-path");
-    }
-  }
-
-  @Test
   void testExternalPrincipalRefreshRequiresSameIssuerAndSubject() throws Exception {
-    PolarisAuthorizer authorizer = resolvingAuthorizer();
-    when(authorizer.authorize(any(), any(AuthorizationRequest.class)))
-        .thenReturn(AuthorizationDecision.allow());
-    StsClient sts = mockSts();
-    var services =
-        TestServices.builder()
-            .config(STAGED_REFRESH_CONFIG)
-            .authorizer(authorizer)
-            .stsClient(sts)
-            .build();
-    createCatalog(services);
-    var tokens = new StagedCredentialTokens(Clock.systemUTC(), signingConfiguration("a", Map.of()));
-    var adapter = services.catalogAdapter();
-    var identifier = TableIdentifier.of(NAMESPACE, "table");
+    builder.authorizer(resolvingAuthorizer());
+    var services = createServices();
     String issuer = "https://issuer.example";
     String subject = "writer";
-    LoadTableResponse staged;
-    try (var handler = adapter.newHandler(externalSecurityContext(issuer, subject), CATALOG)) {
-      staged =
-          handler.createTableStaged(
-              NAMESPACE,
-              CreateTableRequest.builder()
-                  .withName(identifier.name())
-                  .withSchema(SCHEMA)
-                  .stageCreate()
-                  .build(),
-              EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS),
-              Optional.of("renewal-path"),
-              tokens);
-    }
-    String token = stagedToken(staged);
-    assertThat(token).isNotBlank();
-
-    try (var handler = adapter.newHandler(externalSecurityContext(issuer, subject), CATALOG)) {
-      assertThat(
-              handler
-                  .loadCredentials(identifier, Optional.empty(), List.of(token), tokens)
-                  .credentials())
-          .singleElement()
-          .satisfies(credential ->
-              assertThat(credential.prefix()).isEqualTo(staged.tableMetadata().location()));
-    }
+    var staged = stage(services, externalSecurityContext(issuer, subject), NAMESPACE, CREATE);
+    var headers = List.of(stagedToken(staged));
+    assertThat(
+            loadCredentials(services, externalSecurityContext(issuer, subject), TABLE, headers)
+                .credentials())
+        .singleElement()
+        .satisfies(credential ->
+            assertThat(credential.prefix()).isEqualTo(staged.tableMetadata().location()));
 
     clearInvocations(sts);
     for (var securityContext :
         List.of(
             externalSecurityContext("https://other-issuer.example", subject),
             externalSecurityContext(issuer, "other-writer"))) {
-      try (var handler = adapter.newHandler(securityContext, CATALOG)) {
-        assertThatThrownBy(
-                () -> handler.loadCredentials(identifier, Optional.empty(), List.of(token), tokens))
-            .isInstanceOf(ForbiddenException.class)
-            .hasMessage("Invalid or expired staged location token");
-      }
+      assertThatThrownBy(() -> loadCredentials(services, securityContext, TABLE, headers))
+          .isInstanceOf(ForbiddenException.class)
+          .hasMessage("Invalid or expired staged location token");
     }
     verifyNoInteractions(sts);
   }
@@ -328,99 +317,32 @@ class StagedCredentialRefreshTest {
             .withSubject(subject)
             .withJWTId(UUID.randomUUID().toString())
             .sign(Algorithm.HMAC256("test-signing-key"));
+    return externalSecurityContext(
+        ImmutableAttributeMap.builder()
+            .put(EXTERNAL_PRINCIPAL_ATTRIBUTE_KEY, true)
+            .put(JWT_ATTRIBUTE_KEY, authenticationToken)
+            .build());
+  }
+
+  private static SecurityContext externalSecurityContext(ImmutableAttributeMap attributes) {
     var securityContext = mock(SecurityContext.class);
     when(securityContext.getUserPrincipal())
-        .thenReturn(
-            PolarisPrincipal.of(
-                "external-writer",
-                ImmutableAttributeMap.builder()
-                    .put(EXTERNAL_PRINCIPAL_ATTRIBUTE_KEY, true)
-                    .put(JWT_ATTRIBUTE_KEY, authenticationToken)
-                    .build(),
-                Set.of()));
+        .thenReturn(PolarisPrincipal.of("external-writer", attributes, Set.of()));
     return securityContext;
   }
 
   @Test
-  void testIneligibleLocationsKeepOrdinaryStageCredentials() throws Exception {
-    var config = new HashMap<>(STAGED_REFRESH_CONFIG);
-    config.put(FeatureConfiguration.ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION.key(), "true");
-    StsClient sts = mockSts();
-    var services = TestServices.builder().config(config).stsClient(sts).build();
-    createCatalog(services);
-    var tokens = new StagedCredentialTokens(Clock.systemUTC(), signingConfiguration("a", Map.of()));
-    var adapter = services.catalogAdapter();
-    var delegation = EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS);
-    var customProvider =
-        CreateTableRequest.builder()
-            .withName("custom_provider")
-            .withSchema(SCHEMA)
-            .stageCreate()
-            .setProperty(TableProperties.WRITE_LOCATION_PROVIDER_IMPL, "example.LocationProvider")
-            .build();
-    String location = "s3://bucket/warehouse/db/explicit_location";
-    var explicitLocation =
-        CreateTableRequest.builder()
-            .withName("explicit_location")
-            .withSchema(SCHEMA)
-            .stageCreate()
-            .withLocation(location)
-            .build();
-
-    for (var request : List.of(customProvider, explicitLocation)) {
-      try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-        var staged =
-            handler.createTableStaged(
-                NAMESPACE, request, delegation, Optional.of("renewal-path"), tokens);
-        assertThat(staged.config())
-            .containsKey(StorageAccessProperty.AWS_TOKEN.getPropertyName())
-            .doesNotContainKey(StagedCredentialTokens.HEADER_CONFIG)
-            .containsEntry(
-                StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName(),
-                "renewal-path");
-        if (request.location() != null) {
-          assertThat(staged.tableMetadata().location()).isEqualTo(location);
-        }
-      }
-    }
-  }
-
-  @Test
   void testStagedS3CredentialsIncludeTableAndFullNamespaceTags() throws Exception {
-    var config = new HashMap<>(STAGED_REFRESH_CONFIG);
     config.put(
         FeatureConfiguration.SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL.key(),
         List.of("namespace", "table"));
-    StsClient sts = mockSts();
-    var services = TestServices.builder().config(config).stsClient(sts).build();
-    createCatalog(services);
+    var services = createServices();
     var namespace = Namespace.of("db", "child");
     createNamespace(services, namespace);
-    var identifier = TableIdentifier.of(namespace, "table");
-    var tokens = new StagedCredentialTokens(Clock.systemUTC(), signingConfiguration("a", Map.of()));
-    var adapter = services.catalogAdapter();
-    var request =
-        CreateTableRequest.builder()
-            .withName(identifier.name())
-            .withSchema(SCHEMA)
-            .stageCreate()
-            .build();
-
-    clearInvocations(sts);
-    LoadTableResponse staged;
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      staged =
-          handler.createTableStaged(
-              namespace,
-              request,
-              EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS),
-              Optional.of("renewal-path"),
-              tokens);
-    }
+    var identifier = TableIdentifier.of(namespace, TABLE.name());
+    var staged = stage(services, services.securityContext(), namespace, CREATE);
     services.storageCredentialCache().invalidateAll();
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      handler.loadCredentials(identifier, Optional.empty(), List.of(stagedToken(staged)), tokens);
-    }
+    loadCredentials(services, services.securityContext(), identifier, List.of(stagedToken(staged)));
 
     var requests = ArgumentCaptor.forClass(AssumeRoleRequest.class);
     verify(sts, times(2)).assumeRole(requests.capture());
@@ -439,27 +361,20 @@ class StagedCredentialRefreshTest {
   }
 
   @Test
+  void testMissingTableRequiresOneNonBlankStagingHeader() {
+    var services = createServices(mock(StagedCredentialTokens.class));
+    var security = services.securityContext();
+    assertThatThrownBy(() -> loadCredentials(services, security, TABLE, List.of()))
+        .isInstanceOf(NoSuchTableException.class);
+    for (var values : List.of(List.of("a", "b"), List.of(" "), List.of("a,b"))) {
+      assertThatThrownBy(() -> loadCredentials(services, security, TABLE, values))
+          .isInstanceOf(ValidationException.class);
+    }
+    verifyNoInteractions(sts);
+  }
+
+  @Test
   void testStagedCredentialRefreshAndCommit() throws Exception {
-    var config = signingConfiguration("a", Map.of());
-    var firstReplica = new StagedCredentialTokens(Clock.systemUTC(), config);
-    var secondReplica = new StagedCredentialTokens(Clock.systemUTC(), config);
-    var pastDeadline =
-        new StagedCredentialTokens(Clock.offset(Clock.systemUTC(), Duration.ofHours(25)), config);
-    StsClient sts = mockSts();
-    AtomicBoolean denyTableDelegation = new AtomicBoolean();
-    PolarisAuthorizer authorizer = resolvingAuthorizer();
-    when(authorizer.authorize(any(), any(AuthorizationRequest.class)))
-        .thenAnswer(invocation -> {
-          AuthorizationRequest request = invocation.getArgument(1);
-          if (denyTableDelegation.get()
-              && request.intents().stream()
-                  .anyMatch(intent ->
-                      intent.operation() == LOAD_TABLE_WITH_READ_DELEGATION
-                          || intent.operation() == LOAD_TABLE_WITH_WRITE_DELEGATION)) {
-            return AuthorizationDecision.deny("Committed table delegation is denied");
-          }
-          return AuthorizationDecision.allow();
-        });
     var fileIO =
         new InMemoryFileIO() {
           @Override
@@ -467,182 +382,76 @@ class StagedCredentialRefreshTest {
             // The test shares one in-memory store across requests.
           }
         };
-    var services =
-        TestServices.builder()
-            .config(STAGED_REFRESH_CONFIG)
-            .authorizer(authorizer)
-            .stsClient(sts)
-            .fileIOFactorySupplier(() -> (accessConfig, className, properties) -> fileIO)
-            .build();
-    createCatalog(services);
-    var adapter = services.catalogAdapter();
-    var identifier = TableIdentifier.of(NAMESPACE, "table");
-    var create =
-        CreateTableRequest.builder()
-            .withName(identifier.name())
-            .withSchema(SCHEMA)
-            .stageCreate()
-            .build();
-    var modes = EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS);
-
-    LoadTableResponse staged;
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      staged =
-          handler.createTableStaged(
-              NAMESPACE, create, modes, Optional.of("renewal-path"), firstReplica);
-    }
+    builder
+        .authorizer(resolvingAuthorizer())
+        .fileIOFactorySupplier(() -> (accessConfig, className, properties) -> fileIO);
+    var services = createServices();
+    var staged = stage(services);
     String location = staged.tableMetadata().location();
     String token = stagedToken(staged);
-    assertThat(staged.config())
-        .containsEntry(
-            StorageAccessProperty.AWS_REFRESH_CREDENTIALS_ENDPOINT.getPropertyName(),
-            "renewal-path")
-        .containsEntry(StagedCredentialTokens.HEADER_CONFIG, token);
     assertThat(token).isNotBlank();
-    assertThatThrownBy(() ->
-            adapter.loadCredentials(
-                CATALOG,
-                "db",
-                "table",
-                null,
-                null,
-                services.realmContext(),
-                services.securityContext()))
-        .isInstanceOf(NoSuchTableException.class);
+    assertThat(staged.config()).containsEntry(REFRESH_ENDPOINT, ENDPOINT);
 
+    clearInvocations(sts);
+    assertThat(refresh(services, token).credentials())
+        .singleElement()
+        .satisfies(credential ->
+            assertThat(credential.config())
+                .containsEntry(SESSION_TOKEN, staged.config().get(SESSION_TOKEN)));
+    verifyNoInteractions(sts);
     services.storageCredentialCache().invalidateAll();
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      assertThat(
-              handler
-                  .loadCredentials(identifier, Optional.empty(), List.of(token), secondReplica)
-                  .credentials())
-          .singleElement()
-          .satisfies(credential -> {
-            assertThat(credential.prefix()).isEqualTo(location);
-            assertThat(credential.config().get(StorageAccessProperty.AWS_TOKEN.getPropertyName()))
-                .isNotEqualTo(
-                    staged.config().get(StorageAccessProperty.AWS_TOKEN.getPropertyName()));
-          });
-    }
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      assertThatThrownBy(() ->
-              handler.loadCredentials(
-                  TableIdentifier.of(NAMESPACE, "different"),
-                  Optional.empty(),
-                  List.of(token),
-                  secondReplica))
-          .isInstanceOf(ForbiddenException.class);
-    }
-    for (var headerValues :
-        List.of(List.of(token, token), List.of(" "), List.of(token + "," + token))) {
-      try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-        assertThatThrownBy(() ->
-                handler.loadCredentials(identifier, Optional.empty(), headerValues, secondReplica))
-            .isInstanceOf(ValidationException.class);
-      }
-    }
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      assertThatThrownBy(() ->
-              handler.loadCredentials(identifier, Optional.empty(), List.of(token), pastDeadline))
-          .isInstanceOf(ForbiddenException.class)
-          .hasMessageContaining("expired staged location token");
-    }
+    assertThat(refresh(services, token).credentials())
+        .singleElement()
+        .satisfies(credential -> {
+          assertThat(credential.prefix()).isEqualTo(location);
+          assertThat(credential.config().get(SESSION_TOKEN))
+              .isNotEqualTo(staged.config().get(SESSION_TOKEN));
+        });
+    assertThatThrownBy(() ->
+            loadCredentials(
+                services,
+                services.securityContext(),
+                TableIdentifier.of(NAMESPACE, "different"),
+                List.of(token)))
+        .isInstanceOf(ForbiddenException.class);
 
     var updates = new ArrayList<>(staged.tableMetadata().changes());
     updates.addFirst(new MetadataUpdate.AssignUUID(staged.tableMetadata().uuid()));
     var commit =
         UpdateTableRequest.create(
-            identifier, List.of(new UpdateRequirement.AssertTableDoesNotExist()), updates);
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      var committed = handler.updateTableForStagedCreate(identifier, commit).tableMetadata();
+            TABLE, List.of(new UpdateRequirement.AssertTableDoesNotExist()), updates);
+    try (var handler = services.catalogAdapter().newHandler(services.securityContext(), CATALOG)) {
+      var committed = handler.updateTableForStagedCreate(TABLE, commit).tableMetadata();
       assertThat(committed.location()).isEqualTo(location);
       assertThat(committed.uuid()).isEqualTo(staged.tableMetadata().uuid());
     }
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      assertThat(
-              handler
-                  .loadCredentials(identifier, Optional.empty(), List.of(token), pastDeadline)
-                  .credentials())
-          .singleElement()
-          .satisfies(credential -> assertThat(credential.prefix()).isEqualTo(location));
-    }
 
-    denyTableDelegation.set(true);
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      assertThatThrownBy(() ->
-              handler.loadCredentials(identifier, Optional.empty(), List.of(token), secondReplica))
-          .isInstanceOf(ForbiddenException.class)
-          .hasMessageContaining("Committed table delegation is denied");
-    }
+    deniedOperations.addAll(
+        List.of(LOAD_TABLE_WITH_READ_DELEGATION, LOAD_TABLE_WITH_WRITE_DELEGATION));
+    assertThatThrownBy(() -> refresh(services, token))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("Delegation denied");
+    deniedOperations.clear();
+    clock.add(Duration.ofHours(25));
+    assertThat(refresh(services, token).credentials())
+        .singleElement()
+        .satisfies(credential -> assertThat(credential.prefix()).isEqualTo(location));
   }
 
   @ParameterizedTest
   @EnumSource(EligibilityChange.class)
   void testCurrentEligibilityRecheckedBeforeVending(EligibilityChange change) throws Exception {
-    AtomicBoolean denyDelegatedCreate = new AtomicBoolean();
-    PolarisAuthorizer authorizer = resolvingAuthorizer();
-    when(authorizer.authorize(any(), any(AuthorizationRequest.class)))
-        .thenAnswer(invocation -> {
-          AuthorizationRequest request = invocation.getArgument(1);
-          if (denyDelegatedCreate.get()
-              && request.intents().stream()
-                  .anyMatch(
-                      intent -> intent.operation() == CREATE_TABLE_STAGED_WITH_WRITE_DELEGATION)) {
-            return AuthorizationDecision.deny("Delegated create privilege was revoked");
-          }
-          return AuthorizationDecision.allow();
-        });
-
-    StsClient sts = mockSts();
-    var config = new HashMap<>(STAGED_REFRESH_CONFIG);
-    var services =
-        TestServices.builder()
-            .config(config)
-            .authorizer(authorizer)
-            .stsClient(sts)
-            .metaStoreManagerDecorator(Mockito::spy)
-            .build();
-    createCatalog(services);
-    var adapter = services.catalogAdapter();
-    adapter.stagedCredentialTokens =
-        new StagedCredentialTokens(Clock.systemUTC(), signingConfiguration("a", Map.of()));
-    LoadTableResponse staged;
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      staged =
-          handler.createTableStaged(
-              NAMESPACE,
-              CreateTableRequest.builder()
-                  .withName("table")
-                  .withSchema(SCHEMA)
-                  .stageCreate()
-                  .build(),
-              EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS),
-              Optional.of("renewal-path"),
-              adapter.stagedCredentialTokens);
+    builder.authorizer(resolvingAuthorizer());
+    if (change == EligibilityChange.PAGINATED_OVERLAP) {
+      builder.metaStoreManagerDecorator(Mockito::spy);
     }
-
-    var identifier = TableIdentifier.of(NAMESPACE, "table");
+    var services = createServices();
+    var staged = stage(services);
+    String token = stagedToken(staged);
     clearInvocations(sts);
-    try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-      assertThat(
-              handler
-                  .loadCredentials(
-                      identifier,
-                      Optional.empty(),
-                      List.of(stagedToken(staged)),
-                      adapter.stagedCredentialTokens)
-                  .credentials())
-          .singleElement()
-          .satisfies(credential ->
-              assertThat(credential.config())
-                  .containsEntry(
-                      StorageAccessProperty.AWS_TOKEN.getPropertyName(),
-                      staged.config().get(StorageAccessProperty.AWS_TOKEN.getPropertyName())));
-    }
-    verifyNoInteractions(sts);
 
     switch (change) {
-      case REVOKED_DELEGATION -> denyDelegatedCreate.set(true);
+      case REVOKED_DELEGATION -> deniedOperations.add(CREATE_TABLE_STAGED_WITH_WRITE_DELEGATION);
       case RESTRICTED_ALLOWLIST -> narrowAllowedLocations(services);
       case PERSISTED_OVERLAP -> addOverlappingEntity(services, staged.tableMetadata().location());
       case PAGINATED_OVERLAP -> addPaginatedOverlap(services, staged.tableMetadata().location());
@@ -650,7 +459,8 @@ class StagedCredentialRefreshTest {
           config.put(FeatureConfiguration.ENABLE_STAGED_CREDENTIAL_REFRESH.key(), "false");
       case UNIQUE_LOCATIONS_DISABLED ->
           config.put(FeatureConfiguration.DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED.key(), "false");
-      case OCCUPIED_VIEW -> addViewAtStagedTarget(services, identifier);
+      case OCCUPIED_VIEW -> addViewAtStagedTarget(services, TABLE);
+      case EXPIRED_TOKEN -> clock.add(Duration.ofHours(25));
     }
 
     Class<? extends RuntimeException> expected =
@@ -659,38 +469,18 @@ class StagedCredentialRefreshTest {
           case OCCUPIED_VIEW -> AlreadyExistsException.class;
           default -> ForbiddenException.class;
         };
-    clearInvocations(sts);
     for (boolean cached : List.of(true, false)) {
       if (!cached) {
         services.storageCredentialCache().invalidateAll();
       }
-      try (var handler = adapter.newHandler(services.securityContext(), CATALOG)) {
-        assertThatThrownBy(() ->
-                handler.loadCredentials(
-                    identifier,
-                    Optional.empty(),
-                    List.of(stagedToken(staged)),
-                    adapter.stagedCredentialTokens))
-            .as("Recheck %s with cached credentials: %s", change, cached)
-            .isInstanceOf(expected);
-      }
+      assertThatThrownBy(() -> refresh(services, token))
+          .as("Recheck %s with cached credentials: %s", change, cached)
+          .isInstanceOf(expected);
       verifyNoInteractions(sts);
-    }
-    if (change == EligibilityChange.PAGINATED_OVERLAP) {
-      verify(services.metaStoreManager(), times(2))
-          .listFullEntities(
-              any(),
-              argThat(path ->
-                  path != null
-                      && !path.isEmpty()
-                      && path.getLast().getName().equals(SIBLING_NAMESPACE.level(0))),
-              eq(PolarisEntityType.TABLE_LIKE),
-              eq(PolarisEntitySubType.ANY_SUBTYPE),
-              argThat(page -> page.value().isPresent()));
     }
   }
 
-  private static PolarisAuthorizer resolvingAuthorizer() {
+  private PolarisAuthorizer resolvingAuthorizer() {
     PolarisAuthorizer authorizer = mock(PolarisAuthorizer.class, CALLS_REAL_METHODS);
     doAnswer(
             invocation -> {
@@ -701,6 +491,14 @@ class StagedCredentialRefreshTest {
             })
         .when(authorizer)
         .resolveAuthorizationInputs(any(), any(AuthorizationRequest.class));
+    when(authorizer.authorize(any(), any(AuthorizationRequest.class)))
+        .thenAnswer(invocation -> {
+          AuthorizationRequest request = invocation.getArgument(1);
+          return request.intents().stream()
+                  .anyMatch(intent -> deniedOperations.contains(intent.operation()))
+              ? AuthorizationDecision.deny("Delegation denied")
+              : AuthorizationDecision.allow();
+        });
     return authorizer;
   }
 
@@ -715,7 +513,8 @@ class StagedCredentialRefreshTest {
     PAGINATED_OVERLAP,
     DISABLED_REFRESH,
     UNIQUE_LOCATIONS_DISABLED,
-    OCCUPIED_VIEW
+    OCCUPIED_VIEW,
+    EXPIRED_TOKEN
   }
 
   private static void narrowAllowedLocations(TestServices services) {
@@ -818,11 +617,7 @@ class StagedCredentialRefreshTest {
     assertThat(metastore.createEntityIfNotExists(context, parentPath, view).isSuccess()).isTrue();
   }
 
-  private static StsClient mockSts() {
-    return mockSts(() -> Instant.now().plusSeconds(1000));
-  }
-
-  private static StsClient mockSts(Supplier<Instant> expiration) {
+  private static StsClient mockSts(Clock clock) {
     StsClient sts = mock(StsClient.class);
     when(sts.assumeRole(isA(AssumeRoleRequest.class)))
         .thenAnswer(invocation ->
@@ -832,7 +627,11 @@ class StagedCredentialRefreshTest {
                         .accessKeyId("key")
                         .secretAccessKey("secret")
                         .sessionToken(UUID.randomUUID().toString())
-                        .expiration(expiration.get())
+                        .expiration(
+                            clock
+                                .instant()
+                                .plusSeconds(
+                                    invocation.<AssumeRoleRequest>getArgument(0).durationSeconds()))
                         .build())
                 .build());
     return sts;
@@ -882,47 +681,5 @@ class StagedCredentialRefreshTest {
         .setAllowedLocations(List.of(base))
         .setRoleArn("arn:aws:iam::123456789012:role/polaris")
         .build();
-  }
-
-  private StagedCredentialConfiguration signingConfiguration(String id, Map<String, Path> otherKeys)
-      throws Exception {
-    var generator = KeyPairGenerator.getInstance("RSA");
-    generator.initialize(2048);
-    var pair = generator.generateKeyPair();
-    Path privateKey = tempDir.resolve(id + ".pk8");
-    Path publicKey = tempDir.resolve(id + ".pub");
-    writePem(privateKey, "PRIVATE KEY", pair.getPrivate().getEncoded());
-    writePem(publicKey, "PUBLIC KEY", pair.getPublic().getEncoded());
-    var keys = new HashMap<>(otherKeys);
-    keys.put(id, publicKey);
-    var aes = KeyGenerator.getInstance("AES");
-    aes.init(256);
-    var encryptionKey = tempDir.resolve(id + ".aes");
-    Files.write(encryptionKey, aes.generateKey().getEncoded());
-    return configuration(id, privateKey, Map.copyOf(keys), encryptionKey);
-  }
-
-  private static StagedCredentialConfiguration configuration(
-      String id, Path privateKey, Map<String, Path> publicKeys, Path encryptionKey) {
-    StagedCredentialConfiguration config = mock(StagedCredentialConfiguration.class);
-    when(config.activeKeyId()).thenReturn(Optional.of(id));
-    when(config.privateKeyFile()).thenReturn(Optional.of(privateKey));
-    when(config.publicKeyFiles()).thenReturn(publicKeys);
-    when(config.activeEncryptionKeyId()).thenReturn(Optional.of(id));
-    when(config.encryptionKeyFiles()).thenReturn(Map.of(id, encryptionKey));
-    when(config.maxTokenLifetime()).thenReturn(Duration.ofHours(24));
-    return config;
-  }
-
-  private static void writePem(Path file, String type, byte[] key) throws Exception {
-    Files.writeString(
-        file,
-        "-----BEGIN "
-            + type
-            + "-----\n"
-            + Base64.getMimeEncoder(64, new byte[] {'\n'}).encodeToString(key)
-            + "\n-----END "
-            + type
-            + "-----\n");
   }
 }

@@ -57,6 +57,7 @@ import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.polaris.core.storage.StagedCredentialDeadlineException;
 import org.apache.polaris.service.catalog.AccessDelegationMode;
 import org.apache.polaris.service.events.PolarisEventDispatcher;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -79,6 +80,12 @@ class StagedCredentialRefreshHttpTest {
 
   @InjectMock IcebergCatalogHandlerFactory handlers;
   @InjectMock PolarisEventDispatcher events;
+  private final IcebergCatalogHandler handler = mock(IcebergCatalogHandler.class);
+
+  @BeforeEach
+  void setUp() {
+    when(handlers.createHandler(eq("catalog"), any())).thenReturn(handler);
+  }
 
   @Test
   void testCredentialsGetRequiresCatalogAuthentication() {
@@ -92,9 +99,7 @@ class StagedCredentialRefreshHttpTest {
 
   @Test
   void testCredentialsGetForMissingTableWithoutTokenReturns404() {
-    var handler = mock(IcebergCatalogHandler.class);
-    when(handlers.createHandler(eq("catalog"), any())).thenReturn(handler);
-    when(handler.loadCredentials(eq(TableIdentifier.of("ns", "tbl")), any()))
+    when(handler.loadCredentials(eq(TableIdentifier.of("ns", "tbl")), any(), eq(List.of())))
         .thenThrow(new NoSuchTableException("Table does not exist: ns.tbl"));
     String authorization = obtainBearerToken();
 
@@ -111,13 +116,10 @@ class StagedCredentialRefreshHttpTest {
   void testCredentialsGetUsesRegularTablePathWithToken() {
     String endpoint = "v1/catalog/namespaces/parent%1Fchild/tables/tbl/credentials";
     String location = "s3://bucket/parent/child/tbl";
-    var handler = mock(IcebergCatalogHandler.class);
-    when(handlers.createHandler(eq("catalog"), any())).thenReturn(handler);
     when(handler.loadCredentials(
             eq(TableIdentifier.of(Namespace.of("parent", "child"), "tbl")),
             eq(Optional.of(endpoint)),
-            eq(List.of("staged-token")),
-            any(StagedCredentialTokens.class)))
+            eq(List.of("staged-token"))))
         .thenReturn(
             ImmutableLoadCredentialsResponse.builder()
                 .addCredentials(
@@ -142,13 +144,8 @@ class StagedCredentialRefreshHttpTest {
   @ParameterizedTest
   @MethodSource("stagedVendingErrors")
   void testStagedCredentialErrorsAreTypedAndNotCached(RuntimeException failure, int status) {
-    var handler = mock(IcebergCatalogHandler.class);
-    when(handlers.createHandler(eq("catalog"), any())).thenReturn(handler);
     when(handler.loadCredentials(
-            eq(TableIdentifier.of("ns", "tbl")),
-            any(),
-            eq(List.of("staged-token")),
-            any(StagedCredentialTokens.class)))
+            eq(TableIdentifier.of("ns", "tbl")), any(), eq(List.of("staged-token"))))
         .thenThrow(failure);
 
     given()
@@ -171,16 +168,13 @@ class StagedCredentialRefreshHttpTest {
 
   @Test
   void testStagedCreateReturnsTokenWithoutCachingOrDispatchingIt() {
-    var handler = mock(IcebergCatalogHandler.class);
-    when(handlers.createHandler(eq("catalog"), any())).thenReturn(handler);
     when(events.hasListeners(BEFORE_CREATE_TABLE)).thenReturn(true);
     when(events.hasListeners(AFTER_CREATE_TABLE)).thenReturn(true);
     when(handler.createTableStaged(
             eq(Namespace.of("ns")),
             any(),
             eq(EnumSet.of(AccessDelegationMode.VENDED_CREDENTIALS)),
-            any(),
-            any(StagedCredentialTokens.class)))
+            eq(Optional.of("v1/catalog/namespaces/ns/tables/tbl/credentials"))))
         .thenReturn(
             LoadTableResponse.builder()
                 .withTableMetadata(

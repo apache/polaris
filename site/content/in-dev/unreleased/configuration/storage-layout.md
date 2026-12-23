@@ -123,7 +123,7 @@ standard Iceberg query parameters such as `planId` and `referenced-by`.
 
 Set the catalog properties `polaris.config.staged-credential-refresh.enabled` and
 `polaris.config.default-unique-table-location.enabled` to `true`, and configure
-[staged token signing and encryption keys]({{% ref "configuration-reference.md" %}}#polarisstaged-credential-refresh)
+[staged token signing, encryption and key rotation]({{% ref "configuration-reference.md" %}}#polarisstaged-credential-refresh)
 on every replica. Staged refresh defaults to off. It requires a native S3 catalog using STS and
 structured locations with table overlap checks enabled. Eligible staged creates that request
 vended credentials receive two properties in `LoadTableResponse.config`.
@@ -169,20 +169,6 @@ storage grants remain subject to the provider's expiration and revocation rules.
 Polaris sets `Cache-Control: no-store` on responses carrying the token or answering a request
 with the staging header. Exclude the header and token-bearing response configuration from
 logging, tracing, and diagnostics in proxies, ingress, and OAuth infrastructure.
-
-### Staged token key rotation
-
-Mount the signing keys and the AES encryption key files as read-only secrets on every serving
-replica. Each encryption key file contains exactly 32 random bytes. Configure
-`polaris.staged-credential-refresh.active-encryption-key-id` and the matching entry in
-`polaris.staged-credential-refresh.encryption-key-files`. Use keys dedicated to staged refresh.
-
-To rotate an encryption key, add the new key file to every replica's key map before changing the
-active encryption key ID. Then switch the active ID in a rolling deployment. Keep the old key
-available for decryption until the maximum lifetime of tokens issued under it, plus clock skew,
-has elapsed since the last replica stopped using it for issuance. To rotate signing keys, follow
-the same order with the new RSA public key, then switch the active signing ID and private key.
-Keep the old public key available for verification for the same retention period.
 
 ## Custom namespace locations
 

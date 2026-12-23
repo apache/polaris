@@ -87,8 +87,6 @@ public class IcebergCatalogAdapter
   private final IcebergCatalogHandlerFactory handlerFactory;
   private final CatalogConfigHandler configHandler;
 
-  @Inject StagedCredentialTokens stagedCredentialTokens;
-
   @Inject
   public IcebergCatalogAdapter(
       CallContext callContext,
@@ -290,17 +288,11 @@ public class IcebergCatalogAdapter
         prefix,
         catalog -> {
           Optional<String> refreshCredentialsEndpoint =
-              Optional.of(
-                  getRefreshCredentialsEndpoint(
-                      prefix, TableIdentifier.of(namespace, createTableRequest.name())));
+              Optional.of(getRefreshCredentialsEndpoint(prefix, identifier));
           if (createTableRequest.stageCreate()) {
             return Response.ok(
                     catalog.createTableStaged(
-                        ns,
-                        createTableRequest,
-                        delegationModes,
-                        Optional.of(getRefreshCredentialsEndpoint(prefix, identifier)),
-                        stagedCredentialTokens))
+                        ns, createTableRequest, delegationModes, refreshCredentialsEndpoint))
                 .build();
           } else {
             LoadTableResponse response =
@@ -597,11 +589,7 @@ public class IcebergCatalogAdapter
         securityContext,
         prefix,
         catalog ->
-            Response.ok(
-                    stagedTokens.isEmpty()
-                        ? catalog.loadCredentials(tableIdentifier, refreshEndpoint)
-                        : catalog.loadCredentials(
-                            tableIdentifier, refreshEndpoint, stagedTokens, stagedCredentialTokens))
+            Response.ok(catalog.loadCredentials(tableIdentifier, refreshEndpoint, stagedTokens))
                 .build());
   }
 

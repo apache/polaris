@@ -110,6 +110,7 @@ import org.apache.polaris.service.catalog.iceberg.IcebergRestConfigEndpoints;
 import org.apache.polaris.service.catalog.iceberg.IcebergRestConfigurationEventServiceDelegator;
 import org.apache.polaris.service.catalog.iceberg.IcebergViewConfigEndpoints;
 import org.apache.polaris.service.catalog.iceberg.ImmutableIcebergCatalogHandler;
+import org.apache.polaris.service.catalog.iceberg.StagedCredentialTokens;
 import org.apache.polaris.service.catalog.io.FileIOFactory;
 import org.apache.polaris.service.catalog.io.MeasuredFileIOFactory;
 import org.apache.polaris.service.catalog.io.StorageAccessConfigProvider;
@@ -199,6 +200,8 @@ public record TestServices(
     private RealmContext realmContext = TEST_REALM;
     private Map<String, Object> config = Map.of();
     private StsClient stsClient;
+    private StagedCredentialTokens stagedCredentialTokens =
+        Mockito.mock(StagedCredentialTokens.class);
     private Map<String, S3CredentialVendingMechanism> additionalVendingMechanisms = Map.of();
     private boolean useEventDelegator = false;
     private Supplier<FileIOFactory> fileIOFactorySupplier = MeasuredFileIOFactory::new;
@@ -251,6 +254,11 @@ public record TestServices(
 
     public Builder fileIOFactorySupplier(Supplier<FileIOFactory> fileIOFactorySupplier) {
       this.fileIOFactorySupplier = fileIOFactorySupplier;
+      return this;
+    }
+
+    public Builder stagedCredentialTokens(StagedCredentialTokens tokens) {
+      this.stagedCredentialTokens = tokens;
       return this;
     }
 
@@ -541,6 +549,7 @@ public record TestServices(
                         .catalogHandlerUtils(catalogHandlerUtils)
                         .federatedCatalogFactories(federatedCatalogFactory)
                         .storageAccessConfigProvider(storageAccessConfigProvider)
+                        .stagedCredentialTokens(stagedCredentialTokens)
                         .eventAttributeMap(eventAttributeMap)
                         .metricsReporter(envelope -> {})
                         .clock(clock)

@@ -76,6 +76,9 @@ import software.amazon.awssdk.services.sts.model.Tag;
 /** Credential vendor that supports generating AWS STS subscoped credentials. */
 public class AwsCredentialsStorageIntegration
     extends CachingStorageIntegration<AwsStorageConfigurationInfo> {
+  private static final int MIN_STS_SESSION_SECONDS = 900;
+  private static final int STS_MARGIN_SECONDS = 5;
+
   private final StsClientProvider stsClientProvider;
   private final Function<AwsStorageConfigurationInfo, Optional<AwsCredentialsProvider>>
       credentialsResolver;
@@ -120,10 +123,23 @@ public class AwsCredentialsStorageIntegration
   }
 
   @Override
-  protected StorageCredentialCacheKey buildCacheKey(
+  protected AwsStorageCredentialCacheKey buildCacheKey(
       @NonNull List<LocationGrant> grants, @NonNull CredentialVendingContext context) {
-    return buildCacheKey(
-        readLocations(grants), listLocations(grants), writeLocations(grants), context);
+    RealmConfig realmConfig = realmConfig();
+    String principalName = context.principalName().orElse("");
+    String roleSessionName = resolveRoleSessionName(realmConfig, context, principalName);
+    List<Tag> sessionTags = resolveSessionTags(realmConfig, context, principalName);
+    return AwsStorageCredentialCacheKey.of(
+        context.realm().orElse(""),
+        storageConfig(),
+        readLocations(grants),
+        listLocations(grants),
+        writeLocations(grants),
+        roleSessionName,
+        sessionTags,
+        stsClientProvider,
+        credentialsResolver,
+        realmConfig);
   }
 
   /** Vends S3 STS credentials for one staged location with a fixed expiration bound. */
@@ -131,17 +147,21 @@ public class AwsCredentialsStorageIntegration
       LocationGrant grant,
       CredentialVendingContext context,
       StagedCredentialRequest request,
+      Instant requestedAt,
       Clock clock) {
-    List<LocationGrant> grants = List.of(grant);
-    var delegate =
-        buildCacheKey(
-            readLocations(grants), listLocations(grants), writeLocations(grants), context);
-    var key = ImmutableStagedCacheKey.of(delegate, request, clock);
+    var delegate = buildCacheKey(List.of(grant), context);
+    var key =
+        ImmutableStagedCacheKey.of(
+            delegate, request, Duration.between(requestedAt, request.deadline()), clock);
     StorageAccessConfig config = getOrLoad(key);
     return request.hasUsableGrant(config, clock.instant()) ? config : key.load();
   }
 
   public record StagedCredentialRequest(UUID attemptId, List<String> actor, Instant deadline) {
+    // The token deadline rounds down to a whole second.
+    public static final int MIN_TOKEN_LIFETIME_SECONDS =
+        MIN_STS_SESSION_SECONDS + STS_MARGIN_SECONDS + 1;
+
     public StagedCredentialRequest {
       actor = List.copyOf(actor);
     }
@@ -165,6 +185,10 @@ public class AwsCredentialsStorageIntegration
 
     @Value.Parameter(order = 3)
     @Value.Auxiliary
+    Duration remaining();
+
+    @Value.Parameter(order = 4)
+    @Value.Auxiliary
     Clock clock();
 
     @Override
@@ -174,7 +198,7 @@ public class AwsCredentialsStorageIntegration
 
     @Override
     default StorageAccessConfig load() {
-      StorageAccessConfig access = compute(delegate(), Optional.of(request().deadline()), clock());
+      StorageAccessConfig access = compute(delegate(), Optional.of(remaining()));
       if (!request().hasUsableGrant(access, clock().instant())) {
         throw new ServiceFailureException(
             "STS did not issue credentials within the staged deadline");
@@ -219,28 +243,6 @@ public class AwsCredentialsStorageIntegration
         .collect(Collectors.toSet());
   }
 
-  private AwsStorageCredentialCacheKey buildCacheKey(
-      @NonNull Set<String> readLocations,
-      @NonNull Set<String> listLocations,
-      @NonNull Set<String> writeLocations,
-      @NonNull CredentialVendingContext context) {
-    RealmConfig realmConfig = realmConfig();
-    String principalName = context.principalName().orElse("");
-    String roleSessionName = resolveRoleSessionName(realmConfig, context, principalName);
-    List<Tag> sessionTags = resolveSessionTags(realmConfig, context, principalName);
-    return AwsStorageCredentialCacheKey.of(
-        context.realm().orElse(""),
-        storageConfig(),
-        readLocations,
-        listLocations,
-        writeLocations,
-        roleSessionName,
-        sessionTags,
-        stsClientProvider,
-        credentialsResolver,
-        realmConfig);
-  }
-
   private static String resolveRoleSessionName(
       RealmConfig realmConfig, CredentialVendingContext context, String principalName) {
     List<String> sessionNameFieldNames =
@@ -279,22 +281,25 @@ public class AwsCredentialsStorageIntegration
 
   /** Mint a fresh {@link StorageAccessConfig} for the given AWS cache key. */
   static StorageAccessConfig compute(AwsStorageCredentialCacheKey key) {
-    return compute(key, Optional.empty(), Clock.systemUTC());
+    return compute(key, Optional.empty());
   }
 
-  static StorageAccessConfig compute(
-      AwsStorageCredentialCacheKey key, Optional<Instant> deadline, Clock clock) {
+  private static StorageAccessConfig compute(
+      AwsStorageCredentialCacheKey key, Optional<Duration> stagedLifetime) {
     RealmConfig realmConfig = key.realmConfig();
     AwsStorageConfigurationInfo awsStorageConfig = key.storageConfig();
     int storageCredentialDurationSeconds =
         realmConfig.getConfig(STORAGE_CREDENTIAL_DURATION_SECONDS);
-    if (deadline.isPresent()) {
-      long remaining = Duration.between(clock.instant(), deadline.get()).toSeconds() - 5;
-      if (!shouldUseSts(awsStorageConfig) || storageCredentialDurationSeconds < 900) {
+    if (stagedLifetime.isPresent()) {
+      long remaining = stagedLifetime.get().toSeconds() - STS_MARGIN_SECONDS;
+      if (!shouldUseSts(awsStorageConfig)
+          || storageCredentialDurationSeconds < MIN_STS_SESSION_SECONDS) {
         throw new UnsupportedOperationException(
-            "Staged S3 credential vending requires STS and a session duration of at least 900 seconds");
+            "Staged S3 credential vending requires STS and a session duration of at least "
+                + MIN_STS_SESSION_SECONDS
+                + " seconds");
       }
-      if (remaining < 900) {
+      if (remaining < MIN_STS_SESSION_SECONDS) {
         throw new StagedCredentialDeadlineException(
             "STS cannot issue a staged session within the remaining lifetime");
       }
@@ -342,13 +347,13 @@ public class AwsCredentialsStorageIntegration
       try {
         response = stsClient.assumeRole(request.build());
       } catch (SdkException e) {
-        if (deadline.isEmpty() || !isTransientStsFailure(e)) {
+        if (stagedLifetime.isEmpty() || !isTransientStsFailure(e)) {
           throw e;
         }
         throw new ServiceUnavailableException("STS is temporarily unavailable for staged vending");
       }
       var credentials = response.credentials();
-      if (deadline.isPresent() && credentials == null) {
+      if (stagedLifetime.isPresent() && credentials == null) {
         throw new ServiceFailureException("STS did not issue staged credentials");
       }
       Instant expiration = credentials.expiration();
@@ -359,7 +364,7 @@ public class AwsCredentialsStorageIntegration
         accessConfig.put(
             StorageAccessProperty.AWS_SESSION_TOKEN_EXPIRES_AT_MS,
             String.valueOf(expiration.toEpochMilli()));
-        if (deadline.isPresent()) {
+        if (stagedLifetime.isPresent()) {
           // Retain provider precision for the deadline check. The client property uses millis.
           accessConfig.expiresAt(expiration);
         }
