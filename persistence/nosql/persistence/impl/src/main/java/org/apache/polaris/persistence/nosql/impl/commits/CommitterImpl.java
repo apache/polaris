@@ -170,9 +170,10 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
    *
    * @param ref the head that the attempt persisted
    * @param seq {@link BaseCommitObj#seq()} of that head
+   * @param objIds the objects that this head may refer to, and the head itself
    * @param result the result to return if the reference update was applied
    */
-  record UnknownAttempt<RESULT>(ObjRef ref, long seq, RESULT result) {
+  record UnknownAttempt<RESULT>(ObjRef ref, long seq, Set<ObjRef> objIds, RESULT result) {
     /** Without the result, which can contain credentials. */
     @Override
     public String toString() {
@@ -188,7 +189,13 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     final Map<ObjRef, Obj> previousAttemptWrites = new LinkedHashMap<>();
     final Set<ObjRef> allPersistedIds = new HashSet<>();
     final Set<ObjRef> idsUsed = new HashSet<>();
-    final Set<ObjRef> mustNotDelete = new HashSet<>();
+
+    /** Objects of other commits, must neither be written nor deleted. */
+    final Set<ObjRef> fetchedIds = new HashSet<>();
+
+    /** The head of the successful attempt and the objects that it may refer to. */
+    final Set<ObjRef> publishedIds = new HashSet<>();
+
     final Set<ObjRef> deleteIds = new HashSet<>();
     final Map<Object, Obj> objs = new HashMap<>();
 
@@ -203,8 +210,8 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     }
 
     /**
-     * The objects to delete at the end of the commit. {@link #mustNotDelete} always wins, it has
-     * everything that an attempt with an unknown outcome may have published.
+     * The objects to delete at the end of the commit, never those that were fetched, or that an
+     * attempt published or may have published.
      */
     Set<ObjRef> idsToDelete() {
       // 'deleteIds' can have references from before the write, which lack the number of parts.
@@ -212,8 +219,31 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
       var ids = new HashSet<>(allPersistedIds);
       ids.retainAll(deleteIds);
       ids.addAll(deleteIds);
-      ids.removeAll(mustNotDelete);
+      ids.removeAll(fetchedIds);
+      ids.removeAll(publishedIds);
+      unknownAttempts.values().forEach(attempt -> ids.removeAll(attempt.objIds()));
       return ids;
+    }
+
+    /**
+     * The persisted objects that the given head may refer to, and the head itself. Not the objects
+     * that were replaced, nor the heads of unsuccessful attempts.
+     */
+    Set<ObjRef> idsOfHead(ObjRef head) {
+      var ids = new HashSet<>(allPersistedIds);
+      ids.removeAll(deleteIds);
+      ids.add(head);
+      return ids;
+    }
+
+    /**
+     * To be called when an attempt was applied. All other attempts expected the same or an older
+     * head, so they can no longer be applied.
+     */
+    void attemptApplied(Set<ObjRef> objIds) {
+      publishedIds.addAll(objIds);
+      unknownAttempts.values().forEach(attempt -> deleteIds.add(attempt.ref()));
+      unknownAttempts.clear();
     }
 
     @Override
@@ -244,7 +274,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
                     if (obj == null) {
                       obj = persistence.fetch(id, clazz);
                       if (obj != null) {
-                        mustNotDelete.add(id);
+                        fetched(id);
                       }
                     }
                     return obj;
@@ -278,12 +308,19 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
                         var obj = fromPersistence[i];
                         if (obj != null) {
                           r[i] = obj;
-                          mustNotDelete.add(ids[i]);
+                          fetched(ids[i]);
                         }
                       }
                     }
 
                     return r;
+                  }
+
+                  private void fetched(ObjRef id) {
+                    // An object persisted by an earlier attempt still belongs to this commit.
+                    if (!idsUsed.contains(id)) {
+                      fetchedIds.add(id);
+                    }
                   }
                 };
       }
@@ -324,7 +361,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     @Override
     public <C extends Obj> C getWrittenById(ObjRef id, Class<C> clazz) {
       @SuppressWarnings("unchecked")
-      var r = (C) forAttempt.get(id);
+      var r = (C) forAttempt.getOrDefault(id, previousAttemptWrites.get(id));
       return r;
     }
 
@@ -333,7 +370,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
         @NonNull Object key, @NonNull O obj, @NonNull Class<O> type) {
       var objId = objRef(obj);
       checkState(
-          !mustNotDelete.contains(objId),
+          !fetchedIds.contains(objId),
           "Object ID '%s' is forbidden, because it is used by a fetched object",
           objId);
       return type.cast(
@@ -356,7 +393,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     public void writeIntent(@NonNull Object key, @NonNull Obj obj) {
       var objId = objRef(obj);
       checkState(
-          !mustNotDelete.contains(objId),
+          !fetchedIds.contains(objId),
           "Object ID '%s' is forbidden, because it is used by a fetched object",
           objId);
 
@@ -378,7 +415,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
       var objId = objRef(obj);
       LOGGER.debug("writeOrReplace '{}' {}", key, objId);
       checkState(
-          !mustNotDelete.contains(objId),
+          !fetchedIds.contains(objId),
           "Object ID '%s' is forbidden, because it is used by a fetched object",
           objId);
 
@@ -407,6 +444,11 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
                             + "', objId = "
                             + objId);
                   } else {
+                    checkState(
+                        !idsUsed.contains(objId),
+                        "Object ID '%s' to be persisted has already been used. "
+                            + "This is a bug in the calling code.",
+                        objId);
                     for (var existing : forAttempt.entrySet()) {
                       var exObj = existing.getValue();
                       if (exObj == ex) {
@@ -464,6 +506,9 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     LOGGER.debug("commitAttempt");
 
     var state = (CommitterStateImpl<REF_OBJ, RESULT>) stateApi;
+    // An earlier attempt may have set these.
+    state.noCommit = false;
+    state.result = null;
 
     var referenceHolder = new Reference[1];
     var refObjHolder = new Optional[1];
@@ -490,20 +535,32 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
         var applied = findAppliedAttempt(state.unknownAttempts, head.get());
         if (applied != null) {
           LOGGER.debug("Earlier commit attempt to {} was applied", applied);
-          // Nothing refers to the objects that only later attempts persisted.
+          // Nothing refers to the objects that only other attempts persisted.
           state.deleteIds.addAll(state.allPersistedIds);
+          state.attemptApplied(applied.objIds());
           return Optional.of(applied.result());
         }
         // The parent of these attempts is no longer the head and never will be again, so their
         // reference updates cannot be applied anymore.
         var headSeq = head.get().seq();
-        state.unknownAttempts.values().removeIf(attempt -> attempt.seq() <= headSeq);
+        state
+            .unknownAttempts
+            .values()
+            .removeIf(attempt -> {
+              var obsolete = attempt.seq() <= headSeq;
+              if (obsolete) {
+                state.deleteIds.add(attempt.ref());
+              }
+              return obsolete;
+            });
       }
       if (!state.unknownAttempts.isEmpty()) {
         retryableRefObjSupplier = () -> head;
       }
     }
 
+    // Objects of an earlier attempt that failed before it persisted them
+    var pendingIds = Set.copyOf(state.forAttempt.keySet());
     var attemptResult = commitRetryable.attempt(state, retryableRefObjSupplier);
     if (state.noCommit) {
       LOGGER.debug("Commit-retryable instructs to not commit");
@@ -521,7 +578,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     checkState(reference != null, "CommitRetryable must call the provided refObj supplier");
 
     var refObjId = refObj.map(ObjRef::objRef);
-    refObjId.ifPresent(state.mustNotDelete::add);
+    refObjId.ifPresent(state.fetchedIds::add);
 
     var resultObj = attemptResult.get();
     checkState(
@@ -531,7 +588,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     var resultObjRef = objRef(resultObj);
     if (refObjId.isPresent() && refObjId.orElseThrow().equals(resultObjRef)) {
       checkState(
-          state.forAttempt.isEmpty(),
+          pendingIds.containsAll(state.forAttempt.keySet()),
           "CommitRetryable.attempt() returned the current reference's pointer, in this case it must not attempt to persist any objects");
       checkState(
           resultObj.equals(refObj.orElseThrow()),
@@ -553,12 +610,22 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     var objs = pending.toArray(new Obj[pending.size() + 1]);
     objs[objs.length - 1] = resultObj;
     state.forAttempt.clear();
-    var persisted = persistence.writeMany(Obj.class, objs);
+    Obj[] persisted;
+    try {
+      persisted = persistence.writeMany(Obj.class, objs);
+    } catch (RuntimeException e) {
+      // Some of the objects may have been persisted.
+      state.allPersistedIds.addAll(state.previousAttemptWrites.keySet());
+      state.deleteIds.add(resultObjRef);
+      throw e;
+    }
     // An ambiguous write failure must retain the batch for the next commit attempt.
     state.previousAttemptWrites.clear();
     // exclude the resultObj's ID here, handled below
     for (int i = 0; i < persisted.length - 1; i++) {
       var persistedId = objRef(persisted[i]);
+      // An equal reference from an ambiguous write lacks the number of parts.
+      state.allPersistedIds.remove(persistedId);
       state.allPersistedIds.add(persistedId);
     }
     @SuppressWarnings("unchecked")
@@ -574,13 +641,14 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     try {
       newReference = persistence.updateReferencePointer(reference, resultObjRef);
     } catch (UnknownOperationResultException e) {
-      // The reference update may have been applied. The new head can reuse objects persisted by
-      // an earlier attempt, so preserve all persisted objects along with the new head.
-      state.mustNotDelete.addAll(state.allPersistedIds);
-      state.mustNotDelete.add(persistedResultObjRef);
+      // The reference update may have been applied, or may still be applied.
       state.unknownAttempts.put(
           persistedResultObj.id(),
-          new UnknownAttempt<>(persistedResultObjRef, persistedResultObj.seq(), commitResult));
+          new UnknownAttempt<>(
+              persistedResultObjRef,
+              persistedResultObj.seq(),
+              state.idsOfHead(persistedResultObjRef),
+              commitResult));
       throw e;
     }
     if (newReference.isEmpty()) {
@@ -590,7 +658,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
           reference,
           resultObjRef);
     } else {
-      state.allPersistedIds.add(persistedResultObjRef);
+      state.attemptApplied(state.idsOfHead(persistedResultObjRef));
     }
     return newReference.map(newRef -> {
       LOGGER.debug("Successfully committed change from {} to {}", reference, newRef);
@@ -629,7 +697,13 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
           return applied;
         }
       }
-      if (tail.length == 0 || current.seq() - tail.length <= minSeq) {
+      checkState(
+          tail.length > 0,
+          "Commit %s of reference '%s' has seq %s, but has no parents",
+          current.id(),
+          refName,
+          current.seq());
+      if (current.seq() - tail.length <= minSeq) {
         return null;
       }
 
