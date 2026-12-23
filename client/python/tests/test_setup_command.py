@@ -87,6 +87,83 @@ class TestSetupCommand(CLITestBase):
         self.assertEqual(command._failure_count, 0)
         mock_client.create_principal_role.assert_called_once()
 
+    def test_setup_apply_treats_empty_sections_as_empty(self) -> None:
+        # YAML parses a key without a value, e.g. "namespaces:", as None
+        catalog = (
+            "catalogs:\n"
+            "  - name: demo\n"
+            "    storage_type: file\n"
+            "    default_base_location: file:///tmp/demo\n"
+        )
+        policy = (
+            "    policies:\n"
+            "      compaction:\n"
+            "        namespace: sales\n"
+            "        type: system.data-compaction\n"
+            "        content: {}\n"
+            "        attach:\n"
+        )
+        configs = {
+            "catalogs": "catalogs:\n",
+            "namespaces": f"{catalog}    namespaces:\n",
+            "policies": f"{catalog}    policies:\n",
+            "policy attach": f"{catalog}{policy}",
+            "principal body": "principals:\n  alice:\n",
+            "role body": f"{catalog}    roles:\n      reader:\n",
+            "role assign_to": f"{catalog}    roles:\n      reader:\n        assign_to:\n",
+            "role privileges": f"{catalog}    roles:\n      reader:\n        privileges:\n",
+            "role catalog privileges": (
+                f"{catalog}    roles:\n      reader:\n        privileges:\n"
+                "          catalog:\n"
+            ),
+            "role namespace privileges": (
+                f"{catalog}    roles:\n      reader:\n        privileges:\n"
+                "          namespace:\n"
+            ),
+            "privileges of a namespace": (
+                f"{catalog}    roles:\n      reader:\n        privileges:\n"
+                "          namespace:\n            sales:\n"
+            ),
+        }
+        for section, config in configs.items():
+            with (
+                self.subTest(section=section),
+                patch("apache_polaris.cli.command.setup.PolicyAPI") as mock_policy_api,
+            ):
+                mock_policy_api.return_value.load_policy.side_effect = (
+                    NotFoundException()
+                )
+                mock_client = self.build_mock_client()
+                mock_client.list_catalogs.return_value.catalogs = []
+                mock_client.list_catalog_roles.return_value.roles = []
+                mock_client.list_principals.return_value.principals = []
+                credentials = mock_client.create_principal.return_value.credentials
+                credentials.client_id = "client-id"
+                credentials.client_secret.get_secret_value.return_value = "secret"
+                command = SetupCommand(
+                    setup_subcommand=Subcommands.APPLY,
+                    setup_config="config.yaml",
+                    _config_cache=yaml.safe_load(config),
+                )
+
+                with patch("sys.stdout", new_callable=io.StringIO):
+                    command.execute(mock_client)
+
+                self.assertEqual(command._failure_count, 0)
+                self.assertEqual(
+                    mock_client.create_catalog.call_count, "- name: demo" in config
+                )
+                self.assertEqual(
+                    mock_client.create_catalog_role.call_count, "reader:" in config
+                )
+                self.assertEqual(
+                    mock_client.create_principal.call_count, "alice:" in config
+                )
+                self.assertEqual(
+                    mock_policy_api.return_value.create_policy.call_count,
+                    "compaction:" in config,
+                )
+
     def test_setup_apply_skips_principal_role_without_name(self) -> None:
         mock_client = self.build_mock_client()
         mock_client.list_principal_roles.return_value.roles = []

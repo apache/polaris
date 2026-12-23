@@ -735,7 +735,7 @@ class SetupCommand(Command):
                 api, config.get("principals", {}), dry_run=self.dry_run
             )
             # Process entities per catalog
-            for catalog_data in config.get("catalogs", []):
+            for catalog_data in config.get("catalogs") or []:
                 catalog_name = catalog_data.get("name")
                 if not catalog_name:
                     logger.warning("Skipping catalog with no name.")
@@ -754,7 +754,7 @@ class SetupCommand(Command):
                 self._create_namespaces(
                     api,
                     catalog_name,
-                    catalog_data.get("namespaces", []),
+                    catalog_data.get("namespaces") or [],
                     dry_run=self.dry_run,
                 )
                 self._register_tables(
@@ -778,7 +778,7 @@ class SetupCommand(Command):
                 self._create_policies_and_attachments(
                     api,
                     catalog_name,
-                    catalog_data.get("policies", {}),
+                    catalog_data.get("policies") or {},
                     dry_run=self.dry_run,
                 )
                 logger.info(f"--- Finished processing catalog: {catalog_name} ---")
@@ -833,6 +833,7 @@ class SetupCommand(Command):
             return
         existing_principals = self._get_existing_principals(api)
         for principal_name, principal_data in principals_config.items():
+            principal_data = principal_data or {}
             if principal_name in existing_principals:
                 logger.info(
                     f"Skipping creation for already existing principal: '{principal_name}'"
@@ -1229,6 +1230,8 @@ class SetupCommand(Command):
                 f"--- Finished processing catalog roles for catalog: {catalog_name} ---"
             )
             return
+        # A role listed without a body is parsed as None
+        roles_config = {name: data or {} for name, data in roles_config.items()}
         existing_roles_in_catalog = self._get_existing_catalog_roles(api, catalog_name)
         if any(role_data.get("assign_to") for role_data in roles_config.values()):
             self._get_existing_principal_roles(api)
@@ -1268,7 +1271,7 @@ class SetupCommand(Command):
                         )
                         continue
             # Assign to principal roles
-            principal_roles_to_assign = role_data.get("assign_to", [])
+            principal_roles_to_assign = role_data.get("assign_to") or []
             for principal_role_name in principal_roles_to_assign:
                 if (
                     self._existing_principal_roles is None
@@ -1307,17 +1310,17 @@ class SetupCommand(Command):
                             f"Failed to assign catalog role '{role_name}' to principal role '{principal_role_name}'"
                         )
             # Grant privileges
-            privileges_to_grant = role_data.get("privileges", {})
+            privileges_to_grant = role_data.get("privileges") or {}
             if "table" in privileges_to_grant or "view" in privileges_to_grant:
                 logger.warning(
                     f"Granting 'table' or 'view' level privileges is not currently supported by the 'setup apply' command. "
                     f"The defined table/view privileges for role '{role_name}' in catalog '{catalog_name}' will be ignored."
                 )
-            for priv in privileges_to_grant.get("catalog", []):
+            for priv in privileges_to_grant.get("catalog") or []:
                 self._grant_privilege(
                     api, catalog_name, role_name, "catalog", priv, dry_run=dry_run
                 )
-            namespace_privileges = privileges_to_grant.get("namespace", {})
+            namespace_privileges = privileges_to_grant.get("namespace") or {}
             namespace_privilege_entries = (
                 namespace_privileges.items()
                 if isinstance(namespace_privileges, dict)
@@ -1328,7 +1331,7 @@ class SetupCommand(Command):
                 )
             )
             for namespace, privs in namespace_privilege_entries:
-                for priv in privs:
+                for priv in privs or []:
                     self._grant_privilege(
                         api,
                         catalog_name,
@@ -1801,7 +1804,7 @@ class SetupCommand(Command):
                         self._record_failure(f"Failed to create policy '{policy_name}'")
                         continue
             # Attachments
-            attachments = policy_data.get("attach", [])
+            attachments = policy_data.get("attach") or []
             for attachment in attachments:
                 attachment_type = attachment.get("type")
                 if not attachment_type:
