@@ -1925,7 +1925,9 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     private Set<String> storedTableLocations = Set.of();
 
     // Entity resolved alongside currentMetadata so callers can inspect its properties atomically
-    // with the loaded metadata version.
+    // with the loaded metadata version. Must be updated or cleared wherever currentMetadata changes
+    // (doRefresh, refresh failure/not-found paths, and doCommit), or idempotency replay could check
+    // a stale entity.
     private @Nullable IcebergTableLikeEntity currentEntity;
 
     BasePolarisTableOperations(
