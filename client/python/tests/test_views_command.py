@@ -193,11 +193,12 @@ class TestViewsCommand(CLITestBase):
         cases = [
             ("list_views", ["views", "list"]),
             ("load_view", ["views", "get", "my_view"]),
+            ("load_view", ["views", "summarize", "my_view"]),
             ("drop_view", ["views", "delete", "my_view"]),
         ]
 
         for api_method, args in cases:
-            with self.subTest(api_method=api_method):
+            with self.subTest(command=" ".join(args)):
                 method = getattr(mock_iceberg_api, api_method)
                 method.side_effect = ApiException(status=404, reason="Not Found")
 

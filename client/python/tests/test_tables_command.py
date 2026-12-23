@@ -172,11 +172,12 @@ class TestTablesCommand(CLITestBase):
         cases = [
             ("list_tables", ["tables", "list"]),
             ("load_table", ["tables", "get", "my_table"]),
+            ("load_table", ["tables", "summarize", "my_table"]),
             ("drop_table", ["tables", "delete", "my_table"]),
         ]
 
         for api_method, args in cases:
-            with self.subTest(api_method=api_method):
+            with self.subTest(command=" ".join(args)):
                 method = getattr(mock_iceberg_api, api_method)
                 method.side_effect = ApiException(status=404, reason="Not Found")
 

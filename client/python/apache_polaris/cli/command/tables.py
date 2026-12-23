@@ -135,12 +135,12 @@ class TableCommand(Command):
         table_name = cast(str, self.table_name)
 
         namespace_dot = ".".join(namespace_list)
+        resp = catalog_api.load_table(
+            prefix=catalog_name, namespace=ns_str, table=table_name
+        )
         print(f"Table: {namespace_dot}.{table_name}")
         print("-" * 80)
         try:
-            resp = catalog_api.load_table(
-                prefix=catalog_name, namespace=ns_str, table=table_name
-            )
             # Metadata
             metadata = resp.metadata
             snapshots = metadata.snapshots or []
