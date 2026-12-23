@@ -107,6 +107,7 @@ class TestSetupCommand(CLITestBase):
             "catalogs": "catalogs:\n",
             "namespaces": f"{catalog}    namespaces:\n",
             "policies": f"{catalog}    policies:\n",
+            "policy body": f"{catalog}    policies:\n      compaction:\n",
             "policy attach": f"{catalog}{policy}",
             "principal body": "principals:\n  alice:\n",
             "role body": f"{catalog}    roles:\n      reader:\n",
@@ -151,17 +152,18 @@ class TestSetupCommand(CLITestBase):
 
                 self.assertEqual(command._failure_count, 0)
                 self.assertEqual(
-                    mock_client.create_catalog.call_count, "- name: demo" in config
+                    mock_client.create_catalog.call_count, int("- name: demo" in config)
                 )
                 self.assertEqual(
-                    mock_client.create_catalog_role.call_count, "reader:" in config
+                    mock_client.create_catalog_role.call_count, int("reader:" in config)
                 )
                 self.assertEqual(
-                    mock_client.create_principal.call_count, "alice:" in config
+                    mock_client.create_principal.call_count, int("alice:" in config)
                 )
+                # A policy without a body has no namespace, so it is skipped
                 self.assertEqual(
                     mock_policy_api.return_value.create_policy.call_count,
-                    "compaction:" in config,
+                    int("namespace: sales" in config),
                 )
 
     def test_setup_apply_skips_principal_role_without_name(self) -> None:

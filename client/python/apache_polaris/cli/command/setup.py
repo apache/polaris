@@ -1707,6 +1707,7 @@ class SetupCommand(Command):
             else ((policy.get("name"), policy) for policy in policies_config)
         )
         for policy_name, policy_data in policy_entries:
+            policy_data = policy_data or {}
             if not policy_name:
                 logger.warning("Skipping policy due to missing name.")
                 continue
