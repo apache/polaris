@@ -128,7 +128,7 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
    *   <li>{@code namespace} - The namespace being accessed (dot-separated)
    *   <li>{@code table} - The table name being accessed
    *   <li>{@code principal} - The principal name requesting credentials
-   *   <li>{@code roles} - Comma-separated list of activated principal roles
+   *   <li>{@code roles} - Colon-separated list of activated principal roles
    *   <li>{@code trace_id} - OpenTelemetry trace ID (WARNING: disables credential caching)
    * </ul>
    */
@@ -159,6 +159,9 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "Note: each additional field may contribute to AWS STS packed policy size (max 2048 characters).\n"
                   + "Fields with long values (e.g. deeply nested namespaces) can cause STS policy size limit errors.\n"
                   + "Choose only the fields needed for your CloudTrail correlation requirements.\n"
+                  + "Tag values are sanitized to the STS charset and truncated to 256 characters, so they can\n"
+                  + "differ from the corresponding entity names. The roles tag is a colon-separated list of\n"
+                  + "activated principal role names.\n"
                   + "\n"
                   + "WARNING: Including 'trace_id' effectively eliminates credential cache reuse because every\n"
                   + "request has a unique trace ID. This may significantly increase latency and STS API costs.")
