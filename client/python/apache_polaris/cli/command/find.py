@@ -85,9 +85,6 @@ class FindCommand(Command):
             catalogs_to_search, effective_ns = self._resolve_search_scope(
                 api, target_ns
             )
-            # Quick fail if catalog is not resolvable
-            if catalogs_to_search is None:
-                return
             # Scoped search
             if catalogs_to_search:
                 catalog_api = IcebergCatalogAPI(get_catalog_api_client(api))
@@ -95,8 +92,6 @@ class FindCommand(Command):
                     self._find_in_catalog(
                         api, catalog_api, catalog_name, effective_ns, target_leaf
                     )
-            elif self.catalog_name:
-                print("No catalogs found to search.")
 
         # Summary
         total_results = sum(self._type_counts.values())
@@ -113,18 +108,11 @@ class FindCommand(Command):
         self,
         api: PolarisDefaultApi,
         target_ns: List[str],
-    ) -> Tuple[Optional[List[str]], List[str]]:
+    ) -> Tuple[List[str], List[str]]:
         if self.catalog_name:
             catalog_name = cast(str, self.catalog_name)
-            try:
-                api.get_catalog(catalog_name)
-                return [catalog_name], target_ns
-            except Exception as e:
-                if getattr(e, "status", None) == 404:
-                    print(f"Catalog '{catalog_name}' not found.")
-                    return None, []
-                handle_api_exception("Catalog Access", e)
-                return [], target_ns
+            api.get_catalog(catalog_name)
+            return [catalog_name], target_ns
         try:
             return [
                 catalog.name for catalog in api.list_catalogs().catalogs or []
