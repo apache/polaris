@@ -31,10 +31,11 @@ your client sent one with the original request.
 ## Which operations support idempotency keys?
 
 When idempotency is enabled on a native Polaris catalog, Polaris uses the key to recognize
-retries of only two operations.
+retries of these operations.
 
 * Create a table directly (`stage-create: false`).
 * Update an existing table.
+* Commit a multi-table transaction (`commitTransaction`).
 
 When Polaris recognizes the key on a retry, it returns a successful response without applying
 the change again.
@@ -45,10 +46,9 @@ whether to retry automatically. For example, if a table update receives `503 Ser
 without a `Retry-After` header, the client can resend the same request with the same key.
 
 Polaris does not use idempotency keys to recognize retries of other mutations. These include
-finishing a staged create, registering, dropping, or renaming a table, changing views or
-namespaces, and committing a multi-table transaction. Check the catalog state before retrying
-any of these operations, even if the client sent a key. For example, the Java client sends a
-key when registering a table or replacing a view.
+finishing a staged create, registering, dropping, or renaming a table, and changing views or
+namespaces. Check the catalog state before retrying any of these operations, even if the client
+sent a key. For example, the Java client sends a key when registering a table or replacing a view.
 
 ## Before you send the first request
 
@@ -73,6 +73,8 @@ For a supported operation within the window, use the original request body and k
   metadata from another writer. An update that changes no metadata records no key.
   If your update depended on a branch and the request omitted `assert-ref-snapshot-id`,
   check what committed before retrying if the branch may have changed.
+* **Commit a multi-table transaction.** A retry with the same live key returns `204` without
+  applying the transaction again. A transaction that changes no table metadata records no key.
 * **Create a table directly** (`stage-create: false`). If someone may have renamed or dropped the
   table, check first. Polaris stores the key on the table. Once the name is free, a retry can create
   another table under that name. If the retry overlaps the first request, it can

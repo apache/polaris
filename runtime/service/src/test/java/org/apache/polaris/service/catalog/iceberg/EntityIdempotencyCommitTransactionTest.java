@@ -1,0 +1,415 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.apache.polaris.service.catalog.iceberg;
+
+import static org.apache.iceberg.types.Types.NestedField.optional;
+import static org.apache.iceberg.types.Types.NestedField.required;
+import static org.apache.polaris.service.admin.PolarisAuthzTestBase.SCHEMA;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import jakarta.ws.rs.core.Response;
+import java.nio.file.Path;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.apache.iceberg.MetadataUpdate;
+import org.apache.iceberg.Schema;
+import org.apache.iceberg.UpdateRequirement;
+import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.exceptions.CommitFailedException;
+import org.apache.iceberg.rest.requests.CommitTransactionRequest;
+import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
+import org.apache.iceberg.rest.requests.CreateTableRequest;
+import org.apache.iceberg.rest.requests.UpdateTableRequest;
+import org.apache.iceberg.rest.responses.LoadTableResponse;
+import org.apache.iceberg.types.Types;
+import org.apache.polaris.core.admin.model.Catalog;
+import org.apache.polaris.core.admin.model.CatalogProperties;
+import org.apache.polaris.core.admin.model.CreateCatalogRequest;
+import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
+import org.apache.polaris.core.admin.model.StorageConfigInfo;
+import org.apache.polaris.service.TestServices;
+import org.apache.polaris.service.catalog.AccessDelegationMode;
+import org.apache.polaris.service.events.EventAttributes;
+import org.apache.polaris.service.events.PolarisEvent;
+import org.apache.polaris.service.events.PolarisEventType;
+import org.apache.polaris.service.events.listeners.InMemoryEventCollector;
+import org.apache.polaris.service.idempotency.IdempotencyRequestContext;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * End-to-end coverage of entity-property idempotency for {@code commitTransaction}.
+ *
+ * <p>A successful transaction stamps the request key onto every table whose metadata changed. A
+ * retry that carries the same live key must replay the original success (HTTP 204) without applying
+ * the transaction again, including when the first request invalidated its own requirements.
+ */
+public class EntityIdempotencyCommitTransactionTest {
+
+  private static final String CATALOG = "test-catalog";
+  private static final String NAMESPACE = "ns";
+  private static final UUID IDEMPOTENCY_KEY =
+      UUID.fromString("0190f7f4-21d9-7e8b-9c8a-3c4f0a3e8b21");
+  private static final UUID OTHER_KEY = UUID.fromString("0190f7f4-21d9-7e8b-9c8a-3c4f0a3e8b22");
+
+  // SCHEMA uses field IDs 3 and 4; the extra column takes the next unused ID.
+  private static final Schema SCHEMA_WITH_EXTRA_COLUMN =
+      new Schema(
+          required(3, "id", Types.IntegerType.get()),
+          required(4, "data", Types.StringType.get()),
+          optional(5, "extra", Types.StringType.get()));
+
+  @Test
+  void retryWithSameKeyDoesNotReapply(@TempDir Path tmpDir) {
+    TestServices services = newServicesWithIdempotency();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId = newTableId();
+    createTable(services, tableId.name());
+
+    CommitTransactionRequest request = setPropertiesRequest(tableId, Map.of("p", "v"));
+    commitTransaction(services, request, IDEMPOTENCY_KEY);
+    String versionAfterFirst = currentMetadataVersion(services, tableId);
+    assertThat(loadTable(services, tableId).tableMetadata().properties()).containsEntry("p", "v");
+
+    commitTransaction(services, request, IDEMPOTENCY_KEY);
+    assertThat(currentMetadataVersion(services, tableId)).isEqualTo(versionAfterFirst);
+    assertThat(loadTable(services, tableId).tableMetadata().properties()).containsEntry("p", "v");
+  }
+
+  @Test
+  void retryWithSameKeyDoesNotConflictOnInvalidatedRequirements(@TempDir Path tmpDir) {
+    TestServices services = newServicesWithIdempotency();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId = newTableId();
+    createTable(services, tableId.name());
+
+    CommitTransactionRequest request = addSchemaRequest(tableId);
+    commitTransaction(services, request, IDEMPOTENCY_KEY);
+    String versionAfterFirst = currentMetadataVersion(services, tableId);
+    assertThat(loadTable(services, tableId).tableMetadata().currentSchemaId()).isEqualTo(1);
+
+    // The first request was applied, so assert-current-schema-id 0 no longer holds. The resend
+    // must replay success instead of returning 409, which tells the client the commit failed.
+    assertThatCode(() -> commitTransaction(services, request, IDEMPOTENCY_KEY))
+        .doesNotThrowAnyException();
+    assertThat(currentMetadataVersion(services, tableId)).isEqualTo(versionAfterFirst);
+    assertThat(loadTable(services, tableId).tableMetadata().currentSchemaId()).isEqualTo(1);
+  }
+
+  @Test
+  void retryOfMultiTableTransactionDoesNotReapply(@TempDir Path tmpDir) {
+    TestServices services = newServicesWithIdempotency();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableA = TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_a");
+    TableIdentifier tableB = TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_b");
+    createTable(services, tableA.name());
+    createTable(services, tableB.name());
+
+    CommitTransactionRequest request =
+        new CommitTransactionRequest(
+            List.of(
+                UpdateTableRequest.create(
+                    tableA, List.of(), List.of(new MetadataUpdate.SetProperties(Map.of("p", "a")))),
+                UpdateTableRequest.create(
+                    tableB,
+                    List.of(),
+                    List.of(new MetadataUpdate.SetProperties(Map.of("p", "b"))))));
+    commitTransaction(services, request, IDEMPOTENCY_KEY);
+    String versionA = currentMetadataVersion(services, tableA);
+    String versionB = currentMetadataVersion(services, tableB);
+
+    commitTransaction(services, request, IDEMPOTENCY_KEY);
+    assertThat(currentMetadataVersion(services, tableA)).isEqualTo(versionA);
+    assertThat(currentMetadataVersion(services, tableB)).isEqualTo(versionB);
+    assertThat(loadTable(services, tableA).tableMetadata().properties()).containsEntry("p", "a");
+    assertThat(loadTable(services, tableB).tableMetadata().properties()).containsEntry("p", "b");
+  }
+
+  @Test
+  void retryAfterNewerUpdateDoesNotUndoNewerState(@TempDir Path tmpDir) {
+    TestServices services = newServicesWithIdempotency();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId = newTableId();
+    createTable(services, tableId.name());
+
+    CommitTransactionRequest first = setPropertiesRequest(tableId, Map.of("p", "older"));
+    commitTransaction(services, first, IDEMPOTENCY_KEY);
+    commitTransaction(services, setPropertiesRequest(tableId, Map.of("p", "newer")), OTHER_KEY);
+    String versionAfterNewer = currentMetadataVersion(services, tableId);
+
+    commitTransaction(services, first, IDEMPOTENCY_KEY);
+    assertThat(currentMetadataVersion(services, tableId)).isEqualTo(versionAfterNewer);
+    assertThat(loadTable(services, tableId).tableMetadata().properties())
+        .containsEntry("p", "newer");
+  }
+
+  @Test
+  void differentKeyIsNotReplayed(@TempDir Path tmpDir) {
+    TestServices services = newServicesWithIdempotency();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId = newTableId();
+    createTable(services, tableId.name());
+
+    commitTransaction(
+        services, setPropertiesRequest(tableId, Map.of("p", "first")), IDEMPOTENCY_KEY);
+    String versionAfterFirst = currentMetadataVersion(services, tableId);
+
+    commitTransaction(services, setPropertiesRequest(tableId, Map.of("p", "second")), OTHER_KEY);
+    assertThat(currentMetadataVersion(services, tableId)).isNotEqualTo(versionAfterFirst);
+    assertThat(loadTable(services, tableId).tableMetadata().properties())
+        .containsEntry("p", "second");
+  }
+
+  @Test
+  void retryWithoutKeyStillConflictsOnInvalidatedRequirements(@TempDir Path tmpDir) {
+    TestServices services = newServicesWithIdempotency();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId = newTableId();
+    createTable(services, tableId.name());
+
+    CommitTransactionRequest request = addSchemaRequest(tableId);
+    commitTransaction(services, request, null);
+
+    assertThatThrownBy(() -> commitTransaction(services, request, null))
+        .isInstanceOf(CommitFailedException.class)
+        .hasMessageContaining("current schema changed");
+  }
+
+  @Test
+  void genuineConflictWithDifferentKeyStillFails(@TempDir Path tmpDir) {
+    TestServices services = newServicesWithIdempotency();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId = newTableId();
+    createTable(services, tableId.name());
+
+    commitTransaction(services, addSchemaRequest(tableId), IDEMPOTENCY_KEY);
+
+    // A different request whose requirements no longer hold is a real conflict, not a replay.
+    assertThatThrownBy(() -> commitTransaction(services, addSchemaRequest(tableId), OTHER_KEY))
+        .isInstanceOf(CommitFailedException.class)
+        .hasMessageContaining("current schema changed");
+  }
+
+  @Test
+  void expiredKeyIsNotReplayed(@TempDir Path tmpDir) throws InterruptedException {
+    TestServices services = newServicesWithIdempotency("PT1S");
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId = newTableId();
+    createTable(services, tableId.name());
+
+    CommitTransactionRequest request = setPropertiesRequest(tableId, Map.of("p", "v"));
+    commitTransaction(services, request, IDEMPOTENCY_KEY);
+    String versionAfterFirst = currentMetadataVersion(services, tableId);
+
+    Thread.sleep(1500);
+
+    commitTransaction(services, request, IDEMPOTENCY_KEY);
+    assertThat(currentMetadataVersion(services, tableId)).isNotEqualTo(versionAfterFirst);
+  }
+
+  @Test
+  void restRetryWithSameKeyReturnsNoContent(@TempDir Path tmpDir) {
+    TestServices services = newServicesWithIdempotency(null, true);
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId = newTableId();
+    createTable(services, tableId.name());
+
+    CommitTransactionRequest request = addSchemaRequest(tableId);
+    try (Response first = commitTransactionOverRest(services, request, IDEMPOTENCY_KEY)) {
+      assertThat(first.getStatus()).isEqualTo(Response.Status.NO_CONTENT.getStatusCode());
+    }
+    String versionAfterFirst = currentMetadataVersion(services, tableId);
+
+    try (Response replay = commitTransactionOverRest(services, request, IDEMPOTENCY_KEY)) {
+      assertThat(replay.getStatus()).isEqualTo(Response.Status.NO_CONTENT.getStatusCode());
+    }
+    assertThat(currentMetadataVersion(services, tableId)).isEqualTo(versionAfterFirst);
+
+    InMemoryEventCollector events = (InMemoryEventCollector) services.polarisEventDispatcher();
+    PolarisEvent afterUpdate = events.getLatest(PolarisEventType.AFTER_UPDATE_TABLE);
+    assertThat(afterUpdate.attributes().getRequired(EventAttributes.TABLE_NAME))
+        .isEqualTo(tableId.name());
+    assertThat(
+            afterUpdate.attributes().getRequired(EventAttributes.TABLE_METADATA).currentSchemaId())
+        .isEqualTo(1);
+  }
+
+  private static TableIdentifier newTableId() {
+    return TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_" + UUID.randomUUID());
+  }
+
+  private static CommitTransactionRequest setPropertiesRequest(
+      TableIdentifier tableId, Map<String, String> properties) {
+    return new CommitTransactionRequest(
+        List.of(
+            UpdateTableRequest.create(
+                tableId, List.of(), List.of(new MetadataUpdate.SetProperties(properties)))));
+  }
+
+  private static CommitTransactionRequest addSchemaRequest(TableIdentifier tableId) {
+    return new CommitTransactionRequest(
+        List.of(
+            UpdateTableRequest.create(
+                tableId,
+                List.of(new UpdateRequirement.AssertCurrentSchemaID(0)),
+                List.of(
+                    new MetadataUpdate.AddSchema(SCHEMA_WITH_EXTRA_COLUMN),
+                    new MetadataUpdate.SetCurrentSchema(-1)))));
+  }
+
+  private static void commitTransaction(
+      TestServices services, CommitTransactionRequest request, UUID key) {
+    prepareIdempotencyContext(services, key);
+    services
+        .catalogAdapter()
+        .newHandler(services.securityContext(), CATALOG)
+        .commitTransaction(request);
+  }
+
+  private static Response commitTransactionOverRest(
+      TestServices services, CommitTransactionRequest request, UUID key) {
+    prepareIdempotencyContext(services, key);
+    return services
+        .restApi()
+        .commitTransaction(
+            CATALOG, request, key, services.realmContext(), services.securityContext());
+  }
+
+  private static void prepareIdempotencyContext(TestServices services, UUID key) {
+    // Each call models a distinct HTTP request. In production every request gets a fresh
+    // @RequestScoped IdempotencyRequestContext populated by IdempotencyKeyFilter; this direct-call
+    // harness bypasses the filter chain, so reset the shared context and populate it here.
+    IdempotencyRequestContext context = services.idempotencyRequestContext();
+    context.clearPending();
+    if (key != null) {
+      context.setPendingKey(key);
+    }
+  }
+
+  private static LoadTableResponse loadTable(TestServices services, TableIdentifier tableId) {
+    services.idempotencyRequestContext().clearPending();
+    return services
+        .catalogAdapter()
+        .newHandler(services.securityContext(), CATALOG)
+        .loadTable(
+            tableId, "all", null, EnumSet.noneOf(AccessDelegationMode.class), Optional.empty())
+        .get();
+  }
+
+  private static String currentMetadataVersion(TestServices services, TableIdentifier tableId) {
+    return loadTable(services, tableId).tableMetadata().metadataFileLocation();
+  }
+
+  private static void createTable(TestServices services, String tableName) {
+    services.idempotencyRequestContext().clearPending();
+    CreateTableRequest request =
+        CreateTableRequest.builder().withName(tableName).withSchema(SCHEMA).build();
+    try (Response response =
+        services
+            .restApi()
+            .createTable(
+                CATALOG,
+                NAMESPACE,
+                request,
+                null,
+                null,
+                services.realmContext(),
+                services.securityContext())) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+    }
+  }
+
+  private static TestServices newServicesWithIdempotency() {
+    return newServicesWithIdempotency(null, false);
+  }
+
+  private static TestServices newServicesWithIdempotency(String ttl) {
+    return newServicesWithIdempotency(ttl, false);
+  }
+
+  private static TestServices newServicesWithIdempotency(String ttl, boolean withEventDelegator) {
+    Map<String, Object> config = new HashMap<>();
+    config.put("ALLOW_INSECURE_STORAGE_TYPES", "true");
+    config.put("SUPPORTED_CATALOG_STORAGE_TYPES", List.of("FILE"));
+    config.put("ALLOW_NAMESPACE_CUSTOM_LOCATION", "true");
+    config.put("polaris.idempotency.enabled", "true");
+    if (ttl != null) {
+      config.put("polaris.idempotency.ttl", ttl);
+    }
+    return TestServices.builder().config(config).withEventDelegator(withEventDelegator).build();
+  }
+
+  private static void setUpCatalogAndNamespace(TestServices services, Path tmpDir) {
+    String catalogLocation = tmpDir.resolve(CATALOG).toAbsolutePath().toUri().toString();
+    createCatalog(services, catalogLocation);
+    createNamespace(services, catalogLocation + "/" + NAMESPACE);
+  }
+
+  private static void createCatalog(TestServices services, String catalogLocation) {
+    StorageConfigInfo storageConfig =
+        FileStorageConfigInfo.builder()
+            .setStorageType(StorageConfigInfo.StorageTypeEnum.FILE)
+            .setAllowedLocations(List.of(catalogLocation))
+            .build();
+    Catalog catalogObject =
+        new Catalog(
+            Catalog.TypeEnum.INTERNAL,
+            CATALOG,
+            CatalogProperties.builder()
+                .setDefaultBaseLocation(String.format("%s/%s", catalogLocation, CATALOG))
+                .build(),
+            1725487592064L,
+            1725487592064L,
+            1,
+            storageConfig);
+    try (Response response =
+        services
+            .catalogsApi()
+            .createCatalog(
+                new CreateCatalogRequest(catalogObject),
+                services.realmContext(),
+                services.securityContext())) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.CREATED.getStatusCode());
+    }
+  }
+
+  private static void createNamespace(TestServices services, String location) {
+    Map<String, String> properties = new HashMap<>();
+    properties.put("location", location);
+    CreateNamespaceRequest request =
+        CreateNamespaceRequest.builder()
+            .withNamespace(Namespace.of(NAMESPACE))
+            .setProperties(properties)
+            .build();
+    try (Response response =
+        services
+            .restApi()
+            .createNamespace(
+                CATALOG, request, null, services.realmContext(), services.securityContext())) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+    }
+  }
+}

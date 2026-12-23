@@ -33,6 +33,7 @@ import io.smallrye.common.annotation.Identifier;
 import jakarta.enterprise.inject.Instance;
 import java.io.Closeable;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -1516,17 +1517,6 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
           baseCatalog.getClass().getName());
     }
 
-    // Swap in TransactionWorkspaceMetaStoreManager for all mutations made by this baseCatalog to
-    // only go into an in-memory collection that we can commit as a single atomic unit after all
-    // validations.
-    TransactionWorkspaceMetaStoreManager transactionMetaStoreManager =
-        new TransactionWorkspaceMetaStoreManager(diagnostics(), metaStoreManager());
-
-    List<MetadataFileCleanup> pendingCleanups = new ArrayList<>();
-
-    ((LocalIcebergCatalog) baseCatalog)
-        .setMetaStoreManager(transactionMetaStoreManager, pendingCleanups::add);
-
     // Group all changes by table identifier to handle them atomically.
     // This prevents conflicts when multiple changes target the same table entity.
     // LinkedHashMap preserves insertion order for deterministic processing.
@@ -1538,6 +1528,30 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       }
       changesByTable.computeIfAbsent(change.identifier(), k -> new ArrayList<>()).add(change);
     }
+
+    // Idempotency replay: a successful commitTransaction stamps the key onto every table whose
+    // metadata changed. A retry that arrives while the key is still live must return success
+    // without applying the transaction again; otherwise a requirement-free resend writes another
+    // metadata version, and a resend whose requirements the first request invalidated fails with
+    // 409 even though the original commit succeeded.
+    UUID idempotencyKey = null;
+    if (idempotencyRequestContext().isActive()) {
+      idempotencyKey = requireNonNull(idempotencyRequestContext().pendingKey());
+      if (replayCommitTransactionIfKeyLive(changesByTable.keySet(), idempotencyKey)) {
+        return;
+      }
+    }
+
+    // Swap in TransactionWorkspaceMetaStoreManager for all mutations made by this baseCatalog to
+    // only go into an in-memory collection that we can commit as a single atomic unit after all
+    // validations.
+    TransactionWorkspaceMetaStoreManager transactionMetaStoreManager =
+        new TransactionWorkspaceMetaStoreManager(diagnostics(), metaStoreManager());
+
+    List<MetadataFileCleanup> pendingCleanups = new ArrayList<>();
+
+    ((LocalIcebergCatalog) baseCatalog)
+        .setMetaStoreManager(transactionMetaStoreManager, pendingCleanups::add);
 
     // Process each table's changes in order.
     // Note: All UpdateTableRequests for a given table are coalesced into a single metadata
@@ -1622,6 +1636,13 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
         cleanupWrittenMetadataFiles(
             writtenMetadataFiles(transactionMetaStoreManager.getPendingUpdates(), tableFileIOs));
       }
+      // Concurrent same-key commitTransaction: the race winner committed the key atomically with
+      // the metadata change, so a single fresh lookup is enough to replay instead of surfacing 409.
+      if (idempotencyKey != null
+          && e instanceof CommitFailedException
+          && replayCommitTransactionIfKeyLive(changesByTable.keySet(), idempotencyKey)) {
+        return;
+      }
       throw e;
     }
 
@@ -1633,6 +1654,46 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     }
 
     eventAttributeMap().put(EventAttributes.TABLE_METADATAS, tableMetadataByIdentifier);
+  }
+
+  /**
+   * Returns {@code true} when {@code idempotencyKey} is live on any table named in the transaction,
+   * meaning a prior {@code commitTransaction} with this key already committed. Tables whose updates
+   * produced no metadata change are not rewritten and therefore do not carry the key, so a live key
+   * on any changed table is enough to treat the whole atomic transaction as already applied.
+   *
+   * <p>On a match, current table metadata is loaded into {@link EventAttributes#TABLE_METADATAS} so
+   * {@code AFTER_UPDATE_TABLE} listeners still observe the committed state. The catalog's metastore
+   * manager is restored first: a failed attempt may have swapped in the transaction workspace,
+   * which rejects reads.
+   */
+  private boolean replayCommitTransactionIfKeyLive(
+      Set<TableIdentifier> tableIdentifiers, UUID idempotencyKey) {
+    Instant now = clock().instant();
+    boolean live = false;
+    for (TableIdentifier tableIdentifier : tableIdentifiers) {
+      IcebergTableLikeEntity entity = passthroughResolveTableEntityForIdempotency(tableIdentifier);
+      if (entity != null
+          && EntityIdempotency.hasLiveKey(
+              entity.getInternalPropertiesAsMap(), idempotencyKey, now)) {
+        live = true;
+        break;
+      }
+    }
+    if (!live) {
+      return false;
+    }
+
+    if (baseCatalog instanceof LocalIcebergCatalog localCatalog) {
+      localCatalog.setMetaStoreManager(metaStoreManager());
+    }
+    Map<TableIdentifier, TableMetadata> tableMetadataByIdentifier = new LinkedHashMap<>();
+    for (TableIdentifier tableIdentifier : tableIdentifiers) {
+      LoadTableResponse loaded = catalogHandlerUtils().loadTable(baseCatalog, tableIdentifier);
+      tableMetadataByIdentifier.put(tableIdentifier, loaded.tableMetadata());
+    }
+    eventAttributeMap().put(EventAttributes.TABLE_METADATAS, tableMetadataByIdentifier);
+    return true;
   }
 
   /**
