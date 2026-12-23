@@ -196,21 +196,22 @@ class TestViewsCommand(CLITestBase):
             ("load_view", ["views", "summarize", "my_view"]),
             ("drop_view", ["views", "delete", "my_view"]),
         ]
-
-        for api_method, args in cases:
-            with self.subTest(command=" ".join(args)):
-                method = getattr(mock_iceberg_api, api_method)
-                method.side_effect = ApiException(status=404, reason="Not Found")
-
-                with self.assertRaises(SystemExit) as cm:
-                    PolarisCli.execute(
-                        [*args, "--catalog", "my-catalog", "--namespace", "ns1"]
-                    )
-
-                self.assertEqual(cm.exception.code, CLI_ERROR_EXIT_CODE)
-                mock_print_api_exception.assert_called_once()
-                method.side_effect = None
-                mock_print_api_exception.reset_mock()
+        for status, reason in ((403, "Forbidden"), (404, "Not Found")):
+            for api_method, args in cases:
+                with self.subTest(command=" ".join(args), status=status):
+                    method = getattr(mock_iceberg_api, api_method)
+                    method.side_effect = ApiException(status=status, reason=reason)
+                    with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+                        with self.assertRaises(SystemExit) as cm:
+                            PolarisCli.execute(
+                                [*args, "--catalog", "my-catalog", "--namespace", "ns1"]
+                            )
+                    self.assertEqual(cm.exception.code, CLI_ERROR_EXIT_CODE)
+                    mock_print_api_exception.assert_called_once()
+                    if args[1] == "summarize":
+                        self.assertEqual(mock_stdout.getvalue(), "")
+                    method.side_effect = None
+                    mock_print_api_exception.reset_mock()
 
     @patch("apache_polaris.cli.command.views.IcebergCatalogAPI")
     def test_view_summarize(self, mock_iceberg_api_class: MagicMock) -> None:

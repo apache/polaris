@@ -157,6 +157,7 @@ class TestTablesCommand(CLITestBase):
         )
 
     @patch("apache_polaris.cli.polaris_cli.PolarisCli.print_api_exception")
+    @patch("apache_polaris.cli.command.tables.PolicyAPI")
     @patch("apache_polaris.cli.command.tables.IcebergCatalogAPI")
     @patch("apache_polaris.cli.polaris_cli.PolarisDefaultApi")
     @patch("apache_polaris.cli.polaris_cli.ApiClientBuilder.get_api_client")
@@ -165,6 +166,7 @@ class TestTablesCommand(CLITestBase):
         _mock_get_api_client: MagicMock,
         mock_default_api: MagicMock,
         mock_iceberg_api_class: MagicMock,
+        mock_policy_api_class: MagicMock,
         mock_print_api_exception: MagicMock,
     ) -> None:
         mock_default_api.return_value = self.build_mock_client()
@@ -175,21 +177,23 @@ class TestTablesCommand(CLITestBase):
             ("load_table", ["tables", "summarize", "my_table"]),
             ("drop_table", ["tables", "delete", "my_table"]),
         ]
-
-        for api_method, args in cases:
-            with self.subTest(command=" ".join(args)):
-                method = getattr(mock_iceberg_api, api_method)
-                method.side_effect = ApiException(status=404, reason="Not Found")
-
-                with self.assertRaises(SystemExit) as cm:
-                    PolarisCli.execute(
-                        [*args, "--catalog", "my-catalog", "--namespace", "ns1"]
-                    )
-
-                self.assertEqual(cm.exception.code, CLI_ERROR_EXIT_CODE)
-                mock_print_api_exception.assert_called_once()
-                method.side_effect = None
-                mock_print_api_exception.reset_mock()
+        for status, reason in ((403, "Forbidden"), (404, "Not Found")):
+            for api_method, args in cases:
+                with self.subTest(command=" ".join(args), status=status):
+                    method = getattr(mock_iceberg_api, api_method)
+                    method.side_effect = ApiException(status=status, reason=reason)
+                    with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+                        with self.assertRaises(SystemExit) as cm:
+                            PolarisCli.execute(
+                                [*args, "--catalog", "my-catalog", "--namespace", "ns1"]
+                            )
+                    self.assertEqual(cm.exception.code, CLI_ERROR_EXIT_CODE)
+                    mock_print_api_exception.assert_called_once()
+                    if args[1] == "summarize":
+                        self.assertEqual(mock_stdout.getvalue(), "")
+                        mock_policy_api_class.assert_not_called()
+                    method.side_effect = None
+                    mock_print_api_exception.reset_mock()
 
     @patch("apache_polaris.cli.command.tables.PolicyAPI")
     @patch("apache_polaris.cli.command.tables.IcebergCatalogAPI")
