@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
@@ -38,8 +39,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import software.amazon.awssdk.core.interceptor.Context;
+import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
+import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.TransactWriteItemsRequest;
 
 class DynamoDbBasePersistenceIT extends AbstractDynamoDbTest {
 
@@ -289,6 +296,89 @@ class DynamoDbBasePersistenceIT extends AbstractDynamoDbTest {
     assertThat(persistence.lookupEntityByName(callCtx, CATALOG, PARENT, TYPE, "revenue")).isNull();
     assertThat(persistence.lookupEntityByName(callCtx, CATALOG, PARENT, TYPE, "sales"))
         .isEqualTo(newSales);
+  }
+
+  /** Top-level entities have parent id 0. */
+  @ParameterizedTest
+  @ValueSource(longs = {0, PARENT})
+  void updateDuringADeleteDoesNotCancelIt(long parentId) {
+    PolarisBaseEntity sales = entity(10L, parentId, "sales", 1);
+    persistence.writeEntity(callCtx, sales, false, null);
+    PolarisBaseEntity updated = withVersion(sales, 2, 2, Map.of("k", "v"));
+
+    List<Long> waits =
+        deleteDuring(sales, () -> persistence.writeEntity(callCtx, updated, false, sales));
+
+    assertThat(waits).isEmpty();
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 10L, TYPE)).isNull();
+    assertThat(persistence.lookupEntityByName(callCtx, CATALOG, parentId, TYPE, "sales")).isNull();
+    assertThat(childRecordExists(parentId, 10L)).isFalse();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"3, revenue", "4, sales"})
+  void renameDuringADeleteFreesTheNewName(long newParentId, String newName) {
+    PolarisBaseEntity sales = entity(10L, PARENT, "sales", 1);
+    persistence.writeEntity(callCtx, sales, false, null);
+    PolarisBaseEntity moved = renamed(sales, newParentId, newName);
+
+    List<Long> waits =
+        deleteDuring(sales, () -> persistence.writeEntity(callCtx, moved, true, sales));
+
+    assertThat(waits).hasSize(1);
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 10L, TYPE)).isNull();
+    assertThat(childRecordExists(newParentId, 10L)).isFalse();
+    PolarisBaseEntity successor = entity(11L, newParentId, newName, 1);
+    assertThatCode(() -> persistence.writeEntity(callCtx, successor, false, null))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void renameDuringADeleteKeepsTheNewOwnersSentinel() {
+    PolarisBaseEntity sales = entity(10L, PARENT, "sales", 1);
+    persistence.writeEntity(callCtx, sales, false, null);
+    PolarisBaseEntity newSales = entity(11L, PARENT, "sales", 1);
+
+    deleteDuring(
+        sales,
+        () -> {
+          persistence.writeEntity(callCtx, renamed(sales, PARENT, "revenue"), true, sales);
+          persistence.writeEntity(callCtx, newSales, false, null);
+        });
+
+    assertThat(persistence.lookupEntity(callCtx, CATALOG, 10L, TYPE)).isNull();
+    assertThat(persistence.lookupEntityByName(callCtx, CATALOG, PARENT, TYPE, "sales"))
+        .isEqualTo(newSales);
+  }
+
+  /**
+   * Deletes the entity, running {@code concurrentWrite} between its first read and the delete.
+   * Returns the waits between the attempts.
+   */
+  private List<Long> deleteDuring(PolarisBaseEntity entity, Runnable concurrentWrite) {
+    AtomicReference<Runnable> pending = new AtomicReference<>(concurrentWrite);
+    ExecutionInterceptor beforeDelete =
+        new ExecutionInterceptor() {
+          @Override
+          public void beforeExecution(
+              Context.BeforeExecution context, ExecutionAttributes attributes) {
+            if (context.request() instanceof TransactWriteItemsRequest) {
+              Runnable write = pending.getAndSet(null);
+              if (write != null) {
+                write.run();
+              }
+            }
+          }
+        };
+    List<Long> waits = new ArrayList<>();
+    try (DynamoDbClient interceptedClient =
+        clientBuilder()
+            .overrideConfiguration(o -> o.addExecutionInterceptor(beforeDelete))
+            .build()) {
+      new DynamoDbBasePersistence(interceptedClient, table, "realm1", waits::add)
+          .deleteEntity(callCtx, entity);
+    }
+    return waits;
   }
 
   @Test

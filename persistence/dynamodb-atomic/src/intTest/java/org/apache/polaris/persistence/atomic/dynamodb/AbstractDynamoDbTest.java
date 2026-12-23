@@ -27,6 +27,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.extension.ExtendWith;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClientBuilder;
 
 /**
  * Base for tests that exercise the backend against a real DynamoDB API served by a Floci container.
@@ -44,12 +45,14 @@ abstract class AbstractDynamoDbTest {
 
   @BeforeAll
   static void buildClient() {
-    client =
-        DynamoDbClient.builder()
-            .endpointOverride(flociAws.endpoint())
-            .credentialsProvider(flociAws.credentialsProvider())
-            .region(Region.of(flociAws.region().orElse("us-east-1")))
-            .build();
+    client = clientBuilder().build();
+  }
+
+  protected static DynamoDbClientBuilder clientBuilder() {
+    return DynamoDbClient.builder()
+        .endpointOverride(flociAws.endpoint())
+        .credentialsProvider(flociAws.credentialsProvider())
+        .region(Region.of(flociAws.region().orElse("us-east-1")));
   }
 
   @AfterAll
