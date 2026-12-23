@@ -462,6 +462,8 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
                       }
                     }
                     LOGGER.debug("writeOrReplace - replacing");
+                    // Neither write it again nor let it be read after an unknown write.
+                    previousAttemptWrites.remove(exId);
                     deleteIds.add(exId);
                     idsUsed.add(exId);
                     forAttempt.put(objId, obj);
@@ -638,7 +640,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
 
     Optional<Reference> newReference;
     try {
-      newReference = persistence.updateReferencePointer(reference, resultObjRef);
+      newReference = persistence.updateReferencePointer(reference, persistedResultObjRef);
     } catch (RuntimeException e) {
       // The reference update may have been applied, or may still be applied, whatever the exception
       // is: backends do not report every ambiguous failure as an UnknownOperationResultException.
@@ -656,7 +658,7 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
       LOGGER.debug(
           "Unsuccessful commit attempt (will retry, if possible) from {} to {}",
           reference,
-          resultObjRef);
+          persistedResultObjRef);
     } else {
       state.attemptApplied(state.idsOfHead(persistedResultObjRef));
     }

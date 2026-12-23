@@ -20,6 +20,7 @@ package org.apache.polaris.persistence.nosql.impl.commits;
 
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
 
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -35,8 +36,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.PersistenceParams;
+import org.apache.polaris.persistence.nosql.api.backend.Backend;
 import org.apache.polaris.persistence.nosql.api.commit.CommitException;
 import org.apache.polaris.persistence.nosql.api.commit.RetryConfig;
 import org.apache.polaris.persistence.nosql.api.commit.RetryTimeoutException;
@@ -1313,6 +1316,122 @@ public abstract class BaseTestCommitterImpl {
         .withMessageContaining("to be persisted has already been used");
 
     assertHead(referenceName, 1L, "other");
+  }
+
+  /** A retry must only write its own objects, not those that it replaced. */
+  @Test
+  public void replacedObjectsOfUnknownWritesAreNotWrittenAgain(TestInfo testInfo) throws Exception {
+    var referenceName = createReference(testInfo, true);
+    var writes = new ArrayList<List<ObjRef>>();
+    var scripted =
+        new ScriptedPersistence(persistence) {
+          @Override
+          @SafeVarargs
+          public final <T extends Obj> T[] writeMany(Class<T> clazz, T... objs) {
+            writes.add(Arrays.stream(objs).map(ObjRef::objRef).toList());
+            var written = delegate.writeMany(clazz, objs);
+            if (writes.size() <= 3) {
+              throw lostReply();
+            }
+            return written;
+          }
+        };
+
+    var children = new ArrayList<ObjRef>();
+    var heads = new ArrayList<ObjRef>();
+    var result = commitWithNewChild(scripted, referenceName, children, heads);
+
+    soft.assertThat(result).contains("attempt-4");
+    soft.assertThat(writes).hasSize(4);
+    for (int i = 0; i < writes.size(); i++) {
+      soft.assertThat(writes.get(i)).containsExactly(children.get(i), heads.get(i));
+    }
+    // The replaced objects were persisted, so the cleanup must still delete them.
+    soft.assertThat(scripted.deleted)
+        .containsExactlyInAnyOrderElementsOf(
+            Stream.concat(children.subList(0, 3).stream(), heads.subList(0, 3).stream()).toList());
+    soft.assertThat(persistence.fetchMany(Obj.class, children.get(3), heads.get(3)))
+        .doesNotContainNull();
+  }
+
+  /** After an unknown write, the retry can read the pending objects, but not the replaced ones. */
+  @Test
+  public void replacedObjectOfUnknownWriteIsNotReadable(TestInfo testInfo) throws Exception {
+    var referenceName = createReference(testInfo, true);
+    var writes = new AtomicInteger();
+    var scripted =
+        new ScriptedPersistence(persistence) {
+          @Override
+          @SafeVarargs
+          public final <T extends Obj> T[] writeMany(Class<T> clazz, T... objs) {
+            if (writes.incrementAndGet() == 1) {
+              throw lostReply();
+            }
+            return delegate.writeMany(clazz, objs);
+          }
+        };
+
+    var children = new ArrayList<AnotherTestObj>();
+    var result =
+        new CommitterImpl<>(scripted, referenceName, CommitTestObj.class, String.class)
+            .commit((state, refObjSupplier) -> {
+              var child =
+                  AnotherTestObj.builder().id(persistence.generateId()).text("child").build();
+              state.writeOrReplace("child", child);
+              children.add(child);
+              for (var written : children) {
+                var id = objRef(written);
+                var expected = written == child ? child : null;
+                soft.assertThat(state.getWrittenById(id, AnotherTestObj.class)).isEqualTo(expected);
+                soft.assertThat(state.persistence().fetch(id, AnotherTestObj.class))
+                    .isEqualTo(expected);
+                soft.assertThat(state.persistence().fetchMany(AnotherTestObj.class, id))
+                    .containsExactly(expected);
+              }
+              return state.commitResult("result", CommitTestObj.builder(), refObjSupplier.get());
+            });
+
+    soft.assertThat(result).contains("result");
+    soft.assertThat(children).hasSize(2);
+  }
+
+  /**
+   * The reference must have the number of parts of its head, otherwise readers need two requests.
+   */
+  @Test
+  public void multiPartHeadIsFetchedWithOneRequest(
+      @PolarisPersistence Backend backend, TestInfo testInfo) throws Exception {
+    var fetches = new AtomicInteger();
+    var countingPersistence =
+        backend.newPersistence(
+            target -> countingFetches(target, fetches),
+            persistence.params(),
+            persistence.realmId(),
+            persistence.monotonicClock(),
+            persistence.idGenerator());
+
+    var referenceName = createReference(testInfo, false);
+    commitOther(referenceName, true);
+
+    var pointer = persistence.fetchReference(referenceName).pointer().orElseThrow();
+    var head = countingPersistence.fetch(pointer, CommitTestObj.class);
+    soft.assertThat(head).isNotNull();
+    soft.assertThat(head.numParts()).isGreaterThan(1);
+    soft.assertThat(pointer.numParts()).isEqualTo(head.numParts());
+    soft.assertThat(fetches).hasValue(1);
+  }
+
+  private static Backend countingFetches(Backend target, AtomicInteger fetches) {
+    return (Backend)
+        Proxy.newProxyInstance(
+            Backend.class.getClassLoader(),
+            new Class<?>[] {Backend.class},
+            (proxy, method, args) -> {
+              if (method.getName().equals("fetch")) {
+                fetches.incrementAndGet();
+              }
+              return method.invoke(target, args);
+            });
   }
 
   private String createReference(TestInfo testInfo, boolean initialCommit) {
