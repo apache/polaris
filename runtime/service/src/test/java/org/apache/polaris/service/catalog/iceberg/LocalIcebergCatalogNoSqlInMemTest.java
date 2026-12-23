@@ -56,6 +56,7 @@ public class LocalIcebergCatalogNoSqlInMemTest extends AbstractLocalIcebergCatal
             invocation -> {
               var result = invocation.callRealMethod();
               if (lost.compareAndSet(false, true)) {
+                Assertions.assertThat(result).isEqualTo(true);
                 throw new UnknownOperationResultException("simulated lost reply", null);
               }
               return result;
@@ -63,9 +64,14 @@ public class LocalIcebergCatalogNoSqlInMemTest extends AbstractLocalIcebergCatal
         .when(backend)
         .updateReference(Mockito.any(), Mockito.any(), Mockito.any());
 
-    catalog().loadTable(TABLE).updateProperties().set("lost-reply", "test").commit();
+    try {
+      catalog().loadTable(TABLE).updateProperties().set("lost-reply", "test").commit();
+      Assertions.assertThat(lost).isTrue();
+    } finally {
+      // Never lose the reply of an update by the cleanup after the test
+      lost.set(true);
+    }
 
-    Assertions.assertThat(lost).isTrue();
     Assertions.assertThat(catalog().loadTable(TABLE).properties())
         .containsEntry("lost-reply", "test");
   }

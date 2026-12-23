@@ -149,22 +149,34 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
       committerState.deleteIds.addAll(committerState.allPersistedIds);
       throw e;
     } finally {
-      committerState.deleteIds.removeAll(committerState.mustNotDelete);
-      if (!committerState.deleteIds.isEmpty()) {
-        LOGGER.debug("commit() deleting {}", committerState.deleteIds);
+      var deleteIds = committerState.idsToDelete();
+      if (!deleteIds.isEmpty()) {
+        LOGGER.debug("commit() deleting {}", deleteIds);
         try {
-          persistence.deleteMany(committerState.deleteIds.toArray(new ObjRef[0]));
+          persistence.deleteMany(deleteIds.toArray(new ObjRef[0]));
         } catch (RuntimeException cleanupFailure) {
           if (failure != null) {
             failure.addSuppressed(cleanupFailure);
           } else {
-            LOGGER.warn(
-                "commit() succeeded but cleanup of {} failed",
-                committerState.deleteIds,
-                cleanupFailure);
+            LOGGER.warn("commit() succeeded but cleanup of {} failed", deleteIds, cleanupFailure);
           }
         }
       }
+    }
+  }
+
+  /**
+   * An attempt whose reference update may have been applied.
+   *
+   * @param ref the head that the attempt persisted
+   * @param seq {@link BaseCommitObj#seq()} of that head
+   * @param result the result to return if the reference update was applied
+   */
+  record UnknownAttempt<RESULT>(ObjRef ref, long seq, RESULT result) {
+    /** Without the result, which can contain credentials. */
+    @Override
+    public String toString() {
+      return ref + " with seq " + seq;
     }
   }
 
@@ -180,14 +192,28 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     final Set<ObjRef> deleteIds = new HashSet<>();
     final Map<Object, Obj> objs = new HashMap<>();
 
-    /** Attempts whose reference update may have been applied, with their results. */
-    final Map<REF_OBJ, RESULT> unknownAttempts = new LinkedHashMap<>();
+    /** Attempts whose reference update may have been, or may still be, applied, by commit ID. */
+    final Map<Long, UnknownAttempt<RESULT>> unknownAttempts = new HashMap<>();
 
     boolean noCommit;
     RESULT result;
 
     CommitterStateImpl(Persistence persistence) {
       this.persistence = persistence;
+    }
+
+    /**
+     * The objects to delete at the end of the commit. {@link #mustNotDelete} always wins, it has
+     * everything that an attempt with an unknown outcome may have published.
+     */
+    Set<ObjRef> idsToDelete() {
+      // 'deleteIds' can have references from before the write, which lack the number of parts.
+      // Prefer the equal references of the persisted objects, to delete all parts.
+      var ids = new HashSet<>(allPersistedIds);
+      ids.retainAll(deleteIds);
+      ids.addAll(deleteIds);
+      ids.removeAll(mustNotDelete);
+      return ids;
     }
 
     @Override
@@ -461,19 +487,27 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
       // earlier reference update can still be applied in between.
       var head = refObjSupplier.get();
       if (head.isPresent()) {
-        for (var unknownAttempt : state.unknownAttempts.entrySet()) {
-          if (isInHistory(unknownAttempt.getKey(), head.get())) {
-            LOGGER.debug("Earlier commit attempt to {} was applied", unknownAttempt.getKey());
-            return Optional.of(unknownAttempt.getValue());
-          }
+        var applied = findAppliedAttempt(state.unknownAttempts, head.get());
+        if (applied != null) {
+          LOGGER.debug("Earlier commit attempt to {} was applied", applied);
+          // Nothing refers to the objects that only later attempts persisted.
+          state.deleteIds.addAll(state.allPersistedIds);
+          return Optional.of(applied.result());
         }
+        // The parent of these attempts is no longer the head and never will be again, so their
+        // reference updates cannot be applied anymore.
+        var headSeq = head.get().seq();
+        state.unknownAttempts.values().removeIf(attempt -> attempt.seq() <= headSeq);
       }
-      retryableRefObjSupplier = () -> head;
+      if (!state.unknownAttempts.isEmpty()) {
+        retryableRefObjSupplier = () -> head;
+      }
     }
 
     var attemptResult = commitRetryable.attempt(state, retryableRefObjSupplier);
     if (state.noCommit) {
       LOGGER.debug("Commit-retryable instructs to not commit");
+      state.deleteIds.addAll(state.allPersistedIds);
       return Optional.of(noResultSentinel());
     }
     if (attemptResult.isEmpty()) {
@@ -505,18 +539,13 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
 
       LOGGER.debug("Commit yields no change, not committing");
 
-      if (state.result != null) {
-        return Optional.of(state.result);
-      }
-      if (resultType.isAssignableFrom(referenceType)) {
-        return attemptResult.map(resultType::cast);
-      }
-      throw new IllegalStateException(
-          "CommitRetryable.attempt() did not set a result via CommitterState.commitResult and the result type "
-              + resultType.getName()
-              + " cannot be casted to the reference obj type "
-              + referenceType.getName());
+      var commitResult = resultOf(state, resultObj);
+      state.deleteIds.addAll(state.allPersistedIds);
+      return Optional.of(commitResult);
     }
+
+    // Fail before persisting anything, a missing result is a bug in the calling code.
+    checkHasResult(state);
 
     state.previousAttemptWrites.putAll(state.forAttempt);
     state.previousAttemptWrites.remove(resultObjRef);
@@ -535,6 +564,9 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     @SuppressWarnings("unchecked")
     var persistedResultObj = (REF_OBJ) persisted[persisted.length - 1];
 
+    var persistedResultObjRef = objRef(persistedResultObj);
+    var commitResult = resultOf(state, persistedResultObj);
+
     // For testing purposes only
     randomDelay();
 
@@ -545,56 +577,81 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
       // The reference update may have been applied. The new head can reuse objects persisted by
       // an earlier attempt, so preserve all persisted objects along with the new head.
       state.mustNotDelete.addAll(state.allPersistedIds);
-      state.mustNotDelete.add(resultObjRef);
-      state.unknownAttempts.put(persistedResultObj, resultOf(state, persistedResultObj));
+      state.mustNotDelete.add(persistedResultObjRef);
+      state.unknownAttempts.put(
+          persistedResultObj.id(),
+          new UnknownAttempt<>(persistedResultObjRef, persistedResultObj.seq(), commitResult));
       throw e;
     }
     if (newReference.isEmpty()) {
-      state.deleteIds.add(resultObjRef);
+      state.deleteIds.add(persistedResultObjRef);
       LOGGER.debug(
           "Unsuccessful commit attempt (will retry, if possible) from {} to {}",
           reference,
           resultObjRef);
     } else {
-      state.allPersistedIds.add(resultObjRef);
+      state.allPersistedIds.add(persistedResultObjRef);
     }
     return newReference.map(newRef -> {
       LOGGER.debug("Successfully committed change from {} to {}", reference, newRef);
-      return resultOf(state, persistedResultObj);
+      return commitResult;
     });
   }
 
-  private RESULT resultOf(CommitterStateImpl<REF_OBJ, RESULT> state, REF_OBJ persistedResultObj) {
-    if (state.result != null) {
-      return state.result;
-    }
-    if (resultType.isAssignableFrom(referenceType)) {
-      return resultType.cast(persistedResultObj);
-    }
-    throw new IllegalStateException(
-        "CommitRetryable.attempt() did not set a non-null result via CommitterState.commitResult and the result type "
-            + resultType.getName()
-            + " cannot be casted to the reference obj type "
-            + referenceType.getName());
+  private void checkHasResult(CommitterStateImpl<REF_OBJ, RESULT> state) {
+    checkState(
+        state.result != null || resultType.isAssignableFrom(referenceType),
+        "CommitRetryable.attempt() did not set a non-null result via CommitterState.commitResult and the result type %s cannot be casted to the reference obj type %s",
+        resultType.getName(),
+        referenceType.getName());
   }
 
-  /** Whether {@code commit} is {@code head} or one of its ancestors. */
-  private boolean isInHistory(REF_OBJ commit, REF_OBJ head) {
+  private RESULT resultOf(CommitterStateImpl<REF_OBJ, RESULT> state, REF_OBJ resultObj) {
+    checkHasResult(state);
+    return state.result != null ? state.result : resultType.cast(resultObj);
+  }
+
+  /**
+   * Finds the attempt whose commit is {@code head} or one of its ancestors, in a single walk that
+   * stops at the oldest attempt.
+   */
+  private @Nullable UnknownAttempt<RESULT> findAppliedAttempt(
+      Map<Long, UnknownAttempt<RESULT>> attempts, REF_OBJ head) {
+    var minSeq = attempts.values().stream().mapToLong(UnknownAttempt::seq).min().orElseThrow();
+    var applied = attempts.get(head.id());
     var current = head;
-    while (current.id() != commit.id()) {
+    // The ancestors of a commit have lower sequence numbers than the commit.
+    while (applied == null && current.seq() > minSeq) {
       var tail = current.tail();
       for (var ancestorId : tail) {
-        if (ancestorId == commit.id()) {
-          return true;
+        applied = attempts.get(ancestorId);
+        if (applied != null) {
+          return applied;
         }
       }
-      if (tail.length == 0 || current.seq() - tail.length <= commit.seq()) {
-        return false;
+      if (tail.length == 0 || current.seq() - tail.length <= minSeq) {
+        return null;
       }
+
+      // The tail has no number of parts, but fetching does not need it.
       var oldest = objRef(current.type(), tail[tail.length - 1]);
-      current = persistence.fetch(oldest, referenceType);
-      checkState(current != null, "Commit %s of reference '%s' does not exist", oldest, refName);
+      var next = persistence.fetch(oldest, referenceType);
+      checkState(
+          next != null,
+          "Commit %s of reference '%s' does not exist, required to verify whether earlier commit attempts with an unknown result were applied: %s",
+          oldest,
+          refName,
+          attempts.values());
+      checkState(
+          next.seq() < current.seq(),
+          "Commit %s of reference '%s' has seq %s, which is not lower than seq %s of its descendant %s",
+          oldest,
+          refName,
+          next.seq(),
+          current.seq(),
+          current.id());
+      current = next;
     }
-    return true;
+    return applied;
   }
 }
