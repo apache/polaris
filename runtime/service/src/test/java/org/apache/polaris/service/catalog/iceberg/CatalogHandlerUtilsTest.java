@@ -20,10 +20,26 @@ package org.apache.polaris.service.catalog.iceberg;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
+import org.apache.iceberg.MetadataUpdate;
+import org.apache.iceberg.PartitionSpec;
+import org.apache.iceberg.Schema;
+import org.apache.iceberg.TableMetadata;
+import org.apache.iceberg.TableOperations;
+import org.apache.iceberg.UpdateRequirement;
+import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.rest.requests.UpdateTableRequest;
+import org.apache.iceberg.types.Types;
 import org.apache.iceberg.util.Pair;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -76,5 +92,27 @@ public class CatalogHandlerUtilsTest {
         Arguments.of("2147483648", 3, "Invalid page token"),
         Arguments.of(CatalogHandlerUtils.INITIAL_PAGE_TOKEN, -1, "Invalid page size"),
         Arguments.of("2", -5, "Invalid page size"));
+  }
+
+  @Test
+  void testCommitSkipsWhenAlreadyCommittedOnInitialAttempt() {
+    Schema schema = new Schema(Types.NestedField.required(1, "id", Types.IntegerType.get()));
+    TableMetadata base =
+        TableMetadata.newTableMetadata(
+            schema, PartitionSpec.unpartitioned(), "file:///tmp/tbl", Map.of("p", "v"));
+    TableOperations ops = mock(TableOperations.class);
+    when(ops.current()).thenReturn(base);
+
+    UpdateTableRequest request =
+        UpdateTableRequest.create(
+            TableIdentifier.of("ns", "tbl"),
+            List.of(new UpdateRequirement.AssertCurrentSchemaID(base.currentSchemaId() + 1)),
+            List.of(new MetadataUpdate.SetProperties(Map.of("p", "v"))));
+
+    TableMetadata result = utils.commit(ops, request, taskOps -> true);
+
+    assertThat(result).isSameAs(base);
+    verify(ops, never()).commit(any(), any());
+    verify(ops, never()).refresh();
   }
 }

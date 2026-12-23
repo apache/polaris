@@ -1924,6 +1924,10 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     // Locations recorded on the entity before the last doCommit(), used to bound metadata cleanup
     private Set<String> storedTableLocations = Set.of();
 
+    // Entity resolved alongside currentMetadata so callers can inspect its properties atomically
+    // with the loaded metadata version.
+    private @Nullable IcebergTableLikeEntity currentEntity;
+
     BasePolarisTableOperations(
         FileIO defaultFileIO,
         TableIdentifier tableIdentifier,
@@ -1957,10 +1961,15 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
 
         currentMetadata = null;
         currentMetadataLocation = null;
+        currentEntity = null;
         version = -1;
         throw e;
       }
       return current();
+    }
+
+    @Nullable IcebergTableLikeEntity currentEntity() {
+      return currentEntity;
     }
 
     @Override
@@ -2042,6 +2051,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       String latestLocation = entity != null ? entity.getMetadataLocation() : null;
       LOGGER.debug("Refreshing latestLocation: {}", latestLocation);
       if (latestLocation == null) {
+        currentEntity = null;
         disableRefresh();
       } else {
         if (polarisEventDispatcher.hasListeners(PolarisEventType.BEFORE_REFRESH_TABLE)) {
@@ -2076,6 +2086,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
               validateLocationsMatchEntity(tableIdentifier, storedEntity, metadata);
               return metadata;
             });
+        currentEntity = entity;
         if (polarisEventDispatcher.hasListeners(PolarisEventType.AFTER_REFRESH_TABLE)) {
           polarisEventDispatcher.dispatch(
               new PolarisEvent(
@@ -2285,6 +2296,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
                   .discardChanges()
                   .build();
           currentMetadataLocation = newLocation;
+          currentEntity = entity;
         }
         writeSucceeded = true;
       } catch (RuntimeException e) {
