@@ -633,7 +633,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
               .collect(
                   Collectors.toMap(
                       e -> new PolarisEntityId(e.getCatalogId(), e.getId()), Function.identity()));
-      return entityIds.stream().map(idMap::get).collect(Collectors.toList());
+      return entityIds.stream().map(idMap::get).toList();
     } catch (SQLException e) {
       throw new RuntimeException(
           String.format("Failed to retrieve polaris entities due to %s", e.getMessage()), e);
@@ -660,7 +660,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
     } catch (SQLException e) {
       throw new RuntimeException("Failed to retrieve entity versions: " + e.getMessage(), e);
     }
-    return entityIds.stream().map(idToVersions::get).collect(Collectors.toList());
+    return entityIds.stream().map(idToVersions::get).toList();
   }
 
   private PreparedQuery buildEntityQuery(
