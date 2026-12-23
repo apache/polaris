@@ -55,6 +55,7 @@ import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @ExtendWith({PersistenceTestExtension.class, SoftAssertionsExtension.class})
 public abstract class BaseTestCommitterImpl {
@@ -424,6 +425,65 @@ public abstract class BaseTestCommitterImpl {
         .get()
         .extracting(CommitTestObj::text)
         .isEqualTo("result");
+    soft.assertThat(persistence.fetch(objRef(child.withNumParts(1)), AnotherTestObj.class))
+        .isEqualTo(child.withNumParts(1));
+  }
+
+  /**
+   * The reference update fails with an exception that does not tell whether it was applied. The
+   * objects of the new head must exist if it was.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void failedPointerUpdateRetainsPersistedObjects(boolean applied, TestInfo testInfo) {
+    var initialObj =
+        persistence.write(
+            CommitTestObj.builder()
+                .id(persistence.generateId())
+                .text("initial")
+                .seq(1)
+                .tail(new long[0])
+                .build(),
+            CommitTestObj.class);
+    var referenceName = testInfo.getTestMethod().orElseThrow().getName() + applied;
+    var child = AnotherTestObj.builder().id(persistence.generateId()).text("child").build();
+    var updateFailure = new RuntimeException("simulated connection failure");
+    var updateAttempts = new AtomicInteger();
+
+    persistence.createReference(referenceName, Optional.of(objRef(initialObj)));
+
+    var failingUpdatePersistence =
+        new DelegatingPersistence(persistence) {
+          @Override
+          public Optional<Reference> updateReferencePointer(
+              Reference reference, ObjRef newPointer) {
+            // The child is persisted by the first attempt and reused by the second one.
+            if (updateAttempts.incrementAndGet() == 1) {
+              return Optional.empty();
+            }
+            if (applied) {
+              delegate.updateReferencePointer(reference, newPointer);
+            }
+            throw updateFailure;
+          }
+        };
+
+    var committer =
+        new CommitterImpl<>(
+            failingUpdatePersistence, referenceName, CommitTestObj.class, String.class);
+    soft.assertThatThrownBy(() ->
+            committer.commit((state, refObjSupplier) -> {
+              state.writeIfNew("child", child);
+              return state.commitResult(
+                  "result", CommitTestObj.builder().text("result"), refObjSupplier.get());
+            }))
+        .isSameAs(updateFailure);
+
+    soft.assertThat(updateAttempts).hasValue(2);
+    soft.assertThat(persistence.fetchReferenceHead(referenceName, CommitTestObj.class))
+        .get()
+        .extracting(CommitTestObj::text)
+        .isEqualTo(applied ? "result" : "initial");
     soft.assertThat(persistence.fetch(objRef(child.withNumParts(1)), AnotherTestObj.class))
         .isEqualTo(child.withNumParts(1));
   }
