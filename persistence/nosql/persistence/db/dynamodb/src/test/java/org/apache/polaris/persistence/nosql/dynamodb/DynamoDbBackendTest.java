@@ -48,14 +48,21 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.apache.polaris.persistence.nosql.api.backend.FetchedObj;
 import org.apache.polaris.persistence.nosql.api.backend.PersistId;
+import org.apache.polaris.persistence.nosql.api.backend.WriteObj;
 import org.apache.polaris.persistence.nosql.api.exceptions.ReferenceNotFoundException;
 import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
 import org.apache.polaris.persistence.nosql.api.ref.Reference;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.SdkBytes;
+import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.BatchGetItemRequest;
@@ -63,11 +70,14 @@ import software.amazon.awssdk.services.dynamodb.model.BatchGetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
+import software.amazon.awssdk.services.dynamodb.model.DynamoDbException;
 import software.amazon.awssdk.services.dynamodb.model.GetItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.GetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.KeysAndAttributes;
+import software.amazon.awssdk.services.dynamodb.model.ProvisionedThroughputExceededException;
 import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.PutRequest;
+import software.amazon.awssdk.services.dynamodb.model.ResourceNotFoundException;
 import software.amazon.awssdk.services.dynamodb.model.ReturnValuesOnConditionCheckFailure;
 import software.amazon.awssdk.services.dynamodb.model.WriteRequest;
 
@@ -311,6 +321,59 @@ class DynamoDbBackendTest {
     verify(client, times(2)).batchGetItem(any(BatchGetItemRequest.class));
     verify(backend, never()).sleepBeforeBatchGetRetry(anyInt());
     assertThat(result).containsOnlyKeys(id1, id2);
+  }
+
+  @ParameterizedTest
+  @MethodSource("transientExceptions")
+  void batchOperationsMapTransientFailures(RuntimeException exception) {
+    assertThat(batchOperationsWithFailure(exception))
+        .allSatisfy(operation ->
+            assertThatThrownBy(operation)
+                .isInstanceOf(UnknownOperationResultException.class)
+                .hasCause(exception));
+  }
+
+  private static Stream<RuntimeException> transientExceptions() {
+    return Stream.of(
+        ApiCallTimeoutException.create(1),
+        ApiCallAttemptTimeoutException.create(1),
+        ProvisionedThroughputExceededException.builder()
+            .awsErrorDetails(errorCode("ProvisionedThroughputExceededException"))
+            .build());
+  }
+
+  @ParameterizedTest
+  @MethodSource("permanentExceptions")
+  void batchOperationsKeepPermanentFailures(RuntimeException exception) {
+    assertThat(batchOperationsWithFailure(exception))
+        .allSatisfy(operation -> assertThatThrownBy(operation).isSameAs(exception));
+  }
+
+  private static Stream<RuntimeException> permanentExceptions() {
+    return Stream.of(
+        ResourceNotFoundException.builder()
+            .awsErrorDetails(errorCode("ResourceNotFoundException"))
+            .build(),
+        DynamoDbException.builder().awsErrorDetails(errorCode("ValidationException")).build(),
+        DynamoDbException.builder().awsErrorDetails(errorCode("AccessDeniedException")).build(),
+        SdkClientException.create("Unable to load credentials"));
+  }
+
+  private static AwsErrorDetails errorCode(String errorCode) {
+    return AwsErrorDetails.builder().errorCode(errorCode).build();
+  }
+
+  /** Read, write and delete, each with a client that fails with the given exception. */
+  private static Stream<ThrowingCallable> batchOperationsWithFailure(RuntimeException exception) {
+    var client = mock(DynamoDbClient.class);
+    var backend = new DynamoDbBackend(new DynamoDbBackendConfig(false, client, Optional.empty()));
+    when(client.batchGetItem(any(BatchGetItemRequest.class))).thenThrow(exception);
+    when(client.batchWriteItem(any(BatchWriteItemRequest.class))).thenThrow(exception);
+    var id = PersistId.persistId(1L, 0);
+    return Stream.of(
+        () -> backend.fetch("realm", Set.of(id)),
+        () -> backend.write("realm", List.of(new WriteObj("type", 1L, 0, 1L, new byte[1], 1))),
+        () -> backend.delete("realm", Set.of(id)));
   }
 
   @SuppressWarnings("unchecked")
