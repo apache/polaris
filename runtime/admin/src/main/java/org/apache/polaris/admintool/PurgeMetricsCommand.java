@@ -103,11 +103,11 @@ public class PurgeMetricsCommand extends BaseCommand {
     List<String> failed = new ArrayList<>();
     for (String realm : realms.stream().distinct().toList()) {
       try {
+        out.printf("Purging metrics reports older than %s from realm %s.%n", cutoff, realm);
         long scans = purger.purgeScanReportsBefore(realm, cutoff, batchSize);
+        out.printf("Purged %d scan metrics reports from realm %s.%n", scans, realm);
         long commits = purger.purgeCommitReportsBefore(realm, cutoff, batchSize);
-        out.printf(
-            "Purged %d scan and %d commit metrics reports older than %s from realm %s.%n",
-            scans, commits, cutoff, realm);
+        out.printf("Purged %d commit metrics reports from realm %s.%n", commits, realm);
       } catch (Exception e) {
         // A failure in one realm must not keep the reports of the others from being purged.
         e.printStackTrace(err);

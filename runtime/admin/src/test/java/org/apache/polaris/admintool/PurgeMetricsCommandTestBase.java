@@ -124,10 +124,12 @@ public abstract class PurgeMetricsCommandTestBase {
     LaunchResult result = launcher.launch(args);
     assertThat(result.exitCode()).isEqualTo(0);
     assertThat(result.getOutput())
-        .containsPattern(
-            "Purged 3 scan and 2 commit metrics reports older than \\S+ from realm " + REALM1)
-        .containsPattern(
-            "Purged 1 scan and 1 commit metrics reports older than \\S+ from realm " + REALM2)
+        .containsPattern("Purging metrics reports older than \\S+ from realm " + REALM1)
+        .contains("Purged 3 scan metrics reports from realm " + REALM1)
+        .contains("Purged 2 commit metrics reports from realm " + REALM1)
+        .containsPattern("Purging metrics reports older than \\S+ from realm " + REALM2)
+        .contains("Purged 1 scan metrics reports from realm " + REALM2)
+        .contains("Purged 1 commit metrics reports from realm " + REALM2)
         .contains("Purge of metrics reports completed successfully.");
   }
 

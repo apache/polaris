@@ -353,6 +353,12 @@ public class QueryGenerator {
    * Generates a DELETE query that removes at most {@code limit} metrics reports of a realm from
    * {@code tableName} whose timestamp is strictly before {@code timestampMs}. The limit is applied
    * in a subquery because PostgreSQL does not support {@code DELETE ... LIMIT}.
+   *
+   * <p>The query can delete fewer than {@code limit} rows, or none, while more matching rows
+   * remain. Under PostgreSQL's {@code READ COMMITTED} isolation, if a concurrent transaction is
+   * deleting rows that the subquery selected, this query waits for it to commit, then skips those
+   * rows and does not select others in their place. Use {@link
+   * #generateMetricsReportsBeforeExistQuery} to find out whether matching rows remain.
    */
   public static PreparedQuery generateDeleteMetricsReportsBeforeQuery(
       @NonNull String tableName, @NonNull String realmId, long timestampMs, int limit) {

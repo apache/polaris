@@ -73,8 +73,11 @@ class PurgeMetricsCommandTest {
 
     assertThat(exitCode).isEqualTo(BaseCommand.EXIT_CODE_PURGE_ERROR);
     assertThat(out.toString())
-        .containsPattern("Purged 1 scan and 0 commit metrics reports .* from realm realm1")
-        .containsPattern("Purged 3 scan and 0 commit metrics reports .* from realm realm3")
+        .contains("Purged 1 scan metrics reports from realm realm1")
+        .contains("Purged 0 commit metrics reports from realm realm1")
+        .doesNotContain("metrics reports from realm realm2")
+        .contains("Purged 3 scan metrics reports from realm realm3")
+        .contains("Purged 0 commit metrics reports from realm realm3")
         .doesNotContain("completed successfully");
     assertThat(err.toString())
         .contains("connection lost")
