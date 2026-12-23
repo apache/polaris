@@ -651,6 +651,19 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .defaultValue(false) // beta feature, keep it off by default
           .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Boolean> ENABLE_SERVER_SIDE_SCAN_PLANNING =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ENABLE_SERVER_SIDE_SCAN_PLANNING")
+          .catalogConfig("polaris.config.enable-server-side-scan-planning")
+          .description(
+              "If true, Polaris plans Iceberg table scans for clients that call the REST planTableScan "
+                  + "endpoint. If false, the endpoint returns 406. Planning reads the table's "
+                  + "manifests in the Polaris server, which uses its memory and CPU. This is a beta "
+                  + "feature and may change in a backward-incompatible way. External catalogs are not "
+                  + "supported.")
+          .defaultValue(false) // beta feature, keep it off by default
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Boolean> ENABLE_OPENLINEAGE_INGEST =
       PolarisConfiguration.<Boolean>builder()
           .key("ENABLE_OPENLINEAGE_INGEST")

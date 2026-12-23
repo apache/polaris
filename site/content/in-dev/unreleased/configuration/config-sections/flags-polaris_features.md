@@ -356,6 +356,16 @@ If true, the semantic-model (Apache Ossie) endpoints are enabled. This is a beta
 
 ---
 
+##### `polaris.features."ENABLE_SERVER_SIDE_SCAN_PLANNING"`
+
+If true, Polaris plans Iceberg table scans for clients that call the REST planTableScan endpoint. If false, the endpoint returns 406. Planning reads the table's manifests in the Polaris server, which uses its memory and CPU. This is a beta feature and may change in a backward-incompatible way. External catalogs are not supported.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+- **Catalog Config:** `polaris.config.enable-server-side-scan-planning`
+
+---
+
 ##### `polaris.features."ENABLE_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS"`
 
 When enabled, allows RBAC operations to create synthetic entities for entities in federated catalogs that don't exist in the local metastore.
