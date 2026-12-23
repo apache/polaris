@@ -16,7 +16,6 @@
 # specific language governing permissions and limitations
 # under the License.
 #
-import argparse
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -347,10 +346,7 @@ class OptionTree:
                         Argument(
                             Arguments.HIERARCHICAL,
                             bool,
-                            Hints.HIERARCHICAL,
-                            # Left out of the namespace when not given, so that GCS can
-                            # tell "not set" apart from false.
-                            default=argparse.SUPPRESS,
+                            Hints.AZURE_HIERARCHICAL,
                             group="Azure Storage Options",
                         ),
                         Argument(

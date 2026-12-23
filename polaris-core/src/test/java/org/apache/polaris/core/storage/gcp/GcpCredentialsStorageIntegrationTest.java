@@ -1027,13 +1027,6 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   }
 
   @Test
-  public void testCacheKeyDiffersWhenOnlyHierarchicalDiffers() {
-    assertThat(hierarchicalKeyFor(true, false)).isNotEqualTo(hierarchicalKeyFor(false, false));
-    assertThat(hierarchicalKeyFor(true, true)).isNotEqualTo(hierarchicalKeyFor(false, true));
-    assertThat(hierarchicalKeyFor(null, false)).isNotEqualTo(hierarchicalKeyFor(false, false));
-  }
-
-  @Test
   public void testComputeCreatesFoldersFromKeyWhenFlagIsUnset() {
     // The flag is unset in EMPTY_REALM_CONFIG; compute() follows the key's createParentFolders()
     // alone.

@@ -49,8 +49,6 @@ curl -X POST https://<polaris-host>/api/management/v1/catalogs \
       }'
 ```
 
-With the CLI, pass `--hierarchical` to `polaris catalogs create`. `polaris catalogs create` cannot set `false` explicitly; use the management API, or `polaris setup apply` with `hierarchical: false`. Changing the value of an existing catalog requires the management API.
-
 When `hierarchical` is unset, Polaris uses the deprecated feature flag `GCS_HNS_PARENT_FOLDER_CREATION_ENABLED` instead, which is `false` by default and applies to every GCS catalog in the realm that does not set `hierarchical`:
 
 ```properties

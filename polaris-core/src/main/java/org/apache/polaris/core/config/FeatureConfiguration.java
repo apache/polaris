@@ -248,7 +248,7 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .key("GCS_HNS_PARENT_FOLDER_CREATION_ENABLED")
           .description(
               "Deprecated: use `hierarchical` in the catalog's GCS storage configuration instead;\n"
-                  + "this flag is only used when it's unset.\n"
+                  + "this flag is only used when the hierarchical flag is unset.\n"
                   + "Enables support for GCS buckets with hierarchical namespace (HNS). When true, vended\n"
                   + "GCS write credentials also cover the folders/ prefix of each write location, and before\n"
                   + "vending them Polaris creates the missing parent folders of each write location, using\n"

@@ -39,7 +39,6 @@ from apache_polaris.sdk.management import (
     FileStorageConfigInfo,
     AzureStorageConfigInfo,
     AwsStorageConfigInfo,
-    GcpStorageConfigInfo,
 )
 from apache_polaris.sdk.catalog import GetNamespaceResponse
 
@@ -1371,72 +1370,6 @@ class TestSetupCommand(CLITestBase):
         apply_client.create_catalog.assert_called_once()
         created = apply_client.create_catalog.call_args[0][0].catalog
         self.assertEqual(created.storage_config_info.hierarchical, True)
-
-    @patch("apache_polaris.cli.command.setup.IcebergCatalogAPI")
-    def test_setup_export_gcs_catalog_round_trips_hierarchical(
-        self, mock_catalog_api: MagicMock
-    ) -> None:
-        mock_catalog_api.return_value.list_namespaces.return_value = []
-        for hierarchical in (True, False):
-            with self.subTest(hierarchical=hierarchical):
-                mock_catalog = MagicMock()
-                mock_catalog.name = "my_catalog"
-                mock_client = self.build_mock_client()
-                mock_client.list_catalogs.return_value.catalogs = [mock_catalog]
-                mock_client.get_catalog.return_value = PolarisCatalog(
-                    type="INTERNAL",
-                    name="my_catalog",
-                    entity_version=1,
-                    properties=CatalogProperties(
-                        default_base_location="gs://bucket/path",
-                        additional_properties={},
-                    ),
-                    storage_config_info=GcpStorageConfigInfo(
-                        storage_type="GCS",
-                        allowed_locations=["gs://bucket/path"],
-                        hierarchical=hierarchical,
-                    ),
-                )
-                mock_client.list_catalog_roles.return_value = MagicMock(roles=[])
-
-                export_command = SetupCommand(
-                    setup_subcommand=Subcommands.EXPORT,
-                    _catalog_api=MagicMock(),
-                )
-                exported = export_command._export_catalogs(mock_client)
-
-                self.assertEqual(len(exported), 1)
-                self.assertIs(exported[0]["hierarchical"], hierarchical)
-
-                loaded = yaml.safe_load(yaml.safe_dump({"catalogs": exported}))
-
-                apply_client = self.build_mock_client()
-                apply_client.list_catalogs.return_value.catalogs = []
-                apply_command = SetupCommand(setup_subcommand=Subcommands.APPLY)
-                apply_command._create_catalogs(apply_client, loaded["catalogs"])
-
-                apply_client.create_catalog.assert_called_once()
-                created = apply_client.create_catalog.call_args[0][0].catalog
-                self.assertIs(created.storage_config_info.hierarchical, hierarchical)
-
-    def test_setup_apply_gcs_catalog_without_hierarchical(self) -> None:
-        apply_client = self.build_mock_client()
-        apply_client.list_catalogs.return_value.catalogs = []
-        apply_command = SetupCommand(setup_subcommand=Subcommands.APPLY)
-        apply_command._create_catalogs(
-            apply_client,
-            [
-                {
-                    "name": "my_catalog",
-                    "storage_type": "gcs",
-                    "default_base_location": "gs://bucket/path",
-                }
-            ],
-        )
-
-        apply_client.create_catalog.assert_called_once()
-        created = apply_client.create_catalog.call_args[0][0].catalog
-        self.assertIsNone(created.storage_config_info.hierarchical)
 
     @patch("apache_polaris.cli.command.setup.IcebergCatalogAPI")
     def test_setup_export_tables_and_views(

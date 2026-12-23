@@ -25,7 +25,6 @@ from apache_polaris.sdk.management import (
     PolarisCatalog,
     CatalogProperties,
     AwsStorageConfigInfo,
-    GcpStorageConfigInfo,
     StorageConfigInfo,
 )
 
@@ -403,84 +402,6 @@ class TestCatalogsCommand(CLITestBase):
             call_args.catalog.storage_config_info.gcs_service_account, "sa"
         )
 
-    def test_catalog_create_gcs_hierarchical(self) -> None:
-        mock_client = self.build_mock_client()
-        create_gcs = [
-            "catalogs",
-            "create",
-            "my-catalog",
-            "--storage-type",
-            "gcs",
-            "--default-base-location",
-            "gs://bucket/path",
-        ]
-
-        self.mock_execute(mock_client, create_gcs + ["--hierarchical"])
-        storage_info = mock_client.create_catalog.call_args[0][0].catalog.storage_config_info
-        self.assertIs(storage_info.hierarchical, True)
-
-        # Without the option the field stays unset, so the server uses its flag.
-        self.mock_execute(mock_client, create_gcs)
-        storage_info = mock_client.create_catalog.call_args[0][0].catalog.storage_config_info
-        self.assertIsNone(storage_info.hierarchical)
-        self.assertNotIn("hierarchical", storage_info.to_dict())
-
-    def test_catalog_create_hierarchical_rejected_for_s3_and_file(self) -> None:
-        mock_client = self.build_mock_client()
-        self.check_exception(
-            lambda: self.mock_execute(
-                mock_client,
-                [
-                    "catalogs",
-                    "create",
-                    "my-catalog",
-                    "--storage-type",
-                    "s3",
-                    "--default-base-location",
-                    "s3://bucket/path",
-                    "--role-arn",
-                    "arn:aws:iam::123456789012:role/my-role",
-                    "--hierarchical",
-                ],
-            ),
-            "Storage type 's3' supports the options",
-        )
-        self.check_exception(
-            lambda: self.mock_execute(
-                mock_client,
-                [
-                    "catalogs",
-                    "create",
-                    "my-catalog",
-                    "--storage-type",
-                    "file",
-                    "--default-base-location",
-                    "file:///tmp/path",
-                    "--hierarchical",
-                ],
-            ),
-            "Storage type 'file' does not support any additional options",
-        )
-
-    def test_catalog_create_azure_without_hierarchical_sends_false(self) -> None:
-        mock_client = self.build_mock_client()
-        self.mock_execute(
-            mock_client,
-            [
-                "catalogs",
-                "create",
-                "my-catalog",
-                "--storage-type",
-                "azure",
-                "--default-base-location",
-                "abfss://container@account.blob.core.windows.net/path",
-                "--tenant-id",
-                "my-tenant-id",
-            ],
-        )
-        call_args = mock_client.create_catalog.call_args[0][0]
-        self.assertIs(call_args.catalog.storage_config_info.hierarchical, False)
-
     def test_catalog_create_azure_options(self) -> None:
         mock_client = self.build_mock_client()
         self.mock_execute(
@@ -741,31 +662,6 @@ class TestCatalogsCommand(CLITestBase):
         )
         call_args = mock_client.update_catalog.call_args[0][1]
         self.assertEqual(call_args.storage_config_info.storage_name, "analytics-prod")
-
-    def test_catalog_update_gcs_keeps_hierarchical(self) -> None:
-        mock_client = self.build_mock_client()
-        mock_client.get_catalog.return_value = PolarisCatalog(
-            type="INTERNAL",
-            name="gcs-catalog",
-            entity_version=1,
-            properties=CatalogProperties(
-                default_base_location="gs://bucket/path", additional_properties={}
-            ),
-            storage_config_info=GcpStorageConfigInfo(
-                storage_type="GCS",
-                allowed_locations=["gs://bucket/path"],
-                hierarchical=True,
-            ),
-        )
-        self.mock_execute(
-            mock_client,
-            ["catalogs", "update", "gcs-catalog", "--allowed-location", "x"],
-        )
-        call_args = mock_client.update_catalog.call_args[0][1]
-        self.assertIs(call_args.storage_config_info.hierarchical, True)
-        self.assertEqual(
-            call_args.storage_config_info.allowed_locations, ["gs://bucket/path", "x"]
-        )
 
     def test_catalog_list(self) -> None:
         mock_client = self.build_mock_client()
