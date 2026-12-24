@@ -12,4 +12,4 @@
   where `hierarchical` is unset, including catalogs created before this release. The flag will be
   removed in a future release; before then, set `hierarchical: true` on every GCS catalog that
   needs HNS support. A REST update that replaces the storage configuration without `hierarchical`
-  leaves it unset, so the catalog uses the flag (default false).
+  stores it as unset, so the catalog uses the flag (default false).
