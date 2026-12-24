@@ -26,15 +26,19 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.ws.rs.core.Response;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.UpdateRequirement;
@@ -48,12 +52,20 @@ import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.UpdateTableRequest;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.iceberg.types.Types;
+import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogProperties;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
+import org.apache.polaris.core.entity.PolarisBaseEntity;
+import org.apache.polaris.core.entity.PolarisEntityId;
+import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
+import org.apache.polaris.core.persistence.ResolvedPolarisEntity;
+import org.apache.polaris.core.persistence.cache.EntityCache;
+import org.apache.polaris.core.persistence.cache.EntityCacheByNameKey;
+import org.apache.polaris.core.persistence.cache.EntityCacheLookupResult;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
 import org.apache.polaris.core.persistence.dao.entity.EntitiesResult;
 import org.apache.polaris.service.TestServices;
@@ -287,6 +299,159 @@ public class EntityIdempotencyCommitTransactionTest {
     assertThat(persistAttempted).isTrue();
     assertThat(currentMetadataVersion(services, tableId)).isEqualTo(versionAfterWinner.get());
     assertThat(loadTable(services, tableId).tableMetadata().currentSchemaId()).isEqualTo(1);
+  }
+
+  @Test
+  void overlappingSameKeySetPropertiesDoesNotCommitTwice(@TempDir Path tmpDir) throws Exception {
+    AtomicBoolean armRace = new AtomicBoolean(false);
+    AtomicBoolean winnerLanded = new AtomicBoolean(false);
+    AtomicBoolean initialLookupResolved = new AtomicBoolean(false);
+    AtomicReference<TestServices> servicesRef = new AtomicReference<>();
+    AtomicReference<CommitTransactionRequest> requestRef = new AtomicReference<>();
+    AtomicReference<String> tableNameRef = new AtomicReference<>();
+    AtomicReference<String> versionAfterWinner = new AtomicReference<>();
+
+    TestServices services =
+        newServicesBuilderWithIdempotency(null, false)
+            .entityCacheDecorator(cache ->
+                new RacingEntityCache(
+                    cache,
+                    armRace,
+                    winnerLanded,
+                    initialLookupResolved,
+                    servicesRef,
+                    requestRef,
+                    tableNameRef,
+                    versionAfterWinner))
+            .build();
+    servicesRef.set(services);
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId = newTableId();
+    tableNameRef.set(tableId.name());
+    createTable(services, tableId.name());
+
+    CommitTransactionRequest request = setPropertiesRequest(tableId, Map.of("p", "v"));
+    requestRef.set(request);
+    armRace.set(true);
+
+    // The overlapping duplicate's initial lookup resolved the table before the winner committed.
+    // loadTable then sees the winner's state; without a pre-persist recheck, set-properties would
+    // write 00002 on top of the winner's 00001.
+    assertThatCode(() -> commitTransaction(services, request, IDEMPOTENCY_KEY))
+        .doesNotThrowAnyException();
+    assertThat(winnerLanded).isTrue();
+    assertThat(versionAfterWinner.get()).isNotNull();
+    assertThat(currentMetadataVersion(services, tableId)).isEqualTo(versionAfterWinner.get());
+    assertThat(loadTable(services, tableId).tableMetadata().properties()).containsEntry("p", "v");
+    assertThat(metadataFiles(tmpDir))
+        .filteredOn(path -> path.getFileName().toString().startsWith("00002-"))
+        .isEmpty();
+    assertThat(versionAfterWinner.get()).contains("00001-");
+  }
+
+  private static final class RacingEntityCache implements EntityCache {
+    private final EntityCache delegate;
+    private final AtomicBoolean armRace;
+    private final AtomicBoolean winnerLanded;
+    private final AtomicBoolean initialLookupResolved;
+    private final AtomicReference<TestServices> servicesRef;
+    private final AtomicReference<CommitTransactionRequest> requestRef;
+    private final AtomicReference<String> tableNameRef;
+    private final AtomicReference<String> versionAfterWinner;
+
+    private RacingEntityCache(
+        EntityCache delegate,
+        AtomicBoolean armRace,
+        AtomicBoolean winnerLanded,
+        AtomicBoolean initialLookupResolved,
+        AtomicReference<TestServices> servicesRef,
+        AtomicReference<CommitTransactionRequest> requestRef,
+        AtomicReference<String> tableNameRef,
+        AtomicReference<String> versionAfterWinner) {
+      this.delegate = delegate;
+      this.armRace = armRace;
+      this.winnerLanded = winnerLanded;
+      this.initialLookupResolved = initialLookupResolved;
+      this.servicesRef = servicesRef;
+      this.requestRef = requestRef;
+      this.tableNameRef = tableNameRef;
+      this.versionAfterWinner = versionAfterWinner;
+    }
+
+    @Override
+    public void removeCacheEntry(ResolvedPolarisEntity cacheEntry) {
+      delegate.removeCacheEntry(cacheEntry);
+    }
+
+    @Override
+    public ResolvedPolarisEntity getAndRefreshIfNeeded(
+        PolarisCallContext callContext,
+        PolarisBaseEntity entityToValidate,
+        int entityMinVersion,
+        int entityGrantRecordsMinVersion) {
+      return delegate.getAndRefreshIfNeeded(
+          callContext, entityToValidate, entityMinVersion, entityGrantRecordsMinVersion);
+    }
+
+    @Override
+    public EntityCacheLookupResult getOrLoadEntityById(
+        PolarisCallContext callContext,
+        long entityCatalogId,
+        long entityId,
+        PolarisEntityType entityType) {
+      return delegate.getOrLoadEntityById(callContext, entityCatalogId, entityId, entityType);
+    }
+
+    @Override
+    public EntityCacheLookupResult getOrLoadEntityByName(
+        PolarisCallContext callContext, EntityCacheByNameKey entityNameKey) {
+      EntityCacheLookupResult result = delegate.getOrLoadEntityByName(callContext, entityNameKey);
+      boolean tableLookup =
+          armRace.get()
+              && entityNameKey.getType() == PolarisEntityType.TABLE_LIKE
+              && tableNameRef.get() != null
+              && tableNameRef.get().equals(entityNameKey.getName());
+      if (tableLookup && calledFromInitialIdempotencyLookup() && !winnerLanded.get()) {
+        // Return the pre-commit entity so the initial lookup misses the key. The winner lands on
+        // the next table lookup, which is loadTable.
+        initialLookupResolved.set(true);
+        return result;
+      }
+      if (tableLookup && initialLookupResolved.get() && winnerLanded.compareAndSet(false, true)) {
+        commitTransaction(servicesRef.get(), requestRef.get(), IDEMPOTENCY_KEY);
+        versionAfterWinner.set(
+            currentMetadataVersion(
+                servicesRef.get(), requestRef.get().tableChanges().getFirst().identifier()));
+      }
+      if (winnerLanded.get() && result != null && result.cacheEntry() != null) {
+        // The nested winner commit can leave this request's cache holding the pre-commit entity.
+        // Drop it and reload so loadTable observes the winner's committed state.
+        delegate.removeCacheEntry(result.cacheEntry());
+        result = delegate.getOrLoadEntityByName(callContext, entityNameKey);
+      }
+      return result;
+    }
+
+    @Override
+    public List<EntityCacheLookupResult> getOrLoadResolvedEntities(
+        PolarisCallContext callCtx, PolarisEntityType entityType, List<PolarisEntityId> entityIds) {
+      return delegate.getOrLoadResolvedEntities(callCtx, entityType, entityIds);
+    }
+
+    private static boolean calledFromInitialIdempotencyLookup() {
+      for (StackTraceElement frame : Thread.currentThread().getStackTrace()) {
+        if ("replayCommitTransactionIfKeyLive".equals(frame.getMethodName())) {
+          return true;
+        }
+      }
+      return false;
+    }
+  }
+
+  private static Set<Path> metadataFiles(Path directory) throws Exception {
+    try (Stream<Path> files = Files.walk(directory)) {
+      return files.filter(p -> p.toString().endsWith(".metadata.json")).collect(Collectors.toSet());
+    }
   }
 
   @Test

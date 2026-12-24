@@ -1631,6 +1631,16 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       });
 
       List<EntityWithPath> pendingUpdates = transactionMetaStoreManager.getPendingUpdates();
+      // An overlapping same-key request can commit after the initial lookup resolved the tables
+      // and before loadTable ran. Requirement-free updates such as set-properties would then
+      // apply a second time, because that commit succeeds and never reaches the catch-block
+      // recheck. Recheck the live key here and, on a hit, delete metadata files written during
+      // the loop before replaying.
+      if (idempotencyKey != null
+          && replayCommitTransactionIfKeyLive(changesByTable.keySet(), idempotencyKey)) {
+        cleanupWrittenMetadataFiles(writtenMetadataFiles(pendingUpdates, tableFileIOs));
+        return;
+      }
       persistenceAttempted = true;
       EntitiesResult result =
           metaStoreManager()
