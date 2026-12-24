@@ -94,7 +94,7 @@ class TestReplCommand(CLITestBase):
                 api_exc = exc_class(status=404, reason="not found")
                 mock_parse.side_effect = api_exc
                 repl = PolarisRepl(self.build_mock_client())
-                repl.default("table get t --catalog c --namespace ns")
+                repl.default("tables get t --catalog c --namespace ns")
                 mock_print_api_exc.assert_called_once_with(api_exc)
 
     @patch("apache_polaris.cli.options.parser.Parser.parse", side_effect=SystemExit(2))
