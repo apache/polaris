@@ -898,8 +898,9 @@ paths:
         storage configuration. Filter by `storageConfigurationName` to find what uses a storage
         configuration, for example before updating or deleting it.
 
-        Namespaces and table-like objects that use the catalog's own `storageConfigInfo`
-        (`_catalog`) have no storage mapping and are not listed.
+        A namespace is only listed if it has a storage configuration of its own, not if it follows
+        its parent namespace. Namespaces and table-like objects that use the catalog's own
+        `storageConfigInfo` (`_catalog`) have no storage mapping and are not listed.
 
         Results are paginated.
       parameters:
