@@ -45,6 +45,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class JdbcEventsPurgerPostgresIT {
 
   private static final String REALM = "realm1";
+  private static final Instant CUTOFF = Instant.ofEpochMilli(100);
 
   @Container
   private static final PostgreSQLContainer POSTGRES =
@@ -54,6 +55,7 @@ class JdbcEventsPurgerPostgresIT {
               .asCompatibleSubstituteFor("postgres"));
 
   private PGSimpleDataSource dataSource;
+  private DatasourceOperations datasourceOperations;
   private JdbcEventsPurger purger;
 
   @BeforeEach
@@ -70,7 +72,7 @@ class JdbcEventsPurgerPostgresIT {
     execute("DROP SCHEMA IF EXISTS " + quoted + " CASCADE");
     execute("CREATE SCHEMA " + quoted);
     dataSource.setCurrentSchema(quoted);
-    var datasourceOperations =
+    datasourceOperations =
         new DatasourceOperations(
             dataSource, SimpleRelationalJdbcConfiguration.forDatabaseType(DatabaseType.POSTGRES));
     try (InputStream schemaStream = DatabaseType.POSTGRES.openInitScriptResource()) {
@@ -124,8 +126,7 @@ class JdbcEventsPurgerPostgresIT {
       // Another purge has deleted the first events, but has not committed yet.
       statement.execute("DELETE FROM events WHERE event_id IN ('event-1', 'event-2')");
 
-      var purge =
-          CompletableFuture.supplyAsync(() -> purger.purgeEventsBefore(REALM, Instant.now(), 2));
+      var purge = CompletableFuture.supplyAsync(() -> purger.purgeEventsBefore(REALM, CUTOFF, 2));
       awaitDeleteWaitingForLock(purge);
       other.commit();
 
@@ -134,26 +135,61 @@ class JdbcEventsPurgerPostgresIT {
     assertThat(queryForLong("SELECT count(*) FROM events")).isZero();
   }
 
-  /** If overlapping purges locked the same rows in different orders, they could deadlock. */
+  /** If overlapping purges locked the same events in different orders, they could deadlock. */
   @Test
   @Timeout(60)
-  void purgeLocksOldestEventsFirst() throws Exception {
-    // The oldest event, event-3, comes last in the table and in the order of the IDs.
-    execute(insertEvents("'event-' || i", "3 - i", 3));
+  void purgeLocksEventsInFixedOrder() throws Exception {
+    // The first event in the order (timestamp, ID) is event-2, which comes last in the table.
+    writeEvent("event-1", 1);
+    writeEvent("event-3", 0);
+    writeEvent("event-2", 0);
     try (Connection other = dataSource.getConnection();
         Statement statement = other.createStatement()) {
       other.setAutoCommit(false);
-      statement.execute("SELECT 1 FROM events WHERE event_id = 'event-3' FOR UPDATE");
+      statement.execute("SELECT 1 FROM events WHERE event_id = 'event-2' FOR UPDATE");
 
-      var purge =
-          CompletableFuture.supplyAsync(() -> purger.purgeEventsBefore(REALM, Instant.now(), 3));
+      var purge = CompletableFuture.supplyAsync(() -> purger.purgeEventsBefore(REALM, CUTOFF, 3));
       awaitDeleteWaitingForLock(purge);
 
-      // The purge waits for the oldest event, so it must not have locked the newer ones yet.
-      statement.execute("SELECT 1 FROM events WHERE event_id <> 'event-3' FOR UPDATE NOWAIT");
+      // The purge waits for the first event, so it must not have locked the others yet.
+      statement.execute("SELECT 1 FROM events WHERE event_id <> 'event-2' FOR UPDATE NOWAIT");
       other.commit();
 
       assertThat(purge.get()).isEqualTo(3);
+    }
+  }
+
+  @Test
+  void batchStaysWithinLimitWithOutdatedStatistics() throws Exception {
+    // PostgreSQL does not know the events of the realm yet, so it plans the query for one row.
+    execute(purger.createPurgeIndexStatement());
+    execute("ALTER TABLE events SET (autovacuum_enabled = false)");
+    execute(insertEvents("realm2", "'other-' || i", 0, 5000));
+    execute("ANALYZE events");
+    writeOldEvents(10);
+
+    int deleted =
+        datasourceOperations.executeUpdate(
+            QueryGenerator.generateDeleteEventsBeforeQuery(
+                DatabaseType.POSTGRES, REALM, CUTOFF.toEpochMilli(), 2));
+
+    assertThat(deleted).isEqualTo(2);
+  }
+
+  @Test
+  void newEventsDoNotWaitForPurge() throws Exception {
+    writeOldEvents(10);
+    try (Connection purge = dataSource.getConnection()) {
+      purge.setAutoCommit(false);
+      int deleted =
+          datasourceOperations.execute(
+              purge,
+              QueryGenerator.generateDeleteEventsBeforeQuery(
+                  DatabaseType.POSTGRES, REALM, CUTOFF.toEpochMilli(), 5));
+      assertThat(deleted).isEqualTo(5);
+
+      // The batch is not committed yet, so it still holds its locks.
+      execute("SET lock_timeout = '1s'; " + insertEvents(REALM, "'new-event'", 1000, 1));
     }
   }
 
@@ -171,17 +207,21 @@ class JdbcEventsPurgerPostgresIT {
         > 0;
   }
 
-  private void writeOldEvents(int count) throws SQLException {
-    execute(insertEvents("'event-' || i", "0", count));
+  private void writeEvent(String eventId, long timestampMs) throws SQLException {
+    execute(insertEvents(REALM, "'" + eventId + "'", timestampMs, 1));
   }
 
-  /** The event ID and the timestamp are SQL expressions of {@code i}, from 1 to {@code count}. */
-  private static String insertEvents(String eventId, String timestampMs, int count) {
+  private void writeOldEvents(int count) throws SQLException {
+    execute(insertEvents(REALM, "'event-' || i", 0, count));
+  }
+
+  /** The event ID is an SQL expression of {@code i}, from 1 to {@code count}. */
+  private static String insertEvents(String realm, String eventId, long timestampMs, int count) {
     return String.format(
         "INSERT INTO events (realm_id, event_id, event_type, timestamp_ms, resource_type,"
-            + " resource_identifier) SELECT '%s', %s, 'AFTER_CREATE_PRINCIPAL', %s, 'REALM',"
+            + " resource_identifier) SELECT '%s', %s, 'AFTER_CREATE_PRINCIPAL', %d, 'REALM',"
             + " 'principal-1' FROM generate_series(1, %d) i",
-        REALM, eventId, timestampMs, count);
+        realm, eventId, timestampMs, count);
   }
 
   private void execute(String sql) throws SQLException {

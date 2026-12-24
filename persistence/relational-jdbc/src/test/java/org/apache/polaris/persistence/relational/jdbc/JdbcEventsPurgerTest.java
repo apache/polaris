@@ -95,7 +95,7 @@ class JdbcEventsPurgerTest {
 
   @Test
   void purgeRejectsNonPositiveBatchSize() {
-    assertThatThrownBy(() -> purger.purgeEventsBefore(REALM, Instant.now(), 0))
+    assertThatThrownBy(() -> purger.purgeEventsBefore(REALM, Instant.ofEpochMilli(3), 0))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

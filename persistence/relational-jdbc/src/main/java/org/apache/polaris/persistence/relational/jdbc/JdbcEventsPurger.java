@@ -103,7 +103,9 @@ public class JdbcEventsPurger {
   public long purgeEventsBefore(String realmId, Instant cutoff, int batchSize) {
     Preconditions.checkArgument(batchSize > 0, "Batch size must be positive");
     long cutoffMs = cutoff.toEpochMilli();
-    var deleteQuery = QueryGenerator.generateDeleteEventsBeforeQuery(realmId, cutoffMs, batchSize);
+    var deleteQuery =
+        QueryGenerator.generateDeleteEventsBeforeQuery(
+            datasourceOperations.getDatabaseType(), realmId, cutoffMs, batchSize);
     var existQuery = QueryGenerator.generateEventsBeforeExistQuery(realmId, cutoffMs);
     long total = 0;
     try {
