@@ -18,7 +18,7 @@
 #
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Optional, List, Tuple, cast
+from typing import Optional, List, cast
 
 from apache_polaris.cli.command import Command
 from apache_polaris.cli.exceptions import CliError
@@ -82,21 +82,14 @@ class FindCommand(Command):
             EntityType.VIEW.value,
         }
         if not self.type_filter or self.type_filter in catalog_entity_types:
-            catalogs_to_search, effective_ns = self._resolve_search_scope(
-                api, target_ns
-            )
-            # Quick fail if catalog is not resolvable
-            if catalogs_to_search is None:
-                return
+            catalogs_to_search = self._catalogs_to_search(api)
             # Scoped search
             if catalogs_to_search:
                 catalog_api = IcebergCatalogAPI(get_catalog_api_client(api))
                 for catalog_name in catalogs_to_search:
                     self._find_in_catalog(
-                        api, catalog_api, catalog_name, effective_ns, target_leaf
+                        api, catalog_api, catalog_name, target_ns, target_leaf
                     )
-            elif self.catalog_name:
-                print("No catalogs found to search.")
 
         # Summary
         total_results = sum(self._type_counts.values())
@@ -109,29 +102,16 @@ class FindCommand(Command):
         else:
             print(f"No identifiers found matching '{identifier}'.")
 
-    def _resolve_search_scope(
-        self,
-        api: PolarisDefaultApi,
-        target_ns: List[str],
-    ) -> Tuple[Optional[List[str]], List[str]]:
+    def _catalogs_to_search(self, api: PolarisDefaultApi) -> List[str]:
         if self.catalog_name:
             catalog_name = cast(str, self.catalog_name)
-            try:
-                api.get_catalog(catalog_name)
-                return [catalog_name], target_ns
-            except Exception as e:
-                if getattr(e, "status", None) == 404:
-                    print(f"Catalog '{catalog_name}' not found.")
-                    return None, []
-                handle_api_exception("Catalog Access", e)
-                return [], target_ns
+            api.get_catalog(catalog_name)
+            return [catalog_name]
         try:
-            return [
-                catalog.name for catalog in api.list_catalogs().catalogs or []
-            ], target_ns
+            return [catalog.name for catalog in api.list_catalogs().catalogs or []]
         except Exception as e:
             handle_api_exception("Catalog Listing", e)
-            return [], target_ns
+            return []
 
     def _print_result(self, context: str, entity_type: EntityType, value: str) -> None:
         if self._current_context != context:

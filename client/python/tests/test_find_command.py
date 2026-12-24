@@ -21,7 +21,10 @@ import io
 from typing import Any, cast
 from unittest.mock import patch, MagicMock
 from cli_test_utils import CLITestBase, INVALID_ARGS
+from apache_polaris.cli.exceptions import CLI_ERROR_EXIT_CODE
 from apache_polaris.cli.options.parser import Parser
+from apache_polaris.cli.polaris_cli import PolarisCli
+from apache_polaris.sdk.management.exceptions import ApiException
 
 
 class TestFindCommand(CLITestBase):
@@ -144,17 +147,31 @@ class TestFindCommand(CLITestBase):
         self.assertIn("Namespace:           sales.sales", output)
         self.assertIn("Found 1 matches (1 Namespace).", output)
 
-    def test_find_catalog_nonexistent(self) -> None:
+    @patch("apache_polaris.cli.polaris_cli.PolarisCli.print_api_exception")
+    @patch("apache_polaris.cli.polaris_cli.PolarisDefaultApi")
+    @patch("apache_polaris.cli.polaris_cli.ApiClientBuilder.get_api_client")
+    def test_find_catalog_api_erros_exist_with_runtime_failure(
+        self,
+        _mock_get_api_client: MagicMock,
+        mock_default_api: MagicMock,
+        mock_print_api_exception: MagicMock
+    ) -> None:
         mock_client = self.build_mock_client()
-        error = Exception("Not Found")
-        any_error = cast(Any, error)
-        any_error.status = 404
-        mock_client.get_catalog.side_effect = any_error
-        with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
-            self.mock_execute(mock_client, ["find", "my_table", "--catalog", "missing"])
-            output = mock_stdout.getvalue()
-            self.assertIn("Catalog 'missing' not found.", output)
-        mock_client.get_catalog.assert_called_once_with("missing")
+        mock_default_api.return_value = mock_client
+        for status, reason in ((403, "Forbidden"), (404, "Not Found")):
+            with self.subTest(status=status):
+                mock_client.get_catalog.reset_mock()
+                mock_print_api_exception.reset_mock()
+                error = ApiException(status=status, reason=reason)
+                mock_client.get_catalog.side_effect = error
+                with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+                    with self.assertRaises(SystemExit) as cm:
+                        PolarisCli.execute(["find", "my_table", "--catalog", "missing"])
+                self.assertEqual(cm.exception.code, CLI_ERROR_EXIT_CODE)
+                mock_print_api_exception.assert_called_once_with(error)
+                mock_client.get_catalog.assert_called_once_with("missing")
+                self.assertNotIn("No identifiers found matching", mock_stdout.getvalue())
+                self.assertNotIn("not found", mock_stdout.getvalue())
 
     def test_find_valid_type(self) -> None:
         with self.assertRaises(SystemExit) as cm:
