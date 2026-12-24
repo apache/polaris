@@ -71,12 +71,26 @@ public class RealmPurgeStore {
     if (datasourceOperations.execute(connection, bump) > 0) {
       return;
     }
-    String insert =
-        "INSERT INTO "
-            + TABLE
-            + " (realm_id, requested_at, status) VALUES (?, ?, 'pending') ON CONFLICT DO NOTHING";
-    datasourceOperations.execute(
-        connection, new PreparedQuery(insert, List.of(realmId, requestedAtMs)));
+    // ON CONFLICT is PostgreSQL syntax that H2 parses only in its PostgreSQL mode, so H2 takes the
+    // NOT EXISTS form h2/schema.sql uses for the same reason. That form is not atomic against a
+    // concurrent insert, which a database meant for tests can carry.
+    PreparedQuery insert =
+        datasourceOperations.getDatabaseType() == DatabaseType.H2
+            ? new PreparedQuery(
+                "INSERT INTO "
+                    + TABLE
+                    + " (realm_id, requested_at, status) SELECT ?, ?, 'pending' WHERE NOT EXISTS"
+                    + " (SELECT 1 FROM "
+                    + TABLE
+                    + " WHERE realm_id = ?)",
+                List.of(realmId, requestedAtMs, realmId))
+            : new PreparedQuery(
+                "INSERT INTO "
+                    + TABLE
+                    + " (realm_id, requested_at, status) VALUES (?, ?, 'pending')"
+                    + " ON CONFLICT DO NOTHING",
+                List.of(realmId, requestedAtMs));
+    datasourceOperations.execute(connection, insert);
     datasourceOperations.execute(connection, bump);
   }
 

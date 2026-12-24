@@ -64,14 +64,20 @@ class RealmPurgeTest {
   private static final long NOW = 500_000L;
 
   private static JdbcConnectionPool newH2Pool(String label) {
+    return newH2Pool(label, ";MODE=PostgreSQL");
+  }
+
+  private static JdbcConnectionPool newH2Pool(String label, String mode) {
     return JdbcConnectionPool.create(
-        "jdbc:h2:mem:" + label + "_" + System.nanoTime() + ";DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
-        "sa",
-        "");
+        "jdbc:h2:mem:" + label + "_" + System.nanoTime() + ";DB_CLOSE_DELAY=-1" + mode, "sa", "");
   }
 
   private DatasourceOperations newH2(String label) throws IOException, SQLException {
-    JdbcConnectionPool ds = newH2Pool(label);
+    return newH2(label, ";MODE=PostgreSQL");
+  }
+
+  private DatasourceOperations newH2(String label, String mode) throws IOException, SQLException {
+    JdbcConnectionPool ds = newH2Pool(label, mode);
     DatasourceOperations ops = new DatasourceOperations(ds, new TestJdbcConfiguration());
     try (InputStream script = DatabaseType.H2.openInitScriptResource()) {
       ops.executeScript(script);
@@ -426,6 +432,28 @@ class RealmPurgeTest {
     // A row at the cutoff belongs to the realm bootstrapped after the purge, as the delete reads
     // it.
     assertThat(purger.hasPendingRows("R1", DEFAULT_ROW_TIMESTAMP)).isFalse();
+  }
+
+  /**
+   * The enqueue insert has to parse on whichever H2 mode a deployment configures, not only the
+   * PostgreSQL-compatibility mode the rest of these tests use. Every other test here pins that
+   * mode, and no admin-tool test reaches a purge on H2 at all, so the insert ran unparsed on
+   * native-mode H2 and took the whole purge down with it.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"", ";MODE=PostgreSQL"})
+  void enqueueRunsOnEitherH2Mode(String mode) throws IOException, SQLException {
+    DatasourceOperations ops = newH2("enqueue-h2-mode", mode);
+    RealmPurgeStore store = new RealmPurgeStore(ops);
+
+    // The first enqueue is the one that inserts; a second moves the cutoff through the update.
+    enqueue(ops, "R1", PURGE_REQUESTED_AT);
+    enqueue(ops, "R1", PURGE_REQUESTED_AT + 1_000);
+
+    assertThat(store.listClaimable(Long.MAX_VALUE))
+        .singleElement()
+        .extracting(PendingPurge::requestedAtMs)
+        .isEqualTo(PURGE_REQUESTED_AT + 1_000);
   }
 
   /** An exhausted store is not queried again, so a long drain costs no scans on the empty ones. */
