@@ -213,6 +213,10 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
    * metastore; the service admin can still drop it. A call with the ID of an existing catalog of
    * the same name is a retry of the same create: it returns that catalog and writes the role and
    * the grants again, which completes a create that failed after the catalog commit.
+   *
+   * <p>The management API uses a new ID for each request, so repeating a failed request there does
+   * not complete the create but returns {@code ENTITY_ALREADY_EXISTS}. The catalog has to be
+   * dropped and created again.
    */
   CreateCatalogResult createCatalog(
       PolarisBaseEntity catalog, List<PolarisBaseEntity> principalRoles) {
