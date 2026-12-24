@@ -18,12 +18,17 @@
  */
 package org.apache.polaris.persistence.nosql.impl;
 
+import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
 import static org.mockito.Mockito.mock;
 
+import java.util.Optional;
+import java.util.stream.LongStream;
 import org.apache.polaris.ids.api.IdGenerator;
 import org.apache.polaris.ids.api.MonotonicClock;
 import org.apache.polaris.persistence.nosql.api.PersistenceParams;
 import org.apache.polaris.persistence.nosql.api.backend.Backend;
+import org.apache.polaris.persistence.nosql.api.obj.SimpleTestObj;
+import org.apache.polaris.persistence.nosql.inmemory.InMemoryBackendTestFactory;
 import org.assertj.core.api.SoftAssertions;
 import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
 import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
@@ -48,5 +53,31 @@ public class TestPersistenceImplementation {
             new PersistenceImplementation(
                 mock(Backend.class), params, "realm", mock(MonotonicClock.class), IdGenerator.NONE))
         .withMessage("referencePreviousHeadCount must be positive");
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 2, 5})
+  public void referencePreviousHeadCountKeepsTheMostRecentReplacedPointers(int count) {
+    var params =
+        PersistenceParams.BuildablePersistenceParams.builder()
+            .referencePreviousHeadCount(count)
+            .build();
+    var persistence =
+        new PersistenceImplementation(
+            new InMemoryBackendTestFactory().createNewBackend(),
+            params,
+            "realm",
+            mock(MonotonicClock.class),
+            IdGenerator.NONE);
+
+    var ref = persistence.createReference("ref", Optional.empty());
+    for (var id = 1L; id <= count + 3L; id++) {
+      ref = persistence.updateReferencePointer(ref, objRef(SimpleTestObj.TYPE, id)).orElseThrow();
+      soft.assertThat(ref.previousPointers())
+          .describedAs("previous pointers after update %d", id)
+          .containsExactly(
+              LongStream.iterate(id - 1, i -> i > 0, i -> i - 1).limit(count).toArray());
+    }
+    soft.assertThat(persistence.fetchReference("ref")).isEqualTo(ref);
   }
 }
