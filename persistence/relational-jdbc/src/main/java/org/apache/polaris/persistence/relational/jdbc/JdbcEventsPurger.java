@@ -18,11 +18,15 @@
  */
 package org.apache.polaris.persistence.relational.jdbc;
 
+import static org.apache.polaris.persistence.relational.jdbc.JdbcBasePersistenceImpl.ROW_EXISTS_CONVERTER;
+
 import com.google.common.base.Preconditions;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.List;
+import org.apache.polaris.persistence.relational.jdbc.models.ModelEvent;
 
 /**
  * Deletes rows from the {@code events} table that are older than a cutoff.
@@ -30,6 +34,10 @@ import java.time.Instant;
  * <p>Rows are deleted in batches, each in its own transaction, so that a purge of a large table
  * does not hold locks or a transaction open for its whole duration. An interrupted purge can simply
  * be run again.
+ *
+ * <p>The schema scripts do not create an index that supports the purge, because only deployments
+ * that purge events need it. Callers should check {@link #hasPurgeIndex} first: without the index,
+ * every batch can scan the whole table.
  */
 @ApplicationScoped
 public class JdbcEventsPurger {
@@ -42,22 +50,72 @@ public class JdbcEventsPurger {
   }
 
   /**
+   * Checks that the database has the schema version that this binary expects. Call this once before
+   * purging.
+   *
+   * @throws IllegalStateException if the schema version does not match
+   */
+  public void validateSchemaCompatibility() {
+    datasourceOperations.validateSchemaCompatibility();
+  }
+
+  /**
+   * Returns whether the {@code events} table has a usable index, of any name, that starts with
+   * {@code (realm_id, timestamp_ms)}.
+   */
+  public boolean hasPurgeIndex() {
+    try {
+      return datasourceOperations.hasIndexWithLeadingColumns(
+          ModelEvent.TABLE_NAME, List.of("realm_id", ModelEvent.TIMESTAMP_MS));
+    } catch (SQLException e) {
+      throw new RuntimeException(
+          "Failed to look up the indexes of the events table: " + e.getMessage(), e);
+    }
+  }
+
+  /** Returns the statement that creates the index that {@link #hasPurgeIndex} looks for. */
+  public String createPurgeIndexStatement() {
+    String schema;
+    try {
+      schema = datasourceOperations.getCurrentSchema();
+    } catch (SQLException e) {
+      throw new RuntimeException("Failed to look up the current schema: " + e.getMessage(), e);
+    }
+    // CockroachDB builds indexes online; on PostgreSQL a plain CREATE INDEX blocks event writes.
+    String concurrently =
+        datasourceOperations.getDatabaseType() == DatabaseType.POSTGRES ? "CONCURRENTLY " : "";
+    return String.format(
+        "CREATE INDEX %sIF NOT EXISTS idx_events_realm_timestamp ON %s.events (realm_id, timestamp_ms);",
+        concurrently, quoteIfNeeded(schema));
+  }
+
+  private static String quoteIfNeeded(String identifier) {
+    return identifier.matches("[a-z_][a-z0-9_]*")
+        ? identifier
+        : '"' + identifier.replace("\"", "\"\"") + '"';
+  }
+
+  /**
    * Deletes the events of {@code realmId} whose timestamp is strictly before {@code cutoff}.
    *
    * @return the number of deleted events
    */
   public long purgeEventsBefore(String realmId, Instant cutoff, int batchSize) {
     Preconditions.checkArgument(batchSize > 0, "Batch size must be positive");
-    datasourceOperations.validateSchemaCompatibility();
-    var query =
-        QueryGenerator.generateDeleteEventsBeforeQuery(realmId, cutoff.toEpochMilli(), batchSize);
+    long cutoffMs = cutoff.toEpochMilli();
+    var deleteQuery = QueryGenerator.generateDeleteEventsBeforeQuery(realmId, cutoffMs, batchSize);
+    var existQuery = QueryGenerator.generateEventsBeforeExistQuery(realmId, cutoffMs);
     long total = 0;
     try {
       int deleted;
       do {
-        deleted = datasourceOperations.executeUpdate(query);
+        deleted = datasourceOperations.executeUpdate(deleteQuery);
         total += deleted;
-      } while (deleted == batchSize);
+        // A short or empty batch does not prove that no old events are left. If another purge
+        // deletes the rows that this batch selected, PostgreSQL skips them and does not select
+        // others in their place.
+      } while (deleted == batchSize
+          || !datasourceOperations.executeSelect(existQuery, ROW_EXISTS_CONVERTER).isEmpty());
     } catch (SQLException e) {
       throw new RuntimeException(
           String.format(

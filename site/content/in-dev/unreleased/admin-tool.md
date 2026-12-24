@@ -59,11 +59,11 @@ Polaris administration & maintenance tool
   -h, --help      Show this help message and exit.
   -V, --version   Print version information and exit.
 Commands:
-  help          Display help information about the specified command.
-  bootstrap     Bootstraps realms and root principal credentials.
-  purge         Purge realms and all associated entities.
-  purge-events  Delete events older than a given age from the events table.
-  nosql         Sub-commands specific to NoSQL persistence.
+  help             Display help information about the specified command.
+  bootstrap        Bootstraps realms and root principal credentials.
+  purge            Purge realms and all associated entities.
+  relational-jdbc  Sub-commands specific to relational-JDBC persistence.
+  nosql            Sub-commands specific to NoSQL persistence.
 ```
 
 ## Configuration
@@ -225,19 +225,37 @@ docker run --rm -it \
 
 Again, the Polaris Admin Tool must be executed with appropriate configuration to connect to the same database used by the Polaris server. The configuration can be done via environment variables (as above) or system properties.
 
-## Purging Old Events
+## Relational JDBC Specific Operations
 
-With the relational JDBC persistence, the `persistence-in-memory-buffer` event listener writes
-events to the `events` table, which otherwise grows without bound. The `purge-events` command
-deletes the events of the given realms that are older than a given age:
+The `relational-jdbc` admin tool command is used to perform operations specific to the relational
+JDBC metastore.
 
 ```
-Usage: polaris-admin-tool.jar purge-events [-hV] [--batch-size=<count>]
-       --older-than=<duration> -r=<realm> [-r=<realm>]...
-Delete events older than a given age from the events table.
-Only supported with the relational-jdbc persistence.
+Usage: polaris-admin-tool.jar relational-jdbc [-hV] [COMMAND]
+Sub-commands specific to relational-JDBC persistence.
+  -h, --help      Show this help message and exit.
+  -V, --version   Print version information and exit.
+Commands:
+  purge-events  Delete events older than a given age.
+```
+
+### Purging old events
+
+The `persistence-in-memory-buffer` event listener writes events to the
+[`events` table]({{% ref "events#the-events-table" %}}), which otherwise grows without bound. The
+`relational-jdbc purge-events` command deletes the events of the given realms that are older than a
+given age.
+
+```
+Usage: polaris-admin-tool.jar relational-jdbc purge-events [-hV] [--force]
+       [--batch-size=<count>] --older-than=<duration> -r=<realm> [-r=<realm>]...
+Delete events older than a given age.
+Only supported with the relational-jdbc persistence. Requires an index on the
+realm_id and timestamp_ms columns of the events table, unless --force is given.
       --batch-size=<count>   The maximum number of events deleted in a single
                                transaction. Defaults to 1000.
+      --force                Purge even if the events table has no suitable
+                               index. Every batch may then scan the whole table.
   -h, --help                 Show this help message and exit.
       --older-than=<duration>
                              Delete events older than this ISO-8601 duration,
@@ -245,6 +263,12 @@ Only supported with the relational-jdbc persistence.
   -r, --realm=<realm>        The name of a realm whose events to purge.
   -V, --version              Print version information and exit.
 ```
+
+Before the first purge, create the
+[index for purging events]({{% ref "metastores/relational-jdbc#optional-index-for-purging-events" %}}).
+Polaris does not create it. If the index is missing, the command deletes nothing, prints the
+statement that creates the index and exits with a non-zero status. With `--force`, it prints a
+warning and purges without the index, which is fine for a small table.
 
 For example, to delete the events of the `realm1` realm that are older than 30 days:
 
@@ -254,12 +278,15 @@ docker run --rm -it \
   --env="quarkus.datasource.username=<your-username>" \
   --env="quarkus.datasource.password=<your-password>" \
   --env="quarkus.datasource.jdbc.url=<jdbc-url-of-postgres>" \
-  apache/polaris-admin-tool:latest purge-events -r realm1 --older-than P30D
+  apache/polaris-admin-tool:latest relational-jdbc purge-events -r realm1 --older-than P30D
 ```
 
 Events are deleted in batches, each in its own transaction, so the command can run while Polaris
 is serving requests, and an interrupted run can be repeated. To enforce a retention period, run the
-command periodically, for example from a cron job. It requires schema version 7 or later.
+command periodically, for example from a cron job.
+
+If the purge fails for a realm, the command continues with the remaining realms, prints the names of
+the failed ones and exits with a non-zero status.
 
 ## NoSQL Specific Operations
 

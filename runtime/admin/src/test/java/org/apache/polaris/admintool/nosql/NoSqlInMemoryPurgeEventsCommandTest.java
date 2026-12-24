@@ -33,7 +33,7 @@ import org.junit.jupiter.api.Test;
 class NoSqlInMemoryPurgeEventsCommandTest {
   @Test
   @Launch(
-      value = {"purge-events", "-r", "realm1", "--older-than", "P1D"},
+      value = {"relational-jdbc", "purge-events", "-r", "realm1", "--older-than", "P1D"},
       exitCode = BaseCommand.EXIT_CODE_USAGE)
   void unsupported(LaunchResult result) {
     assertThat(result.getErrorOutput())

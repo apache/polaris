@@ -352,22 +352,38 @@ public class QueryGenerator {
 
   /**
    * Generates a DELETE query that removes at most {@code limit} events of a realm whose timestamp
-   * is strictly before {@code timestampMs}, oldest first, so that an interrupted purge leaves only
-   * the newest events. The limit is applied in a subquery because PostgreSQL does not support
-   * {@code DELETE ... LIMIT}.
+   * is strictly before {@code timestampMs}. The limit is applied in a subquery because PostgreSQL
+   * does not support {@code DELETE ... LIMIT}.
+   *
+   * <p>The query can delete fewer than {@code limit} rows, or none, while more matching rows
+   * remain. Under PostgreSQL's {@code READ COMMITTED} isolation, if a concurrent transaction is
+   * deleting rows that the subquery selected, this query waits for it to commit, then skips those
+   * rows and does not select others in their place. Use {@link #generateEventsBeforeExistQuery} to
+   * find out whether matching rows remain.
    */
   public static PreparedQuery generateDeleteEventsBeforeQuery(
       @NonNull String realmId, long timestampMs, int limit) {
     Preconditions.checkArgument(limit > 0, "Limit must be positive");
-    String table = ModelEvent.TABLE_NAME;
     String sql =
         "DELETE FROM "
-            + table
+            + ModelEvent.TABLE_NAME
             + " WHERE realm_id = ? AND event_id IN (SELECT event_id FROM "
-            + table
-            + " WHERE realm_id = ? AND timestamp_ms < ?"
-            + " ORDER BY timestamp_ms LIMIT ?)";
+            + ModelEvent.TABLE_NAME
+            + " WHERE realm_id = ? AND timestamp_ms < ? LIMIT ?)";
     return new PreparedQuery(sql, List.of(realmId, realmId, timestampMs, limit));
+  }
+
+  /**
+   * Generates a query that returns a row if there are still events that {@link
+   * #generateDeleteEventsBeforeQuery} would delete.
+   */
+  public static PreparedQuery generateEventsBeforeExistQuery(
+      @NonNull String realmId, long timestampMs) {
+    return new PreparedQuery(
+        "SELECT 1 FROM "
+            + ModelEvent.TABLE_NAME
+            + " WHERE realm_id = ? AND timestamp_ms < ? LIMIT 1",
+        List.of(realmId, timestampMs));
   }
 
   /** Returns a query that reads the current schema version. */

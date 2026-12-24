@@ -163,6 +163,37 @@ Prior to Polaris 1.9.0, each schema version used to have its own SQL file, e.g. 
 Polaris checks the `version` table on the first request to each realm, and fails fast with an
 actionable error message if the recorded version does not match what the binary expects.
 
+### Optional Index for Purging Events
+
+The Admin Tool's
+[`relational-jdbc purge-events` command]({{% ref "../admin-tool#purging-old-events" %}}) finds old
+events by realm and time. The `schema.sql` scripts do not create an index for this, because only
+deployments that purge events need it, and the database has to update it for every event that Polaris
+writes. If you use the command, create the index once. This does not change the schema version.
+
+On PostgreSQL:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_events_realm_timestamp
+  ON polaris_schema.events (realm_id, timestamp_ms);
+```
+
+On CockroachDB:
+
+```sql
+CREATE INDEX IF NOT EXISTS idx_events_realm_timestamp
+  ON polaris_schema.events (realm_id, timestamp_ms);
+```
+
+If you changed [`currentSchema`](#schema-name), replace `polaris_schema` with the name of your
+schema. The name of the index does not matter: the command accepts any index that starts with these
+two columns, in this order, and covers all rows.
+
+`CONCURRENTLY` lets Polaris write events while PostgreSQL builds the index. The statement cannot run
+in a transaction. If it fails, PostgreSQL keeps an invalid index, which `purge-events` does not
+accept. Remove it with `DROP INDEX CONCURRENTLY polaris_schema.idx_events_realm_timestamp` before you
+try again, because `IF NOT EXISTS` skips the build as long as the invalid index exists.
+
 ## Setting Up a Fresh Deployment
 
 Setting up a fresh deployment is a two-step procedure:
@@ -264,7 +295,6 @@ The table below maps each released Polaris version to the JDBC schema version it
 | v4             | 1.4.0 – 1.6.0                                   | Added `scan_metrics_report` and `commit_metrics_report` tables; added `idempotency_records` table; added indexes on `entities` and `grant_records` | [PG][v4-pg] · [CRD][v4-crd] |
 | v5             | 1.7.0                                           | `events.catalog_id` made nullable; `idempotency_records` removed                                                                                   | [PG][v5-pg] · [CRD][v5-crd] |
 | v6             | 1.8.0                                           | Changed `idx_locations` index definition; added missing indexes on CockroachDB                                                                     | [PG][v6-pg] · [CRD][v6-crd] |
-| v7             | 1.9.0                                           | Added `idx_events_realm_timestamp` index on `events`                                                                                               | [PG][v7-pg] · [CRD][v7-crd] |
 
 [Quarkus configuration reference]: https://quarkus.io/guides/config-reference
 [Quarkus datasource documentation]: https://quarkus.io/guides/datasource
@@ -278,5 +308,3 @@ The table below maps each released Polaris version to the JDBC schema version it
 [v5-crd]: https://github.com/apache/polaris/blob/apache-polaris-1.7.0/persistence/relational-jdbc/src/main/resources/cockroachdb/schema-v5.sql
 [v6-pg]: https://github.com/apache/polaris/blob/apache-polaris-1.8.0/persistence/relational-jdbc/src/main/resources/postgres/schema-v6.sql
 [v6-crd]: https://github.com/apache/polaris/blob/apache-polaris-1.8.0/persistence/relational-jdbc/src/main/resources/cockroachdb/schema-v6.sql
-[v7-pg]: https://github.com/apache/polaris/blob/apache-polaris-1.9.0/persistence/relational-jdbc/src/main/resources/postgres/schema.sql
-[v7-crd]: https://github.com/apache/polaris/blob/apache-polaris-1.9.0/persistence/relational-jdbc/src/main/resources/cockroachdb/schema.sql

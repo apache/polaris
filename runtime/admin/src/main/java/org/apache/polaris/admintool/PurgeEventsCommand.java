@@ -24,6 +24,7 @@ import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import org.apache.polaris.admintool.config.QuarkusPersistenceConfiguration;
 import org.apache.polaris.persistence.relational.jdbc.JdbcEventsPurger;
@@ -33,8 +34,9 @@ import picocli.CommandLine;
     name = "purge-events",
     mixinStandardHelpOptions = true,
     description = {
-      "Delete events older than a given age from the events table.",
-      "Only supported with the relational-jdbc persistence.",
+      "Delete events older than a given age.",
+      "Only supported with the relational-jdbc persistence. Requires an index on the realm_id and"
+          + " timestamp_ms columns of the events table, unless --force is given.",
     })
 public class PurgeEventsCommand extends BaseCommand {
 
@@ -65,8 +67,16 @@ public class PurgeEventsCommand extends BaseCommand {
       paramLabel = "<count>",
       defaultValue = "1000",
       description =
-          "The maximum number of events deleted in a single transaction. Defaults to ${DEFAULT-VALUE}.")
+          "The maximum number of events deleted in a single transaction. Defaults to"
+              + " ${DEFAULT-VALUE}.")
   int batchSize;
+
+  @CommandLine.Option(
+      names = {"--force"},
+      description =
+          "Purge even if the events table has no suitable index. Every batch may then scan the"
+              + " whole table.")
+  boolean force;
 
   @Override
   public Integer call() {
@@ -90,22 +100,68 @@ public class PurgeEventsCommand extends BaseCommand {
 
     Instant cutoff;
     try {
-      cutoff = clock.instant().minus(olderThan);
+      // The event timestamps are stored in milliseconds.
+      cutoff = Instant.ofEpochMilli(clock.instant().minus(olderThan).toEpochMilli());
     } catch (DateTimeException | ArithmeticException e) {
       err.println("--older-than is too large.");
       return EXIT_CODE_USAGE;
     }
+
+    var purger = eventsPurger.get();
     try {
-      for (String realm : realms.stream().distinct().toList()) {
-        long deleted = eventsPurger.get().purgeEventsBefore(realm, cutoff, batchSize);
-        out.printf("Purged %d events older than %s from realm %s.%n", deleted, cutoff, realm);
+      purger.validateSchemaCompatibility();
+      if (!purger.hasPurgeIndex()) {
+        if (!force) {
+          printMissingIndex(purger.createPurgeIndexStatement());
+          return EXIT_CODE_PURGE_ERROR;
+        }
+        err.println(
+            "Warning: the events table has no usable index on (realm_id, timestamp_ms). Every"
+                + " batch may scan the whole table.");
       }
-      out.println("Purge of events completed successfully.");
-      return 0;
     } catch (Exception e) {
       e.printStackTrace(err);
-      err.println("Purge of events encountered errors during operation.");
+      err.printf("Cannot purge events, no events were deleted: %s%n", e.getMessage());
       return EXIT_CODE_PURGE_ERROR;
     }
+
+    List<String> failed = new ArrayList<>();
+    for (String realm : realms.stream().distinct().toList()) {
+      try {
+        out.printf("Purging events older than %s from realm %s.%n", cutoff, realm);
+        long deleted = purger.purgeEventsBefore(realm, cutoff, batchSize);
+        out.printf("Purged %d events from realm %s.%n", deleted, realm);
+      } catch (Exception e) {
+        // A failure in one realm must not keep the events of the others from being purged.
+        e.printStackTrace(err);
+        failed.add(realm);
+      }
+    }
+    if (!failed.isEmpty()) {
+      err.printf("Failed to purge the events of realm(s): %s.%n", String.join(", ", failed));
+      return EXIT_CODE_PURGE_ERROR;
+    }
+    out.println("Purge of events completed successfully.");
+    return 0;
+  }
+
+  private void printMissingIndex(String createIndexStatement) {
+    spec.commandLine()
+        .getErr()
+        .printf(
+            """
+            The events table has no usable index on (realm_id, timestamp_ms). Without it, every \
+            batch may scan the whole table. No events were deleted.
+
+            Create the index, then run this command again:
+
+              %s
+
+            If an index with this name already exists, the statement does nothing. The index may \
+            still be being built. If an earlier build failed, drop the index first.
+
+            To purge without the index, use --force.
+            """,
+            createIndexStatement);
   }
 }
