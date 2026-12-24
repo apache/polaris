@@ -65,6 +65,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -2583,6 +2584,87 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
 
     boolean result = spiedCatalog.dropTable(TABLE, false);
     Assertions.assertThat(result).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void testDropTableUpdatedAfterTheDropResolvedIt(boolean purge) {
+    catalog.createNamespace(NS);
+    catalog.buildTable(TABLE, SCHEMA).create();
+
+    AtomicReference<String> latestMetadataLocation = new AtomicReference<>();
+    LocalIcebergCatalog spiedCatalog =
+        catalogWithChangeBeforeDrop(() -> {
+          catalog.loadTable(TABLE).updateProperties().set("key", "value").commit();
+          latestMetadataLocation.set(
+              ((BaseTable) catalog.loadTable(TABLE)).operations().current().metadataFileLocation());
+        });
+
+    Assertions.assertThat(spiedCatalog.dropTable(TABLE, purge)).isTrue();
+    Assertions.assertThat(catalog.tableExists(TABLE)).isFalse();
+    if (purge) {
+      // The cleanup task purges the files of the dropped version of the table.
+      List<PolarisBaseEntity> tasks =
+          metaStoreManager
+              .loadTasks(polarisContext, "testExecutor", PageToken.fromLimit(2))
+              .getEntities();
+      Assertions.assertThat(tasks)
+          .singleElement()
+          .extracting(task ->
+              IcebergTableLikeEntity.of(TaskEntity.of(task).readData(PolarisBaseEntity.class))
+                  .getMetadataLocation())
+          .isEqualTo(latestMetadataLocation.get());
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"rename", "recreate"})
+  public void testDropTableRenamedOrRecreatedAfterTheDropResolvedIt(String change) {
+    catalog.createNamespace(NS);
+    catalog.buildTable(TABLE, SCHEMA).create();
+
+    TableIdentifier renamed = TableIdentifier.of(NS, "renamed");
+    TableIdentifier otherTable = change.equals("rename") ? renamed : TABLE;
+    LocalIcebergCatalog spiedCatalog =
+        catalogWithChangeBeforeDrop(() -> {
+          if (change.equals("rename")) {
+            catalog.renameTable(TABLE, renamed);
+          } else {
+            catalog.dropTable(TABLE, false);
+            catalog.buildTable(TABLE, SCHEMA).create();
+          }
+        });
+
+    // The table that the drop resolved is no longer at its name, and the other table stays.
+    Assertions.assertThat(spiedCatalog.dropTable(TABLE, true)).isFalse();
+    Assertions.assertThat(catalog.tableExists(otherTable)).isTrue();
+    Assertions.assertThat(
+            metaStoreManager
+                .loadTasks(polarisContext, "testExecutor", PageToken.fromLimit(1))
+                .getEntities())
+        .isEmpty();
+  }
+
+  /**
+   * Returns a catalog that runs {@code change} after it resolved the entity to drop, before the
+   * drop is written.
+   */
+  private LocalIcebergCatalog catalogWithChangeBeforeDrop(Runnable change) {
+    PolarisMetaStoreManager spiedManager = spy(metaStoreManager);
+    doAnswer(
+            invocation -> {
+              change.run();
+              return invocation.callRealMethod();
+            })
+        .when(spiedManager)
+        .dropEntityIfExists(any(), anyList(), any(), anyMap(), anyBoolean());
+
+    LocalIcebergCatalog spiedCatalog = newIcebergCatalog(CATALOG_NAME, spiedManager, fileIOFactory);
+    spiedCatalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.of(
+            CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+    return spiedCatalog;
   }
 
   @Test

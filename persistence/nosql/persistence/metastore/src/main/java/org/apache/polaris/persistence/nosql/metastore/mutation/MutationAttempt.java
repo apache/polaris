@@ -201,11 +201,16 @@ public record MutationAttempt(
       mutationResults.dropResult(ENTITY_NOT_FOUND);
       return;
     }
-    if (entity.getEntityVersion() != originalObj.entityVersion()) {
-      mutationResults.dropResult(TARGET_ENTITY_CONCURRENTLY_MODIFIED);
+    // Drop the entity as it is now, also if it was updated after the caller resolved it, but only
+    // if it still has the name and parent the caller resolved: a renamed or moved entity is not
+    // dropped.
+    if (entity.getParentId() != originalObj.parentStableId()
+        || !entity.getName().equals(originalObj.name())) {
+      mutationResults.dropResult(ENTITY_NOT_FOUND);
       return;
     }
-    if (entity.cannotBeDroppedOrRenamed()) {
+    var currentEntity = mapToEntity(originalObj, updateKeyForCatalogAndEntityType.catalogId());
+    if (currentEntity.cannotBeDroppedOrRenamed()) {
       mutationResults.dropResult(ENTITY_UNDROPPABLE);
       return;
     }
@@ -308,7 +313,8 @@ public record MutationAttempt(
     if (ok) {
       byId.remove(entityIdKey);
       byName.remove(requireNonNull(originalNameKey));
-      mutationResults.dropResult(entity);
+      // Report the dropped version, so that a cleanup task is built from it.
+      mutationResults.dropResult(currentEntity);
 
       if (changes != null) {
         changes.put(originalNameKey, ChangeRemove.builder().build());
