@@ -352,13 +352,16 @@ public class QueryGenerator {
 
   /**
    * Generates a DELETE query that removes at most {@code limit} events of a realm whose timestamp
-   * is strictly before {@code timestampMs}. The limit is applied in a subquery because PostgreSQL
-   * does not support {@code DELETE ... LIMIT}.
+   * is strictly before {@code timestampMs}, oldest first. The limit is applied in a subquery
+   * because PostgreSQL does not support {@code DELETE ... LIMIT}.
    *
-   * <p>The query can delete fewer than {@code limit} rows, or none, while more matching rows
-   * remain. Under PostgreSQL's {@code READ COMMITTED} isolation, if a concurrent transaction is
-   * deleting rows that the subquery selected, this query waits for it to commit, then skips those
-   * rows and does not select others in their place. Use {@link #generateEventsBeforeExistQuery} to
+   * <p>The subquery locks the rows in a fixed order. Otherwise, two overlapping purges could lock
+   * the same rows in different orders, and PostgreSQL would abort one of them because of a
+   * deadlock. With the locks, the second purge waits for the first one. Under {@code READ
+   * COMMITTED} isolation, it then skips the rows that the first one deleted.
+   *
+   * <p>The query can therefore delete fewer than {@code limit} rows, or none, while matching rows
+   * remain, for example rows added after it started. Use {@link #generateEventsBeforeExistQuery} to
    * find out whether matching rows remain.
    */
   public static PreparedQuery generateDeleteEventsBeforeQuery(
@@ -369,7 +372,8 @@ public class QueryGenerator {
             + ModelEvent.TABLE_NAME
             + " WHERE realm_id = ? AND event_id IN (SELECT event_id FROM "
             + ModelEvent.TABLE_NAME
-            + " WHERE realm_id = ? AND timestamp_ms < ? LIMIT ?)";
+            + " WHERE realm_id = ? AND timestamp_ms < ?"
+            + " ORDER BY timestamp_ms, event_id LIMIT ? FOR UPDATE)";
     return new PreparedQuery(sql, List.of(realmId, realmId, timestampMs, limit));
   }
 

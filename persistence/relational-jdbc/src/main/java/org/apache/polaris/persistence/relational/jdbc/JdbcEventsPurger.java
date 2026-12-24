@@ -111,9 +111,9 @@ public class JdbcEventsPurger {
       do {
         deleted = datasourceOperations.executeUpdate(deleteQuery);
         total += deleted;
-        // A short or empty batch does not prove that no old events are left. If another purge
-        // deletes the rows that this batch selected, PostgreSQL skips them and does not select
-        // others in their place.
+        // A short or empty batch does not prove that no old events are left: it skips rows that
+        // another purge deletes while it waits for them, and does not see rows added after it
+        // started.
       } while (deleted == batchSize
           || !datasourceOperations.executeSelect(existQuery, ROW_EXISTS_CONVERTER).isEmpty());
     } catch (SQLException e) {

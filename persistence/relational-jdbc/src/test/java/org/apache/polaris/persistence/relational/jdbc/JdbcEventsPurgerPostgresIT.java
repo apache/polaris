@@ -126,15 +126,42 @@ class JdbcEventsPurgerPostgresIT {
 
       var purge =
           CompletableFuture.supplyAsync(() -> purger.purgeEventsBefore(REALM, Instant.now(), 2));
-      while (!isDeleteWaitingForLock()) {
-        assertThat(purge).isNotDone();
-        Thread.sleep(50);
-      }
+      awaitDeleteWaitingForLock(purge);
       other.commit();
 
       assertThat(purge.get()).isEqualTo(8);
     }
     assertThat(queryForLong("SELECT count(*) FROM events")).isZero();
+  }
+
+  /** If overlapping purges locked the same rows in different orders, they could deadlock. */
+  @Test
+  @Timeout(60)
+  void purgeLocksOldestEventsFirst() throws Exception {
+    // The oldest event, event-3, comes last in the table and in the order of the IDs.
+    execute(insertEvents("'event-' || i", "3 - i", 3));
+    try (Connection other = dataSource.getConnection();
+        Statement statement = other.createStatement()) {
+      other.setAutoCommit(false);
+      statement.execute("SELECT 1 FROM events WHERE event_id = 'event-3' FOR UPDATE");
+
+      var purge =
+          CompletableFuture.supplyAsync(() -> purger.purgeEventsBefore(REALM, Instant.now(), 3));
+      awaitDeleteWaitingForLock(purge);
+
+      // The purge waits for the oldest event, so it must not have locked the newer ones yet.
+      statement.execute("SELECT 1 FROM events WHERE event_id <> 'event-3' FOR UPDATE NOWAIT");
+      other.commit();
+
+      assertThat(purge.get()).isEqualTo(3);
+    }
+  }
+
+  private void awaitDeleteWaitingForLock(CompletableFuture<Long> purge) throws Exception {
+    while (!isDeleteWaitingForLock()) {
+      assertThat(purge).isNotDone();
+      Thread.sleep(50);
+    }
   }
 
   private boolean isDeleteWaitingForLock() throws SQLException {
@@ -145,14 +172,16 @@ class JdbcEventsPurgerPostgresIT {
   }
 
   private void writeOldEvents(int count) throws SQLException {
-    execute(
+    execute(insertEvents("'event-' || i", "0", count));
+  }
+
+  /** The event ID and the timestamp are SQL expressions of {@code i}, from 1 to {@code count}. */
+  private static String insertEvents(String eventId, String timestampMs, int count) {
+    return String.format(
         "INSERT INTO events (realm_id, event_id, event_type, timestamp_ms, resource_type,"
-            + " resource_identifier) SELECT '"
-            + REALM
-            + "', 'event-' || i, 'AFTER_CREATE_PRINCIPAL', 0, 'REALM', 'principal-1'"
-            + " FROM generate_series(1, "
-            + count
-            + ") i");
+            + " resource_identifier) SELECT '%s', %s, 'AFTER_CREATE_PRINCIPAL', %s, 'REALM',"
+            + " 'principal-1' FROM generate_series(1, %d) i",
+        REALM, eventId, timestampMs, count);
   }
 
   private void execute(String sql) throws SQLException {
