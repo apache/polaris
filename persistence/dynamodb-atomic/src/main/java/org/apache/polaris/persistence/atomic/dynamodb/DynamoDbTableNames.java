@@ -22,15 +22,14 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * Resolves the DynamoDB table that holds a realm's items. A table name containing {@value
- * #REALM_PLACEHOLDER} gives each realm its own table; a name without it is shared by every realm.
+ * Resolves the DynamoDB table that holds a realm's items. Each realm has its own table, named
+ * {@code <table-name>_<realm id>}. One table for several realms is not supported yet; every key
+ * still starts with the realm id, so it can be added later without changing the stored items.
  */
 public final class DynamoDbTableNames {
 
-  public static final String REALM_PLACEHOLDER = "{realm}";
-
-  /** Used when no table name is configured: one table per realm. */
-  public static final String DEFAULT_TABLE_NAME = "polaris_" + REALM_PLACEHOLDER;
+  /** Used when no table name is configured, giving tables such as {@code polaris_POLARIS}. */
+  public static final String DEFAULT_TABLE_NAME = "polaris";
 
   // DynamoDB table names:
   // https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.NamingRulesDataTypes.html
@@ -40,28 +39,21 @@ public final class DynamoDbTableNames {
   private DynamoDbTableNames() {}
 
   /**
-   * Returns the table for {@code realmId}. With a per-realm name the realm id must fit the table
-   * name rules; in a shared table it is only a key prefix, so any realm id is accepted.
+   * Returns the table for {@code realmId}. The realm id is part of the table name, so it must fit
+   * the table name rules.
    *
    * @throws IllegalArgumentException if the realm id or the resulting name is not a valid table
    *     name
    */
   public static String forRealm(Optional<String> configuredTableName, String realmId) {
-    return resolve(configuredTableName.orElse(DEFAULT_TABLE_NAME), realmId);
-  }
-
-  static String resolve(String template, String realmId) {
-    String tableName = template;
-    if (template.contains(REALM_PLACEHOLDER)) {
-      if (realmId == null || !REALM_ID.matcher(realmId).matches()) {
-        throw new IllegalArgumentException(
-            String.format(
-                "Realm id '%s' cannot be part of the DynamoDB table name '%s': it must be 1 to 128 "
-                    + "letters, digits, '_', '-' or '.'",
-                realmId, template));
-      }
-      tableName = template.replace(REALM_PLACEHOLDER, realmId);
+    if (realmId == null || !REALM_ID.matcher(realmId).matches()) {
+      throw new IllegalArgumentException(
+          String.format(
+              "Realm id '%s' cannot be part of a DynamoDB table name: it must be 1 to 128 "
+                  + "letters, digits, '_', '-' or '.'",
+              realmId));
     }
+    String tableName = configuredTableName.orElse(DEFAULT_TABLE_NAME) + "_" + realmId;
     if (!TABLE_NAME.matcher(tableName).matches()) {
       throw new IllegalArgumentException(
           String.format(

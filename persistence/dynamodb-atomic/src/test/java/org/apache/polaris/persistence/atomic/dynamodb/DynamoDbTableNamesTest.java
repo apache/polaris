@@ -37,54 +37,45 @@ class DynamoDbTableNamesTest {
   }
 
   @Test
-  void configuredTemplateReplacesThePlaceholder() {
-    assertThat(DynamoDbTableNames.forRealm(Optional.of("catalog-{realm}-v1"), "prod"))
-        .isEqualTo("catalog-prod-v1");
-  }
-
-  @Test
-  void nameWithoutPlaceholderIsSharedByEveryRealm() {
-    assertThat(DynamoDbTableNames.forRealm(Optional.of("polaris"), "realm1")).isEqualTo("polaris");
-    assertThat(DynamoDbTableNames.forRealm(Optional.of("polaris"), "realm2")).isEqualTo("polaris");
-  }
-
-  @Test
-  void sharedTableAcceptsAnyRealmId() {
-    // The realm id is only a key prefix in a shared table, so it never has to fit a table name.
-    assertThat(DynamoDbTableNames.resolve("polaris", "realm1#7")).isEqualTo("polaris");
+  void configuredNameIsFollowedByTheRealmId() {
+    assertThat(DynamoDbTableNames.forRealm(Optional.of("catalog-v1"), "prod"))
+        .isEqualTo("catalog-v1_prod");
   }
 
   @ParameterizedTest
   @ValueSource(strings = {"realm1#7", "my realm", "a/b", "ü", ""})
-  void perRealmTableRejectsARealmIdOutsideTheAllowedCharacters(String realmId) {
-    assertThatThrownBy(
-            () -> DynamoDbTableNames.resolve(DynamoDbTableNames.DEFAULT_TABLE_NAME, realmId))
+  void rejectsARealmIdOutsideTheAllowedCharacters(String realmId) {
+    assertThatThrownBy(() -> DynamoDbTableNames.forRealm(Optional.empty(), realmId))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Realm id '" + realmId + "'");
   }
 
   @Test
-  void perRealmTableRejectsARealmIdLongerThan128Characters() {
-    assertThat(DynamoDbTableNames.resolve("{realm}", "a".repeat(128))).hasSize(128);
-    assertThatThrownBy(() -> DynamoDbTableNames.resolve("{realm}", "a".repeat(129)))
-        .isInstanceOf(IllegalArgumentException.class);
+  void rejectsARealmIdLongerThan128Characters() {
+    assertThat(DynamoDbTableNames.forRealm(Optional.of("p"), "a".repeat(128))).hasSize(130);
+    assertThatThrownBy(() -> DynamoDbTableNames.forRealm(Optional.of("p"), "a".repeat(129)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Realm id");
   }
 
   @Test
-  void perRealmTableRejectsANullRealmId() {
-    assertThatThrownBy(
-            () -> DynamoDbTableNames.resolve(DynamoDbTableNames.DEFAULT_TABLE_NAME, null))
+  void rejectsANullRealmId() {
+    assertThatThrownBy(() -> DynamoDbTableNames.forRealm(Optional.empty(), null))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
   void resolvedNameMustFitTheTableNameRules() {
-    // Too short once resolved, and invalid characters in the template itself.
-    assertThatThrownBy(() -> DynamoDbTableNames.resolve("{realm}", "ab"))
+    // Invalid characters in the configured name, a name too short, and a name too long.
+    assertThatThrownBy(() -> DynamoDbTableNames.forRealm(Optional.of("my table"), "realm1"))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("Invalid DynamoDB table name 'ab'");
-    assertThatThrownBy(() -> DynamoDbTableNames.resolve("my table", "realm1"))
+        .hasMessageContaining("Invalid DynamoDB table name 'my table_realm1'");
+    assertThatThrownBy(() -> DynamoDbTableNames.forRealm(Optional.of(""), "a"))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("Invalid DynamoDB table name 'my table'");
+        .hasMessageContaining("Invalid DynamoDB table name '_a'");
+    assertThatThrownBy(
+            () -> DynamoDbTableNames.forRealm(Optional.of("a".repeat(200)), "b".repeat(60)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Invalid DynamoDB table name");
   }
 }
