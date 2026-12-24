@@ -212,8 +212,20 @@ class TestTablesCommand(CLITestBase):
             },
         }
 
-        for snapshots in (None, [], [snapshot]):
-            with self.subTest(snapshots=snapshots):
+        fields = [{"id": 1, "name": "id", "type": "long", "required": True}]
+        for snapshots, omitted, schema_fields in (
+            (None, (), fields),
+            ([], (), fields),
+            ([snapshot], (), fields),
+            ([], (), []),
+            ([], ("schemas",), fields),
+            ([], ("partition-specs",), fields),
+            ([], ("sort-orders",), fields),
+            (None, ("schemas", "partition-specs", "sort-orders"), fields),
+        ):
+            with self.subTest(
+                snapshots=snapshots, omitted=omitted, fields=schema_fields
+            ):
                 metadata = {
                     "format-version": 2,
                     "table-uuid": "deadbeef-dead-beef-dead-beefdeadbeef",
@@ -225,14 +237,7 @@ class TestTablesCommand(CLITestBase):
                         {
                             "type": "struct",
                             "schema-id": 0,
-                            "fields": [
-                                {
-                                    "id": 1,
-                                    "name": "id",
-                                    "type": "long",
-                                    "required": True,
-                                }
-                            ],
+                            "fields": schema_fields,
                         }
                     ],
                     "current-schema-id": 0,
@@ -242,6 +247,8 @@ class TestTablesCommand(CLITestBase):
                     "sort-orders": [{"order-id": 0, "fields": []}],
                     "default-sort-order-id": 0,
                 }
+                for key in omitted:
+                    del metadata[key]
                 if snapshots is not None:
                     metadata["snapshots"] = snapshots
                 if snapshots:
@@ -273,10 +280,23 @@ class TestTablesCommand(CLITestBase):
                 output = stdout.getvalue()
                 self.assertRegex(output, rf"Snapshots:\s+{len(snapshots or [])}")
                 self.assertIn("\nSchema\n", output)
-                self.assertIn("| id", output)
-                self.assertIn("| long", output)
-                self.assertIn("Table is un-partitioned.", output)
-                self.assertIn("Table is un-sorted.", output)
+                if "schemas" in omitted:
+                    self.assertIn("No schema information available", output)
+                elif not schema_fields:
+                    self.assertIn("Schema has no columns.", output)
+                else:
+                    self.assertIn("| id", output)
+                    self.assertIn("| long", output)
+                if "partition-specs" in omitted:
+                    self.assertIn("No partition information available", output)
+                    self.assertNotIn("Table is un-partitioned.", output)
+                else:
+                    self.assertIn("Table is un-partitioned.", output)
+                if "sort-orders" in omitted:
+                    self.assertIn("No sort order information available", output)
+                    self.assertNotIn("Table is un-sorted.", output)
+                else:
+                    self.assertIn("Table is un-sorted.", output)
                 if snapshots:
                     self.assertRegex(output, r"Total Records:\s+10")
                     self.assertRegex(output, r"Total Data Files:\s+2")
