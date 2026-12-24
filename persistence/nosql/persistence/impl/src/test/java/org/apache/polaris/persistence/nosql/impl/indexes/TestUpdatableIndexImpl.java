@@ -512,6 +512,7 @@ public abstract class TestUpdatableIndexImpl {
 
     var toPersist = new ArrayList<Map.Entry<String, Obj>>();
     var indexed = updatable.toIndexed("idx-", (n, o) -> toPersist.add(Map.entry(n, o)));
+    // Version 2: 640 entries in blocks of 64, one block per stripe.
     soft.assertThat(toPersist).hasSize(v2 ? 10 : 6);
 
     toPersist.stream().map(Map.Entry::getValue).forEach(o -> persistence.write(o, Obj.class));
@@ -538,6 +539,8 @@ public abstract class TestUpdatableIndexImpl {
 
     toPersist.clear();
     indexed = updatable.toIndexed("idx-", (n, o) -> toPersist.add(Map.entry(n, o)));
+    // Version 2: the first stripe grows to 125 entries, which still fit into one stripe. The other
+    // nine stripes grow to at least 128 entries, which do not fit, and are split in two.
     soft.assertThat(toPersist).hasSize(v2 ? 19 : 12);
     toPersist.stream().map(Map.Entry::getValue).forEach(o -> persistence.write(o, Obj.class));
 

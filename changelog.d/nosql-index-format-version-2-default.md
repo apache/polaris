@@ -1,4 +1,4 @@
-### Changes
+### Breaking changes
 
 - NoSQL persistence now writes new and changed indexes in index format version 2 by default. The
   `polaris.persistence.preferred-index-write-version` option now defaults to `2`.
