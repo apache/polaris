@@ -153,6 +153,8 @@ in the main source tree:
    latest release are included in the site search and the sitemap, and indexed by search engines. The docs and
    downloads pages of older releases and the unreleased docs are excluded automatically, no front-matter changes
    are needed.
+   Keep the list in semver descending order: a patch release for an older major/minor version must not become the
+   first entry, otherwise the actual latest release is no longer searchable.
 5. Update the "latest" redirect to point to the new release:
     1. Edit `/releases/latest/index.md` in the `versioned-docs` branch (i.e., `site/content/releases/latest/index.md` if using the Git worktree)
     2. Update the `redirect_to` parameter in the front matter to point to the new release (e.g., change `redirect_to: '/releases/1.3.0/'` to `redirect_to: '/releases/1.4.0/'`)
