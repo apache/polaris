@@ -27,7 +27,8 @@ import urllib3
 
 from apache_polaris.cli.api_client_builder import ApiClientBuilder
 from apache_polaris.cli.command import Command
-from apache_polaris.cli.constants import Commands
+from apache_polaris.cli.command.utils import validate_page_size
+from apache_polaris.cli.constants import Arguments, Commands
 from apache_polaris.cli.exceptions import CliError, CLI_ERROR_EXIT_CODE
 from apache_polaris.cli.options.parser import Parser
 from apache_polaris.sdk.catalog.exceptions import ApiException as CatalogApiException
@@ -67,6 +68,7 @@ class PolarisCli:
             return
         try:
             options = Parser.parse(args)
+            validate_page_size(getattr(options, Arguments.PAGE_SIZE, None))
             if options.command == Commands.PROFILES:
                 command = Command.from_options(options)
                 command = cast(ProfilesCommand, command)
