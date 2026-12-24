@@ -100,6 +100,14 @@ public class PurgeMetricsCommand extends BaseCommand {
     }
 
     var purger = metricsReportsPurger.get();
+    try {
+      purger.validateSchemaCompatibility();
+    } catch (Exception e) {
+      e.printStackTrace(err);
+      err.printf("Cannot purge metrics reports, no reports were deleted: %s%n", e.getMessage());
+      return EXIT_CODE_PURGE_ERROR;
+    }
+
     List<String> failed = new ArrayList<>();
     for (String realm : realms.stream().distinct().toList()) {
       try {

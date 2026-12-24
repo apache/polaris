@@ -22,7 +22,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -30,6 +34,8 @@ import jakarta.enterprise.inject.Instance;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import org.apache.polaris.persistence.relational.jdbc.JdbcMetricsReportsPurger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,7 +61,7 @@ class PurgeMetricsCommandTest {
     command.persistenceConfiguration = () -> "relational-jdbc";
     command.metricsReportsPurger = mock(Instance.class);
     when(command.metricsReportsPurger.get()).thenReturn(purger);
-    command.clock = Clock.systemUTC();
+    command.clock = Clock.fixed(Instant.parse("2026-01-31T00:00:00Z"), ZoneOffset.UTC);
     commandLine = new CommandLine(command);
     commandLine.setOut(new PrintWriter(out));
     commandLine.setErr(new PrintWriter(err));
@@ -82,6 +88,24 @@ class PurgeMetricsCommandTest {
     assertThat(err.toString())
         .contains("connection lost")
         .contains("Failed to purge the metrics reports of realm(s): realm2.");
+  }
+
+  @Test
+  void reportsIncompatibleSchemaOnceAndDoesNotPurge() {
+    doThrow(new IllegalStateException("Incompatible JDBC schema version"))
+        .when(purger)
+        .validateSchemaCompatibility();
+
+    int exitCode = commandLine.execute("-r", "realm1", "-r", "realm2", "--older-than", "P30D");
+
+    assertThat(exitCode).isEqualTo(BaseCommand.EXIT_CODE_PURGE_ERROR);
+    assertThat(err.toString())
+        .containsOnlyOnce(
+            "Cannot purge metrics reports, no reports were deleted: Incompatible JDBC schema"
+                + " version");
+    verify(purger, times(1)).validateSchemaCompatibility();
+    verify(purger, never()).purgeScanReportsBefore(any(), any(), anyInt());
+    verify(purger, never()).purgeCommitReportsBefore(any(), any(), anyInt());
   }
 
   // The first duration is out of range for an Instant, the second one for epoch milliseconds.

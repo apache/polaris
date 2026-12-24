@@ -49,6 +49,16 @@ public class JdbcMetricsReportsPurger {
   }
 
   /**
+   * Checks that the database has the schema version that this binary expects. Call this once before
+   * purging.
+   *
+   * @throws IllegalStateException if the schema version does not match
+   */
+  public void validateSchemaCompatibility() {
+    datasourceOperations.validateSchemaCompatibility();
+  }
+
+  /**
    * Deletes the scan metrics reports of {@code realmId} whose timestamp is strictly before {@code
    * cutoff}.
    *
@@ -70,10 +80,10 @@ public class JdbcMetricsReportsPurger {
 
   private long purgeBefore(String table, String realmId, Instant cutoff, int batchSize) {
     Preconditions.checkArgument(batchSize > 0, "Batch size must be positive");
-    datasourceOperations.validateSchemaCompatibility();
     long cutoffMs = cutoff.toEpochMilli();
     var deleteQuery =
-        QueryGenerator.generateDeleteMetricsReportsBeforeQuery(table, realmId, cutoffMs, batchSize);
+        QueryGenerator.generateDeleteMetricsReportsBeforeQuery(
+            datasourceOperations.getDatabaseType(), table, realmId, cutoffMs, batchSize);
     var existQuery =
         QueryGenerator.generateMetricsReportsBeforeExistQuery(table, realmId, cutoffMs);
     long total = 0;
@@ -82,9 +92,9 @@ public class JdbcMetricsReportsPurger {
       do {
         deleted = datasourceOperations.executeUpdate(deleteQuery);
         total += deleted;
-        // A short or empty batch does not prove that no old reports are left. If another purge
-        // deletes the rows that this batch selected, PostgreSQL skips them and does not select
-        // others in their place.
+        // A short or empty batch does not prove that no old reports are left: it skips rows that
+        // another purge deletes while it waits for them, and does not see rows added after it
+        // started.
       } while (deleted == batchSize
           || !datasourceOperations.executeSelect(existQuery, ROW_EXISTS_CONVERTER).isEmpty());
     } catch (SQLException e) {

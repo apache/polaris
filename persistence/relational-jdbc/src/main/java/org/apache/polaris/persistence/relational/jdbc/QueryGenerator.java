@@ -354,21 +354,33 @@ public class QueryGenerator {
    * {@code tableName} whose timestamp is strictly before {@code timestampMs}. The limit is applied
    * in a subquery because PostgreSQL does not support {@code DELETE ... LIMIT}.
    *
-   * <p>The query can delete fewer than {@code limit} rows, or none, while more matching rows
-   * remain. Under PostgreSQL's {@code READ COMMITTED} isolation, if a concurrent transaction is
-   * deleting rows that the subquery selected, this query waits for it to commit, then skips those
-   * rows and does not select others in their place. Use {@link
-   * #generateMetricsReportsBeforeExistQuery} to find out whether matching rows remain.
+   * <p>The query can delete fewer than {@code limit} rows, or none, while matching rows remain.
+   * Under {@code READ COMMITTED} isolation, it skips rows that a concurrent purge deletes first.
+   * Use {@link #generateMetricsReportsBeforeExistQuery} to find out whether matching rows remain.
+   *
+   * <p>On PostgreSQL, the subquery locks the rows in a fixed order. Otherwise, two overlapping
+   * purges could lock the same rows in different orders, and PostgreSQL would abort one of them
+   * because of a deadlock. The locks do not block inserts. {@code ARRAY} makes the subquery run
+   * only once. With {@code IN}, a plan based on outdated statistics can run it again for each row
+   * of the realm, and each run would lock and delete further rows, beyond the limit.
+   *
+   * <p>CockroachDB does not need this. There, {@code ARRAY} would read the whole realm for each
+   * batch, and the locks could slow down inserts if the subquery scans the whole table.
    */
   public static PreparedQuery generateDeleteMetricsReportsBeforeQuery(
-      @NonNull String tableName, @NonNull String realmId, long timestampMs, int limit) {
+      @NonNull DatabaseType databaseType,
+      @NonNull String tableName,
+      @NonNull String realmId,
+      long timestampMs,
+      int limit) {
     Preconditions.checkArgument(limit > 0, "Limit must be positive");
-    String sql =
-        "DELETE FROM "
-            + tableName
-            + " WHERE realm_id = ? AND report_id IN (SELECT report_id FROM "
-            + tableName
-            + " WHERE realm_id = ? AND timestamp_ms < ? LIMIT ?)";
+    String batch =
+        "SELECT report_id FROM " + tableName + " WHERE realm_id = ? AND timestamp_ms < ?";
+    String condition =
+        databaseType == DatabaseType.POSTGRES
+            ? "= ANY (ARRAY(" + batch + " ORDER BY timestamp_ms, report_id LIMIT ? FOR UPDATE))"
+            : "IN (" + batch + " LIMIT ?)";
+    String sql = "DELETE FROM " + tableName + " WHERE realm_id = ? AND report_id " + condition;
     return new PreparedQuery(sql, List.of(realmId, realmId, timestampMs, limit));
   }
 

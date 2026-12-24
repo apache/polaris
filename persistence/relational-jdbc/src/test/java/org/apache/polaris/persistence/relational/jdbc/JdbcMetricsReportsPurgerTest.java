@@ -126,7 +126,7 @@ class JdbcMetricsReportsPurgerTest {
 
   @Test
   void purgeRejectsNonPositiveBatchSize() {
-    assertThatThrownBy(() -> purger.purgeScanReportsBefore(REALM, Instant.now(), 0))
+    assertThatThrownBy(() -> purger.purgeScanReportsBefore(REALM, Instant.ofEpochMilli(3), 0))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
