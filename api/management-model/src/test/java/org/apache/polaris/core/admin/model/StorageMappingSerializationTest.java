@@ -22,8 +22,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.exc.InvalidFormatException;
 import tools.jackson.databind.exc.MismatchedInputException;
@@ -116,13 +120,24 @@ public class StorageMappingSerializationTest {
         .hasMessageContaining("view");
   }
 
-  @Test
-  public void testMissingRequiredFieldIsRejected() {
-    assertThatThrownBy(() ->
-            mapper.readValue(
-                "{\"target\":{\"type\":\"table-like\",\"path\":[\"a\",\"b\"]}}",
-                CreateStorageMappingRequest.class))
+  @ParameterizedTest(name = "without {0}")
+  @MethodSource("missingRequiredFieldTestCases")
+  public void testMissingRequiredFieldIsRejected(String missingField, String json) {
+    assertThatThrownBy(() -> mapper.readValue(json, CreateStorageMappingRequest.class))
         .isInstanceOf(MismatchedInputException.class)
-        .hasMessageContaining("storageConfigurationName");
+        .hasMessageContaining(missingField);
+  }
+
+  private static Stream<Arguments> missingRequiredFieldTestCases() {
+    return Stream.of(
+        Arguments.of(
+            "storageConfigurationName",
+            "{\"target\":{\"type\":\"table-like\",\"path\":[\"a\",\"b\"]}}"),
+        Arguments.of("target", "{\"storageConfigurationName\":\"finance\"}"),
+        Arguments.of(
+            "type", "{\"target\":{\"path\":[\"a\"]},\"storageConfigurationName\":\"finance\"}"),
+        Arguments.of(
+            "path",
+            "{\"target\":{\"type\":\"namespace\"},\"storageConfigurationName\":\"finance\"}"));
   }
 }

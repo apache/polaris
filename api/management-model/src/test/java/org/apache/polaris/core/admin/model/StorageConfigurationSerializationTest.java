@@ -19,6 +19,7 @@
 package org.apache.polaris.core.admin.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.stream.Stream;
@@ -28,6 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.exc.MismatchedInputException;
 import tools.jackson.databind.json.JsonMapper;
 
 public class StorageConfigurationSerializationTest {
@@ -59,21 +61,48 @@ public class StorageConfigurationSerializationTest {
                     .setAllowedLocations(List.of("file:///tmp/finance/"))
                     .build())
             .setBaseLocation("file:///tmp/finance/lake/")
+            .setCreateTimestamp(1761868800000L)
+            .setLastUpdateTimestamp(1761955200000L)
+            .setEntityVersion(2)
             .build();
 
-    String json =
-        mapper.writeValueAsString(new CreateStorageConfigurationRequest(storageConfiguration));
-
-    assertThat(json)
+    assertThat(mapper.writeValueAsString(storageConfiguration))
         .isEqualTo(
-            "{\"storageConfiguration\":{"
-                + "\"name\":\"finance\","
+            "{\"name\":\"finance\","
                 + "\"storageConfigInfo\":{"
                 + "\"storageType\":\"FILE\","
                 + "\"allowedLocations\":[\"file:///tmp/finance/\"]"
                 + "},"
-                + "\"baseLocation\":\"file:///tmp/finance/lake/\""
-                + "}}");
+                + "\"baseLocation\":\"file:///tmp/finance/lake/\","
+                + "\"createTimestamp\":1761868800000,"
+                + "\"lastUpdateTimestamp\":1761955200000,"
+                + "\"entityVersion\":2}");
+  }
+
+  @Test
+  public void testCreateRequestJsonFormat() {
+    CreateStorageConfigurationRequest create =
+        CreateStorageConfigurationRequest.builder(
+                "finance",
+                FileStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.FILE)
+                    .setAllowedLocations(List.of("file:///tmp/finance/"))
+                    .build())
+            .setBaseLocation("file:///tmp/finance/lake/")
+            .build();
+
+    String json = mapper.writeValueAsString(create);
+
+    assertThat(json)
+        .isEqualTo(
+            "{\"name\":\"finance\","
+                + "\"storageConfigInfo\":{"
+                + "\"storageType\":\"FILE\","
+                + "\"allowedLocations\":[\"file:///tmp/finance/\"]"
+                + "},"
+                + "\"baseLocation\":\"file:///tmp/finance/lake/\"}");
+    assertThat(mapper.readValue(json, CreateStorageConfigurationRequest.class))
+        .usingRecursiveComparison()
+        .isEqualTo(create);
   }
 
   @Test
@@ -132,10 +161,39 @@ public class StorageConfigurationSerializationTest {
     assertThat(configurations.getNextPageToken()).isNull();
   }
 
+  @ParameterizedTest(name = "{0} without {1}")
+  @MethodSource("missingRequiredFieldTestCases")
+  public void testMissingRequiredFieldIsRejected(
+      Class<?> requestType, String missingField, String json) {
+    assertThatThrownBy(() -> mapper.readValue(json, requestType))
+        .isInstanceOf(MismatchedInputException.class)
+        .hasMessageContaining(missingField);
+  }
+
+  private static Stream<Arguments> missingRequiredFieldTestCases() {
+    String storageConfigInfo =
+        "{\"storageType\":\"FILE\",\"allowedLocations\":[\"file:///tmp/finance/\"]}";
+    return Stream.of(
+        Arguments.of(
+            CreateStorageConfigurationRequest.class,
+            "name",
+            "{\"storageConfigInfo\":" + storageConfigInfo + "}"),
+        Arguments.of(
+            CreateStorageConfigurationRequest.class, "storageConfigInfo", "{\"name\":\"finance\"}"),
+        Arguments.of(
+            UpdateStorageConfigurationRequest.class,
+            "currentEntityVersion",
+            "{\"storageConfigInfo\":" + storageConfigInfo + "}"),
+        Arguments.of(
+            UpdateStorageConfigurationRequest.class,
+            "storageConfigInfo",
+            "{\"currentEntityVersion\":3}"));
+  }
+
   private static Stream<Arguments> storageConfigurationTestCases() {
     return Stream.of(
         Arguments.of(
-            "S3 with base location, create timestamp and entity version",
+            "S3 with base location, timestamps and entity version",
             StorageConfiguration.builder(
                     "finance",
                     AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
@@ -145,6 +203,7 @@ public class StorageConfigurationSerializationTest {
                         .build())
                 .setBaseLocation("s3://finance/lake/")
                 .setCreateTimestamp(1761868800000L)
+                .setLastUpdateTimestamp(1761955200000L)
                 .setEntityVersion(2)
                 .build()),
         Arguments.of(

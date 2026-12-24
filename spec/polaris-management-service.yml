@@ -762,8 +762,7 @@ paths:
         backward-incompatible way.
 
         List the storage configurations of a catalog. The catalog's own `storageConfigInfo` is listed
-        too, under the reserved name `_catalog` (see StorageConfiguration). Deleted storage
-        configurations are not listed.
+        too, under the reserved name `_catalog` (see StorageConfiguration).
 
         Results are paginated.
       parameters:
@@ -777,7 +776,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/StorageConfigurations"
         400:
-          description: "The page token or the page size is invalid"
+          description: "The request is invalid, for example the page token can't be used"
         403:
           description: "The caller is not authorized to list storage configurations"
         404:
@@ -788,9 +787,7 @@ paths:
         **Beta:** The storage configuration API is under active development and may change in a
         backward-incompatible way.
 
-        Create a storage configuration in the catalog. Names starting with `_` are reserved, and the
-        name of a deleted storage configuration can't be used again (see
-        deleteStorageConfiguration).
+        Create a storage configuration in the catalog. The name `_catalog` is reserved.
       requestBody:
         required: true
         content:
@@ -805,13 +802,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/StorageConfiguration"
         400:
-          description: "The storage configuration is invalid (for example its name starts with `_`), its locations overlap another catalog, or its `storageName` can't be resolved"
+          description: "The request is invalid, for example the name is `_catalog` or the base location is outside the allowed locations"
         403:
           description: "The caller is not authorized to create storage configurations"
         404:
           description: "The catalog does not exist"
         409:
-          description: "The request conflicts with the current state of the catalog, for example a storage configuration with the same name exists or was deleted"
+          description: "The request conflicts with the current state of the catalog, for example a storage configuration with the same name already exists"
 
   /catalogs/{catalogName}/storage-configurations/{storageConfigurationName}:
     parameters:
@@ -832,11 +829,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StorageConfiguration"
+        400:
+          description: "The request is invalid, for example the storage configuration name is malformed"
         403:
           description: "The caller is not authorized to read the storage configuration"
         404:
           description: "The catalog or the storage configuration does not exist"
-
     put:
       operationId: updateStorageConfiguration
       description: |
@@ -844,17 +842,8 @@ paths:
         backward-incompatible way.
 
         Update a storage configuration in place. The request replaces its `storageConfigInfo` and
-        its `baseLocation`; a `baseLocation` left out of the request is removed. The name can't be
-        changed.
-
-        The new settings are validated as at create, and the limits of updateCatalog apply: the
-        storage type can't change and, unless `ALLOW_UNRESTRICTED_STORAGE_CONFIG_ROLE_CHANGES` is
-        set, neither can the AWS account ID and external ID or the Azure tenant ID. The namespaces
-        and table-like objects that use the storage configuration use the new settings from then
-        on, as those on the catalog's own `storageConfigInfo` follow updateCatalog. Polaris doesn't
-        check that the new `allowedLocations` still cover the locations of those objects.
-
-        The catalog's own `storageConfigInfo` (`_catalog`) can't be updated here; use updateCatalog.
+        `baseLocation`. The namespaces and table-like objects that use the storage configuration use
+        the new settings from then on.
       requestBody:
         required: true
         content:
@@ -869,41 +858,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/StorageConfiguration"
         400:
-          description: "The request is invalid, for example it changes the storage type or names `_catalog`, the new locations overlap another catalog, or `storageName` can't be resolved"
+          description: "The request is invalid, for example it changes the storage type"
         403:
           description: "The caller is not authorized to update the storage configuration"
         404:
           description: "The catalog or the storage configuration does not exist"
         409:
           description: "The entity version doesn't match the currentEntityVersion; retry after fetching latest version"
-
     delete:
       operationId: deleteStorageConfiguration
       description: |
         **Beta:** The storage configuration API is under active development and may change in a
         backward-incompatible way.
 
-        Delete a storage configuration. Polaris marks it deleted instead of removing it, so the
-        namespaces and table-like objects that still use it keep a valid reference. From then on it
-        is not listed, get and update answer 404, it can't be assigned, and its name can't be used
-        for a new storage configuration. listStorageMappings still accepts its name, to find what
-        uses it.
-
-        A namespace or table-like object that still uses a deleted storage configuration fails every
-        request that needs that storage until another storage configuration is assigned to it (see
-        createStorageMapping). For a namespace, that is creating an object in it that would inherit
-        the storage configuration.
-
-        The catalog's own `storageConfigInfo` (`_catalog`) can't be deleted.
+        Delete a storage configuration. A storage configuration that a namespace or table-like object
+        uses can't be deleted; listStorageMappings shows what uses it.
       responses:
         204:
           description: "Success, no content"
         400:
-          description: "The request is invalid, for example it names `_catalog`"
+          description: "The request is invalid, for example the storage configuration is `_catalog`"
         403:
           description: "The caller is not authorized to delete the storage configuration"
         404:
           description: "The catalog or the storage configuration does not exist"
+        409:
+          description: "The request conflicts with the current state of the catalog, for example a namespace or table-like object uses the storage configuration"
 
   /catalogs/{catalogName}/storage-mappings:
     parameters:
@@ -914,13 +894,12 @@ paths:
         **Beta:** The storage mapping API is under active development and may change in a
         backward-incompatible way.
 
-        List the storage mappings of a catalog, that is, the namespaces and table-like objects that
-        have a storage configuration of their own (see createStorageMapping). With
-        `storageConfigurationName`, only those that use that storage configuration are listed. It
-        may name a deleted storage configuration.
+        List the storage mappings of a catalog: which namespaces and table-like objects use which
+        storage configuration. Filter by `storageConfigurationName` to find what uses a storage
+        configuration, for example before updating or deleting it.
 
-        Namespaces and table-like objects that use the catalog's own `storageConfigInfo` have no
-        storage mapping, so they are not listed, and `_catalog` gives an empty list.
+        Namespaces and table-like objects that use the catalog's own `storageConfigInfo`
+        (`_catalog`) have no storage mapping and are not listed.
 
         Results are paginated.
       parameters:
@@ -940,7 +919,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/StorageMappings"
         400:
-          description: "The storage configuration name, the page token or the page size is invalid"
+          description: "The request is invalid, for example the page token can't be used"
         403:
           description: "The caller is not authorized to list storage mappings"
         404:
@@ -951,34 +930,12 @@ paths:
         **Beta:** The storage mapping API is under active development and may change in a
         backward-incompatible way.
 
-        Assign a storage configuration to an existing namespace or table-like object (see
-        StorageMappingTarget). This is the object's storage mapping. For a table-like object,
-        Polaris checks its locations against the storage configuration and uses it for all access to
-        the object's storage, including the credentials it vends. A storage mapping belongs to the
-        object, not to its name: it stays with the object when the object is renamed, and goes away
-        when the object is dropped.
+        Assign a storage configuration to an existing namespace or table-like object, in place of the
+        one it uses.
 
-        A table-like object gets a storage mapping when it is created: to the storage configuration
-        chosen when it is created, or else to the one of its nearest enclosing namespace that has a
-        storage mapping. It keeps it until another storage configuration is assigned to it. Without
-        either, it uses the catalog's own `storageConfigInfo` and has no storage mapping, for
-        example a table-like object created before the catalog had storage configurations.
-
-        On a namespace, this operation sets the namespace's own storage configuration, replacing any
-        it had. A namespace without one follows its parent. A namespace's storage configuration only
-        applies to what is created in it afterwards: assigning one never changes existing table-like
-        objects, and doesn't move the namespace.
-
-        On a table-like object, this operation replaces the storage configuration the object uses.
-        The new storage configuration must have the same storage type, and its `allowedLocations`
-        must cover the object's locations. Unless `ALLOW_UNRESTRICTED_STORAGE_CONFIG_ROLE_CHANGES` is
-        set, it must also have the same AWS account ID and external ID, or the same Azure tenant ID,
-        as the storage configuration it replaces (the catalog's own `storageConfigInfo` if the object
-        has no storage mapping), as for updateCatalog. Polaris doesn't check that the new cloud
-        identity can access the object's existing files.
-
-        The catalog's own `storageConfigInfo` (`_catalog`) can't be assigned, and neither can a
-        deleted storage configuration.
+        On a namespace, the storage configuration applies to what is created in it afterwards, also in
+        child namespaces that have no storage configuration of their own. Existing objects keep
+        theirs. A table-like object uses the new storage configuration from then on.
       requestBody:
         required: true
         content:
@@ -989,13 +946,13 @@ paths:
         204:
           description: "Success, no content"
         400:
-          description: "The request is invalid, for example it names `_catalog`, or the storage configuration doesn't pass the checks for a table-like object"
+          description: "The request is invalid, for example the storage configuration is `_catalog` or doesn't allow the locations of the table-like object"
         403:
           description: "The caller is not authorized to assign the storage configuration"
         404:
           description: "The catalog, the target or the storage configuration does not exist"
         409:
-          description: "The request conflicts with the current state of the catalog"
+          description: "The request conflicts with the current state of the catalog, for example the target was changed concurrently"
 
 components:
   securitySchemes:
@@ -1795,8 +1752,8 @@ components:
     StorageConfigurationName:
       type: string
       description: >-
-        The name of a storage configuration, unique within its catalog. Case sensitive. Names starting
-        with `_` are reserved: `_catalog` stands for the catalog's own `storageConfigInfo`.
+        The name of a storage configuration, unique within its catalog. Case sensitive. The name
+        `_catalog` is reserved for the catalog's own `storageConfigInfo`.
       pattern: '^[a-zA-Z0-9_-]{1,128}$'
 
     StorageConfigurations:
@@ -1816,26 +1773,35 @@ components:
       type: object
       description: Request to create a storage configuration
       properties:
-        storageConfiguration:
-          $ref: "#/components/schemas/StorageConfiguration"
+        name:
+          $ref: "#/components/schemas/StorageConfigurationName"
+        storageConfigInfo:
+          $ref: "#/components/schemas/StorageConfigInfo"
+          description: The storage settings. `allowedLocations` is required and must not be empty.
+        baseLocation:
+          type: string
+          description: The base location (see StorageConfiguration). Must be inside one of the `allowedLocations`.
       required:
-        - storageConfiguration
+        - name
+        - storageConfigInfo
 
     UpdateStorageConfigurationRequest:
       type: object
-      description: >-
-        Request to update a storage configuration. It replaces the settings of the storage
-        configuration; a `baseLocation` left out is removed.
+      description: Request to update a storage configuration
       properties:
         currentEntityVersion:
           type: integer
-          description: The version of the storage configuration onto which this update is applied; if it changed, the update fails and the caller should retry after fetching the latest version.
+          description: The version of the storage configuration onto which this update is applied; if it changed, the update will fail and the caller should retry after fetching the latest version.
         storageConfigInfo:
           $ref: "#/components/schemas/StorageConfigInfo"
-          description: The new storage settings, validated as at create (see StorageConfiguration).
+          description: >-
+            The new storage settings, which replace the existing ones. `allowedLocations` is required and
+            must not be empty.
         baseLocation:
           type: string
-          description: The new base location (see StorageConfiguration).
+          description: >-
+            The new base location (see StorageConfiguration). Must be inside one of the new
+            `allowedLocations`. If omitted, the storage configuration no longer has a base location.
       required:
         - currentEntityVersion
         - storageConfigInfo
@@ -1843,95 +1809,38 @@ components:
     StorageConfiguration:
       type: object
       description: |
-        A named storage configuration in a catalog. A catalog can hold several, in addition to its own
-        `storageConfigInfo`, which stays the catalog's default. Namespaces and table-like objects use
-        a storage configuration through storage mappings (see createStorageMapping).
+        A named storage configuration of a catalog. Namespaces and table-like objects can use it
+        instead of the catalog's own `storageConfigInfo` (see createStorageMapping).
 
         The catalog's own `storageConfigInfo` is also shown as a storage configuration, under the
-        reserved name `_catalog`, with the catalog's `default-base-location` as `baseLocation`, the
-        catalog's `createTimestamp` and no `entityVersion`. It is read-only in this API and is still
-        changed with updateCatalog. It keeps the rules of a catalog's `storageConfigInfo`; the rules
-        below are for the other storage configurations.
-
-        A storage configuration can be changed in place (see updateStorageConfiguration). The
-        namespaces and table-like objects that use it follow the change, as those on the catalog's
-        own `storageConfigInfo` follow updateCatalog.
-
-        The `allowedLocations` of a storage configuration must not overlap the locations of another
-        catalog or of another catalog's storage configurations, unless
-        `ALLOW_OVERLAPPING_CATALOG_URLS` is set. Creating or updating a catalog is checked against them
-        too. They may overlap the catalog's own locations and its other storage configurations.
-
-        When it is created, a storage configuration may name any cloud account or tenant and any
-        supported storage type, whatever the catalog's own `storageConfigInfo` uses. So whoever can
-        create a storage configuration chooses the cloud identity and, with `storageName`, the
-        server-side credentials. Updating it, or assigning it to an existing table-like object, is
-        limited as updateCatalog is (see updateStorageConfiguration and createStorageMapping).
-
-        For S3, Azure and GCS, `storageConfigInfo.storageName` selects the server-side credentials Polaris
-        authenticates with for this storage configuration, so several storage configurations can reuse
-        the same credentials by name. A storage configuration always honors it, even on a server that
-        doesn't use the `storageName` of a catalog's own `storageConfigInfo`. These credentials are
-        configured on the server and are never sent through this API. Without `storageName`, Polaris
-        uses the server's default credentials for the `storageType`, not the `storageName` of the
-        catalog's `storageConfigInfo`. Creating or updating a storage configuration fails (400) if the
-        server can't resolve `storageName` to credentials for the `storageType`. The error doesn't say
-        why, and no API lists the names a server knows. If a name stops resolving later, operations
-        that need storage fail; Polaris never falls back to other credentials. FILE storage has no
-        credentials and ignores `storageName`.
-
-        Every location in `allowedLocations` must match the `storageType` (an `abfss://` location on
-        an S3 storage configuration is a bad request), and the `storageType` must be one the server
-        supports.
-
-        When a storage configuration is created or updated, Polaris does not check that its cloud
-        identity (for example an AWS IAM role) or the credentials selected by
-        `storageConfigInfo.storageName` can access its locations, because access is often granted only
-        after the storage configuration exists. Changes made in the cloud provider to that identity, to
-        those credentials or to their permissions take effect without any change in Polaris. So do
-        changes to the credentials behind a name in the server's configuration, which is how they are
-        rotated.
+        reserved name `_catalog`. It is read-only here and is changed with updateCatalog.
       properties:
         name:
           $ref: "#/components/schemas/StorageConfigurationName"
         storageConfigInfo:
           $ref: "#/components/schemas/StorageConfigInfo"
-          description: >-
-            The storage settings, validated as for a catalog, and `storageName` must resolve (see
-            StorageConfiguration). `allowedLocations` must not be empty;
-            unlike a catalog, a storage configuration has no default base location to fall back on.
-            A response always holds all the settings in effect.
+          description: The storage settings
         baseLocation:
           type: string
-          description: |
-            Optional. Must be inside one of `storageConfigInfo.allowedLocations`. It decides where a
-            namespace, table, view or generic table created on this storage configuration without an
-            explicit location is placed:
-            - when the storage configuration is chosen for the object when it is created: under
-              `baseLocation`;
-            - when the object gets it from its namespace: under the namespace's location, as before,
-              if that location is inside `storageConfigInfo.allowedLocations`; otherwise under
-              `baseLocation`. This happens, for example, when a storage configuration is assigned to a
-              namespace after the namespace was created, since that does not move the namespace.
-
-            Under `baseLocation` means: a namespace at `baseLocation` plus its full namespace path, and
-            any other object at `baseLocation` plus its namespace path and name. Without
-            `baseLocation`, an object that would be placed under it must be created with an explicit
-            location. These are also the locations the server's rules on custom namespace locations
-            and tables outside their namespace compare with, so such an object need not be under its
-            namespace's location.
-
-            The same rule applies to objects created on the catalog's own `storageConfigInfo`, with
-            the catalog's `default-base-location` in place of `baseLocation`.
+          description: >-
+            The default base location for namespaces and table-like objects created with this storage
+            configuration. For `_catalog`, the `default-base-location` of the catalog.
         createTimestamp:
           type: integer
           format: "int64"
           readOnly: true
           description: The creation time represented as unix epoch timestamp in milliseconds
+        lastUpdateTimestamp:
+          type: integer
+          format: "int64"
+          readOnly: true
+          description: The last update time represented as unix epoch timestamp in milliseconds
         entityVersion:
           type: integer
           readOnly: true
-          description: The version of the storage configuration, to pass as `currentEntityVersion` to updateStorageConfiguration
+          description: >-
+            The version of the storage configuration, to pass as `currentEntityVersion` to
+            updateStorageConfiguration. Not set for `_catalog`.
       required:
         - name
         - storageConfigInfo
