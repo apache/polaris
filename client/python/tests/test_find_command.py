@@ -22,9 +22,31 @@ from typing import Any, cast
 from unittest.mock import patch, MagicMock
 from cli_test_utils import CLITestBase, INVALID_ARGS
 from apache_polaris.cli.options.parser import Parser
+from apache_polaris.cli.exceptions import CLI_USAGE_EXIT_CODE
+from apache_polaris.cli.polaris_cli import PolarisCli
 
 
 class TestFindCommand(CLITestBase):
+    @patch("apache_polaris.cli.polaris_cli.ApiClientBuilder")
+    @patch("apache_polaris.cli.polaris_cli.PolarisDefaultApi")
+    def test_find_rejects_invalid_page_size(
+        self, api: MagicMock, builder: MagicMock
+    ) -> None:
+        api.return_value = self.build_mock_client()
+        for size in ("0", "-1"):
+            with (
+                self.subTest(size=size),
+                patch("sys.stdout", new_callable=io.StringIO) as stdout,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+            ):
+                with self.assertRaises(SystemExit) as error:
+                    PolarisCli.execute(
+                        ["--page-size", size, "find", "orders", "--catalog", "demo"]
+                    )
+                self.assertEqual(error.exception.code, CLI_USAGE_EXIT_CODE)
+                self.assertIn("page-size must be a positive integer", stderr.getvalue())
+                self.assertNotIn("No identifiers found", stdout.getvalue())
+
     def test_find_basic(self) -> None:
         mock_client = self.build_mock_client()
         mock_client.list_principals.return_value.principals = []
