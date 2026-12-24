@@ -117,9 +117,7 @@ class Command(ABC):
 
             command = PrincipalsCommand(
                 options_get(f"{Commands.PRINCIPALS}_subcommand"),
-                type=options_get(Arguments.TYPE),
                 principal_name=options_get(Arguments.PRINCIPAL),
-                client_id=options_get(Arguments.CLIENT_ID),
                 principal_role=options_get(Arguments.PRINCIPAL_ROLE),
                 properties={} if properties is None else properties,
                 set_properties={} if set_properties is None else set_properties,
