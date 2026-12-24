@@ -497,25 +497,15 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
 
       LOGGER.debug("Commit yields no change, not committing");
 
+      checkHasResult(state);
       if (state.result != null) {
         return Optional.of(state.result);
       }
-      if (resultType.isAssignableFrom(referenceType)) {
-        return attemptResult.map(resultType::cast);
-      }
-      throw new IllegalStateException(
-          "CommitRetryable.attempt() did not set a result via CommitterState.commitResult and the result type "
-              + resultType.getName()
-              + " cannot be casted to the reference obj type "
-              + referenceType.getName());
+      return attemptResult.map(resultType::cast);
     }
 
     // Check before persisting anything: failing after the reference update would be too late.
-    checkState(
-        state.result != null || resultType.isAssignableFrom(referenceType),
-        "CommitRetryable.attempt() did not set a non-null result via CommitterState.commitResult and the result type %s cannot be casted to the reference obj type %s",
-        resultType.getName(),
-        referenceType.getName());
+    checkHasResult(state);
 
     state.previousAttemptWrites.putAll(state.forAttempt);
     state.previousAttemptWrites.remove(resultObjRef);
@@ -564,5 +554,13 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
       }
       return resultType.cast(persistedResultObj);
     });
+  }
+
+  private void checkHasResult(CommitterStateImpl<REF_OBJ, RESULT> state) {
+    checkState(
+        state.result != null || resultType.isAssignableFrom(referenceType),
+        "CommitRetryable.attempt() did not set a non-null result via CommitterState.commitResult and the result type %s cannot be casted to the reference obj type %s",
+        resultType.getName(),
+        referenceType.getName());
   }
 }
