@@ -1500,12 +1500,24 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     // and have some kind of per-item conditional privilege requirement if we want to make it
     // so that only the stageCreate updates need TABLE_CREATE whereas everything else only
     // needs TABLE_WRITE_PROPERTIES.
-    authorizeCollectionOfTableLikeOperationOrThrow(
-        op,
-        PolarisEntitySubType.ICEBERG_TABLE,
+    List<TableIdentifier> requestedTables =
         commitTransactionRequest.tableChanges().stream()
             .map(UpdateTableRequest::identifier)
-            .toList());
+            .toList();
+    // A retry of an already-committed transaction may name a table that was dropped or renamed
+    // afterwards. Authorization would 404 before the idempotency lookup, so resolve whatever
+    // still exists and let the live-key check decide whether this is a replay.
+    NoSuchTableException unresolvedTable = null;
+    try {
+      authorizeCollectionOfTableLikeOperationOrThrow(
+          op, PolarisEntitySubType.ICEBERG_TABLE, requestedTables);
+    } catch (NoSuchTableException e) {
+      if (!idempotencyRequestContext().isActive()) {
+        throw e;
+      }
+      unresolvedTable = e;
+      authorizeCommitTransactionForIdempotencyReplay(op, requestedTables);
+    }
     CatalogEntity catalog = getResolvedCatalogEntity();
     if (catalog.isStaticFacade()) {
       throw new BadRequestException("Cannot update table on static-facade external catalogs.");
@@ -1540,6 +1552,9 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       if (replayCommitTransactionIfKeyLive(changesByTable.keySet(), idempotencyKey)) {
         return;
       }
+    }
+    if (unresolvedTable != null) {
+      throw unresolvedTable;
     }
 
     // Swap in TransactionWorkspaceMetaStoreManager for all mutations made by this baseCatalog to
@@ -1657,15 +1672,72 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   }
 
   /**
+   * Resolves the catalog and any tables that still exist so a {@code commitTransaction} retry can
+   * look up a live idempotency key after one of the original tables was dropped or renamed.
+   * Remaining tables are authorized for {@code COMMIT_TRANSACTION}; missing tables are registered
+   * as optional passthrough paths so the later key lookup can skip them.
+   */
+  private void authorizeCommitTransactionForIdempotencyReplay(
+      PolarisAuthorizableOperation op, List<TableIdentifier> ids) {
+    resolutionManifest = newResolutionManifest();
+    for (TableIdentifier identifier : ids) {
+      resolutionManifest.addPassthroughPath(
+          new ResolverPath(
+              PolarisCatalogHelpers.tableIdentifierToList(identifier),
+              PolarisEntityType.TABLE_LIKE,
+              true /* optional */));
+    }
+
+    AuthorizationRequest resolveRequest =
+        new AuthorizationRequest(
+            polarisPrincipal(),
+            ids.stream()
+                .map(identifier -> PolarisSecurableMapper.tableLike(catalogName(), identifier))
+                .<AuthorizationIntent>map(target -> new SingleTargetAuthorizationIntent(op, target))
+                .toList());
+    AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
+    authorizer().resolveAuthorizationInputs(authorizationState, resolveRequest);
+    resolutionManifest.getPrimaryResolverStatusOrThrow();
+
+    if (resolutionManifest.getResolvedCatalogEntity() == null) {
+      throw notFoundExceptionForTableLikeEntity(ids.getFirst(), PolarisEntitySubType.ICEBERG_TABLE);
+    }
+
+    List<TableIdentifier> remaining = new ArrayList<>();
+    for (TableIdentifier identifier : ids) {
+      if (resolutionManifest.getResolvedPath(
+              ResolvedPathKey.ofTableLike(identifier), PolarisEntitySubType.ICEBERG_TABLE, true)
+          != null) {
+        remaining.add(identifier);
+      }
+    }
+    if (!remaining.isEmpty()) {
+      AuthorizationRequest authorizationRequest =
+          new AuthorizationRequest(
+              polarisPrincipal(),
+              remaining.stream()
+                  .distinct()
+                  .map(identifier -> PolarisSecurableMapper.tableLike(catalogName(), identifier))
+                  .<AuthorizationIntent>map(
+                      target -> new SingleTargetAuthorizationIntent(op, target))
+                  .toList());
+      authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
+    }
+
+    initializeCatalog();
+  }
+
+  /**
    * Returns {@code true} when {@code idempotencyKey} is live on any table named in the transaction,
    * meaning a prior {@code commitTransaction} with this key already committed. Tables whose updates
    * produced no metadata change are not rewritten and therefore do not carry the key, so a live key
    * on any changed table is enough to treat the whole atomic transaction as already applied.
    *
    * <p>On a match, current table metadata is loaded into {@link EventAttributes#TABLE_METADATAS} so
-   * {@code AFTER_UPDATE_TABLE} listeners still observe the committed state. The catalog's metastore
-   * manager is restored first: a failed attempt may have swapped in the transaction workspace,
-   * which rejects reads.
+   * {@code AFTER_UPDATE_TABLE} listeners still observe the committed state. Tables that were
+   * dropped or renamed after the original commit are omitted rather than failing the retry. The
+   * catalog's metastore manager is restored first: a failed attempt may have swapped in the
+   * transaction workspace, which rejects reads.
    */
   private boolean replayCommitTransactionIfKeyLive(
       Set<TableIdentifier> tableIdentifiers, UUID idempotencyKey) {
@@ -1673,6 +1745,9 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     boolean live = false;
     for (TableIdentifier tableIdentifier : tableIdentifiers) {
       IcebergTableLikeEntity entity = passthroughResolveTableEntityForIdempotency(tableIdentifier);
+      // A live key on any one changed table proves the whole transaction applied only because
+      // updateEntitiesPropertiesIfNotChanged is atomic: every changed table is stamped together,
+      // or none are.
       if (entity != null
           && EntityIdempotency.hasLiveKey(
               entity.getInternalPropertiesAsMap(), idempotencyKey, now)) {
@@ -1689,8 +1764,15 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     }
     Map<TableIdentifier, TableMetadata> tableMetadataByIdentifier = new LinkedHashMap<>();
     for (TableIdentifier tableIdentifier : tableIdentifiers) {
-      LoadTableResponse loaded = catalogHandlerUtils().loadTable(baseCatalog, tableIdentifier);
-      tableMetadataByIdentifier.put(tableIdentifier, loaded.tableMetadata());
+      if (passthroughResolveTableEntityForIdempotency(tableIdentifier) == null) {
+        continue;
+      }
+      try {
+        LoadTableResponse loaded = catalogHandlerUtils().loadTable(baseCatalog, tableIdentifier);
+        tableMetadataByIdentifier.put(tableIdentifier, loaded.tableMetadata());
+      } catch (NoSuchTableException e) {
+        // Dropped or renamed between the key lookup and the metadata load.
+      }
     }
     eventAttributeMap().put(EventAttributes.TABLE_METADATAS, tableMetadataByIdentifier);
     return true;

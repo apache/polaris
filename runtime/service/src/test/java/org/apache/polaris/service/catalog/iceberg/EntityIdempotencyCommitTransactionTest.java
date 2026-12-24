@@ -33,12 +33,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.UpdateRequirement;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.CommitFailedException;
+import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
@@ -50,6 +53,9 @@ import org.apache.polaris.core.admin.model.CatalogProperties;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
+import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
+import org.apache.polaris.core.persistence.dao.entity.BaseResult;
+import org.apache.polaris.core.persistence.dao.entity.EntitiesResult;
 import org.apache.polaris.service.TestServices;
 import org.apache.polaris.service.catalog.AccessDelegationMode;
 import org.apache.polaris.service.events.EventAttributes;
@@ -59,6 +65,7 @@ import org.apache.polaris.service.events.listeners.InMemoryEventCollector;
 import org.apache.polaris.service.idempotency.IdempotencyRequestContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.Mockito;
 
 /**
  * End-to-end coverage of entity-property idempotency for {@code commitTransaction}.
@@ -231,6 +238,134 @@ public class EntityIdempotencyCommitTransactionTest {
   }
 
   @Test
+  void commitFailedAfterSameKeyLandedReplaysSuccess(@TempDir Path tmpDir) {
+    AtomicBoolean loseRace = new AtomicBoolean(false);
+    AtomicBoolean persistAttempted = new AtomicBoolean(false);
+    AtomicReference<TestServices> servicesRef = new AtomicReference<>();
+    AtomicReference<CommitTransactionRequest> requestRef = new AtomicReference<>();
+    AtomicReference<String> versionAfterWinner = new AtomicReference<>();
+
+    TestServices services =
+        newServicesBuilderWithIdempotency(null, false)
+            .metaStoreManagerDecorator(msm -> {
+              PolarisMetaStoreManager spy = Mockito.spy(msm);
+              Mockito.doAnswer(
+                      invocation -> {
+                        if (loseRace.compareAndSet(true, false)) {
+                          persistAttempted.set(true);
+                          // Same-key winner lands after this attempt already passed the
+                          // pre-commit lookup, then this persist loses the race.
+                          commitTransaction(servicesRef.get(), requestRef.get(), IDEMPOTENCY_KEY);
+                          versionAfterWinner.set(
+                              currentMetadataVersion(
+                                  servicesRef.get(),
+                                  requestRef.get().tableChanges().getFirst().identifier()));
+                          return new EntitiesResult(
+                              BaseResult.ReturnStatus.ENTITY_CANNOT_BE_RESOLVED,
+                              "simulated concurrent commit");
+                        }
+                        return invocation.callRealMethod();
+                      })
+                  .when(spy)
+                  .updateEntitiesPropertiesIfNotChanged(Mockito.any(), Mockito.any());
+              return spy;
+            })
+            .build();
+    servicesRef.set(services);
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId = newTableId();
+    createTable(services, tableId.name());
+
+    CommitTransactionRequest request = addSchemaRequest(tableId);
+    requestRef.set(request);
+    loseRace.set(true);
+
+    // The losing attempt fails with CommitFailedException after the workspace metastore was
+    // swapped in; the catch-block recheck must restore the real manager and replay success.
+    assertThatCode(() -> commitTransaction(services, request, IDEMPOTENCY_KEY))
+        .doesNotThrowAnyException();
+    assertThat(persistAttempted).isTrue();
+    assertThat(currentMetadataVersion(services, tableId)).isEqualTo(versionAfterWinner.get());
+    assertThat(loadTable(services, tableId).tableMetadata().currentSchemaId()).isEqualTo(1);
+  }
+
+  @Test
+  void retryAfterDroppingOneTableStillReplays(@TempDir Path tmpDir) {
+    TestServices services = newServicesWithIdempotency(null, true);
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableA = TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_a");
+    TableIdentifier tableB = TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_b");
+    createTable(services, tableA.name());
+    createTable(services, tableB.name());
+
+    CommitTransactionRequest request =
+        new CommitTransactionRequest(
+            List.of(
+                UpdateTableRequest.create(
+                    tableA, List.of(), List.of(new MetadataUpdate.SetProperties(Map.of("p", "a")))),
+                UpdateTableRequest.create(
+                    tableB,
+                    List.of(),
+                    List.of(new MetadataUpdate.SetProperties(Map.of("p", "b"))))));
+    commitTransaction(services, request, IDEMPOTENCY_KEY);
+    String versionB = currentMetadataVersion(services, tableB);
+
+    services.idempotencyRequestContext().clearPending();
+    services
+        .catalogAdapter()
+        .newHandler(services.securityContext(), CATALOG)
+        .dropTableWithoutPurge(tableA);
+
+    assertThatCode(() -> commitTransaction(services, request, IDEMPOTENCY_KEY))
+        .doesNotThrowAnyException();
+    assertThat(currentMetadataVersion(services, tableB)).isEqualTo(versionB);
+    assertThat(loadTable(services, tableB).tableMetadata().properties()).containsEntry("p", "b");
+
+    try (Response replay = commitTransactionOverRest(services, request, IDEMPOTENCY_KEY)) {
+      assertThat(replay.getStatus()).isEqualTo(Response.Status.NO_CONTENT.getStatusCode());
+    }
+    assertThat(currentMetadataVersion(services, tableB)).isEqualTo(versionB);
+
+    InMemoryEventCollector events = (InMemoryEventCollector) services.polarisEventDispatcher();
+    PolarisEvent afterUpdate = events.getLatest(PolarisEventType.AFTER_UPDATE_TABLE);
+    assertThat(afterUpdate.attributes().getRequired(EventAttributes.TABLE_NAME))
+        .isEqualTo(tableB.name());
+    assertThat(afterUpdate.attributes().getRequired(EventAttributes.TABLE_METADATA).properties())
+        .containsEntry("p", "b");
+  }
+
+  @Test
+  void retryAfterDropWithoutLiveKeyStillNotFound(@TempDir Path tmpDir) {
+    TestServices services = newServicesWithIdempotency();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableA = TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_a");
+    TableIdentifier tableB = TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_b");
+    createTable(services, tableA.name());
+    createTable(services, tableB.name());
+
+    CommitTransactionRequest request =
+        new CommitTransactionRequest(
+            List.of(
+                UpdateTableRequest.create(
+                    tableA, List.of(), List.of(new MetadataUpdate.SetProperties(Map.of("p", "a")))),
+                UpdateTableRequest.create(
+                    tableB,
+                    List.of(),
+                    List.of(new MetadataUpdate.SetProperties(Map.of("p", "b"))))));
+    commitTransaction(services, request, IDEMPOTENCY_KEY);
+
+    services.idempotencyRequestContext().clearPending();
+    services
+        .catalogAdapter()
+        .newHandler(services.securityContext(), CATALOG)
+        .dropTableWithoutPurge(tableA);
+
+    assertThatThrownBy(() -> commitTransaction(services, request, OTHER_KEY))
+        .isInstanceOf(NoSuchTableException.class)
+        .hasMessageContaining(tableA.name());
+  }
+
+  @Test
   void restRetryWithSameKeyReturnsNoContent(@TempDir Path tmpDir) {
     TestServices services = newServicesWithIdempotency(null, true);
     setUpCatalogAndNamespace(services, tmpDir);
@@ -351,6 +486,11 @@ public class EntityIdempotencyCommitTransactionTest {
   }
 
   private static TestServices newServicesWithIdempotency(String ttl, boolean withEventDelegator) {
+    return newServicesBuilderWithIdempotency(ttl, withEventDelegator).build();
+  }
+
+  private static TestServices.Builder newServicesBuilderWithIdempotency(
+      String ttl, boolean withEventDelegator) {
     Map<String, Object> config = new HashMap<>();
     config.put("ALLOW_INSECURE_STORAGE_TYPES", "true");
     config.put("SUPPORTED_CATALOG_STORAGE_TYPES", List.of("FILE"));
@@ -359,7 +499,7 @@ public class EntityIdempotencyCommitTransactionTest {
     if (ttl != null) {
       config.put("polaris.idempotency.ttl", ttl);
     }
-    return TestServices.builder().config(config).withEventDelegator(withEventDelegator).build();
+    return TestServices.builder().config(config).withEventDelegator(withEventDelegator);
   }
 
   private static void setUpCatalogAndNamespace(TestServices services, Path tmpDir) {

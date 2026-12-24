@@ -75,6 +75,8 @@ For a supported operation within the window, use the original request body and k
   check what committed before retrying if the branch may have changed.
 * **Commit a multi-table transaction.** A retry with the same live key returns `204` without
   applying the transaction again. A transaction that changes no table metadata records no key.
+  If one table from the original transaction was later dropped or renamed, the retry still
+  succeeds while the key remains live on a remaining table.
 * **Create a table directly** (`stage-create: false`). If someone may have renamed or dropped the
   table, check first. Polaris stores the key on the table. Once the name is free, a retry can create
   another table under that name. If the retry overlaps the first request, it can
