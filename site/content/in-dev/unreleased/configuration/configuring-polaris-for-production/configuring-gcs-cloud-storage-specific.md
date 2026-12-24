@@ -55,6 +55,8 @@ When `hierarchical` is unset, Polaris uses the deprecated feature flag `GCS_HNS_
 polaris.features."GCS_HNS_PARENT_FOLDER_CREATION_ENABLED"=true
 ```
 
+An explicit `false` turns HNS support off for the catalog even when the flag is `true`. The flag will be removed in a future release. Before then, set `hierarchical: true` on every catalog that needs HNS support, using a management API update that includes the full storage configuration.
+
 A REST update that replaces the storage configuration without `hierarchical` stores it as unset, so the catalog falls back to `GCS_HNS_PARENT_FOLDER_CREATION_ENABLED` (default `false`); it is not reset to `false`. An older CLI that runs `polaris catalogs update` with storage options does not know the field and can drop it the same way, so the catalog falls back to the flag.
 
 While HNS support is off, vended credentials are the same as for buckets without HNS, and writes that create folders on an HNS bucket fail with a permission error. Buckets without HNS work either way.

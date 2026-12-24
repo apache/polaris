@@ -247,14 +247,15 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
       PolarisConfiguration.<Boolean>builder()
           .key("GCS_HNS_PARENT_FOLDER_CREATION_ENABLED")
           .description(
-              "Deprecated: use `hierarchical` in the catalog's GCS storage configuration instead;\n"
-                  + "this flag is only used when the hierarchical flag is unset.\n"
+              "Deprecated: use `hierarchical` in the catalog's GCS storage configuration instead.\n"
+                  + "This flag is only used for catalogs where `hierarchical` is unset.\n"
                   + "Enables support for GCS buckets with hierarchical namespace (HNS). When true, vended\n"
                   + "GCS write credentials also cover the folders/ prefix of each write location, and before\n"
                   + "vending them Polaris creates the missing parent folders of each write location, using\n"
                   + "the identity it downscopes from, within a total time limit of 10 seconds. Polaris does\n"
-                  + "not detect HNS, so this applies to every GCS bucket of those catalogs; buckets without HNS\n"
-                  + "reject the folder requests, and a failure never blocks vending. The folders/ clauses\n"
+                  + "not detect HNS, so this applies to every GCS bucket of the catalogs that leave\n"
+                  + "`hierarchical` unset; buckets without HNS reject the folder requests, and a failure\n"
+                  + "never blocks vending. The folders/ clauses\n"
                   + "count against Google's 2,048-character limit on access boundary conditions. When\n"
                   + "false (the default), vended credentials have no folders/ clause, and writes that\n"
                   + "create folders on HNS buckets fail.")

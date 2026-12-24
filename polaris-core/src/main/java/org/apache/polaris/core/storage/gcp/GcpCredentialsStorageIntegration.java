@@ -261,7 +261,7 @@ public class GcpCredentialsStorageIntegration
   protected StorageCredentialCacheKey buildCacheKey(
       @NonNull List<LocationGrant> grants, @NonNull CredentialVendingContext context) {
     // The catalog's hierarchical setting, or the deprecated flag when it is unset. Resolved here so
-    // that it takes part in cache identity and compute() need not read the realm config.
+    // that it takes part in cache identity and compute() need not read the flag.
     Boolean hierarchical = storageConfig().isHierarchical();
     boolean createParentFolders =
         hierarchical != null

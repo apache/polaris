@@ -65,9 +65,8 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
    * boundary also covers {@code folders/<path>} of each of the {@link #allowedWriteLocations()},
    * and loading the key creates their missing parent folders. It is the catalog's {@code
    * hierarchical} setting, or the deprecated {@code GCS_HNS_PARENT_FOLDER_CREATION_ENABLED} when
-   * that is unset, resolved when the key is built so that {@code compute()} does not read the realm
-   * config. It is a data field because it changes the vended credentials and what loading the key
-   * does.
+   * that is unset, resolved when the key is built so that {@code compute()} does not read the flag.
+   * It is a data field because it changes the vended credentials and what loading the key does.
    */
   @Value.Parameter(order = 6)
   boolean createParentFolders();

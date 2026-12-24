@@ -9,6 +9,7 @@
 
 - The feature flag `GCS_HNS_PARENT_FOLDER_CREATION_ENABLED` is deprecated in favor of the
   `hierarchical` field of the catalog's GCS storage configuration. It is only used for catalogs
-  where `hierarchical` is unset, including catalogs created before this release. A REST update
-  that replaces the storage configuration without `hierarchical` falls back to
-  `GCS_HNS_PARENT_FOLDER_CREATION_ENABLED` (default false).
+  where `hierarchical` is unset, including catalogs created before this release. The flag will be
+  removed in a future release; before then, set `hierarchical: true` on every GCS catalog that
+  needs HNS support. A REST update that replaces the storage configuration without `hierarchical`
+  leaves it unset, so the catalog uses the flag (default false).
