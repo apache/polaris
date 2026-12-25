@@ -23,7 +23,7 @@ title: 'Latest Release'
 linkTitle: 'Latest'
 layout: 'redirect'
 params:
-  redirect_to: '/releases/1.9.1/'
+  redirect_to: '/releases/1.10.0/'
 menus:
   main:
     parent: doc
