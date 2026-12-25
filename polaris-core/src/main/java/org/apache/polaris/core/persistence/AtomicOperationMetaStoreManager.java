@@ -96,6 +96,12 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
    */
   private static final int MAX_GRANT_RECORD_CHANGE_ATTEMPTS = 10;
 
+  /**
+   * Maximum number of attempts to clear the credential rotation marker of a principal when the
+   * principal is concurrently modified.
+   */
+  private static final int MAX_CLEAR_ROTATION_REQUIRED_ATTEMPTS = 10;
+
   private final Clock clock;
 
   public AtomicOperationMetaStoreManager(Clock clock, PolarisDiagnostics diagnostics) {
@@ -814,13 +820,13 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
     }
 
     PrincipalEntity principal = principalLookup.get();
-    Map<String, String> internalProps = principal.getInternalPropertiesAsMap();
 
     // A principal required to rotate its credentials must not keep its initial secret as the
     // secondary secret.
     boolean discardPreviousSecret =
-        internalProps.containsKey(
-            PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE);
+        principal
+            .getInternalPropertiesAsMap()
+            .containsKey(PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE);
     PolarisPrincipalSecrets secrets;
     try {
       secrets =
@@ -833,11 +839,7 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
     }
 
     if (discardPreviousSecret) {
-      PolarisBaseEntity.Builder principalBuilder = new PolarisBaseEntity.Builder(principal);
-      internalProps.remove(PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE);
-      principalBuilder.internalPropertiesAsMap(internalProps);
-      principalBuilder.entityVersion(principal.getEntityVersion() + 1);
-      ms.writeEntity(callCtx, principalBuilder.build(), true, principal);
+      clearCredentialRotationRequired(callCtx, ms, principal);
     }
 
     // TODO: Rethink the atomicity of the relationship between principalSecrets and principal
@@ -845,6 +847,56 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
     return (secrets == null)
         ? new PrincipalSecretsResult(BaseResult.ReturnStatus.ENTITY_NOT_FOUND, null)
         : new PrincipalSecretsResult(secrets);
+  }
+
+  /**
+   * Remove the marker that requires the principal to rotate its credentials, after the rotation.
+   *
+   * <p>If the principal was concurrently modified, it is re-read and the marker is removed from its
+   * current state. This never fails on concurrent modifications: the previous secret is already
+   * discarded, so the caller must get the new one. If the marker cannot be removed, the principal
+   * only has to rotate its credentials once more.
+   *
+   * @param callCtx call context
+   * @param ms meta store
+   * @param principal the principal, as read before the rotation
+   */
+  private void clearCredentialRotationRequired(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull BasePersistence ms,
+      @NonNull PrincipalEntity principal) {
+    Optional<PrincipalEntity> current = Optional.of(principal);
+    for (int attempt = 1; current.isPresent(); attempt++) {
+      PrincipalEntity original = current.get();
+      Map<String, String> internalProps = original.getInternalPropertiesAsMap();
+      if (!internalProps.containsKey(
+          PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE)) {
+        return;
+      }
+      internalProps.remove(PolarisEntityConstants.PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_STATE);
+      PolarisBaseEntity updated =
+          new PolarisBaseEntity.Builder(original)
+              .internalPropertiesAsMap(internalProps)
+              .entityVersion(original.getEntityVersion() + 1)
+              .build();
+
+      try {
+        ms.writeEntity(callCtx, updated, true, original);
+        return;
+      } catch (RetryOnConcurrencyException e) {
+        // the exception is not logged, because its message contains the name of the principal
+        if (attempt >= MAX_CLEAR_ROTATION_REQUIRED_ATTEMPTS) {
+          LOGGER.warn(
+              "Rotated the credentials of principal {}, but could not clear its credential rotation marker after {} attempts",
+              original.getId(),
+              attempt);
+          return;
+        }
+        LOGGER.debug(
+            "Retrying to clear the credential rotation marker of principal {}", original.getId());
+      }
+      current = findPrincipalById(callCtx, principal.getId());
+    }
   }
 
   @Override
