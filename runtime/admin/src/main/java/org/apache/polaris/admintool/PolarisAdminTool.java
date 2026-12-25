@@ -35,6 +35,7 @@ import picocli.CommandLine.HelpCommand;
       HelpCommand.class,
       BootstrapCommand.class,
       PurgeCommand.class,
+      RelationalJdbcCommand.class,
       NoSqlCommand.class,
     })
 public class PolarisAdminTool extends BaseCommand {
