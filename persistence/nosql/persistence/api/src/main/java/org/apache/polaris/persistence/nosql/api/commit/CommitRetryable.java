@@ -38,6 +38,12 @@ public interface CommitRetryable<REF_OBJ extends BaseCommitObj, RESULT> {
    * object. This helps in reducing unnecessary retries when the attempt can be safely applied to
    * the latest state of the reference object.
    *
+   * <p>Implementations must read the current reference object only through {@code refObjSupplier},
+   * not by fetching the reference via {@link CommitterState#persistence()}. If the reference update
+   * of an earlier attempt can still be applied, the supplier returns the same reference object on
+   * each call during the attempt. A direct read could already contain the change of that earlier
+   * attempt.
+   *
    * <p>Writes must be triggered via the various {@code write*()} functions on {@link
    * CommitterState}, preferable via {@link CommitterState#writeOrReplace(Object, Obj, Class)}. The
    * {@link String} keys are used as symbolic identifiers, implementations are responsible for
