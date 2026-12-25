@@ -20,7 +20,7 @@
 title: 'Apache Polaris 1.10.0 Documentation'
 linkTitle: '1.10.0'
 type: docs
-weight: -10100
+weight: -11000
 params:
   top_hidden: true
   show_page_toc: false
@@ -28,7 +28,7 @@ params:
 menus:
   main:
     parent: doc
-    weight: -10100
+    weight: -11000
     identifier: doc-1.10.0
 cascade:
   type: docs
