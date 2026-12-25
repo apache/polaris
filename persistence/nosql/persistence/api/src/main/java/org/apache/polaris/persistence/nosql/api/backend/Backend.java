@@ -27,6 +27,7 @@ import org.apache.polaris.ids.api.IdGenerator;
 import org.apache.polaris.ids.api.MonotonicClock;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.PersistenceParams;
+import org.apache.polaris.persistence.nosql.api.exceptions.ReferenceNotFoundException;
 import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.apache.polaris.persistence.nosql.api.ref.Reference;
@@ -137,12 +138,37 @@ public interface Backend extends AutoCloseable {
       @NonNull Reference updatedRef,
       @NonNull Optional<ObjRef> expectedPointer);
 
+  /**
+   * Fetch a reference.
+   *
+   * @throws ReferenceNotFoundException if the reference does not exist
+   * @throws UnknownOperationResultException if the read failed for a transient reason, for example,
+   *     due to a timeout or throttling. Commits are retried after this exception.
+   */
   @NonNull Reference fetchReference(@NonNull String realmId, @NonNull String name);
 
+  /**
+   * Fetch object parts. Parts that do not exist are not contained in the returned map.
+   *
+   * @throws UnknownOperationResultException if the read failed for a transient reason, for example,
+   *     due to a timeout or throttling. Commits are retried after this exception.
+   */
   @NonNull Map<PersistId, FetchedObj> fetch(@NonNull String realmId, @NonNull Set<PersistId> ids);
 
+  /**
+   * Unconditionally write object parts. Writing the same parts again has no further effect.
+   *
+   * @throws UnknownOperationResultException if the write failed for a transient reason, for
+   *     example, due to a timeout or throttling. Any of the parts may have been written.
+   */
   void write(@NonNull String realmId, @NonNull List<WriteObj> writes);
 
+  /**
+   * Unconditionally delete object parts. Parts that do not exist are ignored.
+   *
+   * @throws UnknownOperationResultException if the deletion failed for a transient reason, for
+   *     example, due to a timeout or throttling. Any of the parts may have been deleted.
+   */
   void delete(@NonNull String realmId, @NonNull Set<PersistId> ids);
 
   /**

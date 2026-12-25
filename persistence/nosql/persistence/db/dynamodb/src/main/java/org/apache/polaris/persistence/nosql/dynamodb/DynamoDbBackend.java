@@ -77,7 +77,9 @@ import software.amazon.awssdk.services.dynamodb.model.AttributeDefinition;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValueUpdate;
 import software.amazon.awssdk.services.dynamodb.model.BatchGetItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.BatchGetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.BillingMode;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 import software.amazon.awssdk.services.dynamodb.model.DescribeTableRequest;
@@ -365,8 +367,13 @@ public class DynamoDbBackend implements Backend {
     var remainingKeys = keyCount(remaining);
     var stalledRounds = 0;
     while (remainingKeys > 0) {
-      var response =
-          client.batchGetItem(BatchGetItemRequest.builder().requestItems(remaining).build());
+      BatchGetItemResponse response;
+      try {
+        response =
+            client.batchGetItem(BatchGetItemRequest.builder().requestItems(remaining).build());
+      } catch (RuntimeException e) {
+        throw unhandledException(e);
+      }
       for (var objMap : response.responses().getOrDefault(tableObjs, List.of())) {
         var key = objMap.get(KEY_NAME).b();
         try (var in = new DataInputStream(key.asInputStream())) {
@@ -463,8 +470,13 @@ public class DynamoDbBackend implements Backend {
       if (remaining == null || remaining.isEmpty()) {
         return;
       }
-      var response =
-          client.batchWriteItem(BatchWriteItemRequest.builder().requestItems(remaining).build());
+      BatchWriteItemResponse response;
+      try {
+        response =
+            client.batchWriteItem(BatchWriteItemRequest.builder().requestItems(remaining).build());
+      } catch (RuntimeException e) {
+        throw unhandledException(e);
+      }
       remaining = response.unprocessedItems();
       if (remaining == null || remaining.isEmpty()) {
         return;
