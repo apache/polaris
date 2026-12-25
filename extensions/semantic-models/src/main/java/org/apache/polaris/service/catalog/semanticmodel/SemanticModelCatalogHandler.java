@@ -135,6 +135,9 @@ public abstract class SemanticModelCatalogHandler extends CatalogHandler {
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
     authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
 
+    // Authorize before checking that the entity exists.
+    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     PolarisResolvedPathWrapper target =
         resolutionManifest.getResolvedPath(
             ResolvedPathKey.ofSemanticModel(namespace, identifier.getName()), true);
@@ -142,8 +145,6 @@ public abstract class SemanticModelCatalogHandler extends CatalogHandler {
       throw new NoSuchSemanticModelException(
           String.format("Semantic model does not exist: %s", identifier.getName()));
     }
-
-    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
 
     initializeCatalog();
   }

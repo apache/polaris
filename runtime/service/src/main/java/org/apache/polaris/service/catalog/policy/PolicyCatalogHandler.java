@@ -19,6 +19,7 @@
 package org.apache.polaris.service.catalog.policy;
 
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.noSuchNamespaceException;
+import static org.apache.polaris.service.catalog.common.ExceptionUtils.notFoundExceptionForTableLikeEntity;
 
 import com.google.common.base.Strings;
 import java.util.Arrays;
@@ -36,6 +37,7 @@ import org.apache.polaris.core.auth.PolarisAuthorizableOperation;
 import org.apache.polaris.core.auth.PolicyAttachmentAuthorizationIntent;
 import org.apache.polaris.core.auth.SingleTargetAuthorizationIntent;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
+import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.persistence.PolarisResolvedPathWrapper;
@@ -173,14 +175,15 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
     authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
 
+    // Authorize before checking that the entity exists.
+    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     PolarisResolvedPathWrapper target =
         resolutionManifest.getResolvedPath(
             ResolvedPathKey.ofPolicy(identifier.namespace(), identifier.name()), true);
     if (target == null) {
       throw new NoSuchPolicyException(String.format("Policy does not exist: %s", identifier));
     }
-
-    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
 
     initializeCatalog();
   }
@@ -219,12 +222,14 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
     authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
 
+    // Authorize before checking that the entity exists.
+    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
+
     PolarisResolvedPathWrapper targetCatalog =
         resolutionManifest.getResolvedReferenceCatalogEntity();
     if (targetCatalog == null) {
       throw new NotFoundException("Catalog not found");
     }
-    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
 
     initializeCatalog();
   }
@@ -259,16 +264,17 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
     PolarisAuthorizableOperation requestedOp =
         determineRequestedPolicyMappingOperation(target, isAttach);
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
-    authorizer()
-        .resolveAuthorizationInputs(
-            authorizationState,
-            new AuthorizationRequest(
-                polarisPrincipal(),
-                List.of(
-                    new PolicyAttachmentAuthorizationIntent(
-                        requestedOp,
-                        PolarisSecurableMapper.policy(catalogName(), identifier),
-                        PolarisSecurableMapper.policyAttachmentTarget(catalogName(), target)))));
+    AuthorizationRequest authorizationRequest =
+        new AuthorizationRequest(
+            polarisPrincipal(),
+            List.of(
+                new PolicyAttachmentAuthorizationIntent(
+                    requestedOp,
+                    PolarisSecurableMapper.policy(catalogName(), identifier),
+                    PolarisSecurableMapper.policyAttachmentTarget(catalogName(), target))));
+    authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    // Authorize before checking that the entity exists.
+    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
 
     throwNotFoundExceptionIfFailToResolve(status, identifier);
@@ -284,20 +290,31 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
     PolarisResolvedPathWrapper targetWrapper =
         PolicyCatalogUtils.getResolvedPathWrapper(resolutionManifest, target);
 
-    PolarisAuthorizableOperation op =
-        determinePolicyMappingOperation(target, targetWrapper, isAttach);
+    // In a passthrough facade catalog, the resolved path of a target that exists only in the remote
+    // catalog stops at its deepest local parent.
+    List<String> resolvedNames =
+        targetWrapper.getRawFullPath().stream()
+            .filter(entity ->
+                entity.getType() != PolarisEntityType.ROOT
+                    && entity.getType() != PolarisEntityType.CATALOG)
+            .map(PolarisEntity::getName)
+            .toList();
+    if (target.getType() != PolicyAttachmentTarget.TypeEnum.CATALOG
+        && !resolvedNames.equals(target.getPath())) {
+      throw switch (target.getType()) {
+        case NAMESPACE ->
+            noSuchNamespaceException(Namespace.of(target.getPath().toArray(new String[0])));
+        case TABLE_LIKE ->
+            notFoundExceptionForTableLikeEntity(
+                TableIdentifier.of(target.getPath().toArray(new String[0])),
+                PolarisEntitySubType.ICEBERG_TABLE);
+        default -> new IllegalStateException("Unexpected resolved path for target " + target);
+      };
+    }
 
-    authorizer()
-        .authorize(
-            authorizationState,
-            new AuthorizationRequest(
-                polarisPrincipal(),
-                List.of(
-                    new PolicyAttachmentAuthorizationIntent(
-                        op,
-                        PolarisSecurableMapper.policy(catalogName(), identifier),
-                        PolarisSecurableMapper.policyAttachmentTarget(catalogName(), target)))))
-        .throwIfDenied();
+    // Rejects targets that policies cannot be attached to. For any other target, the operation
+    // is the one authorized above.
+    determinePolicyMappingOperation(target, targetWrapper, isAttach);
 
     initializeCatalog();
   }

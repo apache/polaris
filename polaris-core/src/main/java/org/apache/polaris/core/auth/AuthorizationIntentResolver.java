@@ -18,7 +18,6 @@
  */
 package org.apache.polaris.core.auth;
 
-import com.google.common.base.Preconditions;
 import java.util.List;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.persistence.PolarisResolvedPathWrapper;
@@ -73,7 +72,7 @@ public final class AuthorizationIntentResolver {
     if (intent instanceof TargetlessAuthorizationIntent) {
       resolvedTargets =
           prependRootContainer
-              ? List.of(resolutionManifest.getResolvedRootContainerEntityAsPath())
+              ? List.of(resolutionManifest.getRootContainerAuthorizationPath())
               : null;
     } else if (intent instanceof SingleTargetAuthorizationIntent singleTargetIntent) {
       resolvedTargets =
@@ -115,7 +114,7 @@ public final class AuthorizationIntentResolver {
               getResolvedSecurable(
                   resolutionManifest, privilegeGrantIntent.grantee(), prependRootContainer));
     } else if (intent instanceof RootPrivilegeGrantAuthorizationIntent rootPrivilegeGrantIntent) {
-      resolvedTargets = List.of(resolutionManifest.getResolvedRootContainerEntityAsPath());
+      resolvedTargets = List.of(resolutionManifest.getRootContainerAuthorizationPath());
       resolvedSecondaries =
           List.of(
               getResolvedSecurable(
@@ -126,31 +125,25 @@ public final class AuthorizationIntentResolver {
     return new ResolvedIntent(resolvedTargets, resolvedSecondaries);
   }
 
+  /**
+   * Returns the path to authorize an operation on {@code securable} against. If the securable does
+   * not exist, the path stops at its deepest existing ancestor, so that the decision can still be
+   * made from the grants the caller holds there.
+   */
   private static PolarisResolvedPathWrapper getResolvedSecurable(
       PolarisResolutionManifest resolutionManifest,
       PolarisSecurable securable,
       boolean prependRootContainer) {
     PolarisEntityType leafType = securable.getLeaf().entityType();
-    PolarisResolvedPathWrapper resolvedSecurable;
     if (leafType == PolarisEntityType.CATALOG) {
-      resolvedSecurable =
-          resolutionManifest.getResolvedReferenceCatalogEntity(prependRootContainer);
+      return resolutionManifest.getReferenceCatalogAuthorizationPath(prependRootContainer);
     } else if (leafType.isTopLevel()) {
-      resolvedSecurable =
-          resolutionManifest.getResolvedTopLevelEntity(securable.getLeaf().name(), leafType);
+      return resolutionManifest.getTopLevelEntityAuthorizationPath(
+          securable.getLeaf().name(), leafType);
     } else {
-      resolvedSecurable =
-          resolutionManifest.getResolvedPath(
-              ResolvedPathKey.of(getPathNamesWithinCatalog(securable), leafType),
-              prependRootContainer);
+      return resolutionManifest.getAuthorizationPath(
+          ResolvedPathKey.of(getPathNamesWithinCatalog(securable), leafType), prependRootContainer);
     }
-    Preconditions.checkState(
-        resolvedSecurable != null,
-        "Resolved path for securable is null for entityType=%s leaf=%s parents=%s",
-        leafType,
-        securable.getLeaf(),
-        securable.getParents());
-    return resolvedSecurable;
   }
 
   private static List<String> getPathNamesWithinCatalog(PolarisSecurable securable) {

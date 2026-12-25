@@ -33,7 +33,8 @@ import org.junit.jupiter.api.Test;
  * <p>The catalog in these requests does not exist, and it does not need to: a query parameter is
  * converted before the resource method runs, so the rejection happens whether or not the rest of
  * the path resolves. The requests without {@code pageSize} show what the same path answers
- * otherwise, which is how these tests tell a rejected parameter apart from a missing catalog.
+ * otherwise, which is how these tests tell a rejected parameter apart from a missing catalog. That
+ * answer is {@code 403 Forbidden}: no caller holds privileges in a catalog that does not exist.
  */
 @QuarkusTest
 public class NumericQueryParameterTest {
@@ -74,15 +75,14 @@ public class NumericQueryParameterTest {
         .body("error.code", is(400));
   }
 
-  private static void expectNamespaceNotFound(String path) {
+  private static void expectForbidden(String path) {
     authenticated()
         .when()
         .get(path)
         .then()
-        .statusCode(404)
-        .body("error.message", is("Namespace does not exist: ''"))
-        .body("error.type", is("NoSuchNamespaceException"))
-        .body("error.code", is(404));
+        .statusCode(403)
+        .body("error.type", is("ForbiddenException"))
+        .body("error.code", is(403));
   }
 
   @Test
@@ -116,19 +116,19 @@ public class NumericQueryParameterTest {
   }
 
   @Test
-  public void testAMissingCatalogIsStillNotFound() {
-    expectNamespaceNotFound(ICEBERG + "/namespaces");
+  public void testAMissingCatalogIsForbidden() {
+    expectForbidden(ICEBERG + "/namespaces");
   }
 
   @Test
   public void testAReadablePageSizeStillReachesTheResource() {
-    expectNamespaceNotFound(ICEBERG + "/namespaces?pageSize=5");
+    expectForbidden(ICEBERG + "/namespaces?pageSize=5");
   }
 
   @Test
   public void testAnEmptyPageSizeStillReachesTheResource() {
     // An empty value binds as if the parameter had not been sent. The converter is not consulted.
-    expectNamespaceNotFound(ICEBERG + "/namespaces?pageSize=");
+    expectForbidden(ICEBERG + "/namespaces?pageSize=");
   }
 
   @Test

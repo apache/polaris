@@ -18,19 +18,27 @@
  */
 package org.apache.polaris.service.catalog.policy;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
-import org.apache.iceberg.exceptions.NotFoundException;
+import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.exceptions.ForbiddenException;
+import org.apache.iceberg.exceptions.NoSuchNamespaceException;
+import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
 import org.apache.polaris.core.catalog.PolarisCatalogHelpers;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
+import org.apache.polaris.core.entity.NamespaceEntity;
+import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisPrivilege;
+import org.apache.polaris.core.policy.PolicyEntity;
 import org.apache.polaris.core.policy.PredefinedPolicyTypes;
 import org.apache.polaris.service.Profiles;
 import org.apache.polaris.service.admin.PolarisAuthzTestBase;
@@ -506,11 +514,12 @@ public class PolicyCatalogHandlerAuthzTest extends PolarisAuthzTestBase {
   }
 
   /**
-   * A catalog-level policy lookup against a catalog that does not exist must report the missing
-   * catalog rather than failing while reading the results of a resolution that did not succeed.
+   * A catalog-level policy lookup against a catalog that does not exist must be denied, since no
+   * caller holds privileges in such a catalog, rather than failing while reading the results of a
+   * resolution that did not succeed.
    */
   @Test
-  void testGetApplicablePoliciesOnMissingCatalogReportsNotFound() {
+  void testGetApplicablePoliciesOnMissingCatalogIsForbidden() {
     PolicyCatalogHandler handler =
         ImmutablePolicyCatalogHandler.builder()
             .catalogName("nonexistent_catalog")
@@ -531,7 +540,97 @@ public class PolicyCatalogHandlerAuthzTest extends PolarisAuthzTestBase {
             .build();
 
     assertThatThrownBy(() -> handler.getApplicablePolicies(null, null, null))
-        .isInstanceOf(NotFoundException.class)
-        .hasMessageContaining("Catalog not found");
+        .isInstanceOf(ForbiddenException.class);
+  }
+
+  /** The path of a catalog target is not used: the policy is attached to the catalog. */
+  @Test
+  void testAttachPolicyToCatalogIgnoresTargetPath() {
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnCatalogToRole(
+                CATALOG_NAME, CATALOG_ROLE1, PolarisPrivilege.CATALOG_MANAGE_CONTENT));
+    PolicyAttachmentTarget catalogTargetWithPath =
+        PolicyAttachmentTarget.builder()
+            .setType(PolicyAttachmentTarget.TypeEnum.CATALOG)
+            .setPath(List.of(NS1.level(0)))
+            .build();
+    PolicyAttachmentTarget catalogTarget =
+        PolicyAttachmentTarget.builder().setType(PolicyAttachmentTarget.TypeEnum.CATALOG).build();
+    PolicyCatalogHandler handler = newHandler(Set.of(PRINCIPAL_ROLE1));
+
+    assertThat(
+            handler.attachPolicy(
+                POLICY_NS1_1,
+                AttachPolicyRequest.builder().setTarget(catalogTargetWithPath).build()))
+        .isTrue();
+    assertThat(
+            handler.detachPolicy(
+                POLICY_NS1_1, DetachPolicyRequest.builder().setTarget(catalogTarget).build()))
+        .isTrue();
+  }
+
+  /**
+   * In a passthrough facade catalog, a target that exists only in the remote catalog resolves to
+   * its deepest local parent. Attaching a policy to it reports the target as missing rather than
+   * attaching the policy to that parent or failing.
+   */
+  @Test
+  void testAttachPolicyToTargetMissingLocallyInFederatedCatalogIsNotFound() {
+    // The entities are created directly: in a passthrough facade catalog, PolicyCatalog resolves
+    // a policy that does not exist yet to its namespace.
+    Namespace namespace = Namespace.of("fed_ns");
+    PolarisEntity catalog = PolarisEntity.of(federatedCatalogEntity);
+    NamespaceEntity namespaceEntity =
+        new NamespaceEntity.Builder(namespace)
+            .setCatalogId(catalog.getId())
+            .setParentId(catalog.getId())
+            .setId(metaStoreManager.generateNewEntityId(polarisContext).getId())
+            .setCreateTimestamp(System.currentTimeMillis())
+            .build();
+    metaStoreManager.createEntityIfNotExists(
+        polarisContext, PolarisEntity.toCoreList(List.of(catalog)), namespaceEntity);
+    PolicyIdentifier policy = new PolicyIdentifier(namespace, "fed_policy");
+    metaStoreManager.createEntityIfNotExists(
+        polarisContext,
+        PolarisEntity.toCoreList(List.of(catalog, namespaceEntity)),
+        new PolicyEntity.Builder(namespace, policy.name(), PredefinedPolicyTypes.DATA_COMPACTION)
+            .setCatalogId(catalog.getId())
+            .setParentId(namespaceEntity.getId())
+            .setContent("{\"enable\": false}")
+            .setId(metaStoreManager.generateNewEntityId(polarisContext).getId())
+            .setCreateTimestamp(System.currentTimeMillis())
+            .build());
+    assertSuccess(
+        newRootAdminService()
+            .grantPrivilegeOnCatalogToRole(
+                FEDERATED_CATALOG_NAME, CATALOG_ROLE1, PolarisPrivilege.CATALOG_MANAGE_CONTENT));
+
+    PolicyCatalogHandler handler =
+        ImmutablePolicyCatalogHandler.builder()
+            .from(newHandler(Set.of(PRINCIPAL_ROLE1)))
+            .catalogName(FEDERATED_CATALOG_NAME)
+            .build();
+    AttachPolicyRequest tableRequest =
+        AttachPolicyRequest.builder()
+            .setTarget(
+                PolicyAttachmentTarget.builder()
+                    .setType(PolicyAttachmentTarget.TypeEnum.TABLE_LIKE)
+                    .setPath(List.of("fed_ns", "remote_table"))
+                    .build())
+            .build();
+    AttachPolicyRequest namespaceRequest =
+        AttachPolicyRequest.builder()
+            .setTarget(
+                PolicyAttachmentTarget.builder()
+                    .setType(PolicyAttachmentTarget.TypeEnum.NAMESPACE)
+                    .setPath(List.of("fed_ns", "remote_ns"))
+                    .build())
+            .build();
+
+    assertThatThrownBy(() -> handler.attachPolicy(policy, tableRequest))
+        .isInstanceOf(NoSuchTableException.class);
+    assertThatThrownBy(() -> handler.attachPolicy(policy, namespaceRequest))
+        .isInstanceOf(NoSuchNamespaceException.class);
   }
 }

@@ -163,6 +163,65 @@ class TestSetupCommand(CLITestBase):
         )
         self.assertEqual(command._failure_count, 0)
 
+    @patch("apache_polaris.cli.command.setup.IcebergCatalogAPI")
+    @patch("apache_polaris.cli.command.setup.PolicyAPI")
+    def test_setup_dry_run_skips_lookups_in_new_catalog(
+        self, mock_policy_api: MagicMock, mock_catalog_api_class: MagicMock
+    ) -> None:
+        # Requests to a catalog that does not exist are denied, not answered with 404.
+        denied = RuntimeError("(403)")
+        mock_client = self.build_mock_client()
+        mock_client.list_catalogs.return_value.catalogs = []
+        mock_client.list_catalog_roles.side_effect = denied
+        catalog_api = mock_catalog_api_class.return_value
+        catalog_api.list_namespaces.side_effect = denied
+        catalog_api.table_exists.side_effect = denied
+        catalog_api.view_exists.side_effect = denied
+        policy_api = mock_policy_api.return_value
+        policy_api.load_policy.side_effect = denied
+        with TemporaryDirectory() as directory:
+            config = Path(directory) / "setup.yaml"
+            config.write_text(
+                """catalogs:
+  - name: new_catalog
+    namespaces:
+      - ns
+    tables:
+      - name: tbl
+        namespace: [ns]
+        metadata_location: s3://bucket/ns/tbl/metadata/00001.metadata.json
+    views:
+      - name: vw
+        namespace: [ns]
+        metadata_location: s3://bucket/ns/vw/metadata/00001.metadata.json
+    roles:
+      role: {}
+    policies:
+      - name: expiry
+        namespace: [ns]
+        type: system.snapshot-expiry
+        content: {}
+""",
+                encoding="utf-8",
+            )
+            with self.assertLogs(
+                "apache_polaris.cli.command.setup", level="INFO"
+            ) as logs:
+                self.mock_execute(
+                    mock_client, ["setup", "apply", str(config), "--dry-run"]
+                )
+
+        output = "\n".join(logs.output)
+        self.assertIn("Would create catalog new_catalog", output)
+        self.assertIn("Would register table ns.tbl", output)
+        self.assertIn("Would register view ns.vw", output)
+        self.assertIn("Would create policy expiry", output)
+        mock_client.list_catalog_roles.assert_not_called()
+        catalog_api.list_namespaces.assert_not_called()
+        catalog_api.table_exists.assert_not_called()
+        catalog_api.view_exists.assert_not_called()
+        policy_api.load_policy.assert_not_called()
+
     @patch("apache_polaris.cli.command.setup.PolicyAPI")
     def test_setup_dry_run_reports_policy_lookup_failures(
         self, mock_policy_api: MagicMock
