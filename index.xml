@@ -1241,7 +1241,50 @@ that they, run following SQL statement under &lt;code&gt;POLARIS_SCHEMA&lt;/code
 &lt;li&gt;Please don&amp;rsquo;t enable &lt;a href="https://github.com/apache/polaris/blob/740993963cb41c2c1b4638be5e04dd00f1263c98/polaris-core/src/main/java/org/apache/polaris/core/config/FeatureConfiguration.java#L346"&gt;OPTIMIZED_SIBLING_CHECK&lt;/a&gt; feature configuration, once the above SQL statements are run. As it may lead to incorrect behavior, due to missing data for location_without_scheme column.&lt;/li&gt;
 &lt;/ul&gt;
 &lt;/li&gt;
-&lt;/ul&gt;</description></item><item><title>Apache Polaris 1.0.1-incubating</title><link>https://polaris.apache.org/downloads/1.0.1/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.0.1/</guid><description>&lt;p&gt;Released on August 16th, 2025.&lt;/p&gt;
+&lt;/ul&gt;</description></item><item><title>Apache Polaris 1.10.0</title><link>https://polaris.apache.org/downloads/1.10.0/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.10.0/</guid><description>&lt;p&gt;Released on December 25th, 2026.&lt;/p&gt;
+&lt;h3 id="downloads" id="downloads"&gt;Downloads&lt;a class="heading-anchor" href="#downloads" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h3&gt;
+&lt;table&gt;
+ &lt;thead&gt;
+ &lt;tr&gt;
+ &lt;th&gt;Artifact&lt;/th&gt;
+ &lt;th&gt;PGP Sig&lt;/th&gt;
+ &lt;th&gt;SHA-512&lt;/th&gt;
+ &lt;/tr&gt;
+ &lt;/thead&gt;
+ &lt;tbody&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/apache-polaris-1.10.0.tar.gz"&gt;source tar.gz&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/apache-polaris-1.10.0.tar.gz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/apache-polaris-1.10.0.tar.gz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.tgz"&gt;binary tgz&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.tgz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.tgz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.zip"&gt;binary zip&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.zip.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.zip.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.10.0/polaris-spark-3.5_2.12-1.10.0-bundle.jar"&gt;Spark 3.5 with Scala 2.12 Client Jar&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.10.0/polaris-spark-3.5_2.12-1.10.0-bundle.jar.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.10.0/polaris-spark-3.5_2.12-1.10.0-bundle.jar.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.10.0/polaris-spark-3.5_2.13-1.10.0-bundle.jar"&gt;Spark 3.5 with Scala 2.13 Client Jar&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.10.0/polaris-spark-3.5_2.13-1.10.0-bundle.jar.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.10.0/polaris-spark-3.5_2.13-1.10.0-bundle.jar.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.10.0/polaris-spark-4.0_2.13-1.10.0-bundle.jar"&gt;Spark 4.0 with Scala 2.13 Client Jar&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.10.0/polaris-spark-4.0_2.13-1.10.0-bundle.jar.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.10.0/polaris-spark-4.0_2.13-1.10.0-bundle.jar.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;/tbody&gt;
+&lt;/table&gt;</description></item><item><title>Apache Polaris 1.0.1-incubating</title><link>https://polaris.apache.org/downloads/1.0.1/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.0.1/</guid><description>&lt;p&gt;Released on August 16th, 2025.&lt;/p&gt;
 &lt;h3 id="downloads" id="downloads"&gt;Downloads&lt;a class="heading-anchor" href="#downloads" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h3&gt;
 &lt;table&gt;
@@ -3211,7 +3254,7 @@ the &lt;code&gt;X-Request-ID&lt;/code&gt; header; you should see it in all logs 
 &lt;/h2&gt;
 &lt;p&gt;Download the &lt;a href="https://polaris.apache.org/downloads/latest/"&gt;latest release&lt;/a&gt; and extract the binary distribution:&lt;/p&gt;
 &lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-bash" data-lang="bash"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#000"&gt;POLARIS_VERSION&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;1.9.1
-&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;curl -Lf https://downloads.apache.org/polaris/&lt;span style="color:#4e9a06"&gt;${&lt;/span&gt;&lt;span style="color:#000"&gt;POLARIS_VERSION&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;}&lt;/span&gt;/polaris-bin-&lt;span style="color:#4e9a06"&gt;${&lt;/span&gt;&lt;span style="color:#000"&gt;POLARIS_VERSION&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;}&lt;/span&gt;.tgz &lt;span style="color:#000;font-weight:bold"&gt;|&lt;/span&gt; tar xzf -
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;curl -Lf https://archive.apache.org/dist/polaris/&lt;span style="color:#4e9a06"&gt;${&lt;/span&gt;&lt;span style="color:#000"&gt;POLARIS_VERSION&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;}&lt;/span&gt;/polaris-bin-&lt;span style="color:#4e9a06"&gt;${&lt;/span&gt;&lt;span style="color:#000"&gt;POLARIS_VERSION&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;}&lt;/span&gt;.tgz &lt;span style="color:#000;font-weight:bold"&gt;|&lt;/span&gt; tar xzf -
 &lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#204a87"&gt;cd&lt;/span&gt; polaris-bin-&lt;span style="color:#4e9a06"&gt;${&lt;/span&gt;&lt;span style="color:#000"&gt;POLARIS_VERSION&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;}&lt;/span&gt;
 &lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;p&gt;Start the Polaris server:&lt;/p&gt;
 &lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-bash" data-lang="bash"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;bin/server
