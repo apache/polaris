@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Metastores on Apache Polaris</title><link>https://polaris.apache.org/releases/1.10.0/metastores/</link><description>Recent content in Metastores on Apache Polaris</description><generator>Hugo</generator><language>en-us</language><copyright>&lt;a href="https://www.apache.org/"&gt;Copyright © 2026 The Apache Software Foundation&lt;/a&gt;.&lt;br&gt;Licensed under the &lt;a href="https://www.apache.org/licenses/LICENSE-2.0"&gt;Apache License, Version 2.0&lt;/a&gt;.</copyright><atom:link href="https://polaris.apache.org/releases/1.10.0/metastores/index.xml" rel="self" type="application/rss+xml"/><item><title>Relational JDBC</title><link>https://polaris.apache.org/releases/1.10.0/metastores/relational-jdbc/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.10.0/metastores/relational-jdbc/</guid><description>&lt;p&gt;The Relational JDBC metastore relies on a Quarkus-managed datasource. For more information, refer to
+the &lt;a href="https://quarkus.io/guides/datasource"&gt;Quarkus datasource documentation&lt;/a&gt; and &lt;a href="https://quarkus.io/guides/config-reference"&gt;Quarkus configuration reference&lt;/a&gt;.&lt;/p&gt;
+&lt;div class="alert alert-primary"&gt;&lt;p class="alert-heading"&gt;
+ ❗Important&lt;/p&gt;
+ The JDBC metastore currently supports only PostgreSQL and CockroachDB databases.
+&lt;/div&gt;
+
+&lt;h2 id="configuration" id="configuration"&gt;Configuration&lt;a class="heading-anchor" href="#configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Check below two configuration examples:&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;Regular JDBC connection with username and password.&lt;/li&gt;
+&lt;li&gt;AWS Aurora PostgreSQL metastore using IAM AWS authentication.&lt;/li&gt;
+&lt;/ol&gt;
+&lt;p&gt;The examples show the basic configuration, but many other options are available. For more details,
+please refer to the &lt;a href="https://quarkus.io/guides/config-reference"&gt;Quarkus configuration reference&lt;/a&gt;.&lt;/p&gt;</description></item><item><title>NoSQL MongoDB</title><link>https://polaris.apache.org/releases/1.10.0/metastores/nosql-mongodb/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.10.0/metastores/nosql-mongodb/</guid><description>&lt;p&gt;This implementation uses MongoDB as the persistence backend and leverages the Quarkus MongoDB extension for connection management. Configuration can be done through environment variables or JVM -D flags at startup.&lt;/p&gt;
+&lt;h2 id="basic-configuration" id="basic-configuration"&gt;Basic Configuration&lt;a class="heading-anchor" href="#basic-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Using environment variables:&lt;/p&gt;
+&lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-properties" data-lang="properties"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;POLARIS_PERSISTENCE_TYPE&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;nosql&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;POLARIS_PERSISTENCE_NOSQL_BACKEND&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;MongoDb&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;QUARKUS_MONGODB_DATABASE&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;polaris&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;QUARKUS_MONGODB_CONNECTION_STRING&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;mongodb://&amp;lt;username&amp;gt;:&amp;lt;password&amp;gt;@&amp;lt;host&amp;gt;:&amp;lt;port&amp;gt;&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;p&gt;Using properties file:&lt;/p&gt;
+&lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-properties" data-lang="properties"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;polaris.persistence.type&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;nosql&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;polaris.persistence.nosql.backend&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;MongoDb&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;quarkus.mongodb.database&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;polaris&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;quarkus.mongodb.connection-string&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;mongodb://&amp;lt;username&amp;gt;:&amp;lt;password&amp;gt;@&amp;lt;host&amp;gt;:&amp;lt;port&amp;gt;&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;h2 id="mongodb-atlas-configuration" id="mongodb-atlas-configuration"&gt;MongoDB Atlas Configuration&lt;a class="heading-anchor" href="#mongodb-atlas-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;For MongoDB Atlas deployments, use the &lt;code&gt;mongodb+srv://&lt;/code&gt; connection string format:&lt;/p&gt;
+&lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-properties" data-lang="properties"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;polaris.persistence.type&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;nosql&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;polaris.persistence.nosql.backend&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;MongoDb&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;quarkus.mongodb.database&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;polaris&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;quarkus.mongodb.connection-string&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;mongodb+srv://&amp;lt;username&amp;gt;:&amp;lt;password&amp;gt;@&amp;lt;cluster&amp;gt;.mongodb.net/?retryWrites=true&amp;amp;w=majority&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;h2 id="mongodb-replica-set-configuration" id="mongodb-replica-set-configuration"&gt;MongoDB Replica Set Configuration&lt;a class="heading-anchor" href="#mongodb-replica-set-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;For replica set deployments:&lt;/p&gt;</description></item><item><title>NoSQL index formats</title><link>https://polaris.apache.org/releases/1.10.0/metastores/nosql-index-format/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.10.0/metastores/nosql-index-format/</guid><description>&lt;p&gt;NoSQL persistence stores ordered indexes, for example of the entities in a catalog, in a binary
+format. Polaris can read two versions of this format:&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;Version 1 is the original format.&lt;/li&gt;
+&lt;li&gt;Version 2 divides an index into blocks and adds a directory of the blocks. This reduces the cost of
+reading few entries from large indexes and of updating them.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;The configuration option &lt;code&gt;polaris.persistence.preferred-index-write-version&lt;/code&gt; defines which version
+is used to write new and changed indexes. It accepts &lt;code&gt;1&lt;/code&gt; and &lt;code&gt;2&lt;/code&gt; and defaults to &lt;code&gt;1&lt;/code&gt;.&lt;/p&gt;</description></item><item><title>NoSQL Cassandra</title><link>https://polaris.apache.org/releases/1.10.0/metastores/nosql-cassandra/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.10.0/metastores/nosql-cassandra/</guid><description>&lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
+ 📝 Note&lt;/p&gt;
+ The Cassandra backend is currently in &lt;strong&gt;beta&lt;/strong&gt;.
+&lt;/div&gt;
+
+&lt;p&gt;The Cassandra backend stores Polaris metadata in Apache Cassandra and uses the Apache Cassandra
+Java driver directly. Polaris configures the driver from its normal configuration sources, as
+described below. The driver&amp;rsquo;s own configuration files, such as the &lt;code&gt;application.conf&lt;/code&gt; that
+standalone Java-driver applications commonly use, are not loaded, so settings placed there have
+no effect.&lt;/p&gt;
+&lt;h2 id="basic-configuration" id="basic-configuration"&gt;Basic configuration&lt;a class="heading-anchor" href="#basic-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Configure the NoSQL backend and its Java-driver contact points and local data center:&lt;/p&gt;</description></item><item><title>NoSQL DynamoDB</title><link>https://polaris.apache.org/releases/1.10.0/metastores/nosql-dynamodb/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.10.0/metastores/nosql-dynamodb/</guid><description>&lt;div class="alert alert-info"&gt;&lt;p class="alert-heading"&gt;
+ 📝 Note&lt;/p&gt;
+ The DynamoDB backend is experimental.
+&lt;/div&gt;
+
+&lt;p&gt;The DynamoDB backend stores Polaris metadata in Amazon DynamoDB. In a Quarkus deployment, Polaris
+uses the client supplied by the Quarkus Amazon DynamoDB extension.&lt;/p&gt;
+&lt;h2 id="basic-configuration" id="basic-configuration"&gt;Basic configuration&lt;a class="heading-anchor" href="#basic-configuration" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h2&gt;
+&lt;p&gt;Select the NoSQL backend and configure the DynamoDB client region. Credential acquisition, endpoint
+overrides, retry behavior, and HTTP settings use the standard Quarkus DynamoDB configuration:&lt;/p&gt;
+&lt;div class="highlight"&gt;&lt;pre tabindex="0" style="background-color:#f8f8f8;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"&gt;&lt;code class="language-properties" data-lang="properties"&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;polaris.persistence.type&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;nosql&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;polaris.persistence.nosql.backend&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;DynamoDb&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;span style="display:flex;"&gt;&lt;span&gt;&lt;span style="color:#c4a000"&gt;quarkus.dynamodb.aws.region&lt;/span&gt;&lt;span style="color:#ce5c00;font-weight:bold"&gt;=&lt;/span&gt;&lt;span style="color:#4e9a06"&gt;us-east-1&lt;/span&gt;
+&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;&lt;/div&gt;&lt;p&gt;For example, local development can configure static credentials and an endpoint override:&lt;/p&gt;</description></item><item><title>NoSQL Metastore Internals</title><link>https://polaris.apache.org/releases/1.10.0/metastores/nosql-internals/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/releases/1.10.0/metastores/nosql-internals/</guid><description>&lt;blockquote&gt;
+&lt;p&gt;&lt;strong&gt;In short:&lt;/strong&gt; the Polaris NoSQL metastore stores a whole data-lakehouse catalog in a database
+that only needs to offer one thing: an atomic compare-and-swap on a single row. Everything
+else (atomic multi-table commits, history, change feeds, caching, garbage collection) is
+built on top of two very simple tables. If you know how Git works, you already know most of
+it. This page explains it with pictures rather than words.&lt;/p&gt;
+&lt;/blockquote&gt;
+&lt;p&gt;Apache Polaris can persist its metadata in &lt;a href="https://polaris.apache.org/releases/1.10.0/metastores/nosql-mongodb/"&gt;MongoDB&lt;/a&gt;,
+&lt;a href="https://polaris.apache.org/releases/1.10.0/metastores/nosql-cassandra/"&gt;Apache Cassandra&lt;/a&gt; or &lt;a href="https://polaris.apache.org/releases/1.10.0/metastores/nosql-dynamodb/"&gt;Amazon DynamoDB&lt;/a&gt;
+using its &lt;em&gt;NoSQL metastore&lt;/em&gt;. The code behind it is not trivial, and its design choices are not
+always obvious at first glance. This page is a guided tour of the internals for newcomers,
+developers and operators alike.&lt;/p&gt;</description></item></channel></rss>
