@@ -23,7 +23,9 @@ import com.google.common.base.Suppliers;
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithName;
 import io.smallrye.config.WithParentName;
+import io.smallrye.config.WithUnnamedKey;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,6 +34,7 @@ import java.util.Optional;
 import java.util.function.Supplier;
 import org.apache.polaris.docs.ConfigDocs;
 import org.apache.polaris.service.storage.aws.S3AccessConfig;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
@@ -44,6 +47,7 @@ import software.amazon.awssdk.services.sts.StsClientBuilder;
 public interface StorageConfiguration extends S3AccessConfig {
 
   Duration DEFAULT_TOKEN_LIFESPAN = Duration.ofHours(1);
+  String DEFAULT_NAME_KEY = "<default>";
 
   @WithName("aws")
   AwsStorageConfig aws();
@@ -121,6 +125,43 @@ public interface StorageConfiguration extends S3AccessConfig {
    */
   @WithName("gcp.expiry")
   Optional<Instant> gcpAccessTokenExpiry();
+
+  @WithName("gcp")
+  @WithUnnamedKey(DEFAULT_NAME_KEY)
+  @ConfigDocs.ConfigPropertyName("storage")
+  Map<String, GcpStorageConfig> gcp();
+
+  /**
+   * Returns the GCP credentials properties of a storage name, or the unnamed ones if the name is
+   * null. {@link #DEFAULT_NAME_KEY} is not a storage name, so it never selects the unnamed ones.
+   */
+  default Optional<GcpStorageConfig> gcp(@Nullable String storageName) {
+    if (DEFAULT_NAME_KEY.equals(storageName)) {
+      return Optional.empty();
+    }
+    return Optional.ofNullable(gcp().get(storageName == null ? DEFAULT_NAME_KEY : storageName));
+  }
+
+  interface GcpStorageConfig {
+    /**
+     * Path to the GCP credentials file to use for authentication, in the format the {@code
+     * GOOGLE_APPLICATION_CREDENTIALS} environment variable points to. Service account key files and
+     * Workload Identity Federation configuration files are accepted. Mutually exclusive with {@code
+     * credentials}. A named storage must set one of the two. Without a name, if neither is present,
+     * {@code polaris.storage.gcp.token} or the default credentials provider chain is used; if
+     * either is present, {@code polaris.storage.gcp.token} is ignored.
+     */
+    @WithName("credentials-file")
+    Optional<Path> credentialsFile();
+
+    /**
+     * The content of a GCP credentials file to use for authentication, for example from an
+     * environment variable or a secret. The same formats as {@code credentials-file} are accepted.
+     * Mutually exclusive with {@code credentials-file}.
+     */
+    @WithName("credentials")
+    Optional<String> credentials();
+  }
 
   @WithName("azure")
   AzureStorageConfig azure();
