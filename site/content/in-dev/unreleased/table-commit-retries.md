@@ -54,23 +54,24 @@ key when registering a table or replacing a view.
 
 Check whether your native Polaris catalog supports idempotency keys. For example, call
 `GET /api/catalog/v1/config?warehouse=analytics` for the `analytics` catalog. If the response
-includes `idempotency-key-lifetime`, generate a new UUIDv7 for each supported operation and send it
-in the `Idempotency-Key` header, as specified by the
+includes `idempotency-key-lifetime`, generate a new UUIDv7 for each supported operation.
+This UUID is the idempotency key. Send it in the `Idempotency-Key` header, as specified by the
 [Iceberg REST API](https://github.com/apache/iceberg/blob/apache-iceberg-1.12.0/open-api/rest-catalog-open-api.yaml#L2255-L2260).
-Keep the key and request body for retries. The advertised window starts when you first send the request.
+Keep the key and request body for retries.
 
 Idempotency is off by default. Administrators can enable it with `polaris.idempotency.enabled`
-and set the retry window with `polaris.idempotency.ttl` (default five minutes).
+and set the key lifetime with `polaris.idempotency.ttl` (default five minutes). Polaris reports
+this value as [`idempotency-key-lifetime`](https://github.com/apache/iceberg/blob/apache-iceberg-1.12.0/open-api/rest-catalog-open-api.yaml#L2325-L2336).
 
 ## Can I retry after a timeout?
 
-If the original request had no key, the catalog's configuration response did not include
-`idempotency-key-lifetime`, or the retry window has expired, **do not retry automatically**.
+If the original request had no idempotency key, the catalog's configuration response did not include
+`idempotency-key-lifetime`, or that lifetime has elapsed, **do not retry automatically**.
 [Check what committed](#check-what-committed) first.
-For a supported operation within the window, use the original request body and key.
+If you retry a supported operation within that lifetime, use the original request body and key.
 
 * **Update an existing table.** If your request committed a change, the retry can return newer
-  metadata from another writer. An update that changes no metadata records no key.
+  metadata from another writer. An update that changes no metadata records no idempotency key.
   If your update depended on a branch and the request omitted `assert-ref-snapshot-id`,
   check what committed before retrying if the branch may have changed.
 * **Create a table directly** (`stage-create: false`). If someone may have renamed or dropped the
