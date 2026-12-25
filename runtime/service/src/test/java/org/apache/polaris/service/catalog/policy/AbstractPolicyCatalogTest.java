@@ -41,6 +41,7 @@ import org.apache.iceberg.Schema;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
+import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.types.Types;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDiagnostics;
@@ -723,6 +724,18 @@ public abstract class AbstractPolicyCatalogTest {
     var applicablePolicies = policyCatalog.getApplicablePolicies(NS, null, DATA_COMPACTION);
     // only p2 is with the type fetched
     assertThat(applicablePolicies.contains(policyToApplicablePolicy(p2, false, NS))).isTrue();
+  }
+
+  @Test
+  public void testGetApplicablePoliciesWithTargetNameAndMissingNamespaceThrowsBadRequest() {
+    assertThatThrownBy(() -> policyCatalog.getApplicablePolicies(null, TABLE.name(), null))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("namespace is required when target-name is specified");
+
+    assertThatThrownBy(
+            () -> policyCatalog.getApplicablePolicies(Namespace.empty(), TABLE.name(), null))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("namespace is required when target-name is specified");
   }
 
   private static ApplicablePolicy policyToApplicablePolicy(
