@@ -217,6 +217,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21.0.13+9'
+          verify-signature: true
 
       - name: Check Docker image dependency licenses
         run: |
