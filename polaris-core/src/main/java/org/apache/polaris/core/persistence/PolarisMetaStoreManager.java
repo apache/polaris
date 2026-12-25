@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.auth.AuthBootstrapUtil;
@@ -196,6 +197,23 @@ public interface PolarisMetaStoreManager
     return listFullEntities(
             callCtx, catalogPath, entityType, entitySubType, PageToken.readEverything())
         .items();
+  }
+
+  /**
+   * Visits active entities matching the type and subtype (or {@code ANY_SUBTYPE}) anywhere in the
+   * specified catalog. The visitor must be read-only and tolerate repeated visits if the backend
+   * retries the read.
+   *
+   * @return true if the traversal completed, or false if the backend does not support a
+   *     catalog-wide read and did not invoke the visitor
+   */
+  default boolean visitCatalogEntities(
+      @NonNull PolarisCallContext callCtx,
+      long catalogId,
+      @NonNull PolarisEntityType entityType,
+      @NonNull PolarisEntitySubType entitySubType,
+      @NonNull Consumer<PolarisBaseEntity> visitor) {
+    return false;
   }
 
   /**

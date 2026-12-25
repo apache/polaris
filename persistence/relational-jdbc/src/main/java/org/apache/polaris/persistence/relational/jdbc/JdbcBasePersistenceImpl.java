@@ -35,6 +35,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -786,6 +787,36 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
     } catch (SQLException e) {
       throw new RuntimeException(
           String.format("Failed to retrieve polaris entities due to %s", e.getMessage()), e);
+    }
+  }
+
+  @Override
+  public boolean visitCatalogEntities(
+      @NonNull PolarisCallContext callCtx,
+      long catalogId,
+      @NonNull PolarisEntityType entityType,
+      @NonNull PolarisEntitySubType entitySubType,
+      @NonNull Consumer<PolarisBaseEntity> visitor) {
+    Map<String, Object> filters =
+        new HashMap<>(
+            Map.of(
+                "realm_id", realmId, "catalog_id", catalogId, "type_code", entityType.getCode()));
+    if (entitySubType != PolarisEntitySubType.ANY_SUBTYPE) {
+      filters.put("sub_type_code", entitySubType.getCode());
+    }
+    PreparedQuery query =
+        QueryGenerator.generateSelectQuery(
+            ModelEntity.getAllColumnNames(), ModelEntity.TABLE_NAME, filters);
+    try {
+      // The PostgreSQL driver requires a transaction to honor the fetch size.
+      datasourceOperations.runWithinTransaction(connection -> {
+        datasourceOperations.executeSelectOverStream(
+            connection, query, new ModelEntity(), stream -> stream.forEach(visitor), 256);
+        return true;
+      });
+      return true;
+    } catch (SQLException e) {
+      throw new RuntimeException("Failed to read entities for catalog " + catalogId, e);
     }
   }
 

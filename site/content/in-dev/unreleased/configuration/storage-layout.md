@@ -278,12 +278,14 @@ same parent. It compares the new location with each sibling's location and, for 
 with their `write.data.path` and `write.metadata.path`. That is enough for the default layout, where
 each entity's location is inside its parent's, but not for unstructured locations.
 
-`OPTIMIZED_SIBLING_CHECK` first queries a location index kept by the JDBC and NoSQL metastores. The
-index covers the locations of tables, views, and namespaces across the catalog, but not tables'
-write paths. When `ALLOW_UNSTRUCTURED_TABLE_LOCATION` is enabled or the catalog is external, and the
-index finds no conflict, Polaris still lists the siblings to check their write paths, so those
-checks stay limited to siblings under the same parent. Otherwise write paths are inside their
-table's location and the index alone suffices. Listing siblings can slow validation in namespaces
+`OPTIMIZED_SIBLING_CHECK` first queries the metastore's location index. The index covers the base
+locations of Iceberg tables, views, and namespaces across the catalog. If the index finds no
+conflict, Polaris also checks Generic Table locations. The relational JDBC backend uses one query
+for this step. The NoSQL backend walks the namespace tree, even in catalogs without Generic Tables.
+
+The index also excludes table write paths. When `ALLOW_UNSTRUCTURED_TABLE_LOCATION` is enabled or
+the catalog is external, write paths can extend beyond the table's location. Polaris then lists
+siblings under the same parent to check their write paths. This can slow validation in namespaces
 with many entities.
 
 If an existing view's `write.metadata.path` already points outside its base location, updates can
@@ -292,8 +294,8 @@ apply, but structured-location and overlap checks are skipped. This also applies
 commit that records the existing locations. New views and changes to either location receive all
 applicable checks.
 
-With `OPTIMIZED_SIBLING_CHECK` enabled and `ALLOW_UNSTRUCTURED_TABLE_LOCATION` disabled, Polaris
-returns after checking the indexed base locations and does not list sibling write paths. A new
+In internal catalogs with `OPTIMIZED_SIBLING_CHECK` enabled and `ALLOW_UNSTRUCTURED_TABLE_LOCATION`
+disabled, Polaris checks base locations and skips listing sibling write paths. A new
 table or view at the existing view's metadata path may therefore not be rejected as overlapping.
 Enabling `ALLOW_UNSTRUCTURED_TABLE_LOCATION` makes Polaris list and check those write paths.
 
@@ -329,7 +331,7 @@ entities, which a transaction cannot do. Commit the change on its own, or enable
 | `DEFAULT_LOCATION_OBJECT_STORAGE_PREFIX_ENABLED` | `false` | `polaris.config.default-table-location-object-storage-prefix.enabled` | Places generated table and view locations under a per-table hash |
 | `ALLOW_TABLE_LOCATION_OVERLAP` | `false` | `polaris.config.allow.overlapping.table.location` | Disables overlap checks for tables and views |
 | `ALLOW_NAMESPACE_LOCATION_OVERLAP` | `false` | None | Disables overlap checks for namespaces |
-| `OPTIMIZED_SIBLING_CHECK` | `false` | None | Checks overlaps with table, view, and namespace locations across the catalog using the metastore's location index |
+| `OPTIMIZED_SIBLING_CHECK` | `false` | None | Checks base locations across the catalog using the location index and a separate check for Generic Tables |
 
 ## See also
 

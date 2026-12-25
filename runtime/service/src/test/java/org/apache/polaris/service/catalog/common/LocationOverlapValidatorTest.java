@@ -23,15 +23,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.polaris.core.PolarisDiagnostics;
+import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.config.FeatureConfiguration;
@@ -40,9 +44,11 @@ import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.NamespaceEntity;
+import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.entity.table.GenericTableEntity;
 import org.apache.polaris.core.exceptions.CommitConflictException;
 import org.apache.polaris.core.persistence.LocationOverlapResult;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
@@ -124,6 +130,89 @@ class LocationOverlapValidatorTest {
             () -> validator.validate(metaStoreManager, target, List.of(catalog), null))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("could not list namespaces");
+  }
+
+  @Test
+  void testOptimizedGenericOverlapUsesCatalogWideVisit() {
+    when(callContext.getRealmConfig()).thenReturn(realmConfig);
+    when(realmConfig.getConfig(FeatureConfiguration.OPTIMIZED_SIBLING_CHECK)).thenReturn(true);
+    when(realmConfig.getConfig(
+            eq(FeatureConfiguration.ALLOW_UNSTRUCTURED_TABLE_LOCATION), any(CatalogEntity.class)))
+        .thenReturn(false);
+    when(metaStoreManager.hasOverlappingSiblings(any(), any(), any(), any()))
+        .thenReturn(new LocationOverlapResult.NoOverlap());
+    CatalogEntity catalog =
+        new CatalogEntity.Builder()
+            .setName("catalog")
+            .setId(1L)
+            .setCatalogType(Catalog.TypeEnum.INTERNAL.name())
+            .build();
+    var parent =
+        new NamespaceEntity.Builder(Namespace.of("other"))
+            .setCatalogId(catalog.getId())
+            .setId(3L)
+            .setParentId(catalog.getId())
+            .build();
+    var generic =
+        new GenericTableEntity.Builder(TableIdentifier.of("other", "generic"), "delta")
+            .setCatalogId(catalog.getId())
+            .setId(2L)
+            .setParentId(parent.getId())
+            .setBaseLocation("s3://bucket/target/data")
+            .build();
+    when(metaStoreManager.visitCatalogEntities(
+            any(),
+            eq(catalog.getId()),
+            eq(PolarisEntityType.TABLE_LIKE),
+            eq(PolarisEntitySubType.GENERIC_TABLE),
+            any()))
+        .thenAnswer(invocation -> {
+          Consumer<PolarisBaseEntity> visitor = invocation.getArgument(4);
+          visitor.accept(generic);
+          return true;
+        });
+
+    var update = new GenericTableEntity(generic);
+    Assertions.assertThatCode(
+            () -> validator.validate(metaStoreManager, update, List.of(catalog, parent), null))
+        .doesNotThrowAnyException();
+
+    var otherTable =
+        new GenericTableEntity.Builder(TableIdentifier.of("other", "another"), "delta")
+            .setCatalogId(catalog.getId())
+            .setId(6L)
+            .setParentId(parent.getId())
+            .setBaseLocation(generic.getBaseLocation())
+            .build();
+    Assertions.assertThatThrownBy(
+            () -> validator.validate(metaStoreManager, otherTable, List.of(catalog, parent), null))
+        .isInstanceOf(ForbiddenException.class);
+
+    NamespaceEntity overlapping =
+        new NamespaceEntity.Builder(Namespace.of("target"))
+            .setId(4L)
+            .setCatalogId(catalog.getId())
+            .setParentId(catalog.getId())
+            .setBaseLocation("s3://bucket/target")
+            .build();
+    Assertions.assertThatThrownBy(
+            () -> validator.validate(metaStoreManager, overlapping, List.of(catalog), null))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("conflicts with existing table or namespace");
+
+    NamespaceEntity nonOverlapping =
+        new NamespaceEntity.Builder(Namespace.of("unrelated"))
+            .setId(5L)
+            .setCatalogId(catalog.getId())
+            .setParentId(catalog.getId())
+            .setBaseLocation("s3://bucket/unrelated")
+            .build();
+    Assertions.assertThatCode(
+            () -> validator.validate(metaStoreManager, nonOverlapping, List.of(catalog), null))
+        .doesNotThrowAnyException();
+
+    verify(metaStoreManager, never()).listFullEntitiesAll(any(), any(), any(), any());
+    verify(metaStoreManager, never()).listEntities(any(), any(), any(), any(), any());
   }
 
   @Test
