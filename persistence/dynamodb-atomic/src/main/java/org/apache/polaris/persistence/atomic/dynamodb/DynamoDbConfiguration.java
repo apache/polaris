@@ -29,7 +29,11 @@ import java.util.Optional;
  */
 public interface DynamoDbConfiguration {
 
-  /** Name of the DynamoDB table that stores Polaris entities and grant records. */
+  /**
+   * Base name of the DynamoDB tables that store Polaris entities and grant records. Each realm has
+   * its own table, {@code <table-name>_<realm id>}. Defaults to {@code polaris}. See {@link
+   * DynamoDbTableNames}.
+   */
   Optional<String> tableName();
 
   /**
