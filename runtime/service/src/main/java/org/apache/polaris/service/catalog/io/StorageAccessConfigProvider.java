@@ -89,7 +89,10 @@ public class StorageAccessConfigProvider {
         tableLocations,
         storageActions,
         refreshCredentialsEndpoint,
-        buildCredentialVendingContext(resolvedEntityPath));
+        buildCredentialVendingContext(
+            catalogNameOf(resolvedEntityPath),
+            tableIdentifier.namespace(),
+            Optional.of(tableIdentifier.name())));
   }
 
   /**
@@ -164,36 +167,19 @@ public class StorageAccessConfigProvider {
     return accessConfig;
   }
 
-  private CredentialVendingContext buildCredentialVendingContext(
-      List<PolarisEntity> resolvedEntityPath) {
-    Optional<String> catalogName = Optional.empty();
-    Namespace namespace = Namespace.empty();
-    Optional<String> tableName = Optional.empty();
-
-    if (!resolvedEntityPath.isEmpty()) {
-      // First entity is the catalog; paths not rooted at a catalog leave it unset
-      PolarisEntity root = resolvedEntityPath.get(0);
-      if (root.getType() == PolarisEntityType.CATALOG) {
-        catalogName = Optional.of(root.getName());
-      }
-
-      // Last entity is the table/view
-      PolarisEntity leaf = resolvedEntityPath.get(resolvedEntityPath.size() - 1);
-      if (leaf.getType() == PolarisEntityType.TABLE_LIKE) {
-        tableName = Optional.of(leaf.getName());
-      }
-
-      // Namespace entities are between catalog and leaf
-      if (resolvedEntityPath.size() > 2) {
-        namespace =
-            Namespace.of(
-                resolvedEntityPath.subList(1, resolvedEntityPath.size() - 1).stream()
-                    .map(PolarisEntity::getName)
-                    .toArray(String[]::new));
-      }
+  /**
+   * The catalog a resolved path is rooted at, or empty when the path is not rooted at a catalog.
+   * The namespace and the table come from the request's identifier instead, because a table that
+   * does not exist yet resolves only as far as its parent namespace.
+   */
+  private static Optional<String> catalogNameOf(List<PolarisEntity> resolvedEntityPath) {
+    if (resolvedEntityPath.isEmpty()) {
+      return Optional.empty();
     }
-
-    return buildCredentialVendingContext(catalogName, namespace, tableName);
+    PolarisEntity root = resolvedEntityPath.get(0);
+    return root.getType() == PolarisEntityType.CATALOG
+        ? Optional.of(root.getName())
+        : Optional.empty();
   }
 
   private CredentialVendingContext buildCredentialVendingContext(
