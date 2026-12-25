@@ -186,6 +186,21 @@ jobs:
           | Staging Repository ID | \`${staging_repo_id}\` |
           EOT
 
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: '21.0.13+9'
+          verify-signature: true
+
+      - name: Check Docker image dependency licenses
+        run: |
+          source "${LIBS_DIR}/_exec.sh"
+
+          exec_process ./gradlew :polaris-server:checkDistributionLicenses :polaris-admin:checkDistributionLicenses \
+            -Dquarkus.container-image.build=false \
+            -Dquarkus.container-image.push=false
+
       - name: Create final release tag and push to Git repository
         run: |
           source "${LIBS_DIR}/_exec.sh"
@@ -211,21 +226,6 @@ jobs:
           --name polarisbuild \
           --driver-opt network=host || docker buildx use polarisbuild
           docker buildx inspect
-
-      - name: Set up Java
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: 'temurin'
-          java-version: '21.0.13+9'
-          verify-signature: true
-
-      - name: Check Docker image dependency licenses
-        run: |
-          source "${LIBS_DIR}/_exec.sh"
-
-          exec_process ./gradlew :polaris-server:checkDistributionLicenses :polaris-admin:checkDistributionLicenses \
-            -Dquarkus.container-image.build=false \
-            -Dquarkus.container-image.push=false
 
       - name: Log in to Docker Hub
         if: env.DRY_RUN == '0'
