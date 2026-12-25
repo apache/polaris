@@ -38,7 +38,6 @@ import org.apache.polaris.persistence.nosql.api.commit.CommitRetryable;
 import org.apache.polaris.persistence.nosql.api.commit.CommitterState;
 import org.apache.polaris.persistence.nosql.api.commit.FairRetriesType;
 import org.apache.polaris.persistence.nosql.api.commit.RetryTimeoutException;
-import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
 import org.apache.polaris.persistence.nosql.api.obj.BaseCommitObj;
 import org.apache.polaris.persistence.nosql.api.obj.Obj;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
@@ -520,9 +519,11 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     Optional<Reference> newReference;
     try {
       newReference = persistence.updateReferencePointer(reference, resultObjRef);
-    } catch (UnknownOperationResultException e) {
-      // The reference update may have been applied. The new head can reuse objects persisted by
-      // an earlier attempt, so preserve all persisted objects along with the new head.
+    } catch (RuntimeException e) {
+      // The reference update may have been applied, whatever the exception is: backends do not
+      // report every ambiguous failure as an UnknownOperationResultException. The new head can
+      // reuse objects persisted by an earlier attempt, so preserve all persisted objects along with
+      // the new head. Maintenance removes them if they turn out to be unused.
       state.mustNotDelete.addAll(state.allPersistedIds);
       state.mustNotDelete.add(resultObjRef);
       throw e;
