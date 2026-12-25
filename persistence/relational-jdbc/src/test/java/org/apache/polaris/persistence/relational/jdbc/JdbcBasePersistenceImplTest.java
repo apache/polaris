@@ -1020,4 +1020,26 @@ class JdbcBasePersistenceImplTest {
     assertThat(impl.hasOverlappingSiblings(callCtx, barProbe, Set.of(catalogId), null))
         .isEqualTo(new LocationOverlapResult.NoOverlap());
   }
+
+  @Test
+  void testHasOverlappingSiblingsUnsupportedTooManyPathComponents() {
+    long catalogId = 104L;
+    PolarisCallContext callCtx = newCallContext();
+
+    String atLimitLocation = "s3://bucket/" + "a/".repeat(37); // 40 '/' characters
+    TestLocationBasedEntity atLimitEntity =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, 301L, "ns_at_limit", atLimitLocation));
+    assertThat(impl.hasOverlappingSiblings(callCtx, atLimitEntity, Set.of(catalogId), null))
+        .isEqualTo(new LocationOverlapResult.NoOverlap());
+
+    String overLimitLocation = "s3://bucket/" + "a/".repeat(38); // 41 '/' characters (> 40)
+    TestLocationBasedEntity overLimitEntity =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, 302L, "ns_over_limit", overLimitLocation));
+    assertThat(impl.hasOverlappingSiblings(callCtx, overLimitEntity, Set.of(catalogId), null))
+        .isEqualTo(new LocationOverlapResult.Unsupported());
+  }
 }
