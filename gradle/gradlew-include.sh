@@ -19,6 +19,16 @@
 # Downloads the gradle-wrapper.jar if necessary and verifies its integrity.
 # Included from /.gradlew
 
+# Downloads the URL $2 to the file $1. Retries on every error, because GitHub also responds with
+# status codes that `curl --retry` does not retry. `curl --retry-all-errors` requires curl 7.71.
+download() {
+  for delay in 2 5 10 0; do
+    curl --fail --location --output "$1" "$2" && return 0
+    sleep "$delay"
+  done
+  return 1
+}
+
 # Extract the Gradle version from gradle-wrapper.properties.
 GRADLE_DIST_VERSION="$(grep distributionUrl= "$APP_HOME/gradle/wrapper/gradle-wrapper.properties" | sed 's/^.*gradle-\([0-9.]*\)-[a-z]*.zip$/\1/')"
 GRADLE_WRAPPER_SHA256="$APP_HOME/gradle/wrapper/gradle-wrapper-${GRADLE_DIST_VERSION}.jar.sha256"
@@ -47,13 +57,13 @@ if [ -e "${GRADLE_WRAPPER_JAR}" ]; then
   fi
 fi
 if [ ! -e "${GRADLE_WRAPPER_SHA256}" ]; then
-  curl --location --output "${GRADLE_WRAPPER_SHA256}" https://services.gradle.org/distributions/gradle-${GRADLE_DIST_VERSION}-wrapper.jar.sha256 || exit 1
+  download "${GRADLE_WRAPPER_SHA256}" https://services.gradle.org/distributions/gradle-${GRADLE_DIST_VERSION}-wrapper.jar.sha256 || exit 1
 fi
 if [ ! -e "${GRADLE_WRAPPER_JAR}" ]; then
   # The Gradle version extracted from the `distributionUrl` property does not contain ".0" patch
   # versions. Need to append a ".0" in that case to download the wrapper jar.
   GRADLE_VERSION="$(echo "$GRADLE_DIST_VERSION" | sed 's/^\([0-9]*[.][0-9]*\)$/\1.0/')"
-  curl --location --output "${GRADLE_WRAPPER_JAR}" https://raw.githubusercontent.com/gradle/gradle/v${GRADLE_VERSION}/gradle/wrapper/gradle-wrapper.jar || exit 1
+  download "${GRADLE_WRAPPER_JAR}" https://raw.githubusercontent.com/gradle/gradle/v${GRADLE_VERSION}/gradle/wrapper/gradle-wrapper.jar || exit 1
   JAR_CHECKSUM="$(${SHASUM} "${GRADLE_WRAPPER_JAR}" | cut -d\  -f1)"
   EXPECTED="$(cat "${GRADLE_WRAPPER_SHA256}")"
   if [ "${JAR_CHECKSUM}" != "${EXPECTED}" ]; then
