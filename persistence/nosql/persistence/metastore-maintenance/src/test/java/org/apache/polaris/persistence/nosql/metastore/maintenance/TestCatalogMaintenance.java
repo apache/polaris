@@ -35,6 +35,7 @@ import static org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStat
 import static org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogsObj.CATALOGS_REF_NAME;
 import static org.apache.polaris.persistence.nosql.coretypes.catalog.EntityIdSet.ENTITY_ID_SET_SERIALIZER;
 import static org.apache.polaris.persistence.nosql.coretypes.changes.Change.CHANGE_SERIALIZER;
+import static org.apache.polaris.persistence.nosql.coretypes.principals.PrincipalRolesObj.PRINCIPAL_ROLES_REF_NAME;
 import static org.apache.polaris.persistence.nosql.coretypes.realm.ImmediateTasksObj.IMMEDIATE_TASKS_REF_NAME;
 import static org.apache.polaris.persistence.nosql.coretypes.realm.PolicyMapping.POLICY_MAPPING_SERIALIZER;
 import static org.apache.polaris.persistence.nosql.coretypes.realm.PolicyMappingsObj.POLICY_MAPPINGS_REF_NAME;
@@ -82,11 +83,13 @@ import org.apache.polaris.persistence.nosql.api.cache.CacheBackend;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.apache.polaris.persistence.nosql.api.ref.Reference;
+import org.apache.polaris.persistence.nosql.coretypes.ObjBase;
 import org.apache.polaris.persistence.nosql.coretypes.acl.AclObj;
 import org.apache.polaris.persistence.nosql.coretypes.acl.GrantTriplet;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStateObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogsObj;
+import org.apache.polaris.persistence.nosql.coretypes.principals.PrincipalRolesObj;
 import org.apache.polaris.persistence.nosql.coretypes.realm.ImmediateTasksObj;
 import org.apache.polaris.persistence.nosql.coretypes.realm.PolicyMappingsObj;
 import org.apache.polaris.persistence.nosql.coretypes.realm.RealmGrantsObj;
@@ -230,6 +233,55 @@ public class TestCatalogMaintenance {
         .doesNotThrowAnyException();
 
     checkEntities("tables after spilled-stripe maintenance", tables);
+  }
+
+  /**
+   * A reader can work on a snapshot of a reference that a newer commit has replaced. Maintenance
+   * must not purge the objects of such a snapshot while it is younger than the grace time, even if
+   * the retention rules only keep the most recent commit.
+   */
+  @Test
+  public void maintenanceRetainsHeadsReplacedWithinGraceTime() {
+    var testSetup = bootstrapRealm();
+    var manager = testSetup.manager();
+    var callCtx = testSetup.callCtx();
+    var persistence = testSetup.persistence();
+
+    var principalRole = createPrincipalRole(manager, callCtx, persistence);
+    var originalObjRef = principalRoleObjRef(persistence, principalRole.getName());
+
+    // The original object is older than the grace time when the update replaces it.
+    mutableMonotonicClock.advanceBoth(GRACE_TIME.plusMinutes(1));
+    var updated =
+        manager.updateEntityPropertiesIfNotChanged(
+            callCtx,
+            null,
+            new PolarisBaseEntity.Builder(principalRole)
+                .propertiesAsMap(Map.of("key", "value"))
+                .build());
+    assertThat(updated.isSuccess()).isTrue();
+    var updatedObjRef = principalRoleObjRef(persistence, principalRole.getName());
+    assertThat(updatedObjRef).isNotEqualTo(originalObjRef);
+
+    // The update happened within the grace time: the replaced head and its objects are retained.
+    assertThat(runMaintenance().success()).isTrue();
+    soft.assertThat(persistence.fetch(originalObjRef, ObjBase.class)).isNotNull();
+    soft.assertThat(persistence.fetch(updatedObjRef, ObjBase.class)).isNotNull();
+
+    // Once the update is older than the grace time, the replaced object can be purged.
+    mutableMonotonicClock.advanceBoth(GRACE_TIME.plusMinutes(1));
+    assertThat(runMaintenance().success()).isTrue();
+    soft.assertThat(persistence.fetch(originalObjRef, ObjBase.class)).isNull();
+    soft.assertThat(persistence.fetch(updatedObjRef, ObjBase.class)).isNotNull();
+  }
+
+  private static ObjRef principalRoleObjRef(Persistence persistence, String name) {
+    return persistence
+        .fetchReferenceHead(PRINCIPAL_ROLES_REF_NAME, PrincipalRolesObj.class)
+        .orElseThrow()
+        .nameToObjRef()
+        .indexForRead(persistence, OBJ_REF_SERIALIZER)
+        .get(IndexKey.key(name));
   }
 
   /**
