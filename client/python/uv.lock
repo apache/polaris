@@ -60,7 +60,7 @@ dev = [
     { name = "cyclonedx-python-lib", extras = ["json-validation"], specifier = ">=11.0,<12" },
     { name = "flake8", specifier = ">=4.0.0" },
     { name = "mypy", specifier = "<=2.5.0,>=2.5" },
-    { name = "openapi-generator-cli", specifier = "==7.28.0" },
+    { name = "openapi-generator-cli", specifier = "==7.29.0" },
     { name = "packaging", specifier = ">=24.2" },
     { name = "pip-licenses-cli", specifier = "==4.1.0" },
     { name = "pre-commit", specifier = "==4.7.0" },
@@ -1088,11 +1088,11 @@ wheels = [
 
 [[package]]
 name = "openapi-generator-cli"
-version = "7.28.0"
+version = "7.29.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ac/f1/5e71161716584351c154aee3d86141cfd03f4aa65917e011d24357ae1a33/openapi_generator_cli-7.28.0.tar.gz", hash = "sha256:17a04bc3eb085796cba56a6304fa7402674c3c95e64ca78226f908b046298173", size = 29189669, upload-time = "2026-11-27T07:06:37.499Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8b/2c/237b12ca1ffc7533883aae1bea22e2d1e55b6468bfca7f13ee977e094d2e/openapi_generator_cli-7.29.0.tar.gz", hash = "sha256:3092e3d6b4804dc67dcb3b6184f831d4d0794734ce877406a038da5f1cb4d685", size = 29338366, upload-time = "2026-12-25T04:55:39.39Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/09/d14773d2b19fb337360e5e180759c6b0aa9d19056293bf1dac33ac2111bb/openapi_generator_cli-7.28.0-py3-none-any.whl", hash = "sha256:e9805cefb696c313d02ed450d7bbdaa01bdc1e087120598eeb414f2463fc0e07", size = 29203491, upload-time = "2026-11-27T07:06:32.607Z" },
+    { url = "https://files.pythonhosted.org/packages/14/bf/4771e33b4123f0eb12980d742458f328023d1e654647e50772c155f169af/openapi_generator_cli-7.29.0-py3-none-any.whl", hash = "sha256:7c609d897963258988d6832646421d60bf75b20e7ce52ebb6f2827d4a49494d4", size = 29351988, upload-time = "2026-12-25T04:55:34.83Z" },
 ]
 
 [[package]]
