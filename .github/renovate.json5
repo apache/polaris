@@ -26,6 +26,8 @@
     "helpers:pinGitHubActionDigests",
     ":semanticPrefixFixDepsChoreOthers",
     ":dependencyDashboard",
+    // Update `*_VERSION` variables in the Makefile that have a `# renovate:` comment
+    "customManagers:makefileVersions",
   ],
 
   // Added for posterity how to let Renovate manage version-branches, assuming that release branches
@@ -69,7 +71,8 @@
         "pip_requirements", "pip_setup", "pep621", "setup-cfg",
         "dockerfile", "devcontainer", "docker-compose",
         "helm-requirements", "helm-values",
-        "github-actions"],
+        "github-actions",
+        "custom.regex"],
       automerge: false, // just be explicit (false is the default)
     },
     // Reduce update frequency for a few dependencies that have a quite high release frequency.
