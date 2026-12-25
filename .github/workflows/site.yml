@@ -64,10 +64,12 @@ jobs:
 
       - name: Install docker-compose
         run: |
-          sudo curl -SL \
-            https://github.com/docker/compose/releases/download/v2.29.2/docker-compose-linux-x86_64 \
-            -o /usr/local/bin/docker-compose
-          sudo chmod 755 /usr/local/bin/docker-compose
+          DOCKER_COMPOSE_VERSION=2.29.2
+          SHA256=d037bd4937bf18fba67cff4366e084ee125a3e15c25657ee1aeceff8db3672b4
+          curl -fsSL --retry 3 --retry-all-errors -o docker-compose "https://github.com/docker/compose/releases/download/v${DOCKER_COMPOSE_VERSION}/docker-compose-linux-x86_64"
+          echo "${SHA256}  docker-compose" | sha256sum -c -
+          sudo install -m 755 docker-compose /usr/local/bin/docker-compose
+          rm docker-compose
           sudo ln -s /usr/local/bin/docker-compose /usr/bin/docker-compose
 
       - name: Build Apache Site
