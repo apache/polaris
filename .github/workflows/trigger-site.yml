@@ -20,8 +20,11 @@
 name: "Trigger Site Publishing"
 on:
   push:
-    branches: [ "versioned_docs" ]
+    branches: [ "versioned-docs" ]
 
 jobs:
   site:
+    # Needed by the called workflow to push to the 'asf-site' branch.
+    permissions:
+      contents: write
     uses: apache/polaris/.github/workflows/site.yml@main
