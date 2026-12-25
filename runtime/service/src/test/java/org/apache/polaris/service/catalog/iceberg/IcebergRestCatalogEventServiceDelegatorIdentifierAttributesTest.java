@@ -100,6 +100,23 @@ public class IcebergRestCatalogEventServiceDelegatorIdentifierAttributesTest {
   }
 
   @Test
+  void dropNamespaceEventsSetNamespaceAttribute() {
+    when(delegate.dropNamespace(anyString(), anyString(), any(), any(), any()))
+        .thenReturn(Response.noContent().build());
+
+    delegator.dropNamespace(
+        "prefix", NAMESPACE_PATH, null, mock(RealmContext.class), mock(SecurityContext.class));
+
+    PolarisEvent beforeEvent = firstDispatchedEvent(PolarisEventType.BEFORE_DROP_NAMESPACE);
+    assertThat(beforeEvent.attributes().get(EventAttributes.NAMESPACE)).isEqualTo(NAMESPACE);
+
+    PolarisEvent afterEvent = firstDispatchedEvent(PolarisEventType.AFTER_DROP_NAMESPACE);
+    assertThat(afterEvent.attributes().get(EventAttributes.NAMESPACE)).isEqualTo(NAMESPACE);
+    assertThat(afterEvent.attributes().get(EventAttributes.NAMESPACE_FQN))
+        .isEqualTo(NAMESPACE_PATH);
+  }
+
+  @Test
   void beforeCreateAndRegisterTableSetTableName() {
     Schema schema = new Schema(Types.NestedField.required(1, "id", Types.LongType.get()));
     CreateTableRequest createRequest =

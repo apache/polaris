@@ -428,6 +428,25 @@ class PolarisPersistenceEventListenerTest {
         .isEqualTo(NAMESPACE.toString());
   }
 
+  @Test
+  void shouldPreferNamespaceOverNamespaceFqnForDroppedNamespace() {
+    CapturingPersistenceListener listener = new CapturingPersistenceListener();
+
+    listener.onEvent(
+        new PolarisEvent(
+            PolarisEventType.AFTER_DROP_NAMESPACE,
+            metadata(),
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.CATALOG_NAME, CATALOG_NAME)
+                .put(EventAttributes.NAMESPACE, NAMESPACE)
+                .put(EventAttributes.NAMESPACE_FQN, "db\u001Fteam")
+                .build()));
+
+    EventEntity persisted = listener.persistedEvent(PolarisEventType.AFTER_DROP_NAMESPACE);
+    assertThat(persisted.getResourceType()).isEqualTo(EventEntity.ResourceType.NAMESPACE);
+    assertThat(persisted.getResourceIdentifier()).isEqualTo("db.team");
+  }
+
   private static PolarisEvent tableEvent(PolarisEventType eventType) {
     ImmutableAttributeMap.Builder attributes =
         ImmutableAttributeMap.builder().put(EventAttributes.CATALOG_NAME, CATALOG_NAME);
