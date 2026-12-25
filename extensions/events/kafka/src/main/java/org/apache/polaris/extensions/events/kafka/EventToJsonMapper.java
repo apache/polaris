@@ -78,8 +78,8 @@ public final class EventToJsonMapper {
         .ifPresent(name -> rootNode.put("view_name", name));
     event
         .attributes()
-        .getOptional(EventAttributes.NAMESPACE_NAME)
-        .ifPresent(id -> rootNode.put("namespace_name", id));
+        .getOptional(EventAttributes.NAMESPACE_FQN)
+        .ifPresent(id -> rootNode.put("namespace_fqn", id));
     event
         .attributes()
         .getOptional(EventAttributes.CATALOG_NAME)

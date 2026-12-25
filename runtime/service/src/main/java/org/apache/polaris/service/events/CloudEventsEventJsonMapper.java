@@ -122,8 +122,8 @@ public final class CloudEventsEventJsonMapper {
         .ifPresent(name -> data.put(EventAttributes.VIEW_NAME.key(), name));
     event
         .attributes()
-        .getOptional(EventAttributes.NAMESPACE_NAME)
-        .ifPresent(id -> data.put(EventAttributes.NAMESPACE_NAME.key(), id));
+        .getOptional(EventAttributes.NAMESPACE_FQN)
+        .ifPresent(id -> data.put(EventAttributes.NAMESPACE_FQN.key(), id));
     event
         .attributes()
         .getOptional(EventAttributes.CATALOG_NAME)

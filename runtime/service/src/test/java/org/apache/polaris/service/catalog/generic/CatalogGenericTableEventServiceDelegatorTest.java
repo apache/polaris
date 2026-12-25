@@ -126,7 +126,7 @@ public class CatalogGenericTableEventServiceDelegatorTest {
     PolarisEvent beforeList = firstDispatchedEvent(PolarisEventType.BEFORE_LIST_GENERIC_TABLES);
     assertThat(beforeList.attributes().get(EventAttributes.NAMESPACE)).isEqualTo(NAMESPACE);
     assertThat(beforeList.attributes().containsKey(EventAttributes.TABLE_NAME)).isFalse();
-    assertThat(beforeList.attributes().get(EventAttributes.NAMESPACE_NAME))
+    assertThat(beforeList.attributes().get(EventAttributes.NAMESPACE_FQN))
         .isEqualTo(NAMESPACE_PATH);
 
     PolarisEvent afterList = firstDispatchedEvent(PolarisEventType.AFTER_LIST_GENERIC_TABLES);
@@ -138,7 +138,7 @@ public class CatalogGenericTableEventServiceDelegatorTest {
     PolarisEvent event = firstDispatchedEvent(eventType);
     assertThat(event.attributes().get(EventAttributes.NAMESPACE)).isEqualTo(NAMESPACE);
     assertThat(event.attributes().get(EventAttributes.TABLE_NAME)).isEqualTo(tableName);
-    assertThat(event.attributes().get(EventAttributes.NAMESPACE_NAME)).isEqualTo(NAMESPACE_PATH);
+    assertThat(event.attributes().get(EventAttributes.NAMESPACE_FQN)).isEqualTo(NAMESPACE_PATH);
   }
 
   private PolarisEvent firstDispatchedEvent(PolarisEventType eventType) {
