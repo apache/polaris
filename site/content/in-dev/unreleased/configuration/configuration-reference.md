@@ -109,10 +109,6 @@ set a value at a higher level.
 
 {{% include-config-section "smallrye-polaris_persistence" %}}
 
-### `polaris.persistence.cache`
-
-{{% include-config-section "smallrye-polaris_persistence_cache" %}}
-
 ### `polaris.persistence.distributed-cache-invalidations`
 
 {{% include-config-section "smallrye-polaris_persistence_distributed_cache_invalidations" %}}
@@ -120,6 +116,10 @@ set a value at a higher level.
 ### `polaris.persistence.nosql`
 
 {{% include-config-section "smallrye-polaris_persistence_nosql" %}}
+
+### `polaris.persistence.nosql.cache`
+
+{{% include-config-section "smallrye-polaris_persistence_nosql_cache" %}}
 
 ### `polaris.persistence.nosql.maintenance`
 

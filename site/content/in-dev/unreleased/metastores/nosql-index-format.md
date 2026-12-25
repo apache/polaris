@@ -29,11 +29,11 @@ format. Polaris can read two versions of this format:
 * Version 2 divides an index into blocks and adds a directory of the blocks. This reduces the cost of
   reading few entries from large indexes and of updating them.
 
-The configuration option `polaris.persistence.preferred-index-write-version` defines which version
+The configuration option `polaris.persistence.nosql.preferred-index-write-version` defines which version
 is used to write new and changed indexes. It accepts `1` and `2` and defaults to `1`.
 
 ```properties
-polaris.persistence.preferred-index-write-version=2
+polaris.persistence.nosql.preferred-index-write-version=2
 ```
 
 Changing the option does not convert stored indexes. Indexes are converted when they are changed,

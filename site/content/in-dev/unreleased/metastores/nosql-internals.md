@@ -170,7 +170,7 @@ common beginnings of names are not repeated.
 > blocks with a directory, so finding one entry in a large catalog no longer requires scanning a
 > whole stripe. Only enable version 2 when all Polaris nodes, and the version you may roll back
 > to, can read version 2 indexes. Indexes written in version 2 keep using version 2, even after
-> setting `polaris.persistence.preferred-index-write-version` back to `1`.
+> setting `polaris.persistence.nosql.preferred-index-write-version` back to `1`.
 
 ## Big objects
 

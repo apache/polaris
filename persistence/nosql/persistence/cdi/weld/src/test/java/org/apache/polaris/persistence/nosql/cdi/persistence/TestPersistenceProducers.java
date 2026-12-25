@@ -39,7 +39,7 @@ class TestPersistenceProducers {
 
   @Test
   void validatedCopiesConfiguredParams() {
-    var params = mapping(Map.of("polaris.persistence.bucketized-bulk-fetch-size", "42"));
+    var params = mapping(Map.of("polaris.persistence.nosql.bucketized-bulk-fetch-size", "42"));
 
     var validated = PersistenceProducers.validated(params);
 
@@ -50,7 +50,7 @@ class TestPersistenceProducers {
 
   @Test
   void validatedRejectsInvalidConfiguredParams() {
-    var params = mapping(Map.of("polaris.persistence.bucketized-bulk-fetch-size", "0"));
+    var params = mapping(Map.of("polaris.persistence.nosql.bucketized-bulk-fetch-size", "0"));
 
     assertThatIllegalStateException()
         .isThrownBy(() -> PersistenceProducers.validated(params))
@@ -62,9 +62,9 @@ class TestPersistenceProducers {
     var params =
         mapping(
             Map.of(
-                "polaris.persistence.retry.initial-sleep-lower", "PT0.100S",
-                "polaris.persistence.retry.initial-sleep-upper", "PT0.200S",
-                "polaris.persistence.retry.max-sleep", "PT0.050S"));
+                "polaris.persistence.nosql.retry.initial-sleep-lower", "PT0.100S",
+                "polaris.persistence.nosql.retry.initial-sleep-upper", "PT0.200S",
+                "polaris.persistence.nosql.retry.max-sleep", "PT0.050S"));
 
     assertThatIllegalStateException()
         .isThrownBy(() -> PersistenceProducers.validated(params))

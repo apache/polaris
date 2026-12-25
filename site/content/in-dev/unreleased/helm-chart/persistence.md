@@ -174,10 +174,10 @@ advancedConfig:
   quarkus.mongodb.server-selection-timeout: "30S"
   quarkus.mongodb.write-concern.safe: "true"
   quarkus.mongodb.read-preference: "primaryPreferred"
-  polaris.persistence.retry.timeout: "PT60S"
+  polaris.persistence.nosql.retry.timeout: "PT60S"
 ```
 
-Set [`polaris.persistence.retry.timeout`]({{% relref "../configuration/configuration-reference.md" %}}#polarispersistence)
+Set [`polaris.persistence.nosql.retry.timeout`]({{% relref "../configuration/configuration-reference.md" %}}#polarispersistencenosql)
 to at least twice the longer of `read-timeout` and `server-selection-timeout`, so that a commit can
 still be retried after a MongoDB operation timed out.
 
