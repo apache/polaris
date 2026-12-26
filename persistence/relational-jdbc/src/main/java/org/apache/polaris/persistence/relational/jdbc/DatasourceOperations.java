@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -34,11 +35,13 @@ import java.sql.SQLTimeoutException;
 import java.sql.SQLTransientConnectionException;
 import java.sql.Statement;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -51,6 +54,7 @@ import org.apache.polaris.core.persistence.RetryOnConcurrencyException;
 import org.apache.polaris.persistence.relational.jdbc.QueryGenerator.PreparedQuery;
 import org.apache.polaris.persistence.relational.jdbc.models.Converter;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -638,6 +642,81 @@ public class DatasourceOperations {
       }
       throw new IllegalStateException(
           "Could not validate JDBC schema compatibility: " + e.getMessage(), e);
+    }
+  }
+
+  /** Returns the schema that unqualified table names resolve to, or null if there is none. */
+  public @Nullable String getCurrentSchema() throws SQLException {
+    return withRetries(() -> {
+      try (Connection connection = borrowConnection()) {
+        return connection.getSchema();
+      }
+    });
+  }
+
+  /**
+   * Checks whether a table in the current schema has an index, of any name, whose leading columns
+   * are {@code columns} in the given order.
+   *
+   * <p>Only indexes that can serve queries on any row count: partial indexes are ignored, and so
+   * are the invalid indexes that PostgreSQL keeps when {@code CREATE INDEX CONCURRENTLY} fails or
+   * has not finished yet.
+   */
+  public boolean hasIndexWithLeadingColumns(
+      @NonNull String tableName, @NonNull List<String> columns) throws SQLException {
+    return withRetries(() -> {
+      try (Connection connection = borrowConnection()) {
+        for (String index : indexesWithLeadingColumns(connection, tableName, columns)) {
+          if (isValidIndex(connection, index)) {
+            return true;
+          }
+        }
+        return false;
+      }
+    });
+  }
+
+  private static Set<String> indexesWithLeadingColumns(
+      Connection connection, String tableName, List<String> columns) throws SQLException {
+    DatabaseMetaData metaData = connection.getMetaData();
+    // The arguments of getIndexInfo are matched as stored: H2 folds unquoted identifiers to upper
+    // case, PostgreSQL and CockroachDB to lower case.
+    String storedTableName =
+        metaData.storesUpperCaseIdentifiers()
+            ? tableName.toUpperCase(Locale.ROOT)
+            : tableName.toLowerCase(Locale.ROOT);
+    Map<String, Integer> matchingColumns = new HashMap<>();
+    try (ResultSet rs =
+        metaData.getIndexInfo(null, connection.getSchema(), storedTableName, false, true)) {
+      while (rs.next()) {
+        int position = rs.getInt("ORDINAL_POSITION"); // 1-based, 0 for table statistics
+        if (position >= 1
+            && position <= columns.size()
+            && columns.get(position - 1).equalsIgnoreCase(rs.getString("COLUMN_NAME"))
+            && rs.getString("FILTER_CONDITION") == null) {
+          matchingColumns.merge(rs.getString("INDEX_NAME"), 1, Integer::sum);
+        }
+      }
+    }
+    matchingColumns.values().removeIf(count -> count < columns.size());
+    return matchingColumns.keySet();
+  }
+
+  private boolean isValidIndex(Connection connection, String indexName) throws SQLException {
+    if (databaseType == DatabaseType.H2) {
+      return true;
+    }
+    // JDBC metadata does not tell whether an index is valid.
+    try (PreparedStatement statement =
+        connection.prepareStatement(
+            "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid"
+                + " JOIN pg_namespace n ON n.oid = c.relnamespace"
+                + " WHERE n.nspname = ? AND c.relname = ? AND i.indisvalid")) {
+      statement.setString(1, connection.getSchema());
+      statement.setString(2, indexName);
+      try (ResultSet rs = statement.executeQuery()) {
+        return rs.next();
+      }
     }
   }
 

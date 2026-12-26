@@ -33,6 +33,7 @@ import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntityId;
 import org.apache.polaris.core.storage.StorageLocation;
 import org.apache.polaris.persistence.relational.jdbc.models.ModelEntity;
+import org.apache.polaris.persistence.relational.jdbc.models.ModelEvent;
 import org.apache.polaris.persistence.relational.jdbc.models.ModelGrantRecord;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -347,6 +348,53 @@ public class QueryGenerator {
     }
     String clause = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
     return new QueryFragment(clause, parameters);
+  }
+
+  /**
+   * Generates a DELETE query that removes at most {@code limit} events of a realm whose timestamp
+   * is strictly before {@code timestampMs}. The limit is applied in a subquery because PostgreSQL
+   * does not support {@code DELETE ... LIMIT}.
+   *
+   * <p>The query can delete fewer than {@code limit} rows, or none, while matching rows remain.
+   * Under {@code READ COMMITTED} isolation, it skips rows that a concurrent purge deletes first.
+   * Use {@link #generateEventsBeforeExistQuery} to find out whether matching rows remain.
+   *
+   * <p>On PostgreSQL, the subquery locks the rows in a fixed order. Otherwise, two overlapping
+   * purges could lock the same rows in different orders, and PostgreSQL would abort one of them
+   * because of a deadlock. The locks do not block inserts. {@code ARRAY} makes the subquery run
+   * only once. With {@code IN}, a plan based on outdated statistics can run it again for each row
+   * of the realm, and each run would lock and delete further rows, beyond the limit.
+   *
+   * <p>CockroachDB does not need this. There, {@code ARRAY} would read the whole realm for each
+   * batch, and the locks could slow down inserts if the subquery scans the whole table.
+   */
+  public static PreparedQuery generateDeleteEventsBeforeQuery(
+      @NonNull DatabaseType databaseType, @NonNull String realmId, long timestampMs, int limit) {
+    Preconditions.checkArgument(limit > 0, "Limit must be positive");
+    String batch =
+        "SELECT event_id FROM "
+            + ModelEvent.TABLE_NAME
+            + " WHERE realm_id = ? AND timestamp_ms < ?";
+    String condition =
+        databaseType == DatabaseType.POSTGRES
+            ? "= ANY (ARRAY(" + batch + " ORDER BY timestamp_ms, event_id LIMIT ? FOR UPDATE))"
+            : "IN (" + batch + " LIMIT ?)";
+    String sql =
+        "DELETE FROM " + ModelEvent.TABLE_NAME + " WHERE realm_id = ? AND event_id " + condition;
+    return new PreparedQuery(sql, List.of(realmId, realmId, timestampMs, limit));
+  }
+
+  /**
+   * Generates a query that returns a row if there are still events that {@link
+   * #generateDeleteEventsBeforeQuery} would delete.
+   */
+  public static PreparedQuery generateEventsBeforeExistQuery(
+      @NonNull String realmId, long timestampMs) {
+    return new PreparedQuery(
+        "SELECT 1 FROM "
+            + ModelEvent.TABLE_NAME
+            + " WHERE realm_id = ? AND timestamp_ms < ? LIMIT 1",
+        List.of(realmId, timestampMs));
   }
 
   /** Returns a query that reads the current schema version. */

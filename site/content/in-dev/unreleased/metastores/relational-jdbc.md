@@ -163,6 +163,37 @@ Prior to Polaris 1.9.0, each schema version used to have its own SQL file, e.g. 
 Polaris checks the `version` table on the first request to each realm, and fails fast with an
 actionable error message if the recorded version does not match what the binary expects.
 
+### Optional Index for Purging Events
+
+The Admin Tool's
+[`relational-jdbc purge-events` command]({{% ref "../admin-tool#purging-old-events" %}}) finds old
+events by realm and time. The `schema.sql` scripts do not create an index for this, because only
+deployments that purge events need it, and the database has to update it for every event that Polaris
+writes. If you use the command, create the index once. This does not change the schema version.
+
+On PostgreSQL:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_events_realm_timestamp
+  ON polaris_schema.events (realm_id, timestamp_ms);
+```
+
+On CockroachDB:
+
+```sql
+CREATE INDEX IF NOT EXISTS idx_events_realm_timestamp
+  ON polaris_schema.events (realm_id, timestamp_ms);
+```
+
+If you changed [`currentSchema`](#schema-name), replace `polaris_schema` with the name of your
+schema. The name of the index does not matter: the command accepts any index that starts with these
+two columns, in this order, and covers all rows.
+
+`CONCURRENTLY` lets Polaris write events while PostgreSQL builds the index. The statement cannot run
+in a transaction. If it fails, PostgreSQL keeps an invalid index, which `purge-events` does not
+accept. Remove it with `DROP INDEX CONCURRENTLY polaris_schema.idx_events_realm_timestamp` before you
+try again, because `IF NOT EXISTS` skips the build as long as the invalid index exists.
+
 ## Setting Up a Fresh Deployment
 
 Setting up a fresh deployment is a two-step procedure:
