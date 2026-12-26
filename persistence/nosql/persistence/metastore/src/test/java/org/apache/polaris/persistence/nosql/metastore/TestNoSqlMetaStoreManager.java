@@ -26,7 +26,9 @@ import static org.apache.polaris.persistence.nosql.api.index.IndexKey.key;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.OBJ_REF_SERIALIZER;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
 import static org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStateObj.CATALOG_STATE_REF_NAME_PATTERN;
+import static org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogsObj.CATALOGS_REF_NAME;
 import static org.apache.polaris.persistence.nosql.coretypes.realm.PolicyMapping.POLICY_MAPPING_SERIALIZER;
+import static org.apache.polaris.persistence.nosql.coretypes.refs.References.catalogReferenceNames;
 import static org.apache.polaris.persistence.nosql.metastore.mutation.PolicyMutation.MAX_POLICY_MAPPING_INDEX_VALUE_SIZE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -91,11 +93,13 @@ import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.index.UpdatableIndex;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.apache.polaris.persistence.nosql.authz.api.Privileges;
+import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogRoleObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStateObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogsObj;
 import org.apache.polaris.persistence.nosql.coretypes.changes.Change;
 import org.apache.polaris.persistence.nosql.coretypes.changes.ChangeAdd;
+import org.apache.polaris.persistence.nosql.coretypes.mapping.EntityObjMappings;
 import org.apache.polaris.persistence.nosql.coretypes.principals.PrincipalsObj;
 import org.apache.polaris.persistence.nosql.coretypes.realm.PolicyMapping;
 import org.apache.polaris.persistence.nosql.metastore.committers.CatalogChangeCommitterWrapper;
@@ -576,6 +580,124 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("Catalog change callback returned a null result");
     soft.assertThat(fetchCatalogState(catalogId)).isEqualTo(stateBefore);
+  }
+
+  @Test
+  public void createCatalogRefusesCatalogRoleReferencingMissingObject() {
+    var catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStore.generateNewEntityId(callContext).getId(),
+            CATALOG,
+            NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            "danglingRoleCatalog");
+
+    // Simulates an earlier createCatalog attempt that created the catalog admin role, but whose
+    // commit to the catalogs reference did not happen.
+    var noSqlMetaStore = (NoSqlMetaStore) callContext.getMetaStore();
+    var catalogObj =
+        EntityObjMappings.<CatalogObj, CatalogObj.Builder>mapToObj(catalog, Optional.empty())
+            .id(noSqlMetaStore.generateNewId())
+            .build();
+    var persistence = readPersistence();
+    persistence.createReferencesSilent(catalogReferenceNames(catalogObj.stableId()));
+    var roleName = PolarisEntityConstants.getNameOfCatalogAdminRole();
+    var role =
+        noSqlMetaStore.createCatalogRoleIdempotent(
+            catalogObj, noSqlMetaStore.generateNewId(), roleName);
+    persistence.delete(objRef(role));
+    var catalogsRefBefore = persistence.fetchReference(CATALOGS_REF_NAME);
+
+    soft.assertThatThrownBy(() -> metaStore.createCatalog(callContext, catalog, List.of()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm")
+        .hasMessageContainingAll("'" + roleName + "'", objRef(role).toString());
+    soft.assertThat(persistence.fetchReference(CATALOGS_REF_NAME)).isEqualTo(catalogsRefBefore);
+  }
+
+  @Test
+  public void overlapCheckRefusesEntryReferencingMissingObject() {
+    var catalogId = createCatalogForCommit("danglingOverlapCatalog");
+    var catalog = metaStore.loadEntity(callContext, 0L, catalogId, CATALOG).getEntity();
+    assertThat(
+            createEntity(
+                List.of(catalog),
+                PolarisEntityType.NAMESPACE,
+                NULL_SUBTYPE,
+                "ns",
+                Map.of(ENTITY_BASE_LOCATION, "s3://bucket/dangling/")))
+        .extracting(EntityResult::isSuccess, BOOLEAN)
+        .isTrue();
+
+    var persistence = readPersistence();
+    var namespaceObjRef =
+        fetchCatalogState(catalogId)
+            .orElseThrow()
+            .nameToObjRef()
+            .indexForRead(persistence, OBJ_REF_SERIALIZER)
+            .get(key("ns"));
+    assertThat(namespaceObjRef).isNotNull();
+    persistence.delete(namespaceObjRef);
+
+    // Skipping the dangling entry could let an overlapping location through.
+    soft.assertThatThrownBy(() ->
+            metaStore.hasOverlappingSiblings(
+                callContext,
+                new NamespaceEntity.Builder(Namespace.of("x"))
+                    .setCatalogId(catalogId)
+                    .setBaseLocation("s3://bucket/dangling/child/")
+                    .build(),
+                Set.of(catalogId),
+                null))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm")
+        .hasMessageContainingAll("'ns'", namespaceObjRef.toString());
+  }
+
+  @Test
+  public void createCatalogRefusesNameEntryReferencingMissingObject() {
+    var name = "danglingCatalog";
+    createCatalogForCommit(name);
+
+    var persistence = readPersistence();
+    var catalogObjRef =
+        persistence
+            .fetchReferenceHead(CATALOGS_REF_NAME, CatalogsObj.class)
+            .orElseThrow()
+            .nameToObjRef()
+            .indexForRead(persistence, OBJ_REF_SERIALIZER)
+            .get(key(name));
+    assertThat(catalogObjRef).isNotNull();
+    persistence.delete(catalogObjRef);
+    var catalogsRefBefore = persistence.fetchReference(CATALOGS_REF_NAME);
+
+    var newCatalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStore.generateNewEntityId(callContext).getId(),
+            CATALOG,
+            NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            name);
+    soft.assertThatThrownBy(() -> metaStore.createCatalog(callContext, newCatalog, List.of()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm")
+        .hasMessageContainingAll("'" + name + "'", catalogObjRef.toString());
+    soft.assertThat(persistence.fetchReference(CATALOGS_REF_NAME)).isEqualTo(catalogsRefBefore);
+
+    soft.assertThatThrownBy(() ->
+            metaStore.readEntityByName(
+                callContext, null, CATALOG, PolarisEntitySubType.ANY_SUBTYPE, name))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm");
+    soft.assertThat(
+            metaStore
+                .listFullEntities(
+                    callContext, List.of(), CATALOG, NULL_SUBTYPE, PageToken.readEverything())
+                .items())
+        .extracting(PolarisBaseEntity::getName)
+        .doesNotContain(name);
   }
 
   private long createCatalogForCommit(String name) {
