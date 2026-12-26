@@ -21,13 +21,21 @@ package org.apache.polaris.core.storage.aws;
 import static org.apache.polaris.core.config.FeatureConfiguration.INCLUDE_PRINCIPAL_NAME_IN_SUBSCOPED_CREDENTIAL;
 import static org.apache.polaris.core.config.FeatureConfiguration.SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import org.apache.iceberg.exceptions.ServiceFailureException;
+import org.apache.iceberg.exceptions.ServiceUnavailableException;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.config.FeatureConfiguration;
@@ -37,14 +45,18 @@ import org.apache.polaris.core.storage.BaseStorageIntegrationTest;
 import org.apache.polaris.core.storage.CredentialVendingContext;
 import org.apache.polaris.core.storage.LocationGrant;
 import org.apache.polaris.core.storage.PolarisStorageActions;
+import org.apache.polaris.core.storage.StagedCredentialDeadlineException;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageAccessProperty;
+import org.apache.polaris.core.storage.aws.AwsCredentialsStorageIntegration.StagedCredentialRequest;
+import org.apache.polaris.core.storage.cache.StorageCredentialCache;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -64,6 +76,168 @@ import software.amazon.awssdk.services.sts.model.StsException;
 import software.amazon.awssdk.services.sts.model.Tag;
 
 class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
+
+  private static final String STAGED_LOCATION = "s3://bucket/namespace/table";
+  private static final LocationGrant STAGED_GRANT =
+      new LocationGrant(Set.of(STAGED_LOCATION), Set.of(PolarisStorageActions.ALL));
+  private static final Clock STAGED_CLOCK =
+      Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(longs = {-5_000_000_000L, 0, 1})
+  void testStagedCredentialChecksActualProviderExpiration(Long nanosFromDeadline) {
+    var sts = Mockito.mock(StsClient.class);
+    var request = stagedRequest(STAGED_CLOCK.instant().plusSeconds(1200));
+    Instant expiration =
+        nanosFromDeadline == null ? null : request.deadline().plusNanos(nanosFromDeadline);
+    whenStsReturnsExpiry(sts, expiration);
+    var integration = stagedIntegration(sts);
+
+    if (expiration == null || expiration.isAfter(request.deadline())) {
+      assertThatThrownBy(() -> vendStaged(integration, request, STAGED_CLOCK))
+          .isInstanceOf(ServiceFailureException.class)
+          .hasMessageContaining("staged deadline");
+    } else {
+      assertThat(vendStaged(integration, request, STAGED_CLOCK).expiresAt()).contains(expiration);
+    }
+    var sent = ArgumentCaptor.forClass(AssumeRoleRequest.class);
+    Mockito.verify(sts).assumeRole(sent.capture());
+    assertThat(sent.getValue().durationSeconds()).isEqualTo(1195);
+  }
+
+  @Test
+  void testStagedCredentialRequiresEnoughTimeToAssumeRole() {
+    var sts = Mockito.mock(StsClient.class);
+    var integration = stagedIntegration(sts);
+    var request = stagedRequest(STAGED_CLOCK.instant().plusSeconds(905).minusNanos(1));
+
+    assertThatThrownBy(() -> vendStaged(integration, request, STAGED_CLOCK))
+        .isInstanceOf(StagedCredentialDeadlineException.class)
+        .hasMessageContaining("remaining lifetime");
+    Mockito.verifyNoInteractions(sts);
+  }
+
+  @Test
+  void testStagedCredentialCanExpireWhileStsResponds() {
+    var sts = Mockito.mock(StsClient.class);
+    var request = stagedRequest(STAGED_CLOCK.instant().plusSeconds(1200));
+    Instant expiration = request.deadline().minusSeconds(5);
+    var clock = Mockito.mock(Clock.class);
+    Mockito.when(clock.instant()).thenReturn(STAGED_CLOCK.instant(), expiration);
+    whenStsReturnsExpiry(sts, expiration);
+    var integration = stagedIntegration(sts);
+
+    assertThatThrownBy(() -> vendStaged(integration, request, clock))
+        .isInstanceOf(ServiceFailureException.class)
+        .hasMessageContaining("within the staged deadline");
+    Mockito.verify(sts).assumeRole(Mockito.isA(AssumeRoleRequest.class));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"500, InternalFailure, true", "400, Throttling, true", "403, AccessDenied, false"})
+  void testStagedCredentialClassifiesTransientStsFailures(
+      int status, String errorCode, boolean transientFailure) {
+    var sts = Mockito.mock(StsClient.class);
+    var integration = stagedIntegration(sts);
+    var request = stagedRequest(STAGED_CLOCK.instant().plusSeconds(1200));
+    var failure =
+        StsException.builder()
+            .statusCode(status)
+            .awsErrorDetails(AwsErrorDetails.builder().errorCode(errorCode).build())
+            .build();
+    Mockito.when(sts.assumeRole(Mockito.isA(AssumeRoleRequest.class))).thenThrow(failure);
+
+    var stagedFailure = assertThatThrownBy(() -> vendStaged(integration, request, STAGED_CLOCK));
+    if (transientFailure) {
+      stagedFailure.isInstanceOf(ServiceUnavailableException.class);
+    } else {
+      stagedFailure.isSameAs(failure);
+    }
+    assertThatThrownBy(() ->
+            integration.getStorageAccessConfig(
+                List.of(STAGED_GRANT), Optional.empty(), CredentialVendingContext.empty()))
+        .isSameAs(failure);
+  }
+
+  @Test
+  void testStagedCredentialRevalidatesCachedAndRenewedExpiration() {
+    var sts = Mockito.mock(StsClient.class);
+    Clock clock = Clock.fixed(Instant.now().truncatedTo(ChronoUnit.SECONDS), ZoneOffset.UTC);
+    var request = stagedRequest(clock.instant().plusSeconds(1800));
+    Instant initialExpiration = clock.instant().plusSeconds(120);
+    whenStsReturnsExpiry(sts, initialExpiration);
+    var integration = stagedIntegration(sts);
+
+    assertThat(vendStaged(integration, request, clock).expiresAt()).contains(initialExpiration);
+    Clock renewal = Clock.offset(clock, Duration.ofSeconds(120));
+    whenStsReturnsExpiry(sts, request.deadline().plusNanos(1));
+    assertThatThrownBy(() -> vendStaged(integration, request, renewal))
+        .isInstanceOf(ServiceFailureException.class);
+
+    Instant renewedExpiration = request.deadline().minusSeconds(5);
+    whenStsReturnsExpiry(sts, renewedExpiration);
+    assertThat(vendStaged(integration, request, renewal).expiresAt()).contains(renewedExpiration);
+    Mockito.verify(sts, Mockito.times(3)).assumeRole(Mockito.isA(AssumeRoleRequest.class));
+  }
+
+  @Test
+  void testStagedCredentialCacheIsolatesAttemptActorAndDeadline() {
+    var sts = Mockito.mock(StsClient.class);
+    Clock clock = Clock.fixed(Instant.now().truncatedTo(ChronoUnit.SECONDS), ZoneOffset.UTC);
+    Instant deadline = clock.instant().plusSeconds(1200);
+    whenStsReturnsExpiry(sts, deadline.minusSeconds(5));
+    var integration = stagedIntegration(sts);
+    var request = stagedRequest(deadline);
+
+    vendStaged(integration, request, clock);
+    vendStaged(integration, request, Clock.offset(clock, Duration.ofSeconds(1)));
+    Mockito.verify(sts).assumeRole(Mockito.isA(AssumeRoleRequest.class));
+
+    var distinctRequests =
+        List.of(
+            stagedRequest(deadline),
+            new StagedCredentialRequest(request.attemptId(), List.of("principal", "2"), deadline),
+            new StagedCredentialRequest(
+                request.attemptId(), request.actor(), deadline.plusSeconds(1)));
+    for (var distinctRequest : distinctRequests) {
+      vendStaged(integration, distinctRequest, clock);
+    }
+    Mockito.verify(sts, Mockito.times(4)).assumeRole(Mockito.isA(AssumeRoleRequest.class));
+  }
+
+  private static StagedCredentialRequest stagedRequest(Instant deadline) {
+    return new StagedCredentialRequest(UUID.randomUUID(), List.of("principal", "1"), deadline);
+  }
+
+  private static StorageAccessConfig vendStaged(
+      AwsCredentialsStorageIntegration integration, StagedCredentialRequest request, Clock clock) {
+    return integration.getStagedStorageAccessConfig(
+        STAGED_GRANT, CredentialVendingContext.empty(), request, clock.instant(), clock);
+  }
+
+  private static AwsCredentialsStorageIntegration stagedIntegration(StsClient sts) {
+    var config =
+        AwsStorageConfigurationInfo.builder()
+            .addAllowedLocation(STAGED_LOCATION)
+            .roleARN("arn:aws:iam::123456789012:role/polaris")
+            .build();
+    return new AwsCredentialsStorageIntegration(
+        destination -> sts,
+        storage -> Optional.empty(),
+        new StorageCredentialCache(() -> 100),
+        config,
+        EMPTY_REALM_CONFIG);
+  }
+
+  private static void whenStsReturnsExpiry(StsClient sts, Instant expiration) {
+    Mockito.when(sts.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
+        .thenReturn(
+            ASSUME_ROLE_RESPONSE.toBuilder()
+                .credentials(
+                    ASSUME_ROLE_RESPONSE.credentials().toBuilder().expiration(expiration).build())
+                .build());
+  }
 
   private static List<LocationGrant> toGrants(
       Set<String> readLocations, Set<String> listLocations, Set<String> writeLocations) {

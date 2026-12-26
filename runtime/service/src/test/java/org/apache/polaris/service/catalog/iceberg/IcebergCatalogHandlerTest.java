@@ -222,6 +222,7 @@ class IcebergCatalogHandlerTest {
         .reservedProperties(mock(ReservedProperties.class))
         .catalogHandlerUtils(catalogHandlerUtils)
         .storageAccessConfigProvider(storageAccessConfigProvider)
+        .stagedCredentialTokens(mock(StagedCredentialTokens.class))
         .eventAttributeMap(mock(MutableAttributeMap.class))
         .metricsReporter(mock(IcebergMetricsReporter.class))
         .clock(mock(Clock.class))

@@ -25,6 +25,9 @@ import static org.apache.polaris.core.storage.aws.AwsSessionTagsBuilder.buildSes
 
 import com.google.common.annotations.VisibleForTesting;
 import java.net.URI;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -33,25 +36,33 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.apache.iceberg.exceptions.ServiceFailureException;
+import org.apache.iceberg.exceptions.ServiceUnavailableException;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.storage.CachingStorageIntegration;
 import org.apache.polaris.core.storage.CredentialVendingContext;
 import org.apache.polaris.core.storage.LocationGrant;
 import org.apache.polaris.core.storage.PolarisStorageActions;
+import org.apache.polaris.core.storage.StagedCredentialDeadlineException;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageAccessProperty;
 import org.apache.polaris.core.storage.StorageUri;
 import org.apache.polaris.core.storage.StorageUtil;
 import org.apache.polaris.core.storage.aws.StsClientProvider.StsDestination;
 import org.apache.polaris.core.storage.cache.StorageCredentialCacheKey;
+import org.apache.polaris.immutables.PolarisImmutable;
+import org.immutables.value.Value;
 import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.core.exception.SdkServiceException;
 import software.amazon.awssdk.policybuilder.iam.IamConditionOperator;
 import software.amazon.awssdk.policybuilder.iam.IamEffect;
 import software.amazon.awssdk.policybuilder.iam.IamPolicy;
@@ -65,6 +76,9 @@ import software.amazon.awssdk.services.sts.model.Tag;
 /** Credential vendor that supports generating AWS STS subscoped credentials. */
 public class AwsCredentialsStorageIntegration
     extends CachingStorageIntegration<AwsStorageConfigurationInfo> {
+  private static final int MIN_STS_SESSION_SECONDS = 900;
+  private static final int STS_MARGIN_SECONDS = 5;
+
   private final StsClientProvider stsClientProvider;
   private final Function<AwsStorageConfigurationInfo, Optional<AwsCredentialsProvider>>
       credentialsResolver;
@@ -109,10 +123,88 @@ public class AwsCredentialsStorageIntegration
   }
 
   @Override
-  protected StorageCredentialCacheKey buildCacheKey(
+  protected AwsStorageCredentialCacheKey buildCacheKey(
       @NonNull List<LocationGrant> grants, @NonNull CredentialVendingContext context) {
-    return buildCacheKey(
-        readLocations(grants), listLocations(grants), writeLocations(grants), context);
+    RealmConfig realmConfig = realmConfig();
+    String principalName = context.principalName().orElse("");
+    String roleSessionName = resolveRoleSessionName(realmConfig, context, principalName);
+    List<Tag> sessionTags = resolveSessionTags(realmConfig, context, principalName);
+    return AwsStorageCredentialCacheKey.of(
+        context.realm().orElse(""),
+        storageConfig(),
+        readLocations(grants),
+        listLocations(grants),
+        writeLocations(grants),
+        roleSessionName,
+        sessionTags,
+        stsClientProvider,
+        credentialsResolver,
+        realmConfig);
+  }
+
+  /** Vends S3 STS credentials for one staged location with a fixed expiration bound. */
+  public StorageAccessConfig getStagedStorageAccessConfig(
+      LocationGrant grant,
+      CredentialVendingContext context,
+      StagedCredentialRequest request,
+      Instant requestedAt,
+      Clock clock) {
+    var delegate = buildCacheKey(List.of(grant), context);
+    var key =
+        ImmutableStagedCacheKey.of(
+            delegate, request, Duration.between(requestedAt, request.deadline()), clock);
+    StorageAccessConfig config = getOrLoad(key);
+    return request.hasUsableGrant(config, clock.instant()) ? config : key.load();
+  }
+
+  public record StagedCredentialRequest(UUID attemptId, List<String> actor, Instant deadline) {
+    // The token deadline rounds down to a whole second.
+    public static final int MIN_TOKEN_LIFETIME_SECONDS =
+        MIN_STS_SESSION_SECONDS + STS_MARGIN_SECONDS + 1;
+
+    public StagedCredentialRequest {
+      actor = List.copyOf(actor);
+    }
+
+    private boolean hasUsableGrant(StorageAccessConfig access, Instant now) {
+      return !access.credentials().isEmpty()
+          && access
+              .expiresAt()
+              .filter(expiration -> expiration.isAfter(now) && !expiration.isAfter(deadline))
+              .isPresent();
+    }
+  }
+
+  @PolarisImmutable
+  interface StagedCacheKey extends StorageCredentialCacheKey {
+    @Value.Parameter(order = 1)
+    AwsStorageCredentialCacheKey delegate();
+
+    @Value.Parameter(order = 2)
+    StagedCredentialRequest request();
+
+    @Value.Parameter(order = 3)
+    @Value.Auxiliary
+    Duration remaining();
+
+    @Value.Parameter(order = 4)
+    @Value.Auxiliary
+    Clock clock();
+
+    @Override
+    default RealmConfig realmConfig() {
+      return delegate().realmConfig();
+    }
+
+    @Override
+    default StorageAccessConfig load() {
+      StorageAccessConfig access = compute(delegate(), Optional.of(remaining()));
+      if (!request().hasUsableGrant(access, clock().instant())) {
+        throw new ServiceFailureException(
+            "STS did not issue credentials within the staged deadline");
+      }
+      return access;
+    }
   }
 
   @Override
@@ -149,28 +241,6 @@ public class AwsCredentialsStorageIntegration
         .filter(g -> g.actions().stream().anyMatch(wanted::contains))
         .flatMap(g -> g.locations().stream())
         .collect(Collectors.toSet());
-  }
-
-  private AwsStorageCredentialCacheKey buildCacheKey(
-      @NonNull Set<String> readLocations,
-      @NonNull Set<String> listLocations,
-      @NonNull Set<String> writeLocations,
-      @NonNull CredentialVendingContext context) {
-    RealmConfig realmConfig = realmConfig();
-    String principalName = context.principalName().orElse("");
-    String roleSessionName = resolveRoleSessionName(realmConfig, context, principalName);
-    List<Tag> sessionTags = resolveSessionTags(realmConfig, context, principalName);
-    return AwsStorageCredentialCacheKey.of(
-        context.realm().orElse(""),
-        storageConfig(),
-        readLocations,
-        listLocations,
-        writeLocations,
-        roleSessionName,
-        sessionTags,
-        stsClientProvider,
-        credentialsResolver,
-        realmConfig);
   }
 
   private static String resolveRoleSessionName(
@@ -211,10 +281,31 @@ public class AwsCredentialsStorageIntegration
 
   /** Mint a fresh {@link StorageAccessConfig} for the given AWS cache key. */
   static StorageAccessConfig compute(AwsStorageCredentialCacheKey key) {
+    return compute(key, Optional.empty());
+  }
+
+  private static StorageAccessConfig compute(
+      AwsStorageCredentialCacheKey key, Optional<Duration> stagedLifetime) {
     RealmConfig realmConfig = key.realmConfig();
     AwsStorageConfigurationInfo awsStorageConfig = key.storageConfig();
     int storageCredentialDurationSeconds =
         realmConfig.getConfig(STORAGE_CREDENTIAL_DURATION_SECONDS);
+    if (stagedLifetime.isPresent()) {
+      long remaining = stagedLifetime.get().toSeconds() - STS_MARGIN_SECONDS;
+      if (!shouldUseSts(awsStorageConfig)
+          || storageCredentialDurationSeconds < MIN_STS_SESSION_SECONDS) {
+        throw new UnsupportedOperationException(
+            "Staged S3 credential vending requires STS and a session duration of at least "
+                + MIN_STS_SESSION_SECONDS
+                + " seconds");
+      }
+      if (remaining < MIN_STS_SESSION_SECONDS) {
+        throw new StagedCredentialDeadlineException(
+            "STS cannot issue a staged session within the remaining lifetime");
+      }
+      storageCredentialDurationSeconds =
+          (int) Math.min(storageCredentialDurationSeconds, remaining);
+    }
     String region = awsStorageConfig.getRegion();
     StorageAccessConfig.Builder accessConfig = StorageAccessConfig.builder();
     String roleSessionName = key.roleSessionName();
@@ -252,16 +343,32 @@ public class AwsCredentialsStorageIntegration
           key.stsClientProvider()
               .stsClient(StsDestination.of(awsStorageConfig.getStsEndpointUri(), region));
 
-      AssumeRoleResponse response = stsClient.assumeRole(request.build());
-      accessConfig.put(StorageAccessProperty.AWS_KEY_ID, response.credentials().accessKeyId());
-      accessConfig.put(
-          StorageAccessProperty.AWS_SECRET_KEY, response.credentials().secretAccessKey());
-      accessConfig.put(StorageAccessProperty.AWS_TOKEN, response.credentials().sessionToken());
-      Optional.ofNullable(response.credentials().expiration())
-          .ifPresent(i ->
-              accessConfig.put(
-                  StorageAccessProperty.AWS_SESSION_TOKEN_EXPIRES_AT_MS,
-                  String.valueOf(i.toEpochMilli())));
+      AssumeRoleResponse response;
+      try {
+        response = stsClient.assumeRole(request.build());
+      } catch (SdkException e) {
+        if (stagedLifetime.isEmpty() || !isTransientStsFailure(e)) {
+          throw e;
+        }
+        throw new ServiceUnavailableException("STS is temporarily unavailable for staged vending");
+      }
+      var credentials = response.credentials();
+      if (stagedLifetime.isPresent() && credentials == null) {
+        throw new ServiceFailureException("STS did not issue staged credentials");
+      }
+      Instant expiration = credentials.expiration();
+      accessConfig.put(StorageAccessProperty.AWS_KEY_ID, credentials.accessKeyId());
+      accessConfig.put(StorageAccessProperty.AWS_SECRET_KEY, credentials.secretAccessKey());
+      accessConfig.put(StorageAccessProperty.AWS_TOKEN, credentials.sessionToken());
+      if (expiration != null) {
+        accessConfig.put(
+            StorageAccessProperty.AWS_SESSION_TOKEN_EXPIRES_AT_MS,
+            String.valueOf(expiration.toEpochMilli()));
+        if (stagedLifetime.isPresent()) {
+          // Retain provider precision for the deadline check. The client property uses millis.
+          accessConfig.expiresAt(expiration);
+        }
+      }
     }
 
     if (region != null) {
@@ -290,6 +397,15 @@ public class AwsCredentialsStorageIntegration
     }
 
     return accessConfig.build();
+  }
+
+  private static boolean isTransientStsFailure(SdkException exception) {
+    return exception.retryable()
+        || (exception instanceof SdkServiceException serviceException
+            && (serviceException.isThrottlingException()
+                || serviceException.isRetryableException()
+                || serviceException.statusCode() == 408
+                || serviceException.statusCode() >= 500));
   }
 
   private static boolean shouldUseSts(AwsStorageConfigurationInfo storageConfig) {
