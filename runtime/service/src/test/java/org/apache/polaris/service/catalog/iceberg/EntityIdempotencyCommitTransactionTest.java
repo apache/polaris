@@ -39,13 +39,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.apache.iceberg.DataFile;
+import org.apache.iceberg.ManifestFile;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.Schema;
+import org.apache.iceberg.Snapshot;
 import org.apache.iceberg.UpdateRequirement;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
+import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
@@ -322,7 +326,8 @@ public class EntityIdempotencyCommitTransactionTest {
                     servicesRef,
                     requestRef,
                     tableNameRef,
-                    versionAfterWinner))
+                    versionAfterWinner,
+                    null))
             .build();
     servicesRef.set(services);
     setUpCatalogAndNamespace(services, tmpDir);
@@ -349,6 +354,113 @@ public class EntityIdempotencyCommitTransactionTest {
     assertThat(versionAfterWinner.get()).contains("00001-");
   }
 
+  @Test
+  void overlappingSameKeyStagedSnapshotReplaysSuccess(@TempDir Path tmpDir) throws Exception {
+    AtomicBoolean armRace = new AtomicBoolean(false);
+    AtomicBoolean winnerLanded = new AtomicBoolean(false);
+    AtomicBoolean initialLookupResolved = new AtomicBoolean(false);
+    AtomicReference<TestServices> servicesRef = new AtomicReference<>();
+    AtomicReference<CommitTransactionRequest> requestRef = new AtomicReference<>();
+    AtomicReference<String> tableNameRef = new AtomicReference<>();
+    AtomicReference<String> versionAfterWinner = new AtomicReference<>();
+
+    TestServices services =
+        newServicesBuilderWithIdempotency(null, false)
+            .entityCacheDecorator(cache ->
+                new RacingEntityCache(
+                    cache,
+                    armRace,
+                    winnerLanded,
+                    initialLookupResolved,
+                    servicesRef,
+                    requestRef,
+                    tableNameRef,
+                    versionAfterWinner,
+                    null))
+            .build();
+    servicesRef.set(services);
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId = newTableId();
+    tableNameRef.set(tableId.name());
+    createTable(services, tableId.name());
+
+    CommitTransactionRequest request = stagedSnapshotRequest(services, tableId, 42L);
+    requestRef.set(request);
+    armRace.set(true);
+
+    // The winner stages snapshot 42 after the duplicate's initial lookup. loadTable then sees
+    // that snapshot, and re-applying add-snapshot throws ValidationException rather than
+    // CommitFailedException. The catch-block recheck must still replay success.
+    assertThatCode(() -> commitTransaction(services, request, IDEMPOTENCY_KEY))
+        .doesNotThrowAnyException();
+    assertThat(winnerLanded).isTrue();
+    assertThat(currentMetadataVersion(services, tableId)).isEqualTo(versionAfterWinner.get());
+    assertThat(loadTable(services, tableId).tableMetadata().snapshot(42L)).isNotNull();
+    assertThat(metadataFiles(tmpDir))
+        .filteredOn(path -> path.getFileName().toString().startsWith("00002-"))
+        .isEmpty();
+  }
+
+  @Test
+  void overlappingSameKeyDropAfterCommitReplaysSuccess(@TempDir Path tmpDir) {
+    AtomicBoolean armRace = new AtomicBoolean(false);
+    AtomicBoolean winnerLanded = new AtomicBoolean(false);
+    AtomicBoolean initialLookupResolved = new AtomicBoolean(false);
+    AtomicReference<TestServices> servicesRef = new AtomicReference<>();
+    AtomicReference<CommitTransactionRequest> requestRef = new AtomicReference<>();
+    AtomicReference<String> tableNameRef = new AtomicReference<>();
+    AtomicReference<String> versionAfterWinner = new AtomicReference<>();
+    TableIdentifier tableA = TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_a");
+    TableIdentifier tableB = TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_b");
+
+    TestServices services =
+        newServicesBuilderWithIdempotency(null, false)
+            .entityCacheDecorator(cache ->
+                new RacingEntityCache(
+                    cache,
+                    armRace,
+                    winnerLanded,
+                    initialLookupResolved,
+                    servicesRef,
+                    requestRef,
+                    tableNameRef,
+                    versionAfterWinner,
+                    () -> {
+                      servicesRef.get().idempotencyRequestContext().clearPending();
+                      servicesRef
+                          .get()
+                          .catalogAdapter()
+                          .newHandler(servicesRef.get().securityContext(), CATALOG)
+                          .dropTableWithoutPurge(tableA);
+                    }))
+            .build();
+    servicesRef.set(services);
+    setUpCatalogAndNamespace(services, tmpDir);
+    tableNameRef.set(tableA.name());
+    createTable(services, tableA.name());
+    createTable(services, tableB.name());
+
+    CommitTransactionRequest request =
+        new CommitTransactionRequest(
+            List.of(
+                UpdateTableRequest.create(
+                    tableA, List.of(), List.of(new MetadataUpdate.SetProperties(Map.of("p", "a")))),
+                UpdateTableRequest.create(
+                    tableB,
+                    List.of(),
+                    List.of(new MetadataUpdate.SetProperties(Map.of("p", "b"))))));
+    requestRef.set(request);
+    armRace.set(true);
+
+    // The winner commits both tables, then the first table is dropped before the duplicate
+    // loads it. loadTable throws NoSuchTableException, but the key is still live on table B.
+    assertThatCode(() -> commitTransaction(services, request, IDEMPOTENCY_KEY))
+        .doesNotThrowAnyException();
+    assertThat(winnerLanded).isTrue();
+    assertThat(currentMetadataVersion(services, tableB)).isEqualTo(versionAfterWinner.get());
+    assertThat(loadTable(services, tableB).tableMetadata().properties()).containsEntry("p", "b");
+  }
+
   private static final class RacingEntityCache implements EntityCache {
     private final EntityCache delegate;
     private final AtomicBoolean armRace;
@@ -358,6 +470,7 @@ public class EntityIdempotencyCommitTransactionTest {
     private final AtomicReference<CommitTransactionRequest> requestRef;
     private final AtomicReference<String> tableNameRef;
     private final AtomicReference<String> versionAfterWinner;
+    private final Runnable afterWinner;
 
     private RacingEntityCache(
         EntityCache delegate,
@@ -367,7 +480,8 @@ public class EntityIdempotencyCommitTransactionTest {
         AtomicReference<TestServices> servicesRef,
         AtomicReference<CommitTransactionRequest> requestRef,
         AtomicReference<String> tableNameRef,
-        AtomicReference<String> versionAfterWinner) {
+        AtomicReference<String> versionAfterWinner,
+        Runnable afterWinner) {
       this.delegate = delegate;
       this.armRace = armRace;
       this.winnerLanded = winnerLanded;
@@ -376,6 +490,7 @@ public class EntityIdempotencyCommitTransactionTest {
       this.requestRef = requestRef;
       this.tableNameRef = tableNameRef;
       this.versionAfterWinner = versionAfterWinner;
+      this.afterWinner = afterWinner;
     }
 
     @Override
@@ -421,7 +536,15 @@ public class EntityIdempotencyCommitTransactionTest {
         commitTransaction(servicesRef.get(), requestRef.get(), IDEMPOTENCY_KEY);
         versionAfterWinner.set(
             currentMetadataVersion(
-                servicesRef.get(), requestRef.get().tableChanges().getFirst().identifier()));
+                servicesRef.get(),
+                requestRef.get().tableChanges().stream()
+                    .map(UpdateTableRequest::identifier)
+                    .filter(identifier -> !identifier.name().equals(tableNameRef.get()))
+                    .findFirst()
+                    .orElse(requestRef.get().tableChanges().getFirst().identifier())));
+        if (afterWinner != null) {
+          afterWinner.run();
+        }
       }
       if (winnerLanded.get() && result != null && result.cacheEntry() != null) {
         // The nested winner commit can leave this request's cache holding the pre-commit entity.
@@ -567,6 +690,74 @@ public class EntityIdempotencyCommitTransactionTest {
         List.of(
             UpdateTableRequest.create(
                 tableId, List.of(), List.of(new MetadataUpdate.SetProperties(properties)))));
+  }
+
+  private static CommitTransactionRequest stagedSnapshotRequest(
+      TestServices services, TableIdentifier tableId, long snapshotId) {
+    LoadTableResponse loaded = loadTable(services, tableId);
+    String metadataLocation = loaded.tableMetadata().metadataFileLocation();
+    String metadataDir = metadataLocation.substring(0, metadataLocation.lastIndexOf('/'));
+    Snapshot snapshot =
+        new StagedSnapshot(snapshotId, metadataDir + "/snap-" + snapshotId + ".avro");
+    return new CommitTransactionRequest(
+        List.of(
+            UpdateTableRequest.create(
+                tableId,
+                List.of(new UpdateRequirement.AssertTableUUID(loaded.tableMetadata().uuid())),
+                List.of(new MetadataUpdate.AddSnapshot(snapshot)))));
+  }
+
+  @SuppressWarnings("deprecation")
+  private record StagedSnapshot(long snapshotId, String manifestListLocation) implements Snapshot {
+    @Override
+    public long sequenceNumber() {
+      return 1L;
+    }
+
+    @Override
+    public Long parentId() {
+      return null;
+    }
+
+    @Override
+    public long timestampMillis() {
+      return 1L;
+    }
+
+    @Override
+    public List<ManifestFile> allManifests(FileIO io) {
+      return List.of();
+    }
+
+    @Override
+    public List<ManifestFile> dataManifests(FileIO io) {
+      return List.of();
+    }
+
+    @Override
+    public List<ManifestFile> deleteManifests(FileIO io) {
+      return List.of();
+    }
+
+    @Override
+    public String operation() {
+      return "append";
+    }
+
+    @Override
+    public Map<String, String> summary() {
+      return Map.of();
+    }
+
+    @Override
+    public Iterable<DataFile> addedDataFiles(FileIO io) {
+      return List.of();
+    }
+
+    @Override
+    public Iterable<DataFile> removedDataFiles(FileIO io) {
+      return List.of();
+    }
   }
 
   private static CommitTransactionRequest addSchemaRequest(TableIdentifier tableId) {

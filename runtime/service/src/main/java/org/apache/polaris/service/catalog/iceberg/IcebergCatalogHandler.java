@@ -1661,10 +1661,13 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
         cleanupWrittenMetadataFiles(
             writtenMetadataFiles(transactionMetaStoreManager.getPendingUpdates(), tableFileIOs));
       }
-      // Concurrent same-key commitTransaction: the race winner committed the key atomically with
-      // the metadata change, so a single fresh lookup is enough to replay instead of surfacing 409.
+      // Before persistence is attempted this request has not changed the catalog, so a live key
+      // can only have been stamped by a concurrent same-key commit. That commit can make the
+      // duplicate fail inside the update loop with a validation error or a missing table, not
+      // only CommitFailedException. After persistence, only CommitFailedException is replayed:
+      // an ambiguous persist outcome must not be treated as success.
       if (idempotencyKey != null
-          && e instanceof CommitFailedException
+          && (!persistenceAttempted || e instanceof CommitFailedException)
           && replayCommitTransactionIfKeyLive(changesByTable.keySet(), idempotencyKey)) {
         return;
       }
