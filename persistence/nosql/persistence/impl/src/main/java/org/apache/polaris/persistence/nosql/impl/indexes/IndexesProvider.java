@@ -22,12 +22,14 @@ import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.emptyImmutableIndex;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.newStoreIndex;
 import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.referenceIndex;
+import static org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.serializedIndexVersion;
 
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.index.Index;
 import org.apache.polaris.persistence.nosql.api.index.IndexContainer;
 import org.apache.polaris.persistence.nosql.api.index.IndexValueSerializer;
 import org.apache.polaris.persistence.nosql.api.index.UpdatableIndex;
+import org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.IndexAccess;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
@@ -40,13 +42,16 @@ public final class IndexesProvider {
       @NonNull Persistence persistence,
       @NonNull IndexValueSerializer<V> indexValueSerializer) {
     if (indexContainer != null) {
-      var embedded = deserializeStoreIndex(indexContainer.embedded(), indexValueSerializer);
-      var reference = referenceIndex(indexContainer, persistence, indexValueSerializer);
+      var embedded =
+          deserializeStoreIndex(
+              indexContainer.embedded(), indexValueSerializer, IndexAccess.READ_ONLY);
+      var reference =
+          referenceIndex(indexContainer, persistence, indexValueSerializer, IndexAccess.READ_ONLY);
       return new ReadOnlyIndex<>(
           reference != null ? new ReadOnlyLayeredIndexImpl<>(reference, embedded) : embedded);
     }
 
-    return new ReadOnlyIndex<>(emptyImmutableIndex(indexValueSerializer));
+    return new ReadOnlyIndex<>(emptyImmutableIndex());
   }
 
   public static <V> UpdatableIndex<V> buildWriteIndex(
@@ -63,13 +68,22 @@ public final class IndexesProvider {
       @Nullable IndexContainer<V> indexContainer,
       @NonNull Persistence persistence,
       @NonNull IndexValueSerializer<V> indexValueSerializer) {
+    // Indexes are written using the preferred version, but a container with a version 2 embedded
+    // index keeps using version 2.
+    var writeVersion = persistence.params().preferredIndexWriteVersion();
+    if (indexContainer != null
+        && serializedIndexVersion(indexContainer.embedded()) == V2IndexFormat.VERSION) {
+      writeVersion = V2IndexFormat.VERSION;
+    }
+    var access = IndexAccess.forWrite(writeVersion);
+
     var embedded =
         indexContainer != null
-            ? deserializeStoreIndex(indexContainer.embedded(), indexValueSerializer)
-            : newStoreIndex(indexValueSerializer);
-    var reference = referenceIndex(indexContainer, persistence, indexValueSerializer);
+            ? deserializeStoreIndex(indexContainer.embedded(), indexValueSerializer, access)
+            : newStoreIndex(indexValueSerializer, writeVersion);
+    var reference = referenceIndex(indexContainer, persistence, indexValueSerializer, access);
     if (reference == null) {
-      reference = new ImmutableEmptyIndexImpl<>(indexValueSerializer);
+      reference = newStoreIndex(indexValueSerializer, writeVersion);
     }
 
     return new UpdatableIndexImpl<>(
@@ -78,6 +92,7 @@ public final class IndexesProvider {
         reference,
         persistence.params(),
         persistence::generateId,
-        indexValueSerializer);
+        indexValueSerializer,
+        writeVersion);
   }
 }

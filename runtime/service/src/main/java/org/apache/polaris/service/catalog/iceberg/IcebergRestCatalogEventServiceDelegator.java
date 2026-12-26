@@ -28,9 +28,11 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
@@ -109,6 +111,7 @@ public class IcebergRestCatalogEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
+                  .put(EventAttributes.NAMESPACE, createNamespaceRequest.namespace())
                   .put(EventAttributes.CREATE_NAMESPACE_REQUEST, createNamespaceRequest)
                   .build()));
     }
@@ -332,6 +335,7 @@ public class IcebergRestCatalogEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.TABLE_NAME, createTableRequest.name())
                   .put(EventAttributes.CREATE_TABLE_REQUEST, createTableRequest)
                   .put(EventAttributes.ACCESS_DELEGATION_MODES, accessDelegationModes)
                   .build()));
@@ -561,6 +565,7 @@ public class IcebergRestCatalogEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.TABLE_NAME, registerTableRequest.name())
                   .put(EventAttributes.REGISTER_TABLE_REQUEST, registerTableRequest)
                   .build()));
     }
@@ -691,6 +696,7 @@ public class IcebergRestCatalogEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.VIEW_NAME, createViewRequest.name())
                   .put(EventAttributes.CREATE_VIEW_REQUEST, createViewRequest)
                   .build()));
     }
@@ -730,6 +736,7 @@ public class IcebergRestCatalogEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.VIEW_NAME, registerViewRequest.name())
                   .put(EventAttributes.REGISTER_VIEW_REQUEST, registerViewRequest)
                   .build()));
     }
@@ -1068,13 +1075,11 @@ public class IcebergRestCatalogEventServiceDelegator
                   .put(EventAttributes.COMMIT_TRANSACTION_REQUEST, commitTransactionRequest)
                   .build()));
     }
-    List<TableMetadata> tableMetadataList =
+    Map<TableIdentifier, TableMetadata> tableMetadataByIdentifier =
         eventAttributeMap.getRequired(EventAttributes.TABLE_METADATAS);
     if (polarisEventDispatcher.hasListeners(PolarisEventType.AFTER_UPDATE_TABLE)) {
-      for (int i = 0; i < commitTransactionRequest.tableChanges().size(); i++) {
-        UpdateTableRequest req = commitTransactionRequest.tableChanges().get(i);
-        TableMetadata tableMetadata =
-            i < tableMetadataList.size() ? tableMetadataList.get(i) : null;
+      for (UpdateTableRequest req : commitTransactionRequest.tableChanges()) {
+        TableMetadata tableMetadata = tableMetadataByIdentifier.get(req.identifier());
         polarisEventDispatcher.dispatch(
             new PolarisEvent(
                 PolarisEventType.AFTER_UPDATE_TABLE,

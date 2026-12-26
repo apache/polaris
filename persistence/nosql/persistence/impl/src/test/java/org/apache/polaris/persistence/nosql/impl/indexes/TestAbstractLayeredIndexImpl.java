@@ -33,6 +33,7 @@ import static org.assertj.core.util.Lists.newArrayList;
 
 import java.util.ArrayList;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
+import org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.IndexAccess;
 import org.assertj.core.api.SoftAssertions;
 import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
 import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
@@ -50,7 +51,7 @@ public class TestAbstractLayeredIndexImpl {
     var reference = basicIndexTestSet().keyIndex();
     soft.assertThat(reference.isModified()).isFalse();
 
-    var updates = newStoreIndex(OBJ_REF_SERIALIZER);
+    var updates = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     for (var c = 'a'; c <= 'z'; c++) {
       updates.add(indexElement(key(c + "foo"), randomObjId()));
     }
@@ -58,7 +59,9 @@ public class TestAbstractLayeredIndexImpl {
     soft.assertThat(updates.isModified()).isTrue();
     soft.assertThat(layered.isModified()).isTrue();
 
-    updates = deserializeStoreIndex(updates.serialize(), OBJ_REF_SERIALIZER);
+    updates =
+        deserializeStoreIndex(
+            updates.serialize(), OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     layered = layeredIndex(reference, updates);
     soft.assertThat(updates.isModified()).isFalse();
     soft.assertThat(layered.isModified()).isFalse();
@@ -73,11 +76,11 @@ public class TestAbstractLayeredIndexImpl {
   @ValueSource(booleans = {false, true})
   public void isLoadedReflected(boolean updateReference) {
     var reference = basicIndexTestSet().keyIndex();
-    var lazyReference = lazyStoreIndex(() -> reference, null, null);
+    var lazyReference = lazyStoreIndex(() -> reference, null, null, true);
     soft.assertThat(lazyReference.isLoaded()).isFalse();
 
-    var updates = newStoreIndex(OBJ_REF_SERIALIZER);
-    var lazyUpdates = lazyStoreIndex(() -> updates, null, null);
+    var updates = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
+    var lazyUpdates = lazyStoreIndex(() -> updates, null, null, true);
     soft.assertThat(lazyUpdates.isLoaded()).isFalse();
 
     var layered = layeredIndex(lazyReference, lazyUpdates);
@@ -105,7 +108,7 @@ public class TestAbstractLayeredIndexImpl {
     }
 
     var expected = new ArrayList<InternalIndexElement<ObjRef>>();
-    var embedded = newStoreIndex(OBJ_REF_SERIALIZER);
+    var embedded = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     reference
         .elementIterator()
         .forEachRemaining(el -> {
@@ -184,9 +187,9 @@ public class TestAbstractLayeredIndexImpl {
 
   @Test
   public void firstLastEstimated() {
-    var index1 = newStoreIndex(OBJ_REF_SERIALIZER);
-    var index2 = newStoreIndex(OBJ_REF_SERIALIZER);
-    var index3 = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index1 = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
+    var index2 = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
+    var index3 = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     index1.add(indexElement(key("aaa"), randomObjId()));
     index2.add(indexElement(key("bbb"), randomObjId()));
 
@@ -212,12 +215,10 @@ public class TestAbstractLayeredIndexImpl {
 
   @Test
   public void stateRelated() {
-    var index1 = newStoreIndex(OBJ_REF_SERIALIZER);
-    var index2 = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index1 = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
+    var index2 = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var layered = layeredIndex(index1, index2);
 
-    soft.assertThatThrownBy(layered::asMutableIndex)
-        .isInstanceOf(UnsupportedOperationException.class);
     soft.assertThat(layered.isMutable()).isFalse();
     soft.assertThatThrownBy(() -> layered.splitByTargetSize(3))
         .isInstanceOf(UnsupportedOperationException.class);
@@ -225,8 +226,8 @@ public class TestAbstractLayeredIndexImpl {
 
   @Test
   public void unsupported() {
-    var index1 = newStoreIndex(OBJ_REF_SERIALIZER);
-    var index2 = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index1 = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
+    var index2 = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var layered = layeredIndex(index1, index2);
 
     soft.assertThatThrownBy(layered::serialize).isInstanceOf(UnsupportedOperationException.class);

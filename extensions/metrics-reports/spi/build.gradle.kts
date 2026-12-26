@@ -28,4 +28,9 @@ dependencies {
   implementation(libs.guava)
 
   compileOnly(libs.jspecify)
+
+  compileOnly(platform(libs.jackson.bom))
+  compileOnly("com.fasterxml.jackson.core:jackson-annotations")
+
+  testFixturesImplementation(project(":polaris-core"))
 }

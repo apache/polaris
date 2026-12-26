@@ -59,15 +59,17 @@ polaris.storage.azure.client-secret=<password>
 ```
 
 When all three properties are set, Polaris uses them instead of the `DefaultAzureCredential` chain.
-Set all three or none: if only some are set, Azure storage access fails with an error that names the
-missing properties. The `tenantId` of each Azure storage configuration must match
+Set all three or none: if only some are set, Polaris does not start, and the error names the missing
+properties. The `tenantId` of each Azure storage configuration must match
 `polaris.storage.azure.tenant-id`.
 
 In a Kubernetes deployment, do not embed `AZURE_CLIENT_SECRET` in the pod spec as plain text.
 Store the client secret in a Kubernetes `Secret` (or an external secret store referenced by an
 operator like the Azure Key Vault provider) and project it into the Polaris container with
 `envFrom`/`valueFrom: secretKeyRef`. The same applies to the bootstrap credentials in
-`POLARIS_BOOTSTRAP_CREDENTIALS`.
+`POLARIS_BOOTSTRAP_CREDENTIALS`. With the Helm chart, set `storage.secret.name` and the
+`storage.secret.azureTenantId`, `azureClientId` and `azureClientSecret` keys to load the three
+`polaris.storage.azure.*` properties from a `Secret`.
 
 The `Storage Blob Data Contributor` role at storage-account scope lets Polaris issue SAS tokens
 for any container under that account; scope the role narrower (single container) when you want to
@@ -103,7 +105,7 @@ delegation key, which requires a Microsoft Entra identity.
 
 The following rules apply:
 
-- A storage without a `storageName` uses the credentials described in
+- A storage without a `storageName`, or with an empty one, uses the credentials described in
   [Service principal and Polaris credentials](#service-principal-and-polaris-credentials).
 - A `storageName` with no matching properties fails. Polaris does not fall back to the default
   credentials. Names are case-sensitive.
@@ -144,9 +146,11 @@ The storage account that backs the catalog should be configured with:
 
 - **Hierarchical namespace (HNS)** is not strictly required by Polaris or Iceberg for table
   operations themselves. Its main effect is on how narrowly Polaris can scope a vended SAS token:
-  with HNS enabled, Polaris can downscope a token to the directory (folder) that backs the
-  requested namespace or table; without HNS the token can only be scoped at the container level.
-  Production deployments that need per-namespace isolation should enable HNS.
+  with HNS enabled and `hierarchical` set to `true`, Polaris can downscope a token to the directory
+  (folder) that backs the requested namespace or table, for locations on both the ADLS endpoint
+  (`dfs.core.windows.net`) and the Blob endpoint (`blob.core.windows.net`). Without HNS the token
+  can only be scoped at the container level. Production deployments that need per-namespace
+  isolation should enable HNS and set `hierarchical` to `true`.
 - The `hierarchical` field in `storageConfigInfo` must match the actual state of the storage
   account. If they disagree, vended tokens are scoped against directory ACLs that do not exist
   on the storage side and runtime access errors result.
@@ -183,8 +187,14 @@ curl -X POST https://<polaris-host>/management/v1/catalogs \
       }'
 ```
 
-`default-base-location` must use the `abfss://` scheme together with the ADLS Gen2 endpoint
-(`<account>.dfs.core.windows.net`). The `wasbs://` scheme is not supported.
+For new catalogs, use the `abfss://` scheme together with the ADLS Gen2 endpoint
+(`<account>.dfs.core.windows.net`) in `default-base-location` and `allowedLocations`.
+
+Polaris also accepts `wasb://` and `wasbs://` locations, so that catalogs can use data written with
+the legacy Hadoop WASB driver. The default file IO can read and write these locations; no extra
+setting is needed. The scope of a vended SAS token does not depend on the scheme or the endpoint of
+a location, only on the `hierarchical` setting (see
+[SAS token scoping and HNS ACLs](#sas-token-scoping-and-hns-acls)).
 
 `AzureStorageConfigurationInfo` also accepts `multiTenantAppName` and `consentUrl`. Current
 Apache Polaris code does not use these fields when communicating with Azure APIs; they are
@@ -194,9 +204,15 @@ principal as described above.
 ## SAS token scoping and HNS ACLs
 
 When HNS is enabled (`hierarchical: true`), Polaris narrows each vended SAS token to the directory
-that backs the requested namespace or table. The ADLS Gen2 ACL on that directory must include the
-service principal as well as any extra principals that should read the data outside of vended
-credentials.
+that backs the requested namespace or table. This applies to locations on the ADLS endpoint
+(`dfs.core.windows.net`) and on the Blob endpoint (`blob.core.windows.net`). The ADLS Gen2 ACL on
+that directory must include the service principal as well as any extra principals that should read
+the data outside of vended credentials.
+
+A SAS token can be scoped to only one directory, so with `hierarchical: true` each table must have
+one base location. Credential vending fails for a table that has more than one, for example when
+its data files and metadata files are in different directories. For such tables, set
+`hierarchical` to `false`.
 
 A common failure mode is a token that grants object-level permissions but is denied by a
 directory-level ACL. The 403 returned by ADLS includes the path that was denied; align the ACL on
@@ -204,14 +220,18 @@ that exact prefix to recover.
 
 When HNS is disabled, set `hierarchical: false`. Polaris will then issue SAS tokens scoped at the
 container level rather than per-directory; this is acceptable for small deployments but does not
-restrict cross-namespace access.
+restrict cross-namespace access. The token carries the permissions of the grant on every object in
+the container, so a principal that may write to one table receives a token that can also add,
+overwrite and delete objects under every other table in that container. Use one container per
+trust boundary, or enable HNS and set `hierarchical: true`, when catalogs or namespaces must be
+isolated from each other.
 
 ## Client configuration
 
 Engines call Polaris through the Iceberg REST API and receive SAS-token properties at table-load
 time; they do not need static Azure credentials on the client side.
 
-Spark example, matching the property names used by the existing MinIO / RustFS guides:
+Spark example, matching the property names used by the S3-compatible storage guide:
 
 ```shell
 bin/spark-sql \
@@ -294,11 +314,11 @@ If any operation fails:
 - Errors from Azure AD (`AADSTS*`) usually mean the service principal credentials in
   `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET` / `AZURE_TENANT_ID` are wrong, the secret has expired,
   or the principal has no role assignment on the storage account.
-- `Failed to get subscoped credentials` with `Status code 403` and an
-  `AuthorizationPermissionMismatch` Azure error body means the service principal does not have a
-  data-plane role (`Storage Blob Data Contributor` or equivalent) at a scope that covers the path
-  being accessed. Granting the role on the storage account — or the specific container — and
-  waiting for RBAC propagation resolves it.
+- `AuthorizationPermissionMismatch` in a `403` response (prefixed with
+  `Failed to get subscoped credentials:` in earlier Polaris releases) means the service principal
+  does not have a data-plane role (`Storage Blob Data Contributor` or equivalent) at a scope that
+  covers the path being accessed. Granting the role on the storage account — or the specific
+  container — and waiting for RBAC propagation resolves it.
 - 403 from `dfs.core.windows.net` paths with no Azure error code typically points at an HNS ACL
   mismatch on the base location when HNS is enabled and a narrow ACL is in place on the
   directory.

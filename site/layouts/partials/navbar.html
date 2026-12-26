@@ -3,8 +3,15 @@
     (not .Site.Params.ui.navbar_translucent_over_cover_disable)
 -}}
 {{ $baseURL := urls.Parse $.Site.Params.Baseurl -}}
+{{/*
+  Keep section mappings in sync with menu.main identifiers in site/hugo.yaml.
+  Versioned documentation and release downloads have separate menu entries.
+*/}}
+{{ $sectionMenu := dict "docs" "doc" "in-dev" "doc" "releases" "doc" "guides" "Guides" "tools" "tools" "downloads" "releases" "community" "community" "blog" "community" -}}
+{{ $currentSection := index $sectionMenu .Section -}}
+{{ $currentPath := strings.TrimSuffix "/" .RelPermalink -}}
 
-<nav class="td-navbar js-navbar-scroll
+<nav aria-label="Main navigation" class="td-navbar js-navbar-scroll
       {{- if $cover }} td-navbar-cover td-navbar-transparent {{- end }}"
       {{- if eq (.Param "ui.navbar_theme") "dark" }} data-bs-theme="dark" {{- end }}>
 <div class="td-navbar-container container-fluid flex-column flex-md-row">
@@ -20,13 +27,14 @@
   <div class="td-navbar__main td-navbar-nav-scroll td-navbar-nav-scroll--indicator" id="main_navbar">
     <div class="scroll-indicator scroll-left"></div>
     <ul class="navbar-nav">
-      {{ $p := . -}}
       {{ $s := .Site -}}
       {{ range .Site.Menus.main -}}
+      {{ $active := and $currentSection (eq $currentSection .Identifier) -}}
 			<li class="nav-item">
 				{{ if .HasChildren }}
 				<!-- Menu items with children -->
-				<button class="btn btn-link nav-link dropdown-toggle d-flex align-items-center" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+				<button class="btn btn-link nav-link dropdown-toggle d-flex align-items-center{{ if $active }} active{{ end }}"
+					type="button" data-bs-toggle="dropdown" aria-expanded="false"{{ if $active }} aria-current="true"{{ end }}>
 					{{- .Pre -}}
 					<span>{{ .Name }}</span>
 				</button>
@@ -50,7 +58,9 @@
 
 					{{ range $children -}}
 					{{ if not (in $bannedItems .Name) -}}
-					<li><a class="dropdown-item" href="{{ .URL }}">{{ .Name }}</a></li>
+					{{ $url := urls.Parse .URL -}}
+					{{ $current := and $active (not $url.Host) (eq (strings.TrimSuffix "/" $url.Path) $currentPath) -}}
+					<li><a class="dropdown-item{{ if $current }} active{{ end }}" href="{{ .URL }}"{{ if $current }} aria-current="page"{{ end }}>{{ .Name }}</a></li>
 					{{- end -}}
 					{{- end -}}
 				</ul>
@@ -63,10 +73,12 @@
 				{{ $topHidden = .Params.top_hidden | default false }}
 				{{ end }}
 				{{ if not $topHidden }}
-					{{ $active := or ($p.IsMenuCurrent "main" .) ($p.HasMenuCurrent "main" .) -}}
+					{{ if not $currentSection -}}
+						{{ $active = or ($.IsMenuCurrent "main" .) ($.HasMenuCurrent "main" .) -}}
+					{{ end -}}
 					{{ $href := "" -}}
 					{{ with .Page -}}
-						{{ $active = or $active ( $.IsDescendant .) -}}
+						{{ $active = or $active ($.IsDescendant .) -}}
 						{{ $href = .RelPermalink -}}
 					{{ else -}}
 						{{ $href = .URL | relLangURL -}}
@@ -75,6 +87,7 @@
 					<a {{/**/ -}}
 						class="nav-link {{- if $active }} active {{- end }}" {{/**/ -}}
 						href="{{ $href }}"
+						{{- if $active }} aria-current="{{ if eq (strings.TrimSuffix "/" $href) $currentPath }}page{{ else }}true{{ end }}"{{ end }}
 						{{- if $isExternal }} target="_blank" rel="noopener" {{- end -}}
 					>
 							{{- .Pre -}}

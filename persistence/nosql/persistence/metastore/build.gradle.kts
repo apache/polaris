@@ -33,6 +33,7 @@ dependencies {
   implementation(project(":polaris-persistence-nosql-authz-spi"))
   implementation(project(":polaris-persistence-nosql-realms-api"))
   implementation(project(":polaris-idgen-api"))
+  implementation(project(":polaris-async-api"))
   implementation(project(":polaris-api-catalog-service"))
 
   implementation(platform(libs.iceberg.bom))

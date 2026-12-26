@@ -508,13 +508,13 @@ public abstract class AbstractTransactionalPersistence implements TransactionalP
       @NonNull PolarisCallContext callCtx,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
+      boolean discardPreviousSecret,
       @NonNull String oldSecretHash) {
     return runInTransaction(
         callCtx,
         () ->
             this.rotatePrincipalSecretsInCurrentTxn(
-                callCtx, clientId, principalId, reset, oldSecretHash));
+                callCtx, clientId, principalId, discardPreviousSecret, oldSecretHash));
   }
 
   /** {@inheritDoc} */

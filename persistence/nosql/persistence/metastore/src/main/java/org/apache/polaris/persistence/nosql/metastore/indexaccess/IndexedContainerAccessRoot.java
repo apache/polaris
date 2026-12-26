@@ -57,20 +57,9 @@ final class IndexedContainerAccessRoot<C extends ContainerObj> extends IndexedCo
   @SuppressWarnings("OptionalAssignedToNull")
   private Optional<ObjBase> rootLazy() {
     if (root == null) {
-      root = persistence.fetchReferenceHead(ROOT_REF_NAME, ObjBase.class);
+      root = fetchCurrentReferenceHead(persistence, ROOT_REF_NAME, ObjBase.class);
     }
     return root;
-  }
-
-  @Override
-  @SuppressWarnings("OptionalAssignedToNull")
-  public boolean isStale() {
-    var r = root;
-    if (r == null) {
-      return false;
-    }
-    var current = persistence.fetchReference(ROOT_REF_NAME);
-    return !r.map(ObjBase::id).equals(current.pointer().map(ObjRef::id));
   }
 
   @Override

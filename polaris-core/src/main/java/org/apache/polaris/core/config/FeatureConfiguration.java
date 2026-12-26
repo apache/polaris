@@ -67,10 +67,9 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
   /**
    * When false (default), Iceberg REST {@code GET /v1/config} is not authorization-gated. When
    * true, {@code CATALOG_READ_CONFIG} (or a catalog-level privilege that subsumes it) is required
-   * for the whole endpoint (403 if missing). Namespace- or table-scoped grants are not enough. A
-   * 200 still includes catalog properties ({@code defaults}) as it does today. Grant privileges
-   * (and update Ranger/OPA policies) before enabling. The default will not flip until client-facing
-   * catalog configuration is defined.
+   * for the whole endpoint (403 if missing). Namespace- or table-scoped grants are not enough.
+   * Grant privileges (and update Ranger/OPA policies) before enabling. The default will not flip
+   * until client-facing catalog configuration is defined.
    */
   public static final FeatureConfiguration<Boolean> ENFORCE_CATALOG_CONFIG_AUTHORIZATION =
       PolarisConfiguration.<Boolean>builder()
@@ -80,8 +79,7 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "catalog-level privilege that subsumes it); unauthorized callers get 403. "
                   + "Namespace- or table-scoped grants are not enough; grant CATALOG_READ_CONFIG "
                   + "on the catalog. When false (default), the endpoint is not authorization-gated "
-                  + "so upgrades do not 403 bootstrap. On a 200 the response still includes catalog "
-                  + "properties (defaults) as it does today. Enable after granting CATALOG_READ_CONFIG "
+                  + "so upgrades do not 403 bootstrap. Enable after granting CATALOG_READ_CONFIG "
                   + "(or catalog-level content privileges) and after updating Ranger/OPA policies "
                   + "for GET_CATALOG_CONFIG. Ranger maps GET_CATALOG_CONFIG to catalog-config-read; "
                   + "catalog-properties-read implies catalog-config-read. Ranger operators must "
@@ -89,8 +87,8 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "new access type exists in Ranger Admin; a Polaris upgrade does not update "
                   + "Ranger Admin. This flag is temporary. The default will not flip until "
                   + "client-facing catalog configuration is defined. A production-readiness warning "
-                  + "is emitted while the flag remains false only when using the internal Polaris "
-                  + "authorizer (`polaris.authorization.type=internal`).")
+                  + "is emitted while the flag remains false only when a realm uses the internal "
+                  + "Polaris authorizer (`polaris.authorization.authorizer.type=internal`).")
           .defaultValue(false)
           .buildFeatureConfiguration();
 
@@ -130,7 +128,7 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
    *   <li>{@code namespace} - The namespace being accessed (dot-separated)
    *   <li>{@code table} - The table name being accessed
    *   <li>{@code principal} - The principal name requesting credentials
-   *   <li>{@code roles} - Comma-separated list of activated principal roles
+   *   <li>{@code roles} - Colon-separated list of activated principal roles
    *   <li>{@code trace_id} - OpenTelemetry trace ID (WARNING: disables credential caching)
    * </ul>
    */
@@ -161,6 +159,9 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "Note: each additional field may contribute to AWS STS packed policy size (max 2048 characters).\n"
                   + "Fields with long values (e.g. deeply nested namespaces) can cause STS policy size limit errors.\n"
                   + "Choose only the fields needed for your CloudTrail correlation requirements.\n"
+                  + "Tag values are sanitized to the STS charset and truncated to 256 characters, so they can\n"
+                  + "differ from the corresponding entity names. The roles tag is a colon-separated list of\n"
+                  + "activated principal role names.\n"
                   + "\n"
                   + "WARNING: Including 'trace_id' effectively eliminates credential cache reuse because every\n"
                   + "request has a unique trace ID. This may significantly increase latency and STS API costs.")
@@ -239,6 +240,24 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
               .defaultValue(List.<String>of())
               .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Boolean> GCS_HNS_PARENT_FOLDER_CREATION_ENABLED =
+      PolarisConfiguration.<Boolean>builder()
+          .key("GCS_HNS_PARENT_FOLDER_CREATION_ENABLED")
+          .description(
+              "Enables support for GCS buckets with hierarchical namespace (HNS). When true, vended\n"
+                  + "GCS write credentials also cover the folders/ prefix of each write location, and before\n"
+                  + "vending them Polaris creates the missing parent folders of each write location, using\n"
+                  + "the identity it downscopes from, within a total time limit of 10 seconds. Polaris does\n"
+                  + "not detect HNS, so this applies to every GCS bucket in the realm; buckets without HNS\n"
+                  + "reject the folder requests, and a failure never blocks vending. The folders/ clauses\n"
+                  + "count against Google's 2,048-character limit on access boundary conditions. When\n"
+                  + "false (the default), vended credentials have no folders/ clause, and writes that\n"
+                  + "create folders on HNS buckets fail. This flag is in beta: it is expected to\n"
+                  + "be replaced by a per-catalog setting in the GCS storage configuration and\n"
+                  + "removed in a future release.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Boolean> GCS_PRINCIPAL_ATTRIBUTION_ENABLED =
       PolarisConfiguration.<Boolean>builder()
           .key("GCS_PRINCIPAL_ATTRIBUTION_ENABLED")
@@ -306,8 +325,10 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .description(
               "If set to true (default), Polaris will permit S3 storage configurations to have custom endpoints, "
                   + "and SigV4 connection configurations to set a custom STS endpoint used for credential vending.\n"
-                  + "If set to false, Polaris will not accept catalog create and update requests that contain \n"
-                  + "S3 endpoint properties, or catalog create requests that set a SigV4 connection STS endpoint.")
+                  + "If set to false, Polaris will reject catalog create and update requests for catalogs that "
+                  + "have S3 endpoint properties (endpoint, endpointInternal or stsEndpoint), a SigV4 connection "
+                  + "STS endpoint, or STS disabled (stsUnavailable). This also applies to updates that do not "
+                  + "change those settings.")
           .defaultValue(true)
           .buildFeatureConfiguration();
 
@@ -363,26 +384,6 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "confines new table locations to the parent namespace location. Allowed-"
                   + "location validation still applies, but this should only be enabled for "
                   + "catalogs that must support externally managed or migrated table locations.")
-          .defaultValue(false)
-          .buildFeatureConfiguration();
-
-  /**
-   * @deprecated since 1.7.0, will be removed in 1.8.0. Use {@link
-   *     #ALLOW_EXTERNAL_METADATA_FILE_LOCATION} instead. This legacy flag is retained as a
-   *     compatibility alias for external metadata file locations.
-   */
-  @SuppressWarnings("DeprecatedIsStillUsed")
-  @Deprecated(since = "1.7.0", forRemoval = true)
-  public static final FeatureConfiguration<Boolean> ALLOW_EXTERNAL_TABLE_LOCATION =
-      PolarisConfiguration.<Boolean>builder()
-          .key("ALLOW_EXTERNAL_TABLE_LOCATION")
-          .catalogConfig("polaris.config.allow.external.table.location")
-          .legacyCatalogConfig("allow.external.table.location")
-          .description(
-              "Deprecated. Use ALLOW_EXTERNAL_METADATA_FILE_LOCATION instead. When enabled, this "
-                  + "legacy compatibility flag relaxes metadata location checks; it does not "
-                  + "control whether table locations may escape the structured namespace layout. "
-                  + "Use ALLOW_UNSTRUCTURED_TABLE_LOCATION for that behavior.")
           .defaultValue(false)
           .buildFeatureConfiguration();
 
@@ -502,9 +503,10 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
       PolarisConfiguration.<Integer>builder()
           .key("STORAGE_CREDENTIAL_DURATION_SECONDS")
           .description(
-              "The duration of time that vended storage credentials are valid for. Support for"
-                  + " longer (or shorter) durations is dependent on the storage provider. GCS"
-                  + " currently does not respect this value.")
+              "Requested lifetime of vended storage credentials in seconds. Supported durations"
+                  + " depend on the storage provider. For GCS, this sets the source token lifetime"
+                  + " requested when impersonating a service account, up to one hour. Google determines"
+                  + " the expiration of the downscoped token returned to clients.")
           .defaultValue(60 * 60) // 1 hour
           .buildFeatureConfiguration();
 
@@ -912,10 +914,11 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .key("ALLOW_UNRESTRICTED_STORAGE_CONFIG_ROLE_CHANGES")
           .description(
               "If set to true, allows unrestricted changes to storage configuration role "
-                  + "properties when updating a catalog, including changing the AWS account ID, "
-                  + "role ARN, external ID, or Azure tenant ID. When false (default), these "
-                  + "changes are restricted: new values can be set when none were previously "
-                  + "configured, but existing values cannot be changed to different ones.")
+                  + "properties when updating a catalog, including changing the role ARN, "
+                  + "external ID, or Azure tenant ID. When false (default), the external ID and "
+                  + "Azure tenant ID cannot change, including from unset to a value. The AWS "
+                  + "account ID comes from the role ARN, so the role ARN can only change within "
+                  + "the same account and cannot be added or removed.")
           .defaultValue(false)
           .buildFeatureConfiguration();
 
@@ -932,6 +935,61 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "the child or one of its parents. Callers holding *_LIST on the parent are "
                   + "unaffected and still see every child. When false (default), callers without "
                   + "*_LIST on the parent receive a 403.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> VALIDATE_VIEW_LOCATION_OVERLAP =
+      PolarisConfiguration.<Boolean>builder()
+          .key("VALIDATE_VIEW_LOCATION_OVERLAP")
+          .description("If true, validate that view locations don't overlap when views are created")
+          .defaultValue(true)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Integer> STORAGE_CONFIGURATION_MAX_LOCATIONS =
+      PolarisConfiguration.<Integer>builder()
+          .key("STORAGE_CONFIGURATION_MAX_LOCATIONS")
+          .description(
+              "How many locations can be associated with a storage configuration, or -1 for"
+                  + " unlimited locations")
+          .defaultValue(-1)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> ENTITY_CACHE_SOFT_VALUES =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ENTITY_CACHE_SOFT_VALUES")
+          .description("Whether or not to use soft values in the entity cache")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean>
+      TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT =
+          PolarisConfiguration.<Boolean>builder()
+              .key("TABLE_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT")
+              .description(
+                  "If true, BasePolarisTableOperations should mark the metadata that is passed into"
+                      + " `commit` as current, and reuse it to skip a trip to object storage to re-construct"
+                      + " the committed metadata again.")
+              .defaultValue(true)
+              .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean>
+      VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT =
+          PolarisConfiguration.<Boolean>builder()
+              .key("VIEW_OPERATIONS_MAKE_METADATA_CURRENT_ON_COMMIT")
+              .description(
+                  "If true, BasePolarisViewOperations should mark the metadata that is passed into"
+                      + " `commit` as current, and reuse it to skip a trip to object storage to re-construct"
+                      + " the committed metadata again.")
+              .defaultValue(true)
+              .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> ALLOW_NAMESPACE_CUSTOM_LOCATION =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ALLOW_NAMESPACE_CUSTOM_LOCATION")
+          .catalogConfig("polaris.config.namespace-custom-location.enabled")
+          .description(
+              "If set to true, allow namespaces with completely arbitrary locations. This should not affect"
+                  + " credential vending.")
           .defaultValue(false)
           .buildFeatureConfiguration();
 }

@@ -20,6 +20,7 @@ import argparse
 from abc import ABC
 from typing import Callable, Optional, Any
 
+from apache_polaris.cli.command.utils import validate_page_size
 from apache_polaris.cli.constants import Commands, Arguments
 from apache_polaris.cli.exceptions import CliError
 from apache_polaris.cli.options.parser import Parser
@@ -43,6 +44,9 @@ class Command(ABC):
         remove_properties = options_get(Arguments.REMOVE_PROPERTY)
         catalog_client_scopes = options_get(Arguments.CATALOG_CLIENT_SCOPE)
         parameters = Parser.parse_properties(options_get(Arguments.PARAMETERS))
+
+        page_size = options_get(Arguments.PAGE_SIZE)
+        validate_page_size(page_size)
 
         command: Optional[Command] = None
         if options.command == Commands.CATALOGS:
@@ -110,16 +114,14 @@ class Command(ABC):
                 catalog_external_id=options_get(Arguments.CATALOG_EXTERNAL_ID),
                 catalog_signing_region=options_get(Arguments.CATALOG_SIGNING_REGION),
                 catalog_signing_name=options_get(Arguments.CATALOG_SIGNING_NAME),
-                page_size=options_get(Arguments.PAGE_SIZE),
+                page_size=page_size,
             )
         elif options.command == Commands.PRINCIPALS:
             from apache_polaris.cli.command.principals import PrincipalsCommand
 
             command = PrincipalsCommand(
                 options_get(f"{Commands.PRINCIPALS}_subcommand"),
-                type=options_get(Arguments.TYPE),
                 principal_name=options_get(Arguments.PRINCIPAL),
-                client_id=options_get(Arguments.CLIENT_ID),
                 principal_role=options_get(Arguments.PRINCIPAL_ROLE),
                 properties={} if properties is None else properties,
                 set_properties={} if set_properties is None else set_properties,
@@ -171,6 +173,7 @@ class Command(ABC):
                     Arguments.NAMESPACE, lambda s: s.split(".") if s else None
                 ),
                 view=options_get(Arguments.VIEW),
+                policy=options_get(Arguments.POLICY),
                 table=options_get(Arguments.TABLE),
                 privilege=options_get(Arguments.PRIVILEGE),
                 cascade=options_get(Arguments.CASCADE),
@@ -190,14 +193,14 @@ class Command(ABC):
                 properties=properties,
                 set_properties=set_properties,
                 remove_properties=remove_properties,
-                page_size=options_get(Arguments.PAGE_SIZE),
+                page_size=page_size,
             )
         elif options.command == Commands.PROFILES:
             from apache_polaris.cli.command.profiles import ProfilesCommand
 
             subcommand = options_get(f"{Commands.PROFILES}_subcommand")
             command = ProfilesCommand(
-                subcommand, profile_name=options_get(Arguments.PROFILE)
+                subcommand, profile_name=options_get(Arguments.PROFILE_NAME)
             )
         elif options.command == Commands.POLICIES:
             from apache_polaris.cli.command.policies import PoliciesCommand
@@ -207,7 +210,7 @@ class Command(ABC):
                 subcommand,
                 catalog_name=options_get(Arguments.CATALOG),
                 namespace=options_get(Arguments.NAMESPACE),
-                page_size=options_get(Arguments.PAGE_SIZE),
+                page_size=page_size,
                 policy_name=options_get(Arguments.POLICY),
                 policy_file=options_get(Arguments.POLICY_FILE),
                 policy_type=options_get(Arguments.POLICY_TYPE),
@@ -230,7 +233,7 @@ class Command(ABC):
                 include_tables_and_views=options_get(
                     Arguments.INCLUDE_TABLES_AND_VIEWS
                 ),
-                page_size=options_get(Arguments.PAGE_SIZE),
+                page_size=page_size,
             )
         elif options.command == Commands.TABLES:
             from apache_polaris.cli.command.tables import TableCommand
@@ -243,7 +246,7 @@ class Command(ABC):
                     Arguments.NAMESPACE, lambda x: x.split(".") if x else None
                 ),
                 table_name=options_get(Arguments.TABLE),
-                page_size=options_get(Arguments.PAGE_SIZE),
+                page_size=page_size,
                 metadata_location=options_get(Arguments.METADATA_LOCATION),
                 overwrite=options_get(Arguments.OVERWRITE),
             )
@@ -258,7 +261,7 @@ class Command(ABC):
                     Arguments.NAMESPACE, lambda x: x.split(".") if x else None
                 ),
                 view_name=options_get(Arguments.VIEW),
-                page_size=options_get(Arguments.PAGE_SIZE),
+                page_size=page_size,
                 metadata_location=options_get(Arguments.METADATA_LOCATION),
             )
         elif options.command == Commands.GENERIC_TABLES:
@@ -272,7 +275,7 @@ class Command(ABC):
                     Arguments.NAMESPACE, lambda x: x.split(".") if x else None
                 ),
                 generic_table_name=options_get(Arguments.GENERIC_TABLE),
-                page_size=options_get(Arguments.PAGE_SIZE),
+                page_size=page_size,
             )
         elif options.command == Commands.FIND:
             from apache_polaris.cli.command.find import FindCommand
@@ -281,7 +284,7 @@ class Command(ABC):
                 options_get(Arguments.IDENTIFIER),
                 catalog_name=options_get(Arguments.CATALOG),
                 type_filter=options_get(Arguments.TYPE),
-                page_size=options_get(Arguments.PAGE_SIZE),
+                page_size=page_size,
             )
         elif options.command == Commands.REPL:
             from apache_polaris.cli.command.repl import ReplCommand

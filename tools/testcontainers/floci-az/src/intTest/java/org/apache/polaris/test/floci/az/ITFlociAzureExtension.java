@@ -24,6 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.azure.storage.file.datalake.DataLakeFileClient;
 import com.azure.storage.file.datalake.DataLakeFileSystemClient;
+import com.azure.storage.file.datalake.models.ListPathsOptions;
+import com.azure.storage.file.datalake.models.PathItem;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Map;
@@ -117,7 +119,9 @@ public class ITFlociAzureExtension {
     assertThat(param1).isSameAs(param2).isSameAs(flociAzureStaticField);
   }
 
-  @Disabled("Floci-AZ 0.9.0 returns 501 NotImplemented for DataLakeFileSystemClient.listPaths()")
+  @Disabled(
+      "Floci-AZ serves DFS operations like listPaths() only for '*.dfs.core.windows.net' host names, "
+          + "see listPathsViaDfsServiceClient() and https://github.com/floci-io/floci-az/pull/853")
   @Test
   public void listPaths(@FlociAzure(storageContainer = "listpaths") FlociAzureAccess flociAzure) {
     DataLakeFileSystemClient fileSystem =
@@ -130,5 +134,39 @@ public class ITFlociAzureExtension {
     }
     assertThat(fileSystem.listPaths())
         .anySatisfy(pathItem -> assertThat(pathItem.getName()).isEqualTo("some-key"));
+  }
+
+  @Test
+  public void listPathsViaDfsServiceClient(
+      @FlociAzure(storageContainer = "listpathsdfs") FlociAzureAccess flociAzure) throws Exception {
+    assertThat(flociAzure.dfsEndpoint())
+        .startsWith("http://" + flociAzure.accountFq() + ":")
+        .doesNotEndWith("/");
+
+    DataLakeFileSystemClient fileSystem =
+        flociAzure.dfsServiceClient().getFileSystemClient(flociAzure.storageContainer());
+
+    // Writes and reads use the Blob API
+    byte[] data = "hello world".getBytes(UTF_8);
+    DataLakeFileClient fileClient = fileSystem.getFileClient("dir/sub/some-key");
+    try (OutputStream output = fileClient.getOutputStream()) {
+      output.write(data);
+    }
+    try (InputStream input = fileClient.openInputStream().getInputStream()) {
+      assertThat(input.readAllBytes()).isEqualTo(data);
+    }
+
+    // Listing uses the DFS API, the directory parameter must not be re-encoded
+    assertThat(fileSystem.listPaths(new ListPathsOptions().setRecursive(true), null))
+        .extracting(PathItem::getName)
+        .contains("dir/sub/some-key");
+    assertThat(
+            fileSystem.listPaths(
+                new ListPathsOptions().setPath("dir/sub/").setRecursive(true), null))
+        .extracting(PathItem::getName)
+        .containsExactly("dir/sub/some-key");
+
+    fileClient.delete();
+    assertThat(fileClient.exists()).isFalse();
   }
 }

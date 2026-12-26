@@ -208,7 +208,7 @@ class PoliciesCommand(Command):
             policy_file = cast(str, self.policy_file)
             with open(policy_file, "r") as f:
                 policy_document = json.load(f)
-            # Fetch the current policy to get its version
+            # Fetch the current policy to get its version and description
             loaded_policy_response = policy_api.load_policy(
                 prefix=catalog_name,
                 namespace=namespace_str,
@@ -216,17 +216,22 @@ class PoliciesCommand(Command):
             )
             if loaded_policy_response and loaded_policy_response.policy:
                 current_policy_version = loaded_policy_response.policy.version
+                current_description = loaded_policy_response.policy.description
             else:
                 raise CliError(
                     f"Could not retrieve current policy version for {policy_name}"
                 )
 
+            # The server replaces the description on update, so keep the current one
+            # unless a new one is given.
             policy_api.update_policy(
                 prefix=catalog_name,
                 namespace=namespace_str,
                 policy_name=policy_name,
                 update_policy_request=UpdatePolicyRequest(
-                    description=self.policy_description,
+                    description=self.policy_description
+                    if self.policy_description is not None
+                    else current_description,
                     content=json.dumps(policy_document),
                     current_policy_version=current_policy_version,
                 ),

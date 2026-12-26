@@ -361,6 +361,96 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"s3://bucket", "s3://bucket/"})
+  public void testGetSubscopedCredsAllowsListingAtBucketRoot(String bucketRoot) {
+    StsClient stsClient = Mockito.mock(StsClient.class);
+    String roleARN = "arn:aws:iam::012345678901:role/jdoe";
+    String externalId = "externalId";
+    String bucket = "bucket";
+
+    Mockito.when(stsClient.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
+        .thenAnswer(invocation -> {
+          AssumeRoleRequest request = invocation.getArgument(0);
+          IamPolicy policy = IamPolicy.fromJson(request.policy());
+
+          assertThat(policy.statements())
+              .anySatisfy(statement ->
+                  assertThat(statement)
+                      .returns(List.of(IamAction.create("s3:ListBucket")), IamStatement::actions)
+                      .satisfies(st ->
+                          assertThat(st.conditions())
+                              .containsExactly(
+                                  IamCondition.builder()
+                                      .operator(IamConditionOperator.STRING_LIKE)
+                                      .key("s3:prefix")
+                                      .value("*")
+                                      .build())));
+
+          assertThat(policy.statements())
+              .anySatisfy(statement ->
+                  assertThat(statement)
+                      .returns(
+                          List.of(
+                              IamAction.create("s3:GetObject"),
+                              IamAction.create("s3:GetObjectVersion")),
+                          IamStatement::actions)
+                      .returns(
+                          List.of(
+                              IamResource.create(
+                                  "arn:" + AWS_PARTITION + ":s3:::" + bucket + "/*")),
+                          IamStatement::resources));
+
+          return ASSUME_ROLE_RESPONSE;
+        });
+
+    new AwsCredentialsStorageIntegration(
+            stsClient,
+            AwsStorageConfigurationInfo.builder()
+                .addAllowedLocation(bucketRoot)
+                .roleARN(roleARN)
+                .externalId(externalId)
+                .region("us-east-1")
+                .build(),
+            EMPTY_REALM_CONFIG)
+        .getStorageAccessConfig(
+            toGrants(Set.of(bucketRoot), Set.of(bucketRoot), Set.of(bucketRoot)),
+            Optional.empty(),
+            CredentialVendingContext.empty());
+  }
+
+  @Test
+  public void testGetSubscopedCredsEcsInlinePolicy() {
+    StsClient stsClient = Mockito.mock(StsClient.class);
+    String roleARN = "urn:ecs:iam::namespace:role/s3assumeRole";
+    Mockito.when(stsClient.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
+        .thenAnswer(invocation -> {
+          AssumeRoleRequest request = invocation.getArgument(0);
+          assertThat(request.roleArn()).isEqualTo(roleARN);
+          assertThat(IamPolicy.fromJson(request.policy()).statements())
+              .hasSize(4)
+              .flatExtracting(IamStatement::resources)
+              .containsOnly(
+                  IamResource.create("arn:aws:s3:::bucket"),
+                  IamResource.create("arn:aws:s3:::bucket/path/to/warehouse/namespace/table/*"));
+          return ASSUME_ROLE_RESPONSE;
+        });
+    String warehouseDir = "s3://bucket/path/to/warehouse";
+    AwsStorageConfigurationInfo config =
+        AwsStorageConfigurationInfo.builder()
+            .addAllowedLocation(warehouseDir)
+            .roleARN(roleARN)
+            .build();
+    new AwsCredentialsStorageIntegration(stsClient, config, EMPTY_REALM_CONFIG)
+        .getStorageAccessConfig(
+            toGrants(
+                Set.of(warehouseDir + "/namespace/table"),
+                Set.of(warehouseDir + "/namespace/table"),
+                Set.of(warehouseDir + "/namespace/table")),
+            Optional.empty(),
+            CredentialVendingContext.empty());
+  }
+
   @Test
   public void testGetSubscopedCredsInlinePolicyEscapesIamSpecialCharacters() {
     StsClient stsClient = Mockito.mock(StsClient.class);
@@ -621,16 +711,17 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             String.valueOf(EXPIRE_TIME.toEpochMilli()));
   }
 
-  @Test
-  public void testGetSubscopedCredsInlinePolicyWithoutWrites() {
+  @ParameterizedTest
+  @ValueSource(strings = {AWS_PARTITION, "aws-cn", "aws-us-gov"})
+  public void testGetSubscopedCredsInlinePolicyWithoutWrites(String awsPartition) {
     StsClient stsClient = Mockito.mock(StsClient.class);
-    String roleARN = "arn:aws:iam::012345678901:role/jdoe";
+    String roleARN = iamRoleArn(awsPartition);
     String externalId = "externalId";
     String bucket = "bucket";
     String warehouseKeyPrefix = "path/to/warehouse";
     String firstPath = warehouseKeyPrefix + "/namespace/table";
     String secondPath = warehouseKeyPrefix + "/oldnamespace/table";
-    String region = "us-east-2";
+    String region = regionForPartition(awsPartition);
     String accountId = "012345678901";
     Mockito.when(stsClient.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
         .thenAnswer(invocation -> {
@@ -656,14 +747,13 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                                 .returns(
                                     List.of(
                                         IamResource.create(
-                                            String.format(
-                                                "arn:aws:kms:%s:%s:key/*", region, accountId))),
+                                            kmsWildcardArn(awsPartition, region, accountId))),
                                     IamStatement::resources),
                         statement ->
                             assertThat(statement)
                                 .returns(IamEffect.ALLOW, IamStatement::effect)
                                 .returns(
-                                    List.of(IamResource.create(s3Arn(AWS_PARTITION, bucket, null))),
+                                    List.of(IamResource.create(s3Arn(awsPartition, bucket, null))),
                                     IamStatement::resources)
                                 .returns(
                                     List.of(IamAction.create("s3:ListBucket")),
@@ -674,7 +764,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                                 .satisfies(st ->
                                     assertThat(st.resources())
                                         .contains(
-                                            IamResource.create(s3Arn(AWS_PARTITION, bucket, null))))
+                                            IamResource.create(s3Arn(awsPartition, bucket, null))))
                                 .returns(
                                     List.of(IamAction.create("s3:GetBucketLocation")),
                                     IamStatement::actions),
@@ -685,9 +775,9 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                                     assertThat(st.resources())
                                         .containsExactlyInAnyOrder(
                                             IamResource.create(
-                                                s3Arn(AWS_PARTITION, bucket, firstPath)),
+                                                s3Arn(awsPartition, bucket, firstPath)),
                                             IamResource.create(
-                                                s3Arn(AWS_PARTITION, bucket, secondPath))))
+                                                s3Arn(awsPartition, bucket, secondPath))))
                                 .returns(
                                     List.of(
                                         IamAction.create("s3:GetObject"),
@@ -722,14 +812,15 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             String.valueOf(EXPIRE_TIME.toEpochMilli()));
   }
 
-  @Test
-  public void testGetSubscopedCredsInlinePolicyWithEmptyReadAndWrite() {
+  @ParameterizedTest
+  @ValueSource(strings = {AWS_PARTITION, "aws-cn", "aws-us-gov"})
+  public void testGetSubscopedCredsInlinePolicyWithEmptyReadAndWrite(String awsPartition) {
     StsClient stsClient = Mockito.mock(StsClient.class);
-    String roleARN = "arn:aws:iam::012345678901:role/jdoe";
+    String roleARN = iamRoleArn(awsPartition);
     String externalId = "externalId";
     String bucket = "bucket";
     String warehouseKeyPrefix = "path/to/warehouse";
-    String region = "us-east-2";
+    String region = regionForPartition(awsPartition);
     String accountId = "012345678901";
     Mockito.when(stsClient.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
         .thenAnswer(invocation -> {
@@ -754,8 +845,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                             .returns(
                                 List.of(
                                     IamResource.create(
-                                        String.format(
-                                            "arn:aws:kms:%s:%s:key/*", region, accountId))),
+                                        kmsWildcardArn(awsPartition, region, accountId))),
                                 IamStatement::resources));
               });
           return ASSUME_ROLE_RESPONSE;
@@ -1110,9 +1200,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
           assertThat(policy.statements())
               .anySatisfy(stmt -> {
                 assertThat(stmt.resources())
-                    .contains(
-                        IamResource.create(
-                            String.format("arn:aws:kms:%s:%s:key/*", region, accountId)));
+                    .contains(IamResource.create(kmsWildcardArn(AWS_PARTITION, region, accountId)));
               });
 
           return ASSUME_ROLE_RESPONSE;
@@ -1287,6 +1375,23 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     return "s3://" + bucket + "/" + keyPrefix;
   }
 
+  private static String iamRoleArn(String partition) {
+    return "arn:" + partition + ":iam::012345678901:role/jdoe";
+  }
+
+  private static String kmsWildcardArn(String partition, String region, String accountId) {
+    return String.format("arn:%s:kms:%s:%s:key/*", partition, region, accountId);
+  }
+
+  private static String regionForPartition(String partition) {
+    return switch (partition) {
+      case AWS_PARTITION -> "us-east-2";
+      case "aws-cn" -> "cn-north-1";
+      case "aws-us-gov" -> "us-gov-west-1";
+      default -> throw new IllegalArgumentException("Unknown aws partition: " + partition);
+    };
+  }
+
   // Tests for AWS STS Session Tags functionality
 
   @Test
@@ -1313,7 +1418,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin,reader"))
+            .activatedRoles(List.of("admin", "reader"))
             .build();
 
     AwsStorageConfigurationInfo config =
@@ -1343,9 +1448,10 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     Assertions.assertThat(capturedRequest.tags())
         .anyMatch(
             tag -> tag.key().equals("polaris:principal") && tag.value().equals("test-principal"));
-    // Roles are sorted alphabetically and joined with comma
+    // Roles are sorted alphabetically and joined with colon (comma is not allowed in STS tag
+    // values)
     Assertions.assertThat(capturedRequest.tags())
-        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin,reader"));
+        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin:reader"));
     // Verify trace_id is NOT included when not present in context
     Assertions.assertThat(capturedRequest.tags())
         .noneMatch(tag -> tag.key().equals("polaris:trace_id"));
@@ -1384,7 +1490,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin,reader"))
+            .activatedRoles(List.of("admin", "reader"))
             .traceId(Optional.of("abc123def456"))
             .build();
 
@@ -1416,7 +1522,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         .anyMatch(
             tag -> tag.key().equals("polaris:principal") && tag.value().equals("test-principal"));
     Assertions.assertThat(capturedRequest.tags())
-        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin,reader"));
+        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin:reader"));
     // Verify trace_id IS included when INCLUDE_TRACE_ID_IN_SESSION_TAGS is true
     Assertions.assertThat(capturedRequest.tags())
         .anyMatch(
@@ -1652,7 +1758,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin"))
+            .activatedRoles(List.of("admin"))
             .build();
 
     AssumeRoleRequest capturedRequest =
@@ -1682,6 +1788,29 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
 
     Assertions.assertThat(capturedRequest.tags())
         .noneMatch(tag -> tag.key().equals("polaris:realm"));
+  }
+
+  @Test
+  public void testSessionTagValuesOnlyUseCharactersAllowedBySts() {
+    // A principal with more than one activated principal role
+    CredentialVendingContext context =
+        CredentialVendingContext.builder()
+            .principalName(Optional.of("test-principal"))
+            .catalogName(Optional.of("test-catalog"))
+            .namespace(Optional.of("db.schema"))
+            .tableName(Optional.of("my_table"))
+            .activatedRoles(List.of("admin", "reader"))
+            .build();
+
+    AssumeRoleRequest capturedRequest =
+        invokeGetSubscopedCredsAndCaptureRequest(SESSION_TAGS_ENABLED_CONFIG, context);
+
+    // STS rejects AssumeRole when a tag value does not match this pattern (tagValueType)
+    Assertions.assertThat(capturedRequest.tags())
+        .hasSize(5)
+        .allSatisfy(tag -> assertThat(tag.value()).matches("[\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*"));
+    Assertions.assertThat(capturedRequest.tags())
+        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin:reader"));
   }
 
   @Test

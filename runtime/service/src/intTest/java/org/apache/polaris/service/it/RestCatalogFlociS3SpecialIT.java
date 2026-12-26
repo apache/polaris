@@ -296,7 +296,7 @@ public class RestCatalogFlociS3SpecialIT extends AbstractRestCatalogFlociS3Speci
                       String.format(
                           "test-file-%s-%s-%s.txt", pathStyle, delegationMode, stsEnabled)));
       var f1 = io.newOutputFile(loc.toString());
-      try (var os = f1.create()) {
+      try (var os = f1.createOrOverwrite()) {
         os.write("Hello World".getBytes(UTF_8));
       }
 

@@ -31,6 +31,11 @@ from apache_polaris.cli.constants import UNIT_SEPARATOR, EntityType
 from apache_polaris.cli.exceptions import CliError
 
 
+def validate_page_size(page_size: Optional[int]) -> None:
+    if page_size is not None and page_size < 1:
+        raise CliError(f"page-size must be a positive integer, got: {page_size}")
+
+
 def paginate(
     list_function: Callable[..., Any], page_size: Optional[int] = None, **kwargs: Any
 ) -> Generator[Any, None, None]:
@@ -43,8 +48,7 @@ def paginate(
     REST spec. When setting to None, this would be dropped by the SDK and disable
     pagination on federated catalogs.
     """
-    if page_size is not None and page_size < 1:
-        raise CliError(f"page-size must be a positive integer, got: {page_size}")
+    validate_page_size(page_size)
     if page_size is None:
         yield list_function(**kwargs)
         return

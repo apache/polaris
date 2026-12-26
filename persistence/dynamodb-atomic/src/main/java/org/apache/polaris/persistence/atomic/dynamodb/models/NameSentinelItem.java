@@ -22,6 +22,7 @@ import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_ID
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.PK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_NAME;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.putRealmId;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.sentinelPk;
 import static org.apache.polaris.persistence.atomic.dynamodb.models.EntityItem.num;
 import static org.apache.polaris.persistence.atomic.dynamodb.models.EntityItem.numberAttr;
@@ -50,6 +51,7 @@ public final class NameSentinelItem {
     item.put(PK, stringAttr(sentinelPk(realmId, catalogId, parentId, typeCode, name)));
     item.put(SK, stringAttr(SK_NAME));
     item.put(A_ID, numberAttr(entityId));
+    putRealmId(item, realmId);
     return Map.copyOf(item);
   }
 

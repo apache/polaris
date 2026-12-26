@@ -46,6 +46,7 @@ import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.index.IndexValueSerializer;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.apache.polaris.persistence.nosql.api.obj.SimpleTestObj;
+import org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.IndexAccess;
 import org.assertj.core.util.Preconditions;
 import org.immutables.value.Value;
 
@@ -230,7 +231,7 @@ public interface KeyIndexTestSet<ELEMENT> {
     }
 
     public final KeyIndexTestSet<ELEMENT> generateIndexTestSet() {
-      var index = newStoreIndex(elementSerializer());
+      var index = newStoreIndex(elementSerializer(), IndexImpl.VERSION);
 
       var keys = keySet().keys();
 
@@ -241,7 +242,9 @@ public interface KeyIndexTestSet<ELEMENT> {
       var serialized = index.serialize();
 
       // Re-serialize to have "clean" internal values in KeyIndexImpl
-      var keyIndex = deserializeStoreIndex(serialized.duplicate(), elementSerializer());
+      var keyIndex =
+          deserializeStoreIndex(
+              serialized.duplicate(), elementSerializer(), IndexAccess.forWrite(IndexImpl.VERSION));
 
       return KeyIndexTestSet.of(keys, keyIndex.serialize(), keyIndex, index);
     }
@@ -262,7 +265,8 @@ public interface KeyIndexTestSet<ELEMENT> {
   }
 
   default IndexSpi<ObjRef> deserialize() {
-    return deserializeStoreIndex(serializedSafe(), OBJ_REF_SERIALIZER);
+    return deserializeStoreIndex(
+        serializedSafe(), OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
   }
 
   default InternalIndexElement<ELEMENT> randomGetKey() {

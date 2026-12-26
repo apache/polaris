@@ -19,6 +19,8 @@
 package org.apache.polaris.persistence.atomic.dynamodb;
 
 import java.util.Locale;
+import java.util.Map;
+import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
 /**
  * Attribute names, item-type markers, and key encodings for the single-table DynamoDB layout.
@@ -43,6 +45,28 @@ public final class DynamoDbLayout {
   public static final String SK_ENTITY = "ENTITY";
   public static final String SK_NAME = "NAME";
   public static final String SK_CHILD_PREFIX = "CHILD#";
+  // A grant is stored twice. The two items can share a partition (an entity that is a securable in
+  // one grant and a grantee in another), so each side has its own sort-key prefix; otherwise a
+  // begins_with query could not tell "grants on this securable" from "grants held by this grantee".
+  public static final String SK_GRANT_ON_PREFIX = "GRANT#ON#";
+  public static final String SK_GRANT_TO_PREFIX = "GRANT#TO#";
+
+  // ---- Common attributes (on every item) -------------------------------------------------------
+  // Every item repeats its realm id as an attribute. The realm is already a key prefix, but the
+  // prefix is not uniform across item types (the name sentinel length-prefixes the realm), and a
+  // realm id may itself contain the separator, so a begins_with scan could not reliably select one
+  // realm. deleteAll filters on this attribute instead.
+  public static final String A_REALM_ID = "realmId";
+
+  /**
+   * Stamps the realm id on an item as its own attribute. Every stored item must carry it so {@code
+   * deleteAll} can find a realm's items with one scan filter, regardless of how the realm is
+   * encoded in the partition key. Every item builder must call this, so a new item type is included
+   * in realm teardown.
+   */
+  public static void putRealmId(Map<String, AttributeValue> item, String realmId) {
+    item.put(A_REALM_ID, AttributeValue.fromS(realmId));
+  }
 
   // ---- Entity item attributes ------------------------------------------------------------------
   public static final String A_CATALOG_ID = "catalogId";
@@ -62,6 +86,13 @@ public final class DynamoDbLayout {
 
   // ---- Name-sentinel attributes ----------------------------------------------------------------
   public static final String A_ID = "id";
+
+  // ---- Grant-record attributes -----------------------------------------------------------------
+  public static final String A_SECURABLE_CATALOG_ID = "securableCatalogId";
+  public static final String A_SECURABLE_ID = "securableId";
+  public static final String A_GRANTEE_CATALOG_ID = "granteeCatalogId";
+  public static final String A_GRANTEE_ID = "granteeId";
+  public static final String A_PRIVILEGE_CODE = "privilegeCode";
 
   private static final String SEP = "#";
 
@@ -113,5 +144,32 @@ public final class DynamoDbLayout {
    */
   public static String childSk(long id) {
     return SK_CHILD_PREFIX + String.format(Locale.ROOT, "%019d", id);
+  }
+
+  /**
+   * Securable-side grant sort key: {@code GRANT#ON#}, the grantee id zero-padded to 19 digits, and
+   * the privilege code. This item lives in the securable's partition ({@link #entityPk} of the
+   * securable), so {@code begins_with(GRANT#ON#)} on that partition is a strongly-consistent read
+   * of all grants on the securable, with no secondary index.
+   */
+  public static String grantOnSk(long granteeId, int privilegeCode) {
+    return SK_GRANT_ON_PREFIX
+        + String.format(Locale.ROOT, "%019d", granteeId)
+        + SEP
+        + privilegeCode;
+  }
+
+  /**
+   * Grantee-side grant sort key: {@code GRANT#TO#}, the securable id zero-padded to 19 digits, and
+   * the privilege code. This item lives in the grantee's partition, so {@code
+   * begins_with(GRANT#TO#)} on that partition is a strongly-consistent read of all grants held by
+   * the grantee. The distinct prefix keeps it apart from any securable-side grant that shares the
+   * partition.
+   */
+  public static String grantToSk(long securableId, int privilegeCode) {
+    return SK_GRANT_TO_PREFIX
+        + String.format(Locale.ROOT, "%019d", securableId)
+        + SEP
+        + privilegeCode;
   }
 }

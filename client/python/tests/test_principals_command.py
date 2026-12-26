@@ -46,9 +46,7 @@ class TestPrincipalsCommand(CLITestBase):
     def test_principal_create(self) -> None:
         mock_client = self.build_mock_client()
         mock_client.create_principal.return_value = PrincipalWithCredentials(
-            principal=Principal(
-                name="foo", type="SERVICE", properties={"key": "value"}
-            ),
+            principal=Principal(name="foo", properties={"key": "value"}),
             credentials=PrincipalWithCredentialsCredentials(
                 client_id="test-client-id",
                 client_secret=SecretStr("test-client-secret"),
@@ -67,6 +65,16 @@ class TestPrincipalsCommand(CLITestBase):
         self.mock_execute(mock_client, ["principals", "list"])
         mock_client.list_principals.assert_called_once()
 
+    def test_principal_list_by_principal_role(self) -> None:
+        mock_client = self.build_mock_client()
+        self.mock_execute(
+            mock_client, ["principals", "list", "--principal-role", "foo"]
+        )
+        mock_client.list_assignee_principals_for_principal_role.assert_called_once_with(
+            "foo"
+        )
+        mock_client.list_principals.assert_not_called()
+
     def test_principal_get(self) -> None:
         mock_client = self.build_mock_client()
         self.mock_execute(mock_client, ["principals", "get", "foo"])
@@ -82,7 +90,7 @@ class TestPrincipalsCommand(CLITestBase):
     def test_principal_update(self) -> None:
         mock_client = self.build_mock_client()
         mock_client.get_principal.return_value = Principal(
-            name="foo", type="SERVICE", properties={"key": "value"}, entity_version=1
+            name="foo", properties={"key": "value"}, entity_version=1
         )
         self.mock_execute(
             mock_client, ["principals", "update", "foo", "--set-property", "key=value"]
@@ -99,9 +107,7 @@ class TestPrincipalsCommand(CLITestBase):
     def test_principal_rotate_credentials(self) -> None:
         mock_client = self.build_mock_client()
         mock_client.rotate_credentials.return_value = PrincipalWithCredentials(
-            principal=Principal(
-                name="foo", type="SERVICE", properties={"key": "value"}
-            ),
+            principal=Principal(name="foo", properties={"key": "value"}),
             credentials=PrincipalWithCredentialsCredentials(
                 client_id="test-client-id",
                 client_secret=SecretStr("test-client-secret"),
@@ -114,9 +120,7 @@ class TestPrincipalsCommand(CLITestBase):
     def test_principal_reset(self) -> None:
         mock_client = self.build_mock_client()
         mock_client.reset_credentials.return_value = PrincipalWithCredentials(
-            principal=Principal(
-                name="foo", type="SERVICE", properties={"key": "value"}
-            ),
+            principal=Principal(name="foo", properties={"key": "value"}),
             credentials=PrincipalWithCredentialsCredentials(
                 client_id="test-client-id",
                 client_secret=SecretStr("test-client-secret"),
@@ -177,7 +181,7 @@ class TestPrincipalsCommand(CLITestBase):
     def test_principal_access(self) -> None:
         mock_client = self.build_mock_client()
         mock_client.get_principal.return_value = Principal(
-            name="foo", type="SERVICE", properties={"key": "value"}, entity_version=1
+            name="foo", properties={"key": "value"}, entity_version=1
         )
         mock_client.list_principal_roles_assigned.return_values.roles = []
         mock_client.list_catalogs.return_values.catalogs = []
@@ -188,7 +192,7 @@ class TestPrincipalsCommand(CLITestBase):
     def test_principal_summarize(self) -> None:
         mock_client = self.build_mock_client()
         mock_client.get_principal.return_value = Principal(
-            name="foo", type="SERVICE", properties={"key": "value"}, entity_version=1
+            name="foo", properties={"key": "value"}, entity_version=1
         )
         mock_client.list_principal_roles_assigned.return_values.roles = []
         mock_client.list_catalogs.return_values.catalogs = []

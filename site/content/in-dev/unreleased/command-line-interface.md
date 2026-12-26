@@ -70,13 +70,12 @@ Global Options:
 6. privileges
 7. profiles
 8. policies
-9. repair
-10. setup
-11. find
-12. tables
-13. views
-14. generic-tables
-15. repl
+9. setup
+10. find
+11. tables
+12. views
+13. generic-tables
+14. repl
 
 Each _command_ supports several _subcommands_, and some _subcommands_ have _actions_ that come after the subcommand in turn. Finally, _arguments_ follow to form a full invocation. Within a set of named arguments at the end of an invocation ordering is generally not important. Many invocations also have a required positional argument of the type that the _command_ refers to. Again, the ordering of this positional argument relative to named arguments is not important.
 
@@ -90,7 +89,6 @@ polaris catalogs update another_catalog --set-property k=v
 polaris privileges namespace grant --namespace some.schema --catalog fourth_catalog --catalog-role some_catalog_role TABLE_READ_DATA
 polaris profiles list
 polaris policies list --catalog some_catalog --namespace some.schema
-polaris repair
 polaris setup apply setup-config.yaml
 polaris find some_table
 polaris tables list --catalog my_catalog --namespace ns1
@@ -300,24 +298,19 @@ polaris catalogs get another_catalog
 
 #### list
 
-The `list` subcommand is used to show details about all catalogs, or those that a certain principal role has access to. The principal used to perform this operation must have the `CATALOG_LIST` privilege.
+The `list` subcommand is used to show details about all catalogs. The principal used to perform this operation must have the `CATALOG_LIST` privilege.
 
 ```
 usage: polaris catalogs list [-h] [options]
 
 options:
-  -h, --help                       show this help message and exit
-
-Command Options:
-  --principal-role PRINCIPAL_ROLE  List only catalogs reachable by this principal role
+  -h, --help  show this help message and exit
 ```
 
 ##### Examples
 
 ```
 polaris catalogs list
-
-polaris catalogs list --principal-role some_user
 ```
 
 #### summarize
@@ -405,7 +398,6 @@ options:
   -h, --help           show this help message and exit
 
 Command Options:
-  --type {service}     The type of principal [SERVICE]
   --property PROPERTY  A key/value pair such as: tag=value. Multiple can be provided by specifying this option more than once
 ```
 
@@ -414,7 +406,7 @@ Command Options:
 ```
 polaris principals create some_user
 
-polaris principals create --client-id ${CLIENT_ID} --property admin=true some_admin_user
+polaris principals create --property admin=true some_admin_user
 ```
 
 #### delete
@@ -463,17 +455,31 @@ polaris principals get some_admin_user
 
 #### list
 
-The `list` subcommand shows details about all principals.
+The `list` subcommand shows details about all principals or, alternatively, about the principals assigned to a given principal role.
+
+```
+usage: polaris principals list [-h] [options]
+
+options:
+  -h, --help                       show this help message and exit
+
+Command Options:
+  --principal-role PRINCIPAL_ROLE  Show only principals assigned to this principal role
+```
 
 ##### Examples
 
 ```
 polaris principals list
+
+polaris principals list --principal-role data_engineer
 ```
 
 #### rotate-credentials
 
 The `rotate-credentials` subcommand is used to update the credentials used by a principal. After this command runs successfully, the new credentials will be printed to stdout.
+
+Unless the principal was created with `credentialRotationRequired`, the previous client secret remains valid until the next rotation or reset, and access tokens already issued to the principal remain valid until they expire. If a client secret may have been exposed, use `reset` instead. See [Token Broker]({{% ref "managing-security/external-idp#token-broker" %}}).
 
 ```
 usage: polaris principals rotate-credentials [-h] [options] PRINCIPAL_NAME
@@ -542,6 +548,8 @@ polaris principals access quickstart_user
 #### reset
 
 The `reset` subcommand is used to reset principal credentials.
+
+The previous client secrets can no longer be used, but access tokens already issued to the principal remain valid until they expire. See [Token Broker]({{% ref "managing-security/external-idp#token-broker" %}}).
 
 ```
 usage: polaris principals reset [-h] [options] PRINCIPAL_NAME
@@ -683,6 +691,7 @@ options:
   -h, --help                   show this help message and exit
 
 Command Options:
+  --catalog CATALOG            Catalog name (required when using --catalog-role)
   --catalog-role CATALOG_ROLE  Show only principal roles assigned to this catalog role
   --principal PRINCIPAL        Show only principal roles assigned to this principal
 ```
@@ -692,9 +701,9 @@ Command Options:
 ```
 polaris principal-roles list
 
-polaris principal-roles --principal d.knuth
+polaris principal-roles list --principal d.knuth
 
-polaris principal-roles --catalog-role super_secret_data
+polaris principal-roles list --catalog some_catalog --catalog-role super_secret_data
 ```
 
 #### update
@@ -904,9 +913,9 @@ Command Options:
 ##### Examples
 
 ```
-polaris catalog-roles list
+polaris catalog-roles list some_catalog
 
-polaris catalog-roles list --principal-role data_engineer
+polaris catalog-roles list some_catalog --principal-role data_engineer
 ```
 
 #### update
@@ -1180,7 +1189,7 @@ polaris namespaces update --catalog my_catalog --set-property k1=v1 --remove-pro
 
 ### Privileges
 
-The `privileges` command is used to grant various privileges to a catalog role, or to revoke those privileges. Privileges can be on the level of a catalog, a namespace, a table, or a view. For more information on privileges, please refer to the [docs]({{% ref "entities#privilege" %}}).
+The `privileges` command is used to grant various privileges to a catalog role, or to revoke those privileges. Privileges can be on the level of a catalog, a namespace, a table, a view, or a policy. For more information on privileges, please refer to the [docs]({{% ref "entities#privilege" %}}).
 
 Note that when using the `privileges` command, the user specifies the relevant catalog and catalog role before selecting a subcommand.
 
@@ -1191,10 +1200,11 @@ Note that when using the `privileges` command, the user specifies the relevant c
 3. namespace
 4. table
 5. view
+6. policy
 
 Each of these subcommands, except `list`, supports the `grant` and `revoke` actions and requires an action to be specified.
 
-Note that each subcommand's `revoke` action always accepts the same options that the corresponding `grant` action does, but with the addition of the `cascade` option. `cascade` is used to revoke all other privileges that depend on the specified privilege.
+Note that each subcommand's `revoke` action always accepts the same options that the corresponding `grant` action does, but with the addition of the `--cascade` option. `--cascade` is meant to revoke all other privileges that depend on the specified privilege, but the server does not implement it yet. Using it returns `501 Not Implemented`, so the examples below do not use it.
 
 #### list
 
@@ -1216,7 +1226,7 @@ Command Options:
 ```
 polaris privileges  list --catalog my_catalog --catalog-role my_role
 
-polaris privileges my_role list --catalog-role my_other_role --catalog my_catalog
+polaris privileges list --catalog-role my_other_role --catalog my_catalog
 ```
 
 #### catalog
@@ -1250,7 +1260,6 @@ polaris privileges \
   revoke \
   --catalog my_catalog \
   --catalog-role catalog_role \
-  --cascade \
   TABLE_CREATE
 ```
 
@@ -1292,7 +1301,7 @@ polaris privileges \
 
 #### table
 
-The `table` subcommand manages privileges at the table level.
+The `table` subcommand manages privileges at the table level. The `--table` option is required.
 
 ```
 usage: polaris privileges table [-h] [options] SUBCOMMAND ...
@@ -1320,18 +1329,17 @@ polaris privileges \
 
 polaris privileges \
   table \
-  grant \
+  revoke \
   --catalog my_catalog \
   --catalog-role catalog_role \
   --namespace a.b \
   --table t \
-  --cascade \
   TABLE_DROP
 ```
 
 #### view
 
-The `view` subcommand manages privileges at the view level.
+The `view` subcommand manages privileges at the view level. The `--view` option is required.
 
 ```
 usage: polaris privileges view [-h] [options] SUBCOMMAND ...
@@ -1359,13 +1367,50 @@ polaris privileges \
 
 polaris privileges \
   view \
-  grant \
+  revoke \
   --catalog my_catalog \
   --catalog-role catalog_role \
   --namespace a.b.c \
   --view v \
-  --cascade \
   VIEW_FULL_METADATA
+```
+
+#### policy
+
+The `policy` subcommand manages privileges at the policy level.
+
+```
+usage: polaris privileges policy [-h] [options] SUBCOMMAND ...
+
+options:
+  -h, --help  show this help message and exit
+
+Subcommands:
+  SUBCOMMAND
+    grant     Grant a policy-level privilege
+    revoke    Revoke a policy-level privilege
+```
+
+##### Examples
+
+```
+polaris privileges \
+  policy \
+  grant \
+  --catalog my_catalog \
+  --catalog-role catalog_role \
+  --namespace a.b \
+  --policy p \
+  POLICY_ATTACH
+
+polaris privileges \
+  policy \
+  revoke \
+  --catalog my_catalog \
+  --catalog-role catalog_role \
+  --namespace a.b \
+  --policy p \
+  POLICY_ATTACH
 ```
 
 ### Profiles
@@ -1400,6 +1445,11 @@ options:
 polaris profiles create dev
 ```
 
+`create` also prompts for an optional catalog URL. Press Enter to leave it unset. When set, it
+overrides the catalog path derived from host/port/scheme; the token endpoint is
+`<catalog_url>/v1/oauth/tokens`. Passing `--catalog-url` on the command line overrides the stored
+profile value.
+
 #### delete
 
 The `delete` subcommand removes a stored profile.
@@ -1422,7 +1472,7 @@ polaris profiles delete dev
 
 #### get
 
-The `get` subcommand removes a stored profile.
+The `get` subcommand displays a stored profile, with its client secret masked.
 
 ```
 usage: polaris profiles get [-h] [options] PROFILE_NAME
@@ -1476,6 +1526,9 @@ options:
 ```
 polaris profiles update dev
 ```
+
+`update` also prompts for the catalog URL. Press Enter to keep the stored value, or enter `none`
+to clear it. Fields that are not prompted for are left unchanged.
 
 ### Policies
 
@@ -1672,7 +1725,7 @@ Command Options:
   --catalog CATALOG                        The name of a catalog
   --namespace NAMESPACE                    A period-delimited namespace
   --policy-file POLICY_FILE                Path to the JSON file containing the policy definition
-  --policy-description POLICY_DESCRIPTION  An optional description for the policy
+  --policy-description POLICY_DESCRIPTION  An optional description for the policy. If not given, the current description is kept
 ```
 
 ##### Examples
@@ -1682,10 +1735,6 @@ polaris policies update --catalog some_catalog --namespace some.schema --policy-
 
 polaris policies update --catalog some_catalog --namespace some.schema --policy-file my_updated_policy.json --policy-description "Updated policy description" my_policy
 ```
-
-### Repair
-
-The `repair` command is a bash script wrapper used to regenerate Python client code and update necessary dependencies, ensuring the Polaris client remains up-to-date and functional. **Please note that this command does not support any options and its usage information is not available via a `--help` flag.**
 
 ### Setup
 
@@ -1721,11 +1770,41 @@ polaris setup apply setup-config.yaml
 
 #### export
 
-The `export` subcommand retrieves the current Polaris configuration and outputs it in a YAML format. This output is compatible with the apply subcommand, allowing you to easily back up, migrate, or recreate your Polaris environment.
+`polaris setup export` saves principals, roles, catalogs, and other Polaris resources as YAML.
+Use `polaris setup apply` to restore those resources or migrate them to another Polaris deployment.
 
-Exported policies are represented as a list with explicit `name` and `namespace` fields so policies with the same name in different namespaces are preserved. The `apply` subcommand also accepts the legacy policy mapping keyed by name, but that format cannot represent duplicate policy names because YAML mapping keys must be unique.
+Each exported policy has a `name` and `namespace`, so policies in different namespaces can share a name.
+The export omits policy attachments. Before running `polaris setup apply`, add an `attach` list
+to each policy you want to reattach. This example shows the `policies` section of a catalog
+with a policy attached to the `sales.orders` table.
 
-Tables and views are exported only when `--include-tables-and-views` is set. They are exported as lists of `{name, namespace, metadata_location}`, sorted by namespace and name. Staged tables within a transaction are skipped. Because each table and view is loaded individually, this can significantly increase export time for catalogs with many tables.
+```yaml
+policies:
+  - name: retention
+    namespace: [sales]
+    type: system.snapshot-expiry
+    content: '{"version":"2025-02-03","enable":true}'
+    attach:
+      - type: table-like
+        path: sales.orders
+        parameters:
+          owner: analytics
+```
+
+Include `parameters` only if the original attachment had them. For a `namespace` or `table-like`
+target, separate the names in `path` with periods. For a `catalog` target, omit `path`.
+
+`polaris setup apply` can also read older YAML files exported by Polaris 1.4.0 through 1.7.0
+that use policy names as keys.
+In that format, policy names must be unique within each catalog.
+
+Add `--include-tables-and-views` to export Iceberg table and view registrations from internal catalogs.
+Entries are sorted by namespace and name. Each contains `name`, `namespace`, and `metadata_location`.
+The CLI skips tables that have no committed metadata location yet, such as a table staged in an open
+transaction. It loads each table and view individually, which can take time in large catalogs.
+
+The export does not copy files. To register a table or view from the YAML, its metadata file must still
+be accessible at the recorded location. Reading a restored table also requires its manifests and data files.
 
 ```
 usage: polaris setup export [-h] [options]
@@ -1789,7 +1868,7 @@ Command Options:
 ##### Examples
 
 ```
-polaris tables list
+polaris tables list --catalog my_catalog --namespace ns1
 ```
 
 #### get
@@ -1920,7 +1999,7 @@ Command Options:
 ##### Examples
 
 ```
-polaris views list
+polaris views list --catalog my_catalog --namespace ns1
 ```
 
 #### get
@@ -2048,7 +2127,7 @@ Command Options:
 ##### Examples
 
 ```
-polaris generic-tables list
+polaris generic-tables list --catalog my_catalog --namespace ns1
 ```
 
 #### get

@@ -21,8 +21,10 @@ package org.apache.polaris.spark.utils;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.google.common.collect.ImmutableMap;
+import java.lang.reflect.Field;
 import org.apache.polaris.spark.NoopDeltaCatalog;
 import org.apache.polaris.spark.PolarisSparkCatalog;
 import org.apache.spark.sql.connector.catalog.DelegatingCatalogExtension;
@@ -62,6 +64,34 @@ public class DeltaHelperTest {
 
     // Should return the same cached instance
     assertThat(deltaCatalog1).isSameAs(deltaCatalog2);
+  }
+
+  @Test
+  public void testCreateDeltaCatalogReturnsNewInstanceWithGivenDelegate() throws Exception {
+    CaseInsensitiveStringMap options =
+        new CaseInsensitiveStringMap(
+            ImmutableMap.of(
+                DeltaHelper.DELTA_CATALOG_IMPL_KEY, "org.apache.polaris.spark.NoopDeltaCatalog"));
+    DeltaHelper helper = new DeltaHelper(options);
+    PolarisSparkCatalog sharedDelegate = mock(PolarisSparkCatalog.class);
+    PolarisSparkCatalog createDelegate = mock(PolarisSparkCatalog.class);
+    when(sharedDelegate.name()).thenReturn("shared");
+    when(createDelegate.name()).thenReturn("create");
+
+    TableCatalog sharedCatalog = helper.loadDeltaCatalog(sharedDelegate);
+    TableCatalog createCatalog1 = helper.createDeltaCatalog(createDelegate);
+    TableCatalog createCatalog2 = helper.createDeltaCatalog(createDelegate);
+
+    // Each create gets its own Delta catalog, which calls back the delegate it was given, and the
+    // shared one is left as is.
+    assertThat(createCatalog1).isNotSameAs(createCatalog2).isNotSameAs(sharedCatalog);
+    assertThat(createCatalog1.name()).isEqualTo("create");
+    assertThat(sharedCatalog.name()).isEqualTo("shared");
+    assertThat(helper.loadDeltaCatalog(sharedDelegate)).isSameAs(sharedCatalog);
+
+    Field field = createCatalog2.getClass().getDeclaredField("isUnityCatalog");
+    field.setAccessible(true);
+    assertThat((boolean) field.get(createCatalog2)).isTrue();
   }
 
   @Test

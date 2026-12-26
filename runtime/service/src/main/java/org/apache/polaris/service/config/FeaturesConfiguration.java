@@ -18,8 +18,40 @@
  */
 package org.apache.polaris.service.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.smallrye.config.WithParentName;
+import java.util.HashMap;
+import java.util.Map;
+
 /**
+ * Feature flag defaults and realm-specific overrides under {@code polaris.features}.
+ *
  * @see RawFeaturesConfiguration
  * @see ResolvedFeaturesConfiguration
  */
-public interface FeaturesConfiguration extends RealmOverridable {}
+public interface FeaturesConfiguration {
+
+  @WithParentName
+  Map<String, String> defaults();
+
+  Map<String, RealmOverrides> realmOverrides();
+
+  interface RealmOverrides {
+    @WithParentName
+    Map<String, String> overrides();
+  }
+
+  default Map<String, Object> parseDefaults(ObjectMapper objectMapper) {
+    return ConfigurationUtils.convertMap(objectMapper, defaults());
+  }
+
+  default Map<String, Map<String, Object>> parseRealmOverrides(ObjectMapper objectMapper) {
+    Map<String, Map<String, Object>> m = new HashMap<>();
+    for (String realm : realmOverrides().keySet()) {
+      m.put(
+          realm,
+          ConfigurationUtils.convertMap(objectMapper, realmOverrides().get(realm).overrides()));
+    }
+    return m;
+  }
+}

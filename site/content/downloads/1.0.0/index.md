@@ -23,7 +23,6 @@ release_version: "1.0.0"
 release_date: 2025-07-09
 weight: -10000
 hide_summary: true
-exclude_search: true
 type: downloads
 menus:
   main:

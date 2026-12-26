@@ -115,7 +115,7 @@ checkstyle {
 }
 
 tasks.withType<Checkstyle>().configureEach {
-  if (noSourceCheckProjects.contains(project.path)) {
+  if (!project.isSourceChecksEnabled) {
     enabled = false
   } else {
     // Ensure Checkstyle runs after jandex to avoid task dependency issues

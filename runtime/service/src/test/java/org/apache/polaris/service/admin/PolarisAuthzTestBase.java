@@ -459,7 +459,6 @@ public abstract class PolarisAuthzTestBase {
         callContext.getPolarisCallContext(),
         credentials.getClientId(),
         principal.getId(),
-        false,
         credentials.getClientSecret()); // This should actually be the secret's hash
     return metaStoreManager.findPrincipalByName(polarisContext, principalName).orElseThrow();
   }

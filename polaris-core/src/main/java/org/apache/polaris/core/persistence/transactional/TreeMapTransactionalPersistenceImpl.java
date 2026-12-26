@@ -444,7 +444,7 @@ public class TreeMapTransactionalPersistenceImpl extends AbstractTransactionalPe
       @NonNull PolarisCallContext callCtx,
       @NonNull String clientId,
       long principalId,
-      boolean reset,
+      boolean discardPreviousSecret,
       @NonNull String oldSecretHash) {
 
     // load the existing secrets
@@ -470,7 +470,7 @@ public class TreeMapTransactionalPersistenceImpl extends AbstractTransactionalPe
 
     // rotate the secrets
     principalSecrets.rotateSecrets(oldSecretHash);
-    if (reset) {
+    if (discardPreviousSecret) {
       principalSecrets.rotateSecrets(principalSecrets.getMainSecretHash());
     }
 

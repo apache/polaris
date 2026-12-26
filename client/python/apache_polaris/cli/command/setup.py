@@ -26,7 +26,6 @@ from typing import Dict, Optional, List, Any, Set, Union
 from apache_polaris.cli.command import Command
 from apache_polaris.cli.exceptions import CliError, CLI_ERROR_EXIT_CODE
 from apache_polaris.cli.constants import (
-    PrincipalType,
     Subcommands,
     StorageType,
     UNIT_SEPARATOR,
@@ -189,7 +188,7 @@ class SetupCommand(Command):
         try:
             principals = sorted(api.list_principals().principals, key=lambda p: p.name)
             for p in principals:
-                principal_info: Dict[str, Any] = {"type": PrincipalType.SERVICE.value}
+                principal_info: Dict[str, Any] = {}
                 if p.properties:
                     principal_info["properties"] = p.properties
                 try:
@@ -656,34 +655,39 @@ class SetupCommand(Command):
             policy_api = PolicyAPI(catalog_api_client)
             for ns in namespaces:
                 namespace_str = UNIT_SEPARATOR.join(ns)
-                policies = policy_api.list_policies(
-                    prefix=catalog_name, namespace=namespace_str
-                ).identifiers
-                for p in policies:
-                    # Load the full policy to get its content
-                    full_policy = policy_api.load_policy(
-                        prefix=catalog_name, namespace=namespace_str, policy_name=p.name
-                    )
-                    policy_obj = full_policy.policy
-                    # Compact the content JSON string into a single line for export
-                    compact_content = None
-                    if policy_obj.content:
-                        try:
-                            content_dict = json.loads(policy_obj.content)
-                            compact_content = json.dumps(
-                                content_dict, separators=(",", ":")
-                            )
-                        except json.JSONDecodeError:
-                            compact_content = policy_obj.content
-                    policy_info = {
-                        "name": p.name,
-                        "namespace": ns,
-                        "type": policy_obj.policy_type,
-                        "content": compact_content,
-                    }
-                    if policy_obj.description:
-                        policy_info["description"] = policy_obj.description
-                    policies_list.append(policy_info)
+                for response in paginate(
+                    policy_api.list_policies,
+                    page_size=self.page_size,
+                    prefix=catalog_name,
+                    namespace=namespace_str,
+                ):
+                    for p in response.identifiers or []:
+                        # Load the full policy to get its content
+                        full_policy = policy_api.load_policy(
+                            prefix=catalog_name,
+                            namespace=namespace_str,
+                            policy_name=p.name,
+                        )
+                        policy_obj = full_policy.policy
+                        # Compact the content JSON string into a single line for export
+                        compact_content = None
+                        if policy_obj.content:
+                            try:
+                                content_dict = json.loads(policy_obj.content)
+                                compact_content = json.dumps(
+                                    content_dict, separators=(",", ":")
+                                )
+                            except json.JSONDecodeError:
+                                compact_content = policy_obj.content
+                        policy_info = {
+                            "name": p.name,
+                            "namespace": ns,
+                            "type": policy_obj.policy_type,
+                            "content": compact_content,
+                        }
+                        if policy_obj.description:
+                            policy_info["description"] = policy_obj.description
+                        policies_list.append(policy_info)
         except Exception:
             self._record_failure(
                 f"Failed to export policies for catalog '{catalog_name}'"
@@ -846,9 +850,6 @@ class SetupCommand(Command):
                         principal_cmd = PrincipalsCommand(
                             principals_subcommand=Subcommands.CREATE,
                             principal_name=principal_name,
-                            type=principal_data.get(
-                                "type", PrincipalType.SERVICE.value
-                            ).lower(),
                             properties=principal_data.get("properties", {}),
                         )
                         principal_cmd.validate()
@@ -1744,6 +1745,35 @@ class SetupCommand(Command):
                         f"Skipping policy '{policy_name}' due to missing 'content' or 'file' field."
                     )
                     continue
+                policy_content = policy_data.get("content")
+                if policy_content is not None:
+                    try:
+                        policy_content_str = (
+                            policy_content
+                            if isinstance(policy_content, str)
+                            else json.dumps(policy_content)
+                        )
+                    except (ValueError, TypeError):
+                        self._record_failure(
+                            f"Failed to serialize content for policy '{policy_name}'"
+                        )
+                        continue
+                elif "file" in policy_data:
+                    policy_file = policy_data["file"]
+                    try:
+                        if self.setup_config is None:
+                            raise ValueError("Path to setup config file is unavailable")
+                        config_dir = os.path.dirname(self.setup_config)
+                        policy_file_path = os.path.join(config_dir, policy_file)
+                        with open(policy_file_path, "r") as f:
+                            policy_content_str = json.dumps(json.load(f))
+                    except (OSError, ValueError, TypeError):
+                        self._record_failure(
+                            f"Failed to read policy file '{policy_file}' for policy '{policy_name}'"
+                        )
+                        continue
+                else:
+                    policy_content_str = ""
                 if dry_run:
                     self._log_dry_run(
                         "create",
@@ -1756,29 +1786,6 @@ class SetupCommand(Command):
                         logger.info(
                             f"Creating policy: '{policy_name}' in catalog: '{catalog_name}' and namespace: '{ns_name}'"
                         )
-                        policy_content_str = ""
-                        if (
-                            "content" in policy_data
-                            and policy_data["content"] is not None
-                        ):
-                            policy_content = policy_data["content"]
-                            policy_content_str = (
-                                policy_content
-                                if isinstance(policy_content, str)
-                                else json.dumps(policy_content)
-                            )
-                        elif "file" in policy_data:
-                            if self.setup_config is None:
-                                logger.error(
-                                    "Path to setup config file not available to load policy file"
-                                )
-                                continue
-                            config_dir = os.path.dirname(self.setup_config)
-                            policy_file_path = os.path.join(
-                                config_dir, policy_data["file"]
-                            )
-                            with open(policy_file_path, "r") as f:
-                                policy_content_str = json.dumps(json.load(f))
                         policy_api.create_policy(
                             prefix=catalog_name,
                             namespace=namespace_str,

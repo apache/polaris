@@ -32,7 +32,6 @@
 principals:
   # A principal for a quickstart user
   quickstart_user:
-    type: service
     # Optional properties persisted with the principal.
     properties:
       owner: data-platform
@@ -40,12 +39,10 @@ principals:
       - quickstart_user_role
   # A principal for a readonly user
   readonly_user:
-    type: service
     roles:
       - readonly_user_role
   # A principal for a development user
   dev_user:
-    type: service
     roles:
       - dev_user_role
 
@@ -200,8 +197,6 @@ catalogs:
     role_arn: "arn:aws:iam::123456789012:role/QuickstartS3Role"
     # The External ID for the IAM role assumption.
     external_id: "12345678-1234-1234-1234-123456789abc"
-    # The ARN of the IAM user that assumes the role.
-    user_arn: "arn:aws:iam::123456789012:user/QuickstartUser"
     # The AWS region for the S3 bucket.
     region: "us-west-2"
     # Custom S3 endpoint.

@@ -74,6 +74,19 @@ Once the workflow has run, the run details page contains a recap of the main inf
 
 ![Screenshot of a detailed run of the first release workflow for 1.3.0-incubating](/img/release-guides/github-workflow-1-detail.png "Screenshot of a detailed run of the first release workflow for 1.3.0-incubating")
 
+### Bump the version on main
+Once the release branch exists, submit a PR against `main` that bumps the version to the next minor
+SNAPSHOT version, so that builds from `main` no longer carry the version of the release. For example,
+after creating `release/1.3.x`, bump `main` from `1.3.0-SNAPSHOT` to `1.4.0-SNAPSHOT`. The Helm chart
+and the Python client carry the version independently, so update all of these files:
+
+* `version.txt`: the SNAPSHOT version, for example `1.4.0-SNAPSHOT`.
+* `helm/polaris/Chart.yaml`: the `version` and `appVersion` fields, to the SNAPSHOT version.
+* `client/python/pyproject.toml`: the `version` field, to the version without `-SNAPSHOT`, for
+  example `1.4.0`.
+* `client/python/uv.lock`: the `version` of the `apache-polaris` package, to the same version as in
+  `pyproject.toml`.
+
 ## Release candidate tag creation workflow
 The second Github workflow to run is [`Release - 2 - Update version and Changelog for Release Candidate`](https://github.com/apache/polaris/actions/workflows/release-2-update-release-candidate.yml). This workflow will:
 * Verify that all Github checks are green for the release branch.
@@ -176,6 +189,7 @@ Then submit a PR against `main` that brings in the changes that the release made
 * the new `## [x.y.z]` section,
 * the `## [Unreleased]` section, emptied of the entries that moved into the release,
 * the links at the end of the file: the new `[x.y.z]: ...` definition, and the updated `[Unreleased]: ...` link. Without them, the next release fails to update the links, because it expects the `[Unreleased]` link to compare the latest release with `HEAD`.
+* the deletion of the changelog fragments whose entries moved into the release section.
 
 These propagation steps assume a release cut from `main`, rather than an independently maintained release line. Delete only fragments whose entries have moved into the release section on `main`; preserve fragments added after branching, and reconcile any fragments edited on `main` since then.
 
@@ -351,3 +365,34 @@ Finally, edit the `doap.rdf` file at the root of the repository (used by the ASF
 The `created` date is the release date (the same date used on the downloads page).
 
 Then open a PR against the `main` branch with your changes.
+
+### Update the dependency CVE assessments
+The website publishes the project's assessment of CVEs that scanners flag in Polaris dependencies,
+as VEX documents generated from the pages under `site/content/community/dependency-cves/` (see the
+[CVE Status for Dependencies](../../dependency-cves/) page). Each page lists the releases that its
+assessment applies to in its `versions` front matter field, and a release that is not listed has not
+been assessed.
+
+For each assessment that has `not_affected` as its state and lists the previous release, check
+whether it also applies to the new release: the binary distribution of the new release must ship the
+same flagged components (the `components` field of the page), and the reasoning on the page must
+still hold. If it does, add the new release to `versions`. Otherwise, leave the release out, and
+update the assessment or add a new page as needed.
+
+If at least one assessment lists the new release, add the digests of the multi-platform image indexes
+of the release's container images to `site/data/vex_images.yaml`. The images are published by the
+release workflow, after the vote has passed:
+
+```
+skopeo inspect --raw docker://apache/polaris:[major].[minor].[patch] | sha256sum
+skopeo inspect --raw docker://apache/polaris-admin-tool:[major].[minor].[patch] | sha256sum
+```
+
+Then update the version and timestamps of the VEX documents in `site/data/vex.yaml`. The site build
+fails while this file is out of date:
+
+```
+site/bin/update-vex-metadata.sh
+```
+
+These changes can be part of the PR that updates the download links.

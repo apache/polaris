@@ -333,6 +333,67 @@ public abstract class BasePolarisMetaStoreManagerTest {
     polarisTestMetaStoreManager.testDropEntities();
   }
 
+  /**
+   * Test that a drop applies to the current version of an entity that was updated after the caller
+   * read it, and that the cleanup task carries that version.
+   */
+  @Test
+  protected void testDropEntityUpdatedAfterTheCallerReadIt() {
+    PolarisMetaStoreManager metaStoreManager = polarisTestMetaStoreManager.polarisMetaStoreManager;
+    PolarisCallContext callCtx = polarisTestMetaStoreManager.polarisCallContext;
+
+    PolarisBaseEntity catalog =
+        metaStoreManager
+            .createCatalog(
+                callCtx,
+                new PolarisBaseEntity(
+                    PolarisEntityConstants.getNullId(),
+                    metaStoreManager.generateNewEntityId(callCtx).getId(),
+                    PolarisEntityType.CATALOG,
+                    PolarisEntitySubType.NULL_SUBTYPE,
+                    PolarisEntityConstants.getRootEntityId(),
+                    "catalog"),
+                List.of())
+            .getCatalog();
+    PolarisBaseEntity namespace =
+        polarisTestMetaStoreManager.createEntity(
+            List.of(catalog), PolarisEntityType.NAMESPACE, PolarisEntitySubType.NULL_SUBTYPE, "ns");
+    List<PolarisEntityCore> tablePath = List.of(catalog, namespace);
+    PolarisBaseEntity table =
+        polarisTestMetaStoreManager.createEntity(
+            tablePath, PolarisEntityType.TABLE_LIKE, PolarisEntitySubType.ICEBERG_TABLE, "table");
+
+    PolarisBaseEntity updatedTable =
+        metaStoreManager
+            .updateEntityPropertiesIfNotChanged(
+                callCtx,
+                tablePath,
+                new PolarisBaseEntity.Builder(table)
+                    .propertiesAsMap(Map.of("key", "value"))
+                    .build())
+            .getEntity();
+    Assertions.assertThat(updatedTable).isNotNull();
+
+    // Drop the table as the caller read it, before the update.
+    DropEntityResult dropResult =
+        metaStoreManager.dropEntityIfExists(callCtx, tablePath, table, Map.of(), true);
+
+    Assertions.assertThat(dropResult.isSuccess()).isTrue();
+    Assertions.assertThat(
+            metaStoreManager
+                .loadEntity(callCtx, table.getCatalogId(), table.getId(), table.getType())
+                .getEntity())
+        .isNull();
+    PolarisBaseEntity cleanupTask =
+        metaStoreManager
+            .loadEntity(callCtx, 0L, dropResult.getCleanupTaskId(), PolarisEntityType.TASK)
+            .getEntity();
+    PolarisBaseEntity droppedEntity = TaskEntity.of(cleanupTask).readData(PolarisBaseEntity.class);
+    Assertions.assertThat(droppedEntity.getEntityVersion())
+        .isEqualTo(updatedTable.getEntityVersion());
+    Assertions.assertThat(droppedEntity.getPropertiesAsMap()).containsEntry("key", "value");
+  }
+
   /** Test that granting/revoking privileges works well */
   @Test
   protected void testPrivileges() {

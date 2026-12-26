@@ -20,10 +20,7 @@ package org.apache.polaris.docs.generator;
 
 import org.jspecify.annotations.Nullable;
 
-/**
- * Holds information about a PolarisConfiguration (FeatureConfiguration or
- * BehaviorChangeConfiguration) extracted from static fields.
- */
+/** Holds information about a FeatureConfiguration extracted from static fields. */
 public record PolarisConfigurationInfo(
     String propertyName,
     String description,

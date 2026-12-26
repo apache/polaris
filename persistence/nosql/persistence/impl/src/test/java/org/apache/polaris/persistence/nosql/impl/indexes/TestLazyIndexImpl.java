@@ -36,6 +36,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
+import org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.IndexAccess;
 import org.assertj.core.api.SoftAssertions;
 import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
 import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
@@ -104,7 +105,7 @@ public class TestLazyIndexImpl {
   @MethodSource("lazyCalls")
   void calls(Consumer<IndexSpi<ObjRef>> invoker, String ignore) {
     var checker = new Checker();
-    var lazyIndex = lazyStoreIndex(checker, null, null);
+    var lazyIndex = lazyStoreIndex(checker, null, null, true);
 
     soft.assertThat(checker.called).hasValue(0);
     invoker.accept(lazyIndex);
@@ -117,7 +118,7 @@ public class TestLazyIndexImpl {
   @MethodSource("lazyCalls")
   void fails(Consumer<IndexSpi<ObjRef>> invoker, String ignore) {
     var checker = new FailChecker();
-    var lazyIndex = lazyStoreIndex(checker, null, null);
+    var lazyIndex = lazyStoreIndex(checker, null, null, true);
 
     soft.assertThat(checker.called).hasValue(0);
     soft.assertThatThrownBy(() -> invoker.accept(lazyIndex))
@@ -132,12 +133,13 @@ public class TestLazyIndexImpl {
 
   @Test
   public void stateRelated() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
-    var lazyIndex = lazyStoreIndex(() -> index, null, null);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
+    var lazyIndex = lazyStoreIndex(() -> index, null, null, true);
 
-    soft.assertThat(lazyIndex.isMutable()).isFalse();
-    soft.assertThat(lazyIndex.asMutableIndex()).isSameAs(index);
+    soft.assertThat(lazyIndex.isLoaded()).isFalse();
     soft.assertThat(lazyIndex.isMutable()).isTrue();
+    soft.assertThat(lazyIndex.mutableStripeForKey(key("foo"))).isSameAs(index);
+    soft.assertThat(lazyIndex.isLoaded()).isTrue();
   }
 
   @ParameterizedTest
@@ -147,7 +149,7 @@ public class TestLazyIndexImpl {
     var base = indexTestSet.keyIndex();
     var expectedSplits = base.splitByTargetSize(targetSize);
 
-    var index = lazyStoreIndex(() -> base, base.first(), base.last());
+    var index = lazyStoreIndex(() -> base, base.first(), base.last(), true);
 
     var splits = index.splitByTargetSize(targetSize);
 
@@ -167,16 +169,19 @@ public class TestLazyIndexImpl {
 
   @Test
   public void splitByTargetSizeUsesLazyCommonPrefixKeysWithoutSplitting() {
-    var base = newStoreIndex(OBJ_REF_SERIALIZER);
+    var base = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var keyPrefix = "catalog/" + "shared-prefix/".repeat(32);
     for (var i = 0; i < 512; i++) {
       base.put(key(keyPrefix + "table-%03d".formatted(i)), randomObjId());
     }
 
     var serialized = base.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
 
-    var lazyIndex = lazyStoreIndex(() -> deserialized, deserialized.first(), deserialized.last());
+    var lazyIndex =
+        lazyStoreIndex(() -> deserialized, deserialized.first(), deserialized.last(), true);
 
     soft.assertThat(lazyIndex.splitByTargetSize(serialized.remaining()))
         .containsExactly(deserialized);
@@ -184,56 +189,56 @@ public class TestLazyIndexImpl {
 
   @Test
   public void firstLastKeyDontLoad() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var first = key("aaa");
     var last = key("zzz");
     index.add(indexElement(first, randomObjId()));
     index.add(indexElement(last, randomObjId()));
-    var lazyIndex = lazyStoreIndex(() -> index, first, last);
+    var lazyIndex = lazyStoreIndex(() -> index, first, last, true);
 
     soft.assertThat(lazyIndex)
         .asInstanceOf(type(IndexSpi.class))
         .extracting(IndexSpi::isLoaded, IndexSpi::isModified, IndexSpi::isMutable)
-        .containsExactly(false, false, false);
+        .containsExactly(false, false, true);
 
     soft.assertThat(lazyIndex.first()).isEqualTo(first);
     soft.assertThat(lazyIndex)
         .asInstanceOf(type(IndexSpi.class))
         .extracting(IndexSpi::isLoaded, IndexSpi::isModified, IndexSpi::isMutable)
-        .containsExactly(false, false, false);
+        .containsExactly(false, false, true);
 
     soft.assertThat(lazyIndex.last()).isEqualTo(last);
     soft.assertThat(lazyIndex)
         .asInstanceOf(type(IndexSpi.class))
         .extracting(IndexSpi::isLoaded, IndexSpi::isModified, IndexSpi::isMutable)
-        .containsExactly(false, false, false);
+        .containsExactly(false, false, true);
 
     soft.assertThat(lazyIndex.containsElement(first)).isTrue();
     soft.assertThat(lazyIndex)
         .asInstanceOf(type(IndexSpi.class))
         .extracting(IndexSpi::isLoaded, IndexSpi::isModified, IndexSpi::isMutable)
-        .containsExactly(false, false, false);
+        .containsExactly(false, false, true);
 
     soft.assertThat(lazyIndex.containsElement(last)).isTrue();
     soft.assertThat(lazyIndex)
         .asInstanceOf(type(IndexSpi.class))
         .extracting(IndexSpi::isLoaded, IndexSpi::isModified, IndexSpi::isMutable)
-        .containsExactly(false, false, false);
+        .containsExactly(false, false, true);
   }
 
   @Test
   public void firstLastKeyDoLoadIfNotSpecified() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var first = key("aaa");
     var last = key("zzz");
     index.add(indexElement(first, randomObjId()));
     index.add(indexElement(last, randomObjId()));
-    var lazyIndex = lazyStoreIndex(() -> index, null, null);
+    var lazyIndex = lazyStoreIndex(() -> index, null, null, true);
 
     soft.assertThat(lazyIndex)
         .asInstanceOf(type(IndexSpi.class))
         .extracting(IndexSpi::isLoaded, IndexSpi::isModified, IndexSpi::isMutable)
-        .containsExactly(false, false, false);
+        .containsExactly(false, false, true);
 
     soft.assertThat(lazyIndex.first()).isEqualTo(first);
     soft.assertThat(lazyIndex)
@@ -241,7 +246,7 @@ public class TestLazyIndexImpl {
         .extracting(IndexSpi::isLoaded, IndexSpi::isModified, IndexSpi::isMutable)
         .containsExactly(true, true, true);
 
-    lazyIndex = lazyStoreIndex(() -> index, null, null);
+    lazyIndex = lazyStoreIndex(() -> index, null, null, true);
     soft.assertThat(lazyIndex.last()).isEqualTo(last);
     soft.assertThat(lazyIndex)
         .asInstanceOf(type(IndexSpi.class))

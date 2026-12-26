@@ -20,7 +20,7 @@
 linkTitle: Release Guides
 title: Apache Polaris Release Guides
 type: docs
-weight: 500
+weight: 80
 cascade:
   type: docs
 ---

@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.core.storage;
 
+import java.util.List;
 import java.util.Optional;
 import org.apache.polaris.immutables.PolarisImmutable;
 
@@ -33,7 +34,7 @@ import org.apache.polaris.immutables.PolarisImmutable;
  *   <li>{@code catalogName} - The name of the catalog vending credentials
  *   <li>{@code namespace} - The namespace/database being accessed (e.g., "db.schema")
  *   <li>{@code tableName} - The name of the table being accessed
- *   <li>{@code activatedRoles} - Comma-separated list of activated principal roles
+ *   <li>{@code activatedRoles} - Activated principal role names
  *   <li>{@code traceId} - OpenTelemetry trace ID for end-to-end correlation
  * </ul>
  *
@@ -71,11 +72,12 @@ public interface CredentialVendingContext {
   Optional<String> principalName();
 
   /**
-   * The activated roles for the principal, represented as a comma-separated sorted string. This is
-   * included in the context (rather than extracted from PolarisPrincipal) to ensure it is part of
-   * the cache key when session tags are enabled.
+   * The activated roles for the principal, as a sorted list of role names. This is included in the
+   * context (rather than extracted from PolarisPrincipal) to ensure it is part of the cache key
+   * when session tags are enabled. Storage-specific encoding (for example the colon join used in
+   * AWS STS session tags) is left to the technology that emits the credential.
    */
-  Optional<String> activatedRoles();
+  List<String> activatedRoles();
 
   /**
    * The OpenTelemetry trace ID for end-to-end correlation. This enables correlation between
@@ -121,7 +123,7 @@ public interface CredentialVendingContext {
 
     Builder principalName(Optional<String> principalName);
 
-    Builder activatedRoles(Optional<String> activatedRoles);
+    Builder activatedRoles(Iterable<String> activatedRoles);
 
     Builder traceId(Optional<String> traceId);
 

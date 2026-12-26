@@ -31,7 +31,7 @@ import org.jspecify.annotations.NonNull;
  * <p>Custom implementations should be annotated with the appropriate CDI scope and
  * {@code @Identifier("my-type")} for selection via the {@code
  * polaris.iceberg-metrics.reporting.type} configuration property, which defaults to {@code
- * "default"}.
+ * "no-op"}.
  *
  * <p>This interface is intentionally runtime/framework-agnostic. CDI and configuration concerns
  * belong in the implementing class, not here.

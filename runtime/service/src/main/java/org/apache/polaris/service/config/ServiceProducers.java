@@ -69,6 +69,8 @@ import org.apache.polaris.service.auth.external.OidcConfiguration;
 import org.apache.polaris.service.auth.external.tenant.OidcTenantResolver;
 import org.apache.polaris.service.auth.internal.broker.TokenBroker;
 import org.apache.polaris.service.auth.internal.broker.TokenBrokerFactory;
+import org.apache.polaris.service.authz.AuthorizationConfiguration;
+import org.apache.polaris.service.authz.AuthorizationRealmConfiguration;
 import org.apache.polaris.service.catalog.api.IcebergRestOAuth2ApiService;
 import org.apache.polaris.service.catalog.io.FileIOConfiguration;
 import org.apache.polaris.service.catalog.io.FileIOFactory;
@@ -150,20 +152,20 @@ public class ServiceProducers {
   }
 
   @Produces
-  @ApplicationScoped
-  public PolarisAuthorizerFactory polarisAuthorizerFactory(
-      AuthorizationConfiguration authorizationConfig,
-      @Any Instance<PolarisAuthorizerFactory> authorizerFactories) {
-    PolarisAuthorizerFactory factory =
-        authorizerFactories.select(Identifier.Literal.of(authorizationConfig.type())).get();
-    return factory;
+  @RequestScoped
+  public AuthorizationRealmConfiguration realmAuthzConfig(
+      AuthorizationConfiguration config, RealmContext realmContext) {
+    return config.authorizer().forRealm(realmContext);
   }
 
   @Produces
   @RequestScoped
   public PolarisAuthorizer polarisAuthorizer(
-      PolarisAuthorizerFactory factory, RealmConfig realmConfig) {
-    return factory.create(realmConfig);
+      AuthorizationRealmConfiguration authorizationConfig,
+      @Any Instance<PolarisAuthorizerFactory> factories) {
+    PolarisAuthorizerFactory factory =
+        factories.select(Identifier.Literal.of(authorizationConfig.effectiveType())).get();
+    return factory.create(authorizationConfig.tenantKey().orElse(null));
   }
 
   @Produces
@@ -284,6 +286,21 @@ public class ServiceProducers {
       var result = bootstrapper.bootstrapRealms(realmIds, rootCredentialsSet);
 
       result.forEach((realm, secrets) -> {
+        if (!secrets.isSuccess()) {
+          // A realm that was not bootstrapped by this call carries no credentials to report. One
+          // that was already bootstrapped is covered by the message below; anything else failed.
+          if (!secrets.alreadyExists()) {
+            var reason = secrets.getExtraInformation();
+            LOGGER.error(
+                "Realm '{}' could not be bootstrapped: {}",
+                realm,
+                reason == null
+                    ? secrets.getReturnStatus()
+                    : secrets.getReturnStatus() + ": " + reason);
+          }
+          return;
+        }
+
         var principalSecrets = secrets.getPrincipalSecrets();
 
         var log =
@@ -305,7 +322,10 @@ public class ServiceProducers {
       var unusedRealmSecrets =
           realmIds.stream()
               .filter(rootCredentials::containsKey)
-              .filter(r -> !result.containsKey(r))
+              .filter(r -> {
+                var secrets = result.get(r);
+                return secrets == null || secrets.alreadyExists();
+              })
               .map(r -> "'" + r + "'")
               .collect(Collectors.joining(", "));
       if (!unusedRealmSecrets.isEmpty()) {
@@ -443,16 +463,14 @@ public class ServiceProducers {
   @ApplicationScoped
   public IcebergMetricsReporter metricsReporter(
       MetricsReportingConfiguration config, @Any Instance<IcebergMetricsReporter> reporters) {
-    Instance<IcebergMetricsReporter> selected =
-        reporters.select(Identifier.Literal.of(config.type()));
+    // `default` remains an alias for `log` (the logging reporter).
+    String type = "default".equals(config.type()) ? "log" : config.type();
+    Instance<IcebergMetricsReporter> selected = reporters.select(Identifier.Literal.of(type));
     if (selected.isResolvable()) {
       return selected.get();
     }
-    // No reporter matched the configured type. Reporter implementations live in the
-    // polaris-extensions-metrics-reports(-jdbc) modules; a downstream build may legitimately omit
-    // them. Don't warn at startup (it would be a false alarm for such builds); instead return a
-    // reporter that fails loudly only if metrics are actually reported.
-    String type = config.type();
+    // No reporter matched the configured type (for example type=persisting without the jdbc
+    // extension). Don't warn at startup; fail loudly only if metrics are actually reported.
     return envelope -> {
       LOGGER.error(
           "No IcebergMetricsReporter is configured for type '{}'; cannot report Iceberg metrics."

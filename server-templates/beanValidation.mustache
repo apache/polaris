@@ -1,0 +1,11 @@
+{{!
+  Differs from the openapi-generator default, which emits @NotNull for every required property.
+  A required property that is also nullable must not get a @NotNull. The key must still be present,
+  but that is enforced by Jackson (@JsonProperty(required = true)), not by bean validation.
+}}
+{{#required}}
+{{^isNullable}}
+  @NotNull
+{{/isNullable}}
+{{/required}}
+{{>beanValidationCore}}

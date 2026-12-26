@@ -18,6 +18,8 @@
  */
 package org.apache.polaris.core.storage.gcp;
 
+import com.google.api.client.util.NanoClock;
+import com.google.api.client.util.Sleeper;
 import com.google.auth.http.HttpTransportFactory;
 import com.google.auth.oauth2.GoogleCredentials;
 import java.util.Optional;
@@ -59,30 +61,41 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
   Set<String> allowedWriteLocations();
 
   /**
+   * Whether Hierarchical Namespace (HNS) support is on for this key: the write rule of the access
+   * boundary also covers {@code folders/<path>} of each of the {@link #allowedWriteLocations()},
+   * and loading the key creates their missing parent folders. It is the value of {@code
+   * GCS_HNS_PARENT_FOLDER_CREATION_ENABLED}, resolved when the key is built so that {@code
+   * compute()} does not read the realm config. It is a data field because it changes the vended
+   * credentials and what loading the key does.
+   */
+  @Value.Parameter(order = 6)
+  boolean createParentFolders();
+
+  /**
    * The requesting principal name, included in the cache key only when GCS principal attribution is
    * enabled (otherwise empty). When attribution is active the vended credential carries this
    * principal's identity, so it must participate in cache identity to avoid serving one principal's
    * attributed credentials to another.
    */
-  @Value.Parameter(order = 6)
+  @Value.Parameter(order = 7)
   Optional<String> principalName();
 
   // ---- aux: app-scoped invariants, excluded from equals/hashCode ----
 
-  @Value.Parameter(order = 7)
+  @Value.Parameter(order = 8)
   @Value.Auxiliary
   GoogleCredentials sourceCredentials();
 
-  @Value.Parameter(order = 8)
+  @Value.Parameter(order = 9)
   @Value.Auxiliary
   HttpTransportFactory transportFactory();
 
   @Override
-  @Value.Parameter(order = 9)
+  @Value.Parameter(order = 10)
   @Value.Auxiliary
   RealmConfig realmConfig();
 
-  @Value.Parameter(order = 10)
+  @Value.Parameter(order = 11)
   @Value.Auxiliary
   GcpCredentialOps credentialOps();
 
@@ -91,9 +104,19 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
    * fully configured and a principal is available. Computed at cache key build time so {@code
    * compute()} can use these values directly without re-reading realm config.
    */
-  @Value.Parameter(order = 11)
+  @Value.Parameter(order = 12)
   @Value.Auxiliary
   Optional<GcpAttributionParams> attributionParams();
+
+  /** Sleeps between parent folder creation retries; replaced in tests. */
+  @Value.Parameter(order = 13)
+  @Value.Auxiliary
+  Sleeper folderRetrySleeper();
+
+  /** Measures the parent folder creation deadline; replaced in tests. */
+  @Value.Parameter(order = 14)
+  @Value.Auxiliary
+  NanoClock folderClock();
 
   @Override
   default StorageAccessConfig load() {
@@ -106,23 +129,29 @@ public interface GcpStorageCredentialCacheKey extends StorageCredentialCacheKey 
       Set<String> allowedReadLocations,
       Set<String> allowedListLocations,
       Set<String> allowedWriteLocations,
+      boolean createParentFolders,
       Optional<String> principalName,
       GoogleCredentials sourceCredentials,
       HttpTransportFactory transportFactory,
       RealmConfig realmConfig,
       GcpCredentialOps credentialOps,
-      Optional<GcpAttributionParams> attributionParams) {
+      Optional<GcpAttributionParams> attributionParams,
+      Sleeper folderRetrySleeper,
+      NanoClock folderClock) {
     return ImmutableGcpStorageCredentialCacheKey.of(
         realmId,
         storageConfig,
         allowedReadLocations,
         allowedListLocations,
         allowedWriteLocations,
+        createParentFolders,
         principalName,
         sourceCredentials,
         transportFactory,
         realmConfig,
         credentialOps,
-        attributionParams);
+        attributionParams,
+        folderRetrySleeper,
+        folderClock);
   }
 }

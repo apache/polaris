@@ -26,12 +26,14 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.annotation.JsonSerialize;
 
 /**
- * No SQL persistence implementation of Polaris stores a history of changes per kind of object
- * (principals, principal roles, grants, immediate tasks, catalog roles and catalog state).
+ * NoSQL persistence implementation of Polaris stores a history of changes per kind of object
+ * (principals, principal roles, grants, immediate tasks, policy mappings, catalogs, catalog roles
+ * and catalog state). These options define which part of that history is retained by maintenance
+ * runs.
  *
  * <p>The rules are defined using a <a href="https://github.com/projectnessie/cel-java/">CEL
- * script</a>. The default rules for all kinds of objects are to retain the history for 3 days, for
- * the catalog state for 30 days.
+ * script</a>. The default rule for all kinds of objects is {@code false}, which retains only the
+ * most recent commit.
  *
  * <p>The scripts have access to the following declared values:
  *

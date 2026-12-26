@@ -30,11 +30,18 @@ OPTIONAL_DEPENDENCIES := jq kubectl minikube
 VENV_DIR := .venv
 PYTHON_CLIENT_DIR := client/python
 ACTIVATE_AND_CD = source $(VENV_DIR)/bin/activate && cd $(PYTHON_CLIENT_DIR)
+UV_LOCK_FLAGS ?=
 
 ## Version information
 BUILD_VERSION := $(shell cat version.txt)
 GIT_COMMIT := $(shell git rev-parse HEAD)
 UV_VERSION := $(shell cat client/python/pyproject.toml | grep -A1 tool.uv | grep -v tool.uv | grep required-version | sed 's/required-version *= *"\([^"]*\)".*/\1/')
+# The generated Helm values schema depends on the plugin version: when bumping it, run
+# 'make helm-schema-generate' and commit the changes.
+# renovate: datasource=github-releases depName=losisin/helm-values-schema-json
+HELM_SCHEMA_PLUGIN_VERSION := v2.6.1
+# renovate: datasource=github-releases depName=helm-unittest/helm-unittest
+HELM_UNITTEST_PLUGIN_VERSION := v1.3.0
 
 ##@ General
 
@@ -197,8 +204,12 @@ client-setup-env: $(VENV_DIR) ## Set up Python client environment (venv + depend
 	@if [ ! -f "$(VENV_DIR)/bin/uv" ]; then \
 		$(VENV_DIR)/bin/pip install --upgrade "uv$(UV_VERSION)"; \
 	fi
-	@$(ACTIVATE_AND_CD) && uv lock && uv sync --active --all-extras
+	@$(ACTIVATE_AND_CD) && uv lock $(UV_LOCK_FLAGS) && uv sync --active --all-extras
 	@echo "--- Python client environment setup complete ---"
+
+.PHONY: client-deps-upgrade
+client-deps-upgrade: ## Upgrade Python client dependencies (refreshes uv.lock)
+	@$(MAKE) client-setup-env UV_LOCK_FLAGS=--upgrade
 
 run-client-integration-test: client-setup-env
 	@echo "--- Starting client integration tests ---"
@@ -230,7 +241,7 @@ client-license-check: client-setup-env ## Run license compliance check
 .PHONY: client-lint
 client-lint: client-setup-env ## Run linting checks for Polaris client
 	@echo "--- Running client linting checks ---"
-	@$(ACTIVATE_AND_CD) && uv run --active pre-commit run --files integration_tests/* generate_clients.py apache_polaris/cli/* apache_polaris/cli/command/* apache_polaris/cli/options/* test/*
+	@$(ACTIVATE_AND_CD) && uv run --active pre-commit run --files integration_tests/* generate_clients.py generate_sbom.py apache_polaris/cli/* apache_polaris/cli/command/* apache_polaris/cli/options/* test/*
 	@echo "--- Client linting checks complete ---"
 
 .PHONY: client-nightly-build
@@ -245,6 +256,7 @@ client-rc-build: client-setup-env ## Build RC wheel for staging to Apache dist d
 	@if [ -z "$(RC_NUMBER)" ]; then echo "ERROR: RC_NUMBER is not set"; exit 1; fi
 	@echo "--- Building RC wheel for version $(RC_VERSION) RC$(RC_NUMBER) ---"
 	@$(ACTIVATE_AND_CD) && uv version "$(RC_VERSION)" && uv build --wheel
+	@$(ACTIVATE_AND_CD) && uv run --active python generate_sbom.py dist/apache_polaris-$(RC_VERSION)-py3-none-any.whl
 	@echo "--- RC wheel build complete ---"
 
 .PHONY: client-rc-testpypi-build
@@ -306,13 +318,13 @@ helm-install-plugins: check-dependencies ## Install required Helm plugins (unitt
 		echo "Plugin 'unittest' is already installed."; \
 	else \
 		echo "Installing 'unittest' plugin..."; \
-		helm plugin install $$HELM_PLUGIN_FLAGS https://github.com/helm-unittest/helm-unittest.git; \
+		helm plugin install $$HELM_PLUGIN_FLAGS --version $(HELM_UNITTEST_PLUGIN_VERSION) https://github.com/helm-unittest/helm-unittest.git; \
 	fi; \
 	if helm plugin list | grep -q "^schema"; then \
 		echo "Plugin 'schema' is already installed."; \
 	else \
 		echo "Installing 'schema' plugin..."; \
-		helm plugin install $$HELM_PLUGIN_FLAGS https://github.com/losisin/helm-values-schema-json.git; \
+		helm plugin install $$HELM_PLUGIN_FLAGS --version $(HELM_SCHEMA_PLUGIN_VERSION) https://github.com/losisin/helm-values-schema-json.git; \
 	fi
 	@echo "--- Helm plugins installed ---"
 

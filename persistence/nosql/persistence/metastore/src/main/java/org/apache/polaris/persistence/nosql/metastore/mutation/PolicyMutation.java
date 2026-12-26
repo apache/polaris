@@ -83,6 +83,11 @@ public record PolicyMutation(
             var builder = PolicyMappingsObj.builder();
             refObj.ifPresent(builder::from);
 
+            // Check against the current state, not the request's snapshot, also on commit retries.
+            memoizedIndexedAccess.invalidateCatalogContent(policyCatalogId);
+            if (targetCatalogId != 0L && targetCatalogId != policyCatalogId) {
+              memoizedIndexedAccess.invalidateCatalogContent(targetCatalogId);
+            }
             var policyCatalogAccess = memoizedIndexedAccess.catalogContent(policyCatalogId);
 
             var policyOptional = policyCatalogAccess.byId(policyId);

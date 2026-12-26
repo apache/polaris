@@ -42,6 +42,8 @@ polaris setup export --client-id ${CLIENT_ID} --client-secret ${CLIENT_SECRET} >
 
 This generates a readable YAML file containing principals, principal roles, catalogs, and their associated namespaces and catalog roles. User-defined properties on principals, principal roles, and catalog roles are preserved in the exported configuration. Namespace paths are exported as lists of levels so that a dot within one level is distinct from a nested namespace. `setup apply` also accepts the legacy dot-delimited form, but use level lists when a namespace level contains a dot.
 
+**Note:** The `type` field for principals is deprecated and is no longer included in exported configurations. Existing configuration files containing `type: service` are still accepted by `setup apply` for backward compatibility, but you should remove this field from your configurations.
+
 ## Applying a Configuration
 
 Use the `apply` subcommand to bootstrap a new environment or extend an existing one. The command reads your YAML file and performs the necessary create and grant operations in the correct order.

@@ -31,19 +31,13 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.util.AbstractElementVisitor8;
 import javax.tools.StandardLocation;
 import jdk.javadoc.doclet.DocletEnvironment;
-import org.apache.polaris.core.config.BehaviorChangeConfiguration;
-import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.PolarisConfiguration;
 
-/**
- * Processes FeatureConfiguration and BehaviorChangeConfiguration static fields to extract
- * configuration documentation.
- */
+/** Processes FeatureConfiguration static fields to extract configuration documentation. */
 public class PolarisConfigurationConfigs {
   private final ClassLoader classLoader;
 
   private final List<PolarisConfigurationInfo> featureConfigs = new ArrayList<>();
-  private final List<PolarisConfigurationInfo> behaviorChangeConfigs = new ArrayList<>();
 
   public PolarisConfigurationConfigs(DocletEnvironment env) {
     this.classLoader = env.getJavaFileManager().getClassLoader(StandardLocation.CLASS_PATH);
@@ -51,10 +45,6 @@ public class PolarisConfigurationConfigs {
 
   public List<PolarisConfigurationInfo> featureConfigs() {
     return featureConfigs;
-  }
-
-  public List<PolarisConfigurationInfo> behaviorChangeConfigs() {
-    return behaviorChangeConfigs;
   }
 
   ElementVisitor<Void, Void> visitor() {
@@ -69,8 +59,7 @@ public class PolarisConfigurationConfigs {
       public Void visitType(TypeElement e, Void ignore) {
         var className = e.getQualifiedName().toString();
 
-        if (className.equals("org.apache.polaris.core.config.FeatureConfiguration")
-            || className.equals("org.apache.polaris.core.config.BehaviorChangeConfiguration")) {
+        if (className.equals("org.apache.polaris.core.config.FeatureConfiguration")) {
 
           try {
             Class<?> clazz = Class.forName(className, true, classLoader);
@@ -101,12 +90,7 @@ public class PolarisConfigurationConfigs {
               continue;
             }
 
-            String propertyName =
-                (config instanceof FeatureConfiguration
-                        ? "polaris.features.\""
-                        : "polaris.behavior-changes.\"")
-                    + config.key()
-                    + "\"";
+            String propertyName = "polaris.features.\"" + config.key() + "\"";
 
             String typeString = extractTypeParameter(field.getGenericType());
 
@@ -118,11 +102,7 @@ public class PolarisConfigurationConfigs {
                     config.hasCatalogConfig() ? config.catalogConfig() : null,
                     typeString);
 
-            if (config instanceof FeatureConfiguration) {
-              featureConfigs.add(info);
-            } else if (config instanceof BehaviorChangeConfiguration) {
-              behaviorChangeConfigs.add(info);
-            }
+            featureConfigs.add(info);
           } catch (IllegalAccessException ex) {
             System.err.println("Warning: Could not access field " + field.getName() + ": " + ex);
           }

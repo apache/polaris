@@ -49,6 +49,19 @@ public final class AdminProfiles {
     }
   }
 
+  public static class NoSqlCassandra implements QuarkusTestProfile {
+    @Override
+    public Map<String, String> getConfigOverrides() {
+      return Map.of(
+          "polaris.persistence.type", "nosql", "polaris.persistence.nosql.backend", "Cassandra");
+    }
+
+    @Override
+    public List<TestResourceEntry> testResources() {
+      return List.of(new TestResourceEntry(CassandraTestResourceLifecycleManager.class));
+    }
+  }
+
   public static class RelationalJdbc implements QuarkusTestProfile {
     @Override
     public Map<String, String> getConfigOverrides() {

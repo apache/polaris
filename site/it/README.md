@@ -53,7 +53,7 @@ cd site/it
 To run tests for one or more guides in `site/content/guides`, use the following pattern:
 ```shell
 cd site/it
-./markdown-testing.py content/guides/rustfs/index.md content/guides/telemetry/index.md
+./markdown-testing.py content/guides/s3-compatible/index.md content/guides/telemetry/index.md
 ```
 
 ## Adding assertions and test specific code

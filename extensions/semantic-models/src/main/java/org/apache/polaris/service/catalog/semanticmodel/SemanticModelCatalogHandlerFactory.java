@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.service.catalog.semanticmodel;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
@@ -33,6 +34,7 @@ public class SemanticModelCatalogHandlerFactory {
   @Inject ResolutionManifestFactory resolutionManifestFactory;
   @Inject PolarisMetaStoreManager metaStoreManager;
   @Inject PolarisAuthorizer authorizer;
+  @Inject ObjectMapper objectMapper;
 
   public SemanticModelCatalogHandler createHandler(String catalogName, PolarisPrincipal principal) {
     return ImmutableSemanticModelCatalogHandler.builder()
@@ -42,6 +44,7 @@ public class SemanticModelCatalogHandlerFactory {
         .resolutionManifestFactory(resolutionManifestFactory)
         .metaStoreManager(metaStoreManager)
         .authorizer(authorizer)
+        .objectMapper(objectMapper)
         .build();
   }
 }

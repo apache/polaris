@@ -41,7 +41,7 @@ when creating the corresponding Polaris Catalog.
 For example:
 
 ```shell
-./polaris \
+polaris \
   --client-id ${POLARIS_CLIENT_ID} \
   --client-secret ${POLARIS_CLIENT_SECRET} \
   catalogs \

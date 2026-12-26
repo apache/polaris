@@ -24,4 +24,9 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 
 @QuarkusIntegrationTest
 @EnabledIfEnvironmentVariable(named = "INTEGRATION_TEST_AZURE_PATH", matches = ".+")
-public class RestCatalogAdlsIT extends PolarisRestCatalogAdlsIntegrationTestBase {}
+public class RestCatalogAdlsIT extends PolarisRestCatalogAdlsIntegrationTestBase {
+  @Override
+  protected boolean vendsCredentials() {
+    return false;
+  }
+}

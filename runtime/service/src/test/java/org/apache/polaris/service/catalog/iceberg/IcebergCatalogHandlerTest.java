@@ -35,10 +35,12 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 import jakarta.enterprise.inject.Instance;
+import java.lang.annotation.Annotation;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -67,8 +69,12 @@ import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.exceptions.NoSuchViewException;
 import org.apache.iceberg.rest.credentials.Credential;
+import org.apache.iceberg.rest.requests.CreateTableRequest;
+import org.apache.iceberg.rest.requests.CreateViewRequest;
 import org.apache.iceberg.rest.requests.ImmutableRegisterTableRequest;
 import org.apache.iceberg.rest.requests.RegisterTableRequest;
+import org.apache.iceberg.rest.requests.RegisterViewRequest;
+import org.apache.iceberg.rest.requests.RenameTableRequest;
 import org.apache.iceberg.rest.requests.UpdateTableRequest;
 import org.apache.iceberg.rest.responses.ImmutableLoadCredentialsResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
@@ -80,11 +86,14 @@ import org.apache.polaris.core.auth.AuthorizationState;
 import org.apache.polaris.core.auth.PolarisAuthorizableOperation;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
 import org.apache.polaris.core.auth.PolarisPrincipal;
+import org.apache.polaris.core.catalog.FederatedCatalogFactory;
 import org.apache.polaris.core.catalog.LocalCatalogFactory;
 import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.collection.MutableAttributeMap;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
+import org.apache.polaris.core.connection.ConnectionConfigInfoDpo;
+import org.apache.polaris.core.connection.ConnectionType;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.credentials.PolarisCredentialManager;
@@ -103,6 +112,7 @@ import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactory;
 import org.apache.polaris.core.persistence.resolver.ResolvedPathKey;
 import org.apache.polaris.core.persistence.resolver.ResolverFactory;
+import org.apache.polaris.core.persistence.resolver.ResolverStatus;
 import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.service.catalog.AccessDelegationMode;
@@ -117,6 +127,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 
 class IcebergCatalogHandlerTest {
@@ -135,12 +146,16 @@ class IcebergCatalogHandlerTest {
   private final CallContext callContext = mock(CallContext.class);
   private final RealmConfig realmConfig = mock(RealmConfig.class);
   private final LocalCatalogFactory localCatalogFactory = mock(LocalCatalogFactory.class);
+  // Unstubbed calls answer NONE, like the real resolver when no delegation applies.
   private final AccessDelegationModeResolver accessDelegationModeResolver =
-      mock(AccessDelegationModeResolver.class);
+      mock(AccessDelegationModeResolver.class, invocation -> NONE);
   private final StorageAccessConfigProvider storageAccessConfigProvider =
       mock(StorageAccessConfigProvider.class);
   private final PolarisAuthorizer authorizer = mock(PolarisAuthorizer.class);
   private final CatalogHandlerUtils catalogHandlerUtils = mock(CatalogHandlerUtils.class);
+
+  @SuppressWarnings("unchecked")
+  private final Instance<FederatedCatalogFactory> federatedCatalogFactories = mock(Instance.class);
 
   @BeforeEach
   void setUp() {
@@ -155,6 +170,10 @@ class IcebergCatalogHandlerTest {
 
   @SuppressWarnings({"unchecked"})
   private IcebergCatalogHandler newHandler() {
+    return newHandler(null);
+  }
+
+  private IcebergCatalogHandler newHandler(ConnectionConfigInfoDpo connectionConfig) {
     when(callContext.getRealmConfig()).thenReturn(realmConfig);
     when(callContext.getRealmContext()).thenReturn(mock(RealmContext.class));
     // The list methods read this flag unconditionally; an unstubbed Boolean would unbox to an NPE.
@@ -177,10 +196,10 @@ class IcebergCatalogHandlerTest {
     when(authorizer.authorize(any(), any(AuthorizationRequest.class)))
         .thenReturn(AuthorizationDecision.allow());
 
-    // initializeCatalog() reads the resolved catalog entity to decide federated vs. local.
-    // Return a CatalogEntity without a connection config so we take the local-catalog path.
+    // initializeCatalog() reads the resolved catalog entity to decide federated vs. local: a null
+    // connection config takes the local-catalog path, a non-null one the federated path.
     when(resolutionManifest.getResolvedCatalogEntity()).thenReturn(catalogEntity);
-    when(catalogEntity.getConnectionConfigInfoDpo()).thenReturn(null);
+    when(catalogEntity.getConnectionConfigInfoDpo()).thenReturn(connectionConfig);
 
     IdempotencyConfiguration idempotencyConfiguration = mock(IdempotencyConfiguration.class);
     when(idempotencyConfiguration.enabled()).thenReturn(false);
@@ -196,7 +215,7 @@ class IcebergCatalogHandlerTest {
         .authorizer(authorizer)
         .diagnostics(mock(PolarisDiagnostics.class))
         .credentialManager(mock(PolarisCredentialManager.class))
-        .federatedCatalogFactories(mock(Instance.class))
+        .federatedCatalogFactories(federatedCatalogFactories)
         .prefixParser(mock(CatalogPrefixParser.class))
         .resolverFactory(mock(ResolverFactory.class))
         .localCatalogFactory(localCatalogFactory)
@@ -267,8 +286,7 @@ class IcebergCatalogHandlerTest {
   void bothModesRequestedAndResolverDegradesToRemoteSigningFailsWithActionableMessage() {
     mockRegisterTableCatalog(false);
     EnumSet<AccessDelegationMode> bothModes = EnumSet.of(VENDED_CREDENTIALS, REMOTE_SIGNING);
-    when(accessDelegationModeResolver.resolve(eq(bothModes), any()))
-        .thenReturn(Optional.of(REMOTE_SIGNING));
+    when(accessDelegationModeResolver.resolve(eq(bothModes), any())).thenReturn(REMOTE_SIGNING);
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newHandler();
@@ -289,7 +307,7 @@ class IcebergCatalogHandlerTest {
   void noneRequestedRegisterTableIsAuthorizedWithoutDelegation() {
     Catalog catalog = mockRegisterTableCatalog(false);
     EnumSet<AccessDelegationMode> modes = EnumSet.of(NONE, VENDED_CREDENTIALS);
-    when(accessDelegationModeResolver.resolve(eq(modes), any())).thenReturn(Optional.empty());
+    when(accessDelegationModeResolver.resolve(eq(modes), any())).thenReturn(NONE);
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newHandler();
@@ -307,7 +325,7 @@ class IcebergCatalogHandlerTest {
     when(localCatalogFactory.createCatalog(any())).thenReturn(catalog);
     when(catalog.loadTable(TABLE2)).thenReturn(table);
     EnumSet<AccessDelegationMode> modes = EnumSet.of(NONE, VENDED_CREDENTIALS);
-    when(accessDelegationModeResolver.resolve(eq(modes), any())).thenReturn(Optional.empty());
+    when(accessDelegationModeResolver.resolve(eq(modes), any())).thenReturn(NONE);
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newHandler();
@@ -329,7 +347,7 @@ class IcebergCatalogHandlerTest {
     when(localCatalogFactory.createCatalog(any())).thenReturn(catalog);
     when(catalog.loadTable(TABLE2)).thenReturn(table);
     EnumSet<AccessDelegationMode> modes = EnumSet.of(NONE, VENDED_CREDENTIALS);
-    when(accessDelegationModeResolver.resolve(eq(modes), any())).thenReturn(Optional.empty());
+    when(accessDelegationModeResolver.resolve(eq(modes), any())).thenReturn(NONE);
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newHandler();
@@ -347,8 +365,7 @@ class IcebergCatalogHandlerTest {
     when(localCatalogFactory.createCatalog(any())).thenReturn(catalog);
     when(catalog.loadTable(TABLE2)).thenReturn(table);
     EnumSet<AccessDelegationMode> modes = EnumSet.of(VENDED_CREDENTIALS);
-    when(accessDelegationModeResolver.resolve(eq(modes), any()))
-        .thenReturn(Optional.of(VENDED_CREDENTIALS));
+    when(accessDelegationModeResolver.resolve(eq(modes), any())).thenReturn(VENDED_CREDENTIALS);
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newHandler();
@@ -375,7 +392,7 @@ class IcebergCatalogHandlerTest {
     mockRegisterTableCatalog(false);
     EnumSet<AccessDelegationMode> remoteSigningOnly = EnumSet.of(REMOTE_SIGNING);
     when(accessDelegationModeResolver.resolve(eq(remoteSigningOnly), any()))
-        .thenReturn(Optional.of(REMOTE_SIGNING));
+        .thenReturn(REMOTE_SIGNING);
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newHandler();
@@ -391,7 +408,7 @@ class IcebergCatalogHandlerTest {
   void registerTableWithVendedCredentialsVendsReadWriteActionsWhenWriteDelegationAuthorized() {
     Catalog catalog = mockRegisterTableCatalog(false);
     when(accessDelegationModeResolver.resolve(eq(EnumSet.of(VENDED_CREDENTIALS)), any()))
-        .thenReturn(Optional.of(VENDED_CREDENTIALS));
+        .thenReturn(VENDED_CREDENTIALS);
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newHandler();
@@ -410,7 +427,7 @@ class IcebergCatalogHandlerTest {
   void registerTableWithVendedCredentialsVendsReadActionsWhenWriteDelegationFallsBackToRead() {
     Catalog catalog = mockRegisterTableCatalog(false);
     when(accessDelegationModeResolver.resolve(eq(EnumSet.of(VENDED_CREDENTIALS)), any()))
-        .thenReturn(Optional.of(VENDED_CREDENTIALS));
+        .thenReturn(VENDED_CREDENTIALS);
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newHandler();
@@ -435,7 +452,7 @@ class IcebergCatalogHandlerTest {
     Catalog catalog = mockRegisterTableCatalog(true);
     when(catalogEntity.isExternal()).thenReturn(false);
     when(accessDelegationModeResolver.resolve(eq(EnumSet.of(VENDED_CREDENTIALS)), any()))
-        .thenReturn(Optional.of(VENDED_CREDENTIALS));
+        .thenReturn(VENDED_CREDENTIALS);
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newHandler();
@@ -455,7 +472,7 @@ class IcebergCatalogHandlerTest {
     Catalog catalog = mockRegisterTableCatalog(true);
     when(catalogEntity.isExternal()).thenReturn(false);
     when(accessDelegationModeResolver.resolve(eq(EnumSet.of(VENDED_CREDENTIALS)), any()))
-        .thenReturn(Optional.of(VENDED_CREDENTIALS));
+        .thenReturn(VENDED_CREDENTIALS);
 
     @SuppressWarnings("resource")
     IcebergCatalogHandler handler = newHandler();
@@ -497,8 +514,7 @@ class IcebergCatalogHandlerTest {
     Catalog catalog = mockRegisterTableCatalog(false);
     BaseTable table = baseTable();
     when(catalog.loadTable(TABLE2)).thenReturn(table);
-    when(accessDelegationModeResolver.resolve(any(), any()))
-        .thenReturn(Optional.of(VENDED_CREDENTIALS));
+    when(accessDelegationModeResolver.resolve(any(), any())).thenReturn(VENDED_CREDENTIALS);
     @SuppressWarnings("unchecked")
     ArgumentCaptor<AuthorizationRequest> requestCaptor =
         ArgumentCaptor.forClass(AuthorizationRequest.class);
@@ -591,8 +607,7 @@ class IcebergCatalogHandlerTest {
     when(localCatalogFactory.createCatalog(any())).thenReturn(externalCatalog);
 
     // VENDED_CREDENTIALS is what triggers the handler to attach credentials to the response.
-    when(accessDelegationModeResolver.resolve(any(), any()))
-        .thenReturn(Optional.of(VENDED_CREDENTIALS));
+    when(accessDelegationModeResolver.resolve(any(), any())).thenReturn(VENDED_CREDENTIALS);
 
     StorageAccessConfig storageAccessConfig =
         StorageAccessConfig.builder()
@@ -703,8 +718,7 @@ class IcebergCatalogHandlerTest {
     when(icebergCatalog.loadTable(TABLE2)).thenReturn(table);
     when(localCatalogFactory.createCatalog(any())).thenReturn(icebergCatalog);
 
-    when(accessDelegationModeResolver.resolve(any(), any()))
-        .thenReturn(Optional.of(VENDED_CREDENTIALS));
+    when(accessDelegationModeResolver.resolve(any(), any())).thenReturn(VENDED_CREDENTIALS);
 
     StorageAccessConfig storageAccessConfig =
         StorageAccessConfig.builder()
@@ -885,6 +899,118 @@ class IcebergCatalogHandlerTest {
     assertThat(handler.filterResponseToSnapshots(response, null))
         .as("no snapshots param must be a pure passthrough, same as snapshots=all")
         .isSameAs(response);
+  }
+
+  /**
+   * A federated catalog whose remote catalog does not implement {@link ViewCatalog}, which is the
+   * shape of the Hadoop and BigQuery federations: both extend {@code BaseMetastoreCatalog} and
+   * implement {@code SupportsNamespaces} only.
+   */
+  private Catalog federatedCatalogWithoutViewSupport() {
+    Catalog remote = mock(Catalog.class, withSettings().extraInterfaces(SupportsNamespaces.class));
+    FederatedCatalogFactory factory = mock(FederatedCatalogFactory.class);
+    when(factory.createCatalog(any(), any(), any())).thenReturn(remote);
+    @SuppressWarnings("unchecked")
+    Instance<FederatedCatalogFactory> selected = mock(Instance.class);
+    when(selected.isResolvable()).thenReturn(true);
+    when(selected.get()).thenReturn(factory);
+    when(federatedCatalogFactories.select(any(Annotation.class))).thenReturn(selected);
+    when(realmConfig.getConfig(FeatureConfiguration.ENABLE_CATALOG_FEDERATION)).thenReturn(true);
+    when(catalogEntity.getPropertiesAsMap()).thenReturn(Map.of());
+    return remote;
+  }
+
+  /** The handler's view operations, each invoked the way the REST layer invokes it. */
+  private enum ViewOperation {
+    LIST_VIEWS("listViews") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.listViews(view.namespace(), null, null);
+      }
+    },
+    CREATE_VIEW("createView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        CreateViewRequest request = mock(CreateViewRequest.class);
+        when(request.name()).thenReturn(view.name());
+        when(request.properties()).thenReturn(Map.of());
+        handler.createView(view.namespace(), request);
+      }
+    },
+    REGISTER_VIEW("registerView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        RegisterViewRequest request = mock(RegisterViewRequest.class);
+        when(request.name()).thenReturn(view.name());
+        handler.registerView(view.namespace(), request);
+      }
+    },
+    LOAD_VIEW("loadView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.loadView(view);
+      }
+    },
+    REPLACE_VIEW("replaceView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.replaceView(view, UpdateTableRequest.create(view, List.of(), List.of()));
+      }
+    },
+    DROP_VIEW("dropView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.dropView(view);
+      }
+    },
+    VIEW_EXISTS("viewExists") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.viewExists(view);
+      }
+    },
+    RENAME_VIEW("renameView") {
+      @Override
+      void invoke(IcebergCatalogHandler handler, TableIdentifier view) {
+        handler.renameView(
+            RenameTableRequest.builder()
+                .withSource(view)
+                .withDestination(TableIdentifier.of(view.namespace(), "view2"))
+                .build());
+      }
+    };
+
+    private final String operation;
+
+    ViewOperation(String operation) {
+      this.operation = operation;
+    }
+
+    abstract void invoke(IcebergCatalogHandler handler, TableIdentifier view);
+  }
+
+  @ParameterizedTest
+  @EnumSource(ViewOperation.class)
+  void viewOperationRejectsAFederatedCatalogWithoutViewSupport(ViewOperation viewOperation) {
+    Catalog remote = federatedCatalogWithoutViewSupport();
+    ConnectionConfigInfoDpo connectionConfig = mock(ConnectionConfigInfoDpo.class);
+    when(connectionConfig.getConnectionTypeCode()).thenReturn(ConnectionType.HADOOP.getCode());
+
+    // renameView resolves both ends before reaching the view catalog, so the manifest has to
+    // answer for the source path and the destination's leaf.
+    when(resolutionManifest.getPrimaryResolverStatusOrThrow())
+        .thenReturn(new ResolverStatus(ResolverStatus.StatusEnum.SUCCESS));
+    when(resolutionManifest.getLeafSubType(any())).thenReturn(PolarisEntitySubType.NULL_SUBTYPE);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler = newHandler(connectionConfig);
+
+    assertThatThrownBy(() -> viewOperation.invoke(handler, TableIdentifier.of(NS1, "view1")))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("Unsupported operation: " + viewOperation.operation)
+        .hasMessageContaining(remote.getClass().getName());
+
+    verifyNoInteractions(catalogHandlerUtils);
   }
 
   private Catalog federatedCatalog() {
@@ -1164,5 +1290,72 @@ class IcebergCatalogHandlerTest {
     ArgumentCaptor<PageToken> pageTokenCaptor = ArgumentCaptor.forClass(PageToken.class);
     verify(catalog).listTables(eq(NS1), pageTokenCaptor.capture());
     assertThat(pageTokenCaptor.getValue().pageSize()).hasValue(expectedPageSize);
+  }
+
+  /**
+   * A staged create only needs the default location, which the catalog can supply directly. Going
+   * through a create transaction to read the location back costs an extra passthrough resolution of
+   * the table path and discards everything else it builds.
+   */
+  @Test
+  void createTableStagedDerivesDefaultLocationWithoutBuildingATransaction() {
+    String defaultLocation = "s3://fake-bucket/tables/table2";
+
+    LocalIcebergCatalog icebergCatalog = mock(LocalIcebergCatalog.class);
+    when(localCatalogFactory.createCatalog(any())).thenReturn(icebergCatalog);
+    when(icebergCatalog.resolveTableLikeLocation(any(), any())).thenCallRealMethod();
+    when(icebergCatalog.defaultWarehouseLocation(TABLE2)).thenReturn(defaultLocation);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler = newHandler();
+
+    LoadTableResponse response =
+        handler.createTableStaged(
+            TABLE2.namespace(),
+            CreateTableRequest.builder()
+                .withName(TABLE2.name())
+                .withSchema(
+                    new Schema(Types.NestedField.required(1, "id", Types.IntegerType.get())))
+                .build(),
+            EnumSet.noneOf(AccessDelegationMode.class),
+            Optional.empty());
+
+    assertThat(response.tableMetadata().location()).isEqualTo(defaultLocation);
+  }
+
+  /**
+   * A staged create that carries a client-specified location must still run it through the
+   * catalog's transform, so the table inherits any location override the catalog applies.
+   */
+  @Test
+  void createTableStagedTransformsAClientSpecifiedLocation() {
+    String requestedLocation = "s3://fake-bucket/requested/table2";
+    String transformedLocation = "s3://fake-bucket/transformed/table2";
+
+    LocalIcebergCatalog icebergCatalog = mock(LocalIcebergCatalog.class);
+    when(localCatalogFactory.createCatalog(any())).thenReturn(icebergCatalog);
+    when(realmConfig.getConfig(
+            eq(FeatureConfiguration.ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION), eq(catalogEntity)))
+        .thenReturn(true);
+    when(icebergCatalog.resolveTableLikeLocation(any(), any())).thenCallRealMethod();
+    when(icebergCatalog.transformTableLikeLocation(TABLE2, requestedLocation))
+        .thenReturn(transformedLocation);
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler = newHandler();
+
+    LoadTableResponse response =
+        handler.createTableStaged(
+            TABLE2.namespace(),
+            CreateTableRequest.builder()
+                .withName(TABLE2.name())
+                .withLocation(requestedLocation)
+                .withSchema(
+                    new Schema(Types.NestedField.required(1, "id", Types.IntegerType.get())))
+                .build(),
+            EnumSet.noneOf(AccessDelegationMode.class),
+            Optional.empty());
+
+    assertThat(response.tableMetadata().location()).isEqualTo(transformedLocation);
   }
 }

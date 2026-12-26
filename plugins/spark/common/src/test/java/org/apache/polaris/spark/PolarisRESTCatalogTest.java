@@ -23,23 +23,34 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.rest.RESTClient;
+import org.apache.iceberg.rest.auth.AuthProperties;
+import org.apache.iceberg.rest.auth.AuthSession;
+import org.apache.iceberg.rest.auth.OAuth2Properties;
 import org.apache.iceberg.rest.auth.OAuth2Util;
 import org.apache.iceberg.rest.responses.ConfigResponse;
-import org.apache.polaris.core.rest.GenericTableEndpoints;
+import org.apache.polaris.spark.rest.GenericTableEndpoints;
 import org.apache.polaris.spark.rest.GenericTable;
 import org.apache.polaris.spark.rest.ListGenericTablesRESTResponse;
 import org.apache.polaris.spark.rest.LoadGenericTableRESTResponse;
@@ -50,14 +61,11 @@ import org.mockito.ArgumentCaptor;
 public class PolarisRESTCatalogTest {
 
   private RESTClient mockClient;
-  private OAuth2Util.AuthSession mockAuthSession;
   private PolarisRESTCatalog catalog;
 
   @BeforeEach
   public void setup() {
     mockClient = mock(RESTClient.class);
-    mockAuthSession = mock(OAuth2Util.AuthSession.class);
-    when(mockAuthSession.headers()).thenReturn(ImmutableMap.of("Authorization", "Bearer token"));
     when(mockClient.withAuthSession(any())).thenReturn(mockClient);
 
     catalog = new PolarisRESTCatalog(config -> mockClient);
@@ -77,7 +85,7 @@ public class PolarisRESTCatalogTest {
     Map<String, String> properties =
         ImmutableMap.of(CatalogProperties.URI, "http://localhost:8181");
 
-    catalog.initialize(properties, mockAuthSession);
+    catalog.initialize("test", properties);
 
     verify(mockClient).get(any(), anyMap(), eq(ConfigResponse.class), anyMap(), any());
   }
@@ -100,7 +108,7 @@ public class PolarisRESTCatalogTest {
     Map<String, String> properties =
         ImmutableMap.of(CatalogProperties.URI, "http://localhost:8181");
 
-    catalog.initialize(properties, mockAuthSession);
+    catalog.initialize("test", properties);
 
     verify(mockClient).get(any(), anyMap(), eq(ConfigResponse.class), anyMap(), any());
   }
@@ -123,13 +131,13 @@ public class PolarisRESTCatalogTest {
             PolarisRESTCatalog.REST_PAGE_SIZE,
             "10");
 
-    catalog.initialize(properties, mockAuthSession);
+    catalog.initialize("test", properties);
 
     verify(mockClient).get(any(), anyMap(), eq(ConfigResponse.class), anyMap(), any());
   }
 
   @Test
-  public void testInitializeWithInvalidPageSize() {
+  public void testInitializeWithInvalidPageSize() throws IOException {
     ConfigResponse configResponse =
         ConfigResponse.builder()
             .withDefaults(ImmutableMap.of())
@@ -146,16 +154,96 @@ public class PolarisRESTCatalogTest {
             PolarisRESTCatalog.REST_PAGE_SIZE,
             "-1");
 
-    assertThatThrownBy(() -> catalog.initialize(properties, mockAuthSession))
+    assertThatThrownBy(() -> catalog.initialize("test", properties))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("must be a positive integer");
+
+    // once by the init client's try-with-resources, once by the cleanup of the catalog client
+    verify(mockClient, times(2)).close();
+  }
+
+  @Test
+  public void testInitializeWithoutCredentialsUsesNoAuth() {
+    initializeCatalog();
+    catalog.dropGenericTable(TableIdentifier.of("test_ns", "test_table"));
+
+    ArgumentCaptor<AuthSession> sessions = ArgumentCaptor.forClass(AuthSession.class);
+    verify(mockClient, atLeastOnce()).withAuthSession(sessions.capture());
+    assertThat(sessions.getAllValues()).containsOnly(AuthSession.EMPTY);
+  }
+
+  @Test
+  public void testInitializeWithTokenUsesOAuth2Session() {
+    when(mockClient.get(any(), anyMap(), eq(ConfigResponse.class), anyMap(), any()))
+        .thenReturn(
+            ConfigResponse.builder()
+                .withDefaults(ImmutableMap.of())
+                .withOverrides(ImmutableMap.of())
+                .build());
+
+    catalog.initialize(
+        "test",
+        ImmutableMap.of(
+            CatalogProperties.URI,
+            "http://localhost:8181",
+            AuthProperties.AUTH_TYPE,
+            AuthProperties.AUTH_TYPE_OAUTH2,
+            OAuth2Properties.TOKEN,
+            "token"));
+    catalog.dropGenericTable(TableIdentifier.of("test_ns", "test_table"));
+
+    ArgumentCaptor<AuthSession> sessions = ArgumentCaptor.forClass(AuthSession.class);
+    verify(mockClient, atLeastOnce()).withAuthSession(sessions.capture());
+    assertThat(sessions.getValue())
+        .isInstanceOfSatisfying(
+            OAuth2Util.AuthSession.class,
+            session ->
+                assertThat(session.headers()).containsEntry("Authorization", "Bearer token"));
   }
 
   @Test
   public void testInitializeWithNullConfig() {
-    assertThatThrownBy(() -> catalog.initialize(null, mockAuthSession))
+    assertThatThrownBy(() -> catalog.initialize("test", null))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Invalid configuration: null");
+  }
+
+  @Test
+  public void testDefaultClientSendsConfigHeaders() throws Exception {
+    AtomicReference<String> realm = new AtomicReference<>();
+    AtomicReference<String> delegation = new AtomicReference<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
+    server.createContext(
+        "/v1/config",
+        exchange -> {
+          realm.set(exchange.getRequestHeaders().getFirst("Polaris-Realm"));
+          delegation.set(exchange.getRequestHeaders().getFirst("X-Iceberg-Access-Delegation"));
+          byte[] body = "{\"defaults\":{},\"overrides\":{}}".getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().add("Content-Type", "application/json");
+          exchange.sendResponseHeaders(200, body.length);
+          try (OutputStream os = exchange.getResponseBody()) {
+            os.write(body);
+          }
+        });
+    server.start();
+    try {
+      String uri = "http://127.0.0.1:" + server.getAddress().getPort();
+      try (PolarisRESTCatalog restCatalog = new PolarisRESTCatalog()) {
+        restCatalog.initialize(
+            "test",
+            ImmutableMap.of(
+                CatalogProperties.URI,
+                uri,
+                "header.Polaris-Realm",
+                "my-realm",
+                "header.X-Iceberg-Access-Delegation",
+                "vended-credentials"));
+      }
+      assertThat(realm.get()).isEqualTo("my-realm");
+      assertThat(delegation.get()).isEqualTo("vended-credentials");
+    } finally {
+      server.stop(0);
+    }
   }
 
   @Test
@@ -193,7 +281,7 @@ public class PolarisRESTCatalogTest {
         ImmutableMap.of(
             CatalogProperties.URI, "http://localhost:8181", PolarisRESTCatalog.REST_PAGE_SIZE, "2");
 
-    catalog.initialize(properties, mockAuthSession);
+    catalog.initialize("test", properties);
 
     Namespace namespace = Namespace.of("test_ns");
     TableIdentifier table1 = TableIdentifier.of(namespace, "table1");
@@ -290,7 +378,6 @@ public class PolarisRESTCatalogTest {
   @Test
   public void testFetchConfigWithWarehouseLocation() {
     RESTClient client = mock(RESTClient.class);
-    Map<String, String> headers = ImmutableMap.of("Authorization", "Bearer token");
     Map<String, String> properties =
         ImmutableMap.of(
             CatalogProperties.URI,
@@ -307,7 +394,7 @@ public class PolarisRESTCatalogTest {
     when(client.get(any(), anyMap(), eq(ConfigResponse.class), anyMap(), any()))
         .thenReturn(expectedResponse);
 
-    ConfigResponse response = PolarisRESTCatalog.fetchConfig(client, headers, properties);
+    ConfigResponse response = PolarisRESTCatalog.fetchConfig(client, properties);
 
     assertThat(response).isNotNull();
 
@@ -340,6 +427,6 @@ public class PolarisRESTCatalogTest {
     Map<String, String> properties =
         ImmutableMap.of(CatalogProperties.URI, "http://localhost:8181");
 
-    catalog.initialize(properties, mockAuthSession);
+    catalog.initialize("test", properties);
   }
 }

@@ -100,7 +100,7 @@ polaris.persistence.relational.jdbc.max-duration-in-ms=10000
 polaris.persistence.relational.jdbc.initial-delay-in-ms=200
 
 # Explicitly set the database type instead of inferring it from JDBC metadata.
-# Supported values: postgresql, cockroachdb, h2
+# Supported values: postgresql, cockroachdb
 polaris.persistence.relational.jdbc.database-type=postgresql
 ```
 

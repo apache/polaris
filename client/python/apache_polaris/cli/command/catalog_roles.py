@@ -31,8 +31,27 @@ from apache_polaris.sdk.management import (
     CatalogRole,
     UpdateCatalogRoleRequest,
     GrantCatalogRoleRequest,
+    GrantResource,
 )
 from apache_polaris.cli.command.utils import format_timestamp
+
+
+def _grant_resource(grant: GrantResource) -> str:
+    """Returns what a grant applies to, or an empty string for a catalog-wide grant.
+
+    Each grant type carries only the fields it needs: a catalog grant has no namespace,
+    and the types naming a single object each spell that field differently.
+    """
+    namespace = ".".join(getattr(grant, "namespace", None) or [])
+    name = (
+        getattr(grant, "table_name", None)
+        or getattr(grant, "view_name", None)
+        or getattr(grant, "policy_name", None)
+        or getattr(grant, "semantic_model_name", None)
+    )
+    if name:
+        return f"{namespace}.{name}" if namespace else str(name)
+    return namespace
 
 
 @dataclass
@@ -182,15 +201,10 @@ class CatalogRolesCommand(Command):
             print("  No grants found")
         else:
             for grant in sorted(
-                grants, key=lambda x: (str(x.privilege), str(x.namespace))
+                grants, key=lambda x: (str(x.privilege), _grant_resource(x))
             ):
                 privilege = grant.privilege.value
-                resource = ""
-                if grant.type == "namespace":
-                    resource = f" on {'.'.join(grant.namespace)}"
-                elif grant.type == "table":
-                    resource = f" on {'.'.join(grant.namespace)}.{grant.table}"
-                elif grant.type == "view":
-                    resource = f" on {'.'.join(grant.namespace)}.{grant.view}"
-                print(f"  - {privilege}{resource}")
+                resource = _grant_resource(grant)
+                suffix = f" on {resource}" if resource else ""
+                print(f"  - {privilege}{suffix}")
         print("-" * 80)

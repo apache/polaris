@@ -51,6 +51,22 @@ def _prompt_scheme(default: str) -> str:
             )
 
 
+def _prompt_catalog_url(current: Optional[str], *, create: bool) -> Optional[str]:
+    if create:
+        prompt = "Polaris Catalog URL (optional): "
+    else:
+        prompt = (
+            f"Polaris Catalog URL [{current or 'none'}] "
+            "(empty to keep, 'none' to clear): "
+        )
+    value = input(prompt).strip()
+    if not value:
+        return current
+    if value.lower() == "none":
+        return None
+    return value
+
+
 @dataclass
 class ProfilesCommand(Command):
     """
@@ -82,6 +98,7 @@ class ProfilesCommand(Command):
                 input(f"Polaris Context Header Name [{DEFAULT_HEADER}]: ")
                 or DEFAULT_HEADER
             )
+            catalog_url = _prompt_catalog_url(None, create=True)
             profiles[name] = {
                 "client_id": client_id,
                 "client_secret": client_secret,
@@ -91,13 +108,18 @@ class ProfilesCommand(Command):
                 Arguments.REALM: realm,
                 Arguments.HEADER: header,
             }
+            if catalog_url:
+                profiles[name][Arguments.CATALOG_URL] = catalog_url
             save_profiles(profiles)
         else:
             raise CliError(f"Profile {name} already exists.")
 
-    def _get_profile(self, name: str) -> Optional[Dict[str, Any]]:
+    def _get_profile(self, name: str) -> Dict[str, Any]:
         profiles = load_profiles()
-        return profiles.get(name)
+        if name in profiles:
+            return profiles[name]
+        else:
+            raise CliError(f"Profile {name} does not exist.")
 
     def _list_profiles(self) -> List[str]:
         profiles = load_profiles()
@@ -108,6 +130,8 @@ class ProfilesCommand(Command):
         if name in profiles:
             del profiles[name]
             save_profiles(profiles)
+        else:
+            raise CliError(f"Profile {name} does not exist.")
 
     def _update_profile(self, name: str) -> None:
         profiles = load_profiles()
@@ -119,6 +143,7 @@ class ProfilesCommand(Command):
             current_scheme = profiles[name].get(Arguments.SCHEME) or DEFAULT_SCHEME
             current_realm = profiles[name].get(Arguments.REALM)
             current_header = profiles[name].get(Arguments.HEADER)
+            current_catalog_url = profiles[name].get(Arguments.CATALOG_URL)
 
             client_id = (
                 input(f"Polaris Client ID [{current_client_id}]: ") or current_client_id
@@ -135,15 +160,23 @@ class ProfilesCommand(Command):
                 input(f"Polaris Context Header Name [{current_header}]: ")
                 or current_header
             )
-            profiles[name] = {
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "host": host,
-                "port": port,
-                Arguments.SCHEME: scheme,
-                Arguments.REALM: realm,
-                Arguments.HEADER: header,
-            }
+            catalog_url = _prompt_catalog_url(current_catalog_url, create=False)
+            # Update in place, so fields not prompted for here are kept.
+            profiles[name].update(
+                {
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "host": host,
+                    "port": port,
+                    Arguments.SCHEME: scheme,
+                    Arguments.REALM: realm,
+                    Arguments.HEADER: header,
+                }
+            )
+            if catalog_url:
+                profiles[name][Arguments.CATALOG_URL] = catalog_url
+            else:
+                profiles[name].pop(Arguments.CATALOG_URL, None)
             save_profiles(profiles)
         else:
             raise CliError(f"Profile {name} does not exist.")
@@ -171,13 +204,9 @@ class ProfilesCommand(Command):
         elif self.profiles_subcommand == Subcommands.GET:
             profile_name = cast(str, self.profile_name)
             profile = self._get_profile(profile_name)
-            if profile:
-                print(
-                    f"Polaris profile {profile_name}: "
-                    f"{format_profile_for_display(profile)}"
-                )
-            else:
-                print(f"Polaris profile {profile_name} not found.")
+            print(
+                f"Polaris profile {profile_name}: {format_profile_for_display(profile)}"
+            )
         elif self.profiles_subcommand == Subcommands.LIST:
             profiles = self._list_profiles()
             print("Polaris profiles:")

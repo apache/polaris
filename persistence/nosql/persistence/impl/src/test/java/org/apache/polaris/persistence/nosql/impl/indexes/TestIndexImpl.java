@@ -40,6 +40,7 @@ import static org.apache.polaris.persistence.nosql.impl.indexes.Util.randomObjId
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.groups.Tuple.tuple;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -59,6 +60,7 @@ import org.apache.polaris.persistence.nosql.api.index.Index;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.index.IndexValueSerializer;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
+import org.apache.polaris.persistence.nosql.impl.indexes.IndexesInternal.IndexAccess;
 import org.apache.polaris.persistence.varint.VarInt;
 import org.assertj.core.api.SoftAssertions;
 import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
@@ -68,6 +70,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -75,7 +78,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 public class TestIndexImpl {
   @InjectSoftAssertions SoftAssertions soft;
 
-  static Stream<List<String>> lazyKeyPredecessor() {
+  static Stream<List<String>> predecessorKeySequences() {
     return Stream.of(
         asList(
             // "a/" sequence ensures that 'b/ref-  11' (and 12) are not materialized as 'b/ref-   1'
@@ -88,21 +91,28 @@ public class TestIndexImpl {
             "b/be", "b/eire", "b/opt", "b/over", "b/salt"));
   }
 
+  static Stream<Arguments> lazyKeyPredecessor() {
+    return predecessorKeySequences()
+        .flatMap(keys ->
+            Stream.of(IndexAccess.forWrite(IndexImpl.VERSION), IndexAccess.READ_ONLY)
+                .map(access -> arguments(keys, access)));
+  }
+
   @ParameterizedTest
   @MethodSource("lazyKeyPredecessor")
-  void lazyKeyPredecessor(List<String> keys) {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+  void lazyKeyPredecessor(List<String> keys, IndexAccess access) {
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     keys.stream().map(IndexKey::key).map(k -> indexElement(k, randomObjId())).forEach(index::add);
 
     var serialized = index.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER, access);
 
     soft.assertThat(deserialized.asKeyList()).containsExactlyElementsOf(index.asKeyList());
     soft.assertThat(deserialized).containsExactlyElementsOf(index);
   }
 
   private static IndexSpi<ObjRef> refs20() {
-    var segment = newStoreIndex(OBJ_REF_SERIALIZER);
+    var segment = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     for (var i = 0; i < 20; i++) {
       segment.add(indexElement(key(format("refs-%10d", i)), randomObjId()));
     }
@@ -115,7 +125,9 @@ public class TestIndexImpl {
     var keyList = segment.asKeyList();
 
     var serialized = segment.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
 
     for (var i = keyList.size() - 1; i >= 0; i--) {
       var key = keyList.get(i);
@@ -128,7 +140,9 @@ public class TestIndexImpl {
     var segment = refs20();
 
     var serialized = segment.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     soft.assertThat(deserialized.asKeyList()).containsExactlyElementsOf(segment.asKeyList());
     soft.assertThat(deserialized).isEqualTo(segment);
   }
@@ -138,7 +152,9 @@ public class TestIndexImpl {
     var segment = refs20();
 
     var serialized = segment.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     ((IndexImpl<ObjRef>) deserialized).setModified();
     var serialized2 = deserialized.serialize();
 
@@ -150,7 +166,9 @@ public class TestIndexImpl {
     var segment = refs20();
 
     var serialized = segment.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     var serialized2 = deserialized.serialize();
 
     soft.assertThat(serialized2).isEqualTo(serialized);
@@ -178,7 +196,9 @@ public class TestIndexImpl {
     }
 
     var serialized = deserialized.serialize();
-    var reserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var reserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     soft.assertThat(reserialized.asKeyList()).containsExactlyElementsOf(deserialized.asKeyList());
     soft.assertThat(reserialized).containsExactlyElementsOf(deserialized);
   }
@@ -206,7 +226,9 @@ public class TestIndexImpl {
     }
 
     var serialized = deserialized.serialize();
-    var reserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var reserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     soft.assertThat(reserialized.asKeyList()).containsExactlyElementsOf(deserialized.asKeyList());
     soft.assertThat(reserialized).containsExactlyElementsOf(deserialized);
   }
@@ -249,32 +271,40 @@ public class TestIndexImpl {
     var keyExD = key("exD");
     var keyEyC = key("eyC");
     var keyExC = key("exC");
-    var segment = newStoreIndex(OBJ_REF_SERIALIZER);
+    var segment = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     Stream.of(keyA, keyB, keyC, keyD, keyE, keyExB, keyExD, keyEyC, keyExC)
         .map(k -> indexElement(k, randomObjId()))
         .forEach(segment::add);
 
     var serialized = segment.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     soft.assertThat(deserialized).isEqualTo(segment);
     soft.assertThat(deserialized.serialize()).isEqualTo(serialized);
 
-    deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    deserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     soft.assertThat(deserialized.asKeyList()).containsExactlyElementsOf(segment.asKeyList());
     soft.assertThat(deserialized.serialize()).isEqualTo(serialized);
   }
 
   @Test
   public void isModified() {
-    var segment = newStoreIndex(OBJ_REF_SERIALIZER);
+    var segment = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     soft.assertThat(segment.isModified()).isFalse();
 
-    segment = deserializeStoreIndex(segment.serialize(), OBJ_REF_SERIALIZER);
+    segment =
+        deserializeStoreIndex(
+            segment.serialize(), OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     soft.assertThat(segment.isModified()).isFalse();
     segment.add(indexElement(key("foo"), randomObjId()));
     soft.assertThat(segment.isModified()).isTrue();
 
-    segment = deserializeStoreIndex(segment.serialize(), OBJ_REF_SERIALIZER);
+    segment =
+        deserializeStoreIndex(
+            segment.serialize(), OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     soft.assertThat(segment.isModified()).isFalse();
     segment.remove(key("foo"));
     soft.assertThat(segment.isModified()).isTrue();
@@ -286,7 +316,7 @@ public class TestIndexImpl {
     var keys = IntStream.range(0, numKeys).mapToObj(IndexKey::key).toList();
     var values = IntStream.range(0, numKeys).mapToObj(i -> key("value-" + i)).toList();
 
-    var index = newStoreIndex(INDEX_KEY_SERIALIZER);
+    var index = newStoreIndex(INDEX_KEY_SERIALIZER, IndexImpl.VERSION);
 
     for (int i = 0; i < keys.size(); i++) {
       soft.assertThat(index.put(keys.get(i), values.get(i))).isTrue();
@@ -298,7 +328,9 @@ public class TestIndexImpl {
     }
 
     var serialized = index.serialize();
-    var deserialized = deserializeStoreIndex(serialized, INDEX_KEY_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            serialized, INDEX_KEY_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
 
     for (int i = 0; i < keys.size(); i++) {
       soft.assertThat(deserialized.contains(keys.get(i))).isTrue();
@@ -316,7 +348,9 @@ public class TestIndexImpl {
     }
 
     var serializedAgain = deserialized.serialize();
-    var deserializedAgain = deserializeStoreIndex(serializedAgain, INDEX_KEY_SERIALIZER);
+    var deserializedAgain =
+        deserializeStoreIndex(
+            serializedAgain, INDEX_KEY_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
 
     for (int i = 0; i < keys.size(); i++) {
       soft.assertThat(deserializedAgain.contains(keys.get(i))).isTrue();
@@ -326,7 +360,7 @@ public class TestIndexImpl {
 
   @Test
   public void keyIndexSegment() {
-    var segment = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var segment = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     var id1 = objTestValueFromString("12345678");
     var id2 =
         objTestValueFromString("1234567812345678123456781234567812345678123456781234567812345678");
@@ -405,7 +439,9 @@ public class TestIndexImpl {
             + id2;
 
     Function<IndexSpi<ObjTestValue>, IndexSpi<ObjTestValue>> reSerialize =
-        seg -> deserializeStoreIndex(seg.serialize(), OBJ_TEST_SERIALIZER);
+        seg ->
+            deserializeStoreIndex(
+                seg.serialize(), OBJ_TEST_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
 
     soft.assertThat(asHex(segment.serialize())).isEqualTo(serializationFormatVersion + "00");
     soft.assertThat(reSerialize.apply(segment)).isEqualTo(segment);
@@ -633,7 +669,7 @@ public class TestIndexImpl {
 
   @Test
   public void getFirstLast() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
 
     var id = randomObjId();
     for (var e1 = 'j'; e1 >= 'a'; e1--) {
@@ -650,7 +686,7 @@ public class TestIndexImpl {
 
   @Test
   public void iterator() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
 
     var id = randomObjId();
     for (var e1 = 'j'; e1 >= 'a'; e1--) {
@@ -752,7 +788,8 @@ public class TestIndexImpl {
     for (var i = -5; i <= 0; i++) {
       var targetSize = i;
       soft.assertThatIllegalArgumentException()
-          .isThrownBy(() -> newStoreIndex(OBJ_REF_SERIALIZER).splitByTargetSize(targetSize))
+          .isThrownBy(() ->
+              newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION).splitByTargetSize(targetSize))
           .withMessageStartingWith("Target serialized size ")
           .withMessageContaining(" must be greater than 0");
     }
@@ -780,7 +817,7 @@ public class TestIndexImpl {
 
   @Test
   public void splitByTargetSizeIsolatesLargeEntries() {
-    var index = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var index = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     var firstKey = key("a");
     var largeKey = key("b");
     var lastKey = key("c");
@@ -810,12 +847,14 @@ public class TestIndexImpl {
     var value =
         objTestValueOfSize(smallestValueSizeAboveActualSingleEntrySerializedSize(key, targetSize));
 
-    var modified = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var modified = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     modified.put(key, value);
     soft.assertThat(modified.splitByTargetSize(targetSize)).containsExactly(modified);
     soft.assertThat(modified.isModified()).isTrue();
 
-    var deserialized = deserializeStoreIndex(modified.serialize(), OBJ_TEST_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            modified.serialize(), OBJ_TEST_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     soft.assertThat(deserialized.isModified()).isFalse();
     soft.assertThat(deserialized.splitByTargetSize(targetSize)).containsExactly(deserialized);
     soft.assertThat(deserialized.isModified()).isFalse();
@@ -824,7 +863,7 @@ public class TestIndexImpl {
   @ParameterizedTest
   @ValueSource(ints = {127, 128, 16_383, 16_384})
   public void splitByTargetSizeElementCountVarIntBoundary(int entryCount) {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     for (var i = 0; i < entryCount; i++) {
       index.put(key(format("entry-%03d", i)), randomObjId());
     }
@@ -848,7 +887,7 @@ public class TestIndexImpl {
 
   @Test
   public void splitByTargetSizeUsesActualSerializedKeySizeForLongCommonPrefixes() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var keyPrefix = "catalog/" + "shared-prefix/".repeat(32);
     for (var i = 0; i < 64; i++) {
       index.put(key(keyPrefix + format("table-%03d", i)), randomObjId());
@@ -865,7 +904,6 @@ public class TestIndexImpl {
     var indexTestSet = basicIndexTestSet();
     var index = indexTestSet.keyIndex();
 
-    soft.assertThat(index.asMutableIndex()).isSameAs(index);
     soft.assertThat(index.isMutable()).isTrue();
     soft.assertThatCode(() -> index.splitByTargetSize(3)).doesNotThrowAnyException();
   }
@@ -899,7 +937,7 @@ public class TestIndexImpl {
    */
   @Test
   void serializeDeserializeWithNullValues() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var key1 = key("table1");
     var key2 = key("table2");
     var key3 = key("table3");
@@ -914,7 +952,9 @@ public class TestIndexImpl {
     index.add(indexElement(key4, (ObjRef) null)); // tombstone
 
     var serialized = index.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
 
     soft.assertThat(deserialized.estimatedSerializedSize()).isEqualTo(serialized.remaining());
 
@@ -945,7 +985,9 @@ public class TestIndexImpl {
     var value5 = randomObjId();
     deserialized.add(indexElement(key5, value5));
     var reserialized = deserialized.serialize();
-    var redeserialized = deserializeStoreIndex(reserialized, OBJ_REF_SERIALIZER);
+    var redeserialized =
+        deserializeStoreIndex(
+            reserialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
 
     soft.assertThat(redeserialized.getElement(key1).valueNullable()).isEqualTo(value1);
     soft.assertThat(redeserialized.getElement(key2).valueNullable()).isNull();
@@ -955,7 +997,7 @@ public class TestIndexImpl {
 
   @Test
   void serializeDeserializeWithNullValuesObjTest() {
-    var index = newStoreIndex(OBJ_TEST_SERIALIZER);
+    var index = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     var key1 = key("a");
     var key2 = key("b");
     var key3 = key("c");
@@ -965,7 +1007,9 @@ public class TestIndexImpl {
     index.add(indexElement(key3, objTestValueFromString("babe")));
 
     var serialized = index.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_TEST_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_TEST_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
 
     soft.assertThat(deserialized.getElement(key1).valueNullable())
         .isEqualTo(objTestValueFromString("cafe"));
@@ -977,7 +1021,7 @@ public class TestIndexImpl {
   /** Tests that replacing a non-null value with null (tombstone) round-trips correctly. */
   @Test
   void replaceValueWithNull() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var key1 = key("table1");
     var key2 = key("table2");
 
@@ -989,12 +1033,16 @@ public class TestIndexImpl {
 
     // Serialize, deserialize, then replace key2 with null (tombstone)
     var serialized = index.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
 
     deserialized.add(indexElement(key2, (ObjRef) null));
 
     var reserialized = deserialized.serialize();
-    var final_ = deserializeStoreIndex(reserialized, OBJ_REF_SERIALIZER);
+    var final_ =
+        deserializeStoreIndex(
+            reserialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
 
     soft.assertThat(final_.getElement(key1).valueNullable()).isEqualTo(value1);
     soft.assertThat(final_.getElement(key2).valueNullable()).isNull();
@@ -1006,14 +1054,16 @@ public class TestIndexImpl {
    */
   @Test
   void allNullValues() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
 
     for (var i = 0; i < 10; i++) {
       index.add(indexElement(key("key" + i), (ObjRef) null));
     }
 
     var serialized = index.serialize();
-    var deserialized = deserializeStoreIndex(serialized, OBJ_REF_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            serialized, OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
 
     for (var i = 0; i < 10; i++) {
       var el = deserialized.getElement(key("key" + i));
@@ -1073,7 +1123,7 @@ public class TestIndexImpl {
           }
         };
 
-    var index = newStoreIndex(serializer);
+    var index = newStoreIndex(serializer, IndexImpl.VERSION);
     var key1 = key("a");
     var key2 = key("b");
     var key3 = key("c");
@@ -1081,7 +1131,9 @@ public class TestIndexImpl {
     index.add(indexElement(key2, (String) null));
     index.add(indexElement(key3, "charlie"));
 
-    var deserialized = deserializeStoreIndex(index.serialize(), serializer);
+    var deserialized =
+        deserializeStoreIndex(
+            index.serialize(), serializer, IndexAccess.forWrite(IndexImpl.VERSION));
 
     var iteratedKeys = new ArrayList<IndexKey>();
     deserialized.iterator().forEachRemaining(element -> iteratedKeys.add(element.key()));
@@ -1147,11 +1199,13 @@ public class TestIndexImpl {
           }
         };
 
-    var index = newStoreIndex(serializer);
+    var index = newStoreIndex(serializer, IndexImpl.VERSION);
     var key1 = key("a");
     index.add(indexElement(key1, (String) null));
 
-    var deserialized = deserializeStoreIndex(index.serialize(), serializer);
+    var deserialized =
+        deserializeStoreIndex(
+            index.serialize(), serializer, IndexAccess.forWrite(IndexImpl.VERSION));
     var element = deserialized.getElement(key1);
 
     soft.assertThat(element.hasValue()).isFalse();
@@ -1165,12 +1219,14 @@ public class TestIndexImpl {
 
   @Test
   void lazyValueStateRemainsConsistentAcrossThreads() throws Exception {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     var key1 = key("a");
     var value1 = Util.randomObjId();
     index.add(indexElement(key1, value1));
 
-    var deserialized = deserializeStoreIndex(index.serialize(), OBJ_REF_SERIALIZER);
+    var deserialized =
+        deserializeStoreIndex(
+            index.serialize(), OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
     var element = deserialized.getElement(key1);
 
     var threads = Runtime.getRuntime().availableProcessors();
@@ -1324,115 +1380,5 @@ public class TestIndexImpl {
 
       CompletableFuture.allOf(futures).get(60, TimeUnit.SECONDS);
     }
-  }
-
-  @Test
-  void scratchPoolAcquireRelease() {
-    IndexImpl.clearScratchPool();
-    var buf = IndexImpl.acquireScratchKeyBuffer();
-    soft.assertThat(buf).isNotNull();
-    soft.assertThat(buf.position()).isEqualTo(0);
-
-    // Write some data, then release
-    buf.put((byte) 42);
-    IndexImpl.releaseScratchKeyBuffer(buf);
-    soft.assertThat(IndexImpl.scratchPoolSize()).isEqualTo(1);
-
-    // Re-acquire from the same thread should return the same buffer, cleared
-    var buf2 = IndexImpl.acquireScratchKeyBuffer();
-    try {
-      soft.assertThat(buf2).isSameAs(buf);
-      soft.assertThat(buf2.position()).isEqualTo(0);
-    } finally {
-      IndexImpl.releaseScratchKeyBuffer(buf2);
-    }
-  }
-
-  @Test
-  void scratchPoolNestedAcquire() {
-    IndexImpl.clearScratchPool();
-
-    // First acquire takes the buffer from the slot
-    var outer = IndexImpl.acquireScratchKeyBuffer();
-    // Second acquire from the same thread hits the same (now empty) slot, must allocate fresh
-    soft.assertThat(IndexImpl.scratchPoolSize()).isEqualTo(0);
-    var inner = IndexImpl.acquireScratchKeyBuffer();
-
-    soft.assertThat(inner).isNotSameAs(outer);
-
-    // Both buffers are independently usable
-    outer.put((byte) 1);
-    inner.put((byte) 2);
-    soft.assertThat(outer.get(0)).isEqualTo((byte) 1);
-    soft.assertThat(inner.get(0)).isEqualTo((byte) 2);
-
-    // Release inner first, then outer — outer wins the slot (last-write-wins)
-    IndexImpl.releaseScratchKeyBuffer(inner);
-    soft.assertThat(IndexImpl.scratchPoolSize()).isEqualTo(1);
-    IndexImpl.releaseScratchKeyBuffer(outer);
-    soft.assertThat(IndexImpl.scratchPoolSize()).isEqualTo(1);
-
-    // Re-acquire should get the outer buffer (last released to this slot)
-    soft.assertThat(IndexImpl.scratchPoolSize()).isEqualTo(1);
-    var reacquired = IndexImpl.acquireScratchKeyBuffer();
-    soft.assertThat(IndexImpl.scratchPoolSize()).isEqualTo(0);
-    soft.assertThat(reacquired).isSameAs(outer);
-    IndexImpl.releaseScratchKeyBuffer(reacquired);
-    soft.assertThat(IndexImpl.scratchPoolSize()).isEqualTo(1);
-    IndexImpl.releaseScratchKeyBuffer(outer);
-    soft.assertThat(IndexImpl.scratchPoolSize()).isEqualTo(1);
-  }
-
-  @Test
-  void scratchPoolConcurrentAccess() throws Exception {
-    IndexImpl.clearScratchPool();
-
-    var threads = Runtime.getRuntime().availableProcessors() * 2;
-    var iterationsPerThread = 1000;
-    var latch = new CountDownLatch(threads);
-    var start = new Semaphore(0);
-
-    try (var executor = Executors.newFixedThreadPool(threads)) {
-      var futures =
-          IntStream.range(0, threads)
-              .mapToObj(i ->
-                  CompletableFuture.runAsync(
-                      () -> {
-                        latch.countDown();
-                        try {
-                          start.acquire();
-                        } catch (InterruptedException e) {
-                          throw new RuntimeException(e);
-                        }
-                        for (var iter = 0; iter < iterationsPerThread; iter++) {
-                          var buf = IndexImpl.acquireScratchKeyBuffer();
-                          // Write a marker to verify no buffer is shared concurrently
-                          var marker = (byte) (Thread.currentThread().hashCode() & 0xFF);
-                          buf.put(0, marker);
-                          // Simulate work
-                          for (var j = 1; j < 16; j++) {
-                            buf.put(j, marker);
-                          }
-                          // Verify our marker is still intact (no other thread overwrote it)
-                          for (var j = 0; j < 16; j++) {
-                            if (buf.get(j) != marker) {
-                              throw new AssertionError(
-                                  "Buffer was concurrently modified at position " + j);
-                            }
-                          }
-                          IndexImpl.releaseScratchKeyBuffer(buf);
-                        }
-                      },
-                      executor))
-              .toArray(CompletableFuture[]::new);
-
-      latch.await();
-      start.release(threads);
-
-      CompletableFuture.allOf(futures).get(60, TimeUnit.SECONDS);
-    }
-
-    // Pool should still be bounded
-    soft.assertThat(IndexImpl.scratchPoolSize()).isLessThanOrEqualTo(IndexImpl.POOL_SIZE);
   }
 }
