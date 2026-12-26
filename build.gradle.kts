@@ -287,6 +287,10 @@ tasks.register("showVersion") {
 }
 
 tasks.named<Wrapper>("wrapper") {
+  // Retry a failed download of the Gradle distribution. Set here, because the `wrapper` task
+  // rewrites gradle-wrapper.properties with the default of no retries.
+  retries = 5
+
   actions.addLast {
     val script = scriptFile.readText()
     val scriptLines = script.lines().toMutableList()
