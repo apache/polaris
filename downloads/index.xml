@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Apache Polaris Releases on Apache Polaris</title><link>https://polaris.apache.org/downloads/</link><description>Recent content in Apache Polaris Releases on Apache Polaris</description><generator>Hugo</generator><language>en-us</language><copyright>&lt;a href="https://www.apache.org/"&gt;Copyright © 2026 The Apache Software Foundation&lt;/a&gt;.&lt;br&gt;Licensed under the &lt;a href="https://www.apache.org/licenses/LICENSE-2.0"&gt;Apache License, Version 2.0&lt;/a&gt;.</copyright><atom:link href="https://polaris.apache.org/downloads/index.xml" rel="self" type="application/rss+xml"/><item><title>Apache Polaris 1.9.1</title><link>https://polaris.apache.org/downloads/1.9.1/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.9.1/</guid><description>&lt;p&gt;Released on November 29th, 2026.&lt;/p&gt;
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>Apache Polaris Releases on Apache Polaris</title><link>https://polaris.apache.org/downloads/</link><description>Recent content in Apache Polaris Releases on Apache Polaris</description><generator>Hugo</generator><language>en-us</language><copyright>&lt;a href="https://www.apache.org/"&gt;Copyright © 2026 The Apache Software Foundation&lt;/a&gt;.&lt;br&gt;Licensed under the &lt;a href="https://www.apache.org/licenses/LICENSE-2.0"&gt;Apache License, Version 2.0&lt;/a&gt;.</copyright><atom:link href="https://polaris.apache.org/downloads/index.xml" rel="self" type="application/rss+xml"/><item><title>Apache Polaris 1.10.0</title><link>https://polaris.apache.org/downloads/1.10.0/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.10.0/</guid><description>&lt;p&gt;Released on December 25th, 2026.&lt;/p&gt;
 &lt;h3 id="downloads" id="downloads"&gt;Downloads&lt;a class="heading-anchor" href="#downloads" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h3&gt;
 &lt;table&gt;
@@ -11,19 +11,562 @@
  &lt;/thead&gt;
  &lt;tbody&gt;
  &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.1/apache-polaris-1.9.1.tar.gz"&gt;source tar.gz&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.1/apache-polaris-1.9.1.tar.gz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.1/apache-polaris-1.9.1.tar.gz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/apache-polaris-1.10.0.tar.gz"&gt;source tar.gz&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/apache-polaris-1.10.0.tar.gz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/apache-polaris-1.10.0.tar.gz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
  &lt;/tr&gt;
  &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.1/polaris-bin-1.9.1.tgz"&gt;binary tgz&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.1/polaris-bin-1.9.1.tgz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.1/polaris-bin-1.9.1.tgz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.tgz"&gt;binary tgz&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.tgz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.tgz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
  &lt;/tr&gt;
  &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.1/polaris-bin-1.9.1.zip"&gt;binary zip&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.1/polaris-bin-1.9.1.zip.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.1/polaris-bin-1.9.1.zip.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.zip"&gt;binary zip&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.zip.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.zip.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.10.0/polaris-spark-3.5_2.12-1.10.0-bundle.jar"&gt;Spark 3.5 with Scala 2.12 Client Jar&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.10.0/polaris-spark-3.5_2.12-1.10.0-bundle.jar.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.10.0/polaris-spark-3.5_2.12-1.10.0-bundle.jar.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.10.0/polaris-spark-3.5_2.13-1.10.0-bundle.jar"&gt;Spark 3.5 with Scala 2.13 Client Jar&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.10.0/polaris-spark-3.5_2.13-1.10.0-bundle.jar.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.10.0/polaris-spark-3.5_2.13-1.10.0-bundle.jar.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.10.0/polaris-spark-4.0_2.13-1.10.0-bundle.jar"&gt;Spark 4.0 with Scala 2.13 Client Jar&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.10.0/polaris-spark-4.0_2.13-1.10.0-bundle.jar.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.10.0/polaris-spark-4.0_2.13-1.10.0-bundle.jar.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;/tbody&gt;
+&lt;/table&gt;
+&lt;h3 id="release-notes" id="release-notes"&gt;Release Notes&lt;a class="heading-anchor" href="#release-notes" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h3&gt;
+&lt;h3 id="highlights" id="highlights"&gt;Highlights&lt;a class="heading-anchor" href="#highlights" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;Spark bundle Maven publications now include signed CycloneDX SBOMs with classifier
+&lt;code&gt;bundle-sbom-cyclonedx&lt;/code&gt;. Binary ZIP and TAR releases include signed &lt;code&gt;.cdx.json&lt;/code&gt; sidecars;
+Spark SBOMs are also available with the release assets.&lt;/li&gt;
+&lt;li&gt;External authentication now supports opaque (non-JWT) access tokens. Quarkus validates opaque
+tokens through the token introspection endpoint of the identity provider, and the default
+principal mapper now resolves &lt;code&gt;polaris.oidc.principal-mapper.*&lt;/code&gt; claim paths against the
+introspection response. Roles are derived from the &lt;code&gt;scope&lt;/code&gt; field of the introspection response.&lt;/li&gt;
+&lt;li&gt;The authorizer can now be configured per realm, using the same pattern as the authenticator.
+Set &lt;code&gt;polaris.authorization.authorizer.type&lt;/code&gt; as the default and override it for individual
+realms with &lt;code&gt;polaris.authorization.authorizer.&amp;lt;realm&amp;gt;.type&lt;/code&gt;. A realm can also select a named
+authorizer configuration (&amp;ldquo;tenant&amp;rdquo;) with &lt;code&gt;polaris.authorization.authorizer.&amp;lt;realm&amp;gt;.tenant-key&lt;/code&gt;:
+OPA tenants are configured under &lt;code&gt;polaris.authorization.opa.&amp;lt;tenant-key&amp;gt;.*&lt;/code&gt;, and Ranger tenants
+under &lt;code&gt;polaris.authorization.ranger.&amp;lt;tenant-key&amp;gt;.service-name&lt;/code&gt;.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3 id="upgrade-notes" id="upgrade-notes"&gt;Upgrade notes&lt;a class="heading-anchor" href="#upgrade-notes" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;BigLake Iceberg REST catalogs using GCP authentication are now validated on creation and update,
+including catalogs created before this release. A non-empty effective warehouse is required:
+&lt;code&gt;connectionConfigInfo.remoteCatalogName&lt;/code&gt; takes precedence when non-null; otherwise the catalog&amp;rsquo;s
+&lt;code&gt;warehouse&lt;/code&gt; property is used. A non-empty &lt;code&gt;header.x-goog-user-project&lt;/code&gt; property is also required in
+the connection or catalog properties. Use a single spelling for that header across both maps.
+When Polaris-managed credential vending is enabled, GCS storage configuration and
+&lt;code&gt;default-base-location&lt;/code&gt; are required. The optional
+&lt;code&gt;storageConfigInfo.gcsServiceAccount&lt;/code&gt; selects service-account impersonation and must be non-empty
+when supplied; omit it to downscope ambient GCS credentials directly. Updates to existing catalogs
+that do not meet these requirements are rejected until the configuration is corrected.&lt;/li&gt;
+&lt;li&gt;Before upgrading, check existing AWS catalogs for endpoint values that are not absolute http or https URIs. After upgrading, an invalid endpoint blocks updates to that catalog, even changes to unrelated properties, until it is corrected.&lt;/li&gt;
+&lt;li&gt;With &lt;code&gt;ALLOW_SETTING_S3_ENDPOINTS&lt;/code&gt; set to false, updates to catalogs that have S3 endpoint properties, disabled STS, or a SigV4 &lt;code&gt;stsEndpoint&lt;/code&gt; are rejected, even when the update doesn&amp;rsquo;t touch them. Remove storage endpoints and disabled STS with a catalog update before setting the flag to false. Connection configuration can only be set on create, so recreate catalogs that have a SigV4 &lt;code&gt;stsEndpoint&lt;/code&gt;, or keep the flag set to true.&lt;/li&gt;
+&lt;li&gt;Review catalogs that have tables with multiple Azure BLOB base locations (for data and/or
+metadata files) and make sure the &lt;code&gt;hierarchical&lt;/code&gt; flag is &lt;code&gt;false&lt;/code&gt; or unset in their storage
+configuration.&lt;/li&gt;
+&lt;li&gt;When &lt;code&gt;RESOLVE_CREDENTIALS_BY_STORAGE_NAME&lt;/code&gt; is enabled, the &lt;code&gt;storageName&lt;/code&gt; of an Azure storage
+configuration is no longer ignored. An Azure catalog whose &lt;code&gt;storageName&lt;/code&gt; has no matching
+&lt;code&gt;polaris.storage.azure.&amp;lt;storage&amp;gt;.*&lt;/code&gt; properties now fails credential vending and storage access
+instead of using the default Azure credentials.&lt;/li&gt;
+&lt;li&gt;The &lt;code&gt;polaris.behavior-changes&lt;/code&gt; prefix is removed. Those flags now live under &lt;code&gt;polaris.features&lt;/code&gt;
+(for example &lt;code&gt;polaris.features.&amp;quot;VALIDATE_VIEW_LOCATION_OVERLAP&amp;quot;&lt;/code&gt;). The old prefix was never
+applied by the configuration store.&lt;/li&gt;
+&lt;li&gt;Catalog federation: &lt;code&gt;BIGQUERY&lt;/code&gt; connection properties now follow the same allow-list as
+&lt;code&gt;HADOOP&lt;/code&gt;, &lt;code&gt;HIVE&lt;/code&gt;, and &lt;code&gt;ICEBERG_REST&lt;/code&gt;. Only the documented BigQuery client keys
+(&lt;code&gt;gcp.bigquery.project-id&lt;/code&gt;, &lt;code&gt;warehouse&lt;/code&gt;, &lt;code&gt;gcp.bigquery.location&lt;/code&gt;,
+&lt;code&gt;gcp.bigquery.list-all-tables&lt;/code&gt;, and the &lt;code&gt;gcp.bigquery.impersonate.*&lt;/code&gt; keys) are forwarded to
+the Iceberg client. Other keys, including &lt;code&gt;io-impl&lt;/code&gt; and credential keys, are stored but ignored.
+Move &lt;code&gt;io-impl&lt;/code&gt; into catalog-level &lt;code&gt;properties&lt;/code&gt; if it was set on the connection.&lt;/li&gt;
+&lt;li&gt;Scripts that ran &lt;code&gt;policies update&lt;/code&gt; without &lt;code&gt;--policy-description&lt;/code&gt; to clear a policy&amp;rsquo;s description
+now need to pass &lt;code&gt;--policy-description &amp;quot;&amp;quot;&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;The Python CLI&amp;rsquo;s &lt;code&gt;polaris profiles delete&lt;/code&gt; and &lt;code&gt;polaris profiles get&lt;/code&gt; now exit with code 2 when
+the named profile does not exist, as &lt;code&gt;polaris profiles update&lt;/code&gt; already did. Scripts that delete or
+read a profile that may not exist should check &lt;code&gt;polaris profiles list&lt;/code&gt; first, or tolerate the
+failure.&lt;/li&gt;
+&lt;li&gt;Cloudflare R2: a node without the &lt;code&gt;polaris-extensions-storage-cloudflare-r2&lt;/code&gt; extension cannot
+vend credentials for an &lt;code&gt;R2_LOCAL_SIGNING&lt;/code&gt; catalog, so create such catalogs only after every
+node runs a build that includes the extension. A node without the extension also fails to start
+when a &lt;code&gt;polaris.storage.cloudflare-r2.*&lt;/code&gt; system property is set (&lt;code&gt;SRCFG00050&lt;/code&gt;), so add those
+properties only to nodes that run such a build.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;GET /v1/config&lt;/code&gt; now returns &lt;code&gt;overrides.prefix&lt;/code&gt; percent-encoded. Clients must use it in request
+paths as given, without encoding it again. Custom &lt;code&gt;CatalogPrefixParser&lt;/code&gt; implementations must
+return the unencoded prefix from &lt;code&gt;catalogNameToPrefix&lt;/code&gt;, since the server now encodes it.&lt;/li&gt;
+&lt;li&gt;Callers that rotate their own credentials must use a token with
+&lt;code&gt;PRINCIPAL_ROLE:ALL&lt;/code&gt;, or have the &lt;code&gt;PRINCIPAL_ROTATE_CREDENTIALS&lt;/code&gt; privilege.&lt;/li&gt;
+&lt;li&gt;Views intentionally behave differently from tables for compatibility: commits that leave the
+base location and &lt;code&gt;write.metadata.path&lt;/code&gt; unchanged enforce allowed locations but skip
+structured-location and overlap checks. This includes the first commit that records a legacy
+view&amp;rsquo;s locations and continues while both paths remain unchanged. New views and changes to either
+path are validated under all applicable configured location rules.&lt;/li&gt;
+&lt;li&gt;The Ranger service definition adds &lt;code&gt;table-lineage-query&lt;/code&gt;, &lt;code&gt;table-lineage-ingest&lt;/code&gt;,
+&lt;code&gt;view-lineage-query&lt;/code&gt;, and &lt;code&gt;view-lineage-ingest&lt;/code&gt; access types. Existing Ranger deployments must
+re-register the updated service definition with Ranger Admin to use them.&lt;/li&gt;
+&lt;li&gt;The default Iceberg metrics reporter is &lt;code&gt;no-op&lt;/code&gt;
+(&lt;code&gt;polaris.iceberg-metrics.reporting.type=no-op&lt;/code&gt;). Unchanged installs that
+never set &lt;code&gt;type&lt;/code&gt; still discard reports. The logging reporter identifier
+is &lt;code&gt;log&lt;/code&gt;; &lt;code&gt;default&lt;/code&gt; remains an alias for &lt;code&gt;log&lt;/code&gt;. &lt;code&gt;type=log&lt;/code&gt; logs reports
+at INFO; no extra &lt;code&gt;quarkus.log.category&lt;/code&gt; setting is required.&lt;/li&gt;
+&lt;li&gt;Only set &lt;code&gt;polaris.persistence.preferred-index-write-version&lt;/code&gt; to &lt;code&gt;2&lt;/code&gt; when all Polaris nodes, and
+the version you may roll back to, can read version 2 indexes. Indexes written in version 2 keep
+using version 2, even after setting the option back to &lt;code&gt;1&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;NoSQL persistence: the format of page tokens returned by list operations changed. Page tokens
+issued by an earlier version are rejected with 400 Bad Request, so clients must restart a listing
+that was in progress during the upgrade. During a rolling upgrade, nodes that have not been
+upgraded yet also reject page tokens issued by upgraded nodes.&lt;/li&gt;
+&lt;li&gt;Custom &lt;code&gt;PrincipalMapper&lt;/code&gt; and &lt;code&gt;PrincipalRolesMapper&lt;/code&gt; implementations are now also invoked for
+identities authenticated with opaque tokens, whose principal is not a &lt;code&gt;JsonWebToken&lt;/code&gt;. Such
+identities expose the token introspection response as a &lt;code&gt;TokenIntrospection&lt;/code&gt; in the
+&lt;code&gt;introspection&lt;/code&gt; identity attribute. Implementations that cast the principal to &lt;code&gt;JsonWebToken&lt;/code&gt;
+must handle this case.&lt;/li&gt;
+&lt;li&gt;Ranger properties set directly under &lt;code&gt;polaris.authorization.ranger.*&lt;/code&gt; are now only recognized
+with the &lt;code&gt;authz.&lt;/code&gt;, &lt;code&gt;plugin.&lt;/code&gt; and &lt;code&gt;xasecure.&lt;/code&gt; prefixes, which cover all the properties read by the
+embedded Ranger authorizer. Polaris fails to start if other properties are set directly under
+&lt;code&gt;polaris.authorization.ranger.*&lt;/code&gt; (except &lt;code&gt;service-name&lt;/code&gt; and tenant configurations). Such
+properties were previously forwarded to the embedded Ranger authorizer, but Ranger does not read
+them; remove them, or move them under &lt;code&gt;polaris.authorization.ranger.properties.*&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;A principal rotating its own credentials must now authenticate with a token that Polaris issued
+for its current credentials. Other credentials are rejected with 403 Forbidden: tokens issued
+before the principal&amp;rsquo;s credentials were reset, tokens issued by Polaris versions before 1.8.0,
+and credentials not issued by Polaris, such as tokens from an external identity provider with
+&lt;code&gt;polaris.authentication.credential-mode=internal&lt;/code&gt; (the default), or from a custom token broker.
+To rotate, obtain a token with the principal&amp;rsquo;s current client credentials, or ask an
+administrator to reset them.&lt;/li&gt;
+&lt;li&gt;Cleanup tasks scheduled by a drop with purge before upgrading don&amp;rsquo;t carry the catalog name, so
+their STS credentials use &lt;code&gt;unknown&lt;/code&gt; as the catalog session tag and leave the catalog out of the
+role session name.&lt;/li&gt;
+&lt;li&gt;Before upgrading, replace the server feature flag &lt;code&gt;ALLOW_EXTERNAL_TABLE_LOCATION&lt;/code&gt; with
+&lt;code&gt;ALLOW_EXTERNAL_METADATA_FILE_LOCATION&lt;/code&gt;. For existing catalogs, replace
+&lt;code&gt;polaris.config.allow.external.table.location&lt;/code&gt; or legacy &lt;code&gt;allow.external.table.location&lt;/code&gt;
+with &lt;code&gt;polaris.config.allow.external.metadata.file.location&lt;/code&gt;, preserving its value.
+The removed properties no longer enable external metadata file locations.&lt;/li&gt;
+&lt;li&gt;Iceberg REST &lt;code&gt;GET /v1/config&lt;/code&gt; &lt;code&gt;defaults&lt;/code&gt; no longer copy catalog entity properties. &lt;code&gt;prefix&lt;/code&gt; and
+&lt;code&gt;namespace-separator&lt;/code&gt; remain in &lt;code&gt;overrides&lt;/code&gt;. Catalog entity FileIO keys such as &lt;code&gt;s3.endpoint&lt;/code&gt; are
+no longer copied into &lt;code&gt;defaults&lt;/code&gt;; clients still receive storage endpoints from credential
+vending (storage configuration). &lt;code&gt;table-default.*&lt;/code&gt; stays off this endpoint; Polaris still
+applies those defaults when a table is created.&lt;/li&gt;
+&lt;li&gt;Custom implementations of &lt;code&gt;PolarisMetaStoreManager&lt;/code&gt; must remove the &lt;code&gt;reset&lt;/code&gt; parameter from their
+&lt;code&gt;rotatePrincipalSecrets&lt;/code&gt; method. A rotation must still discard the previous secret, and clear the
+marker, when the principal is marked as requiring a credential rotation.&lt;/li&gt;
+&lt;li&gt;Tokens issued by Polaris now carry a &lt;code&gt;polaris-realm&lt;/code&gt; claim. Tokens issued by earlier versions do
+not, so they are not bound to a realm: they remain valid as bearer tokens until they expire, but
+can no longer be used for token exchange; clients must request a new token using their client
+credentials. During a rolling upgrade, nodes that have not been upgraded yet do not check the
+claim either. Realm binding is therefore only fully effective once all nodes have been upgraded
+and tokens issued by earlier versions have expired (after &lt;code&gt;max-token-generation&lt;/code&gt;, one hour by
+default). Deployments that cannot wait can configure a distinct token signing key for each realm,
+which invalidates tokens issued with the previous key.&lt;/li&gt;
+&lt;li&gt;In &lt;code&gt;polaris-api-management-model&lt;/code&gt;, &lt;code&gt;UpdateCatalogRequest.getProperties()&lt;/code&gt; now returns &lt;code&gt;null&lt;/code&gt;
+instead of an empty map when the request omits &lt;code&gt;properties&lt;/code&gt;. Custom event listeners see the same
+&lt;code&gt;null&lt;/code&gt; in the request they get through &lt;code&gt;EventAttributes.UPDATE_CATALOG_REQUEST&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;In &lt;code&gt;polaris-api-management-model&lt;/code&gt;, &lt;code&gt;getProperties()&lt;/code&gt; of &lt;code&gt;UpdatePrincipalRequest&lt;/code&gt;,
+&lt;code&gt;UpdatePrincipalRoleRequest&lt;/code&gt; and &lt;code&gt;UpdateCatalogRoleRequest&lt;/code&gt; now returns &lt;code&gt;null&lt;/code&gt; instead of an empty
+map when the request has &lt;code&gt;&amp;quot;properties&amp;quot;: null&lt;/code&gt;. Custom event listeners see the same &lt;code&gt;null&lt;/code&gt; in the
+requests they get through &lt;code&gt;EventAttributes.UPDATE_PRINCIPAL_REQUEST&lt;/code&gt;,
+&lt;code&gt;UPDATE_PRINCIPAL_ROLE_REQUEST&lt;/code&gt; and &lt;code&gt;UPDATE_CATALOG_ROLE_REQUEST&lt;/code&gt;.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3 id="breaking-changes" id="breaking-changes"&gt;Breaking changes&lt;a class="heading-anchor" href="#breaking-changes" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;When table location overlap is disallowed, creating a Generic Table at an explicit location
+overlapping an existing table or namespace in the check&amp;rsquo;s scope is rejected. With
+&lt;code&gt;OPTIMIZED_SIBLING_CHECK&lt;/code&gt;, overlap validation can walk the catalog&amp;rsquo;s namespaces to check
+unindexed Generic Table locations. This can add metastore reads to table, view, and namespace
+operations.&lt;/li&gt;
+&lt;li&gt;When external principals are enabled, &lt;code&gt;PolarisAuthorizer&lt;/code&gt; implementations must not call
+&lt;code&gt;PolarisResolutionManifest.resolveAll()&lt;/code&gt;, nor resolve the caller principal or its roles in any
+other way: external principals have no entity in the Polaris metastore, and such resolution now
+fails with an HTTP 500 error. Implementations should call &lt;code&gt;AuthorizationState.resolve()&lt;/code&gt; and only
+select the securables that are actually needed for authorization.&lt;/li&gt;
+&lt;li&gt;Catalog create and update now reject AWS endpoints that are not absolute http or https URIs with a host. Existing catalogs with such an endpoint reject every update, including property-only changes, until the endpoint is corrected.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;ALLOW_SETTING_S3_ENDPOINTS&lt;/code&gt; is now checked on every catalog create and update, for the S3 endpoint properties of storage configurations, disabled STS (&lt;code&gt;stsUnavailable&lt;/code&gt;), and the SigV4 connection &lt;code&gt;stsEndpoint&lt;/code&gt;. Previously, storage endpoints and &lt;code&gt;stsUnavailable&lt;/code&gt; were checked only when an update included &lt;code&gt;storageConfigInfo&lt;/code&gt;, and the SigV4 &lt;code&gt;stsEndpoint&lt;/code&gt; only on create.&lt;/li&gt;
+&lt;li&gt;A table using Azure BLOB endpoints in its storage locations in a &lt;code&gt;hierarchical&lt;/code&gt; catalog is allowed
+at most one base location. This is required for issuing directory-scoped SAS tokens.&lt;/li&gt;
+&lt;li&gt;Removed the &lt;code&gt;--principal-role&lt;/code&gt; option from &lt;code&gt;polaris catalogs list&lt;/code&gt;. The option was
+previously ignored and did not filter catalogs. The management service does not
+provide an API endpoint for this filtering. Use &lt;code&gt;polaris catalogs list&lt;/code&gt; to list all catalogs.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;GET /v1/config&lt;/code&gt; now returns &lt;code&gt;overrides.prefix&lt;/code&gt; percent-encoded. Clients that encode the prefix
+themselves, and custom &lt;code&gt;CatalogPrefixParser&lt;/code&gt; implementations that return an encoded prefix, now
+produce a double-encoded prefix for catalog names with reserved characters.&lt;/li&gt;
+&lt;li&gt;Rotating a principal&amp;rsquo;s own credentials now requires &lt;code&gt;PRINCIPAL_ROLE:ALL&lt;/code&gt; on
+the calling token.&lt;/li&gt;
+&lt;li&gt;With &lt;code&gt;ALLOW_UNSTRUCTURED_TABLE_LOCATION=false&lt;/code&gt; (default), creating a view or changing its
+location or &lt;code&gt;write.metadata.path&lt;/code&gt; now rejects metadata paths outside the view&amp;rsquo;s own location with
+403 Forbidden. Enable &lt;code&gt;ALLOW_UNSTRUCTURED_TABLE_LOCATION&lt;/code&gt; to allow such paths within the catalog&amp;rsquo;s
+allowed locations. Existing views can still commit updates that leave both paths unchanged;
+allowed-location restrictions continue to apply.&lt;/li&gt;
+&lt;li&gt;Renaming a view now checks its &lt;code&gt;write.metadata.path&lt;/code&gt; against siblings in the destination
+namespace. A rename that previously succeeded is rejected if the metadata path overlaps a
+destination sibling.&lt;/li&gt;
+&lt;li&gt;Servers that only raised a metrics logger category and never set
+&lt;code&gt;polaris.iceberg-metrics.reporting.type&lt;/code&gt; no longer log Iceberg metrics
+reports. Set &lt;code&gt;polaris.iceberg-metrics.reporting.type=log&lt;/code&gt; (or &lt;code&gt;default&lt;/code&gt;)
+to keep logging.&lt;/li&gt;
+&lt;li&gt;The &lt;code&gt;PolarisAuthorizerFactory.create(RealmConfig)&lt;/code&gt; method has been replaced with
+&lt;code&gt;create(@Nullable String)&lt;/code&gt;, which receives the realm&amp;rsquo;s authorizer tenant key (&lt;code&gt;null&lt;/code&gt; when the
+realm uses the default authorizer configuration). Custom authorizer factories must implement the
+new method; those that need the &lt;code&gt;RealmConfig&lt;/code&gt; can obtain it via CDI, as a request-scoped bean.&lt;/li&gt;
+&lt;li&gt;Removed &lt;code&gt;ALLOW_EXTERNAL_TABLE_LOCATION&lt;/code&gt;, deprecated in 1.7.0. Use
+&lt;code&gt;ALLOW_EXTERNAL_METADATA_FILE_LOCATION&lt;/code&gt; instead.&lt;/li&gt;
+&lt;li&gt;Iceberg REST &lt;code&gt;GET /v1/config&lt;/code&gt; no longer copies the catalog entity public property map into
+&lt;code&gt;defaults&lt;/code&gt;. Clients that previously received &lt;code&gt;default-base-location&lt;/code&gt;, &lt;code&gt;polaris.config.*&lt;/code&gt;,
+&lt;code&gt;table-default.*&lt;/code&gt;, leftover custom keys, catalog-level FileIO settings, or Iceberg REST keys
+stored on the catalog (&lt;code&gt;rest-page-size&lt;/code&gt;, &lt;code&gt;rest-metrics-reporting-enabled&lt;/code&gt;) from this endpoint
+will no longer see them there. Pagination stays on &lt;code&gt;LIST_PAGINATION_ENABLED&lt;/code&gt; and
+&lt;code&gt;LIST_PAGINATION_MAX_PAGE_SIZE&lt;/code&gt;. Other catalog properties remain on Management &lt;code&gt;GET&lt;/code&gt; catalog.&lt;/li&gt;
+&lt;li&gt;The &lt;code&gt;reset&lt;/code&gt; parameter of &lt;code&gt;PolarisMetaStoreManager.rotatePrincipalSecrets&lt;/code&gt;, declared in
+&lt;code&gt;PolarisSecretsManager&lt;/code&gt;, is removed. Polaris always set it to &lt;code&gt;false&lt;/code&gt;; credential resets go
+through &lt;code&gt;resetPrincipalSecrets&lt;/code&gt; instead.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3 id="new-features" id="new-features"&gt;New Features&lt;a class="heading-anchor" href="#new-features" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;Ranger: dedicated &lt;code&gt;catalog-config-read&lt;/code&gt; access type for Iceberg REST &lt;code&gt;GET /v1/config&lt;/code&gt;
+(&lt;code&gt;GET_CATALOG_CONFIG&lt;/code&gt;). Existing catalog-level &lt;code&gt;catalog-properties-read&lt;/code&gt; (and stronger catalog
+access types) imply &lt;code&gt;catalog-config-read&lt;/code&gt;. Operators must re-import
+&lt;code&gt;polaris-ranger-servicedef.json&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;The &lt;code&gt;endpoint&lt;/code&gt;, &lt;code&gt;endpointInternal&lt;/code&gt; and &lt;code&gt;stsEndpoint&lt;/code&gt; of AWS storage configurations, and the SigV4 connection &lt;code&gt;stsEndpoint&lt;/code&gt;, must now be absolute http or https URIs with a host. This is checked on catalog create and update. Plain http endpoints log a warning on every validation.&lt;/li&gt;
+&lt;li&gt;Added storage-scoped Azure credentials. With &lt;code&gt;RESOLVE_CREDENTIALS_BY_STORAGE_NAME&lt;/code&gt; enabled, an Azure
+storage configuration&amp;rsquo;s &lt;code&gt;storageName&lt;/code&gt; selects the service principal set by
+&lt;code&gt;polaris.storage.azure.&amp;lt;storage&amp;gt;.tenant-id&lt;/code&gt;, &lt;code&gt;client-id&lt;/code&gt; and &lt;code&gt;client-secret&lt;/code&gt;. The storage
+configuration&amp;rsquo;s &lt;code&gt;tenantId&lt;/code&gt; must match the configured tenant.&lt;/li&gt;
+&lt;li&gt;Added &lt;code&gt;polaris.storage.azure.tenant-id&lt;/code&gt;, &lt;code&gt;client-id&lt;/code&gt; and &lt;code&gt;client-secret&lt;/code&gt; to set the Azure service
+principal used when no &lt;code&gt;storageName&lt;/code&gt; selects a named one, like &lt;code&gt;polaris.storage.aws.access-key&lt;/code&gt; and
+&lt;code&gt;secret-key&lt;/code&gt; for AWS. When unset, the &lt;code&gt;DefaultAzureCredential&lt;/code&gt; chain is used as before.&lt;/li&gt;
+&lt;li&gt;Added a &lt;code&gt;policy&lt;/code&gt; subcommand to &lt;code&gt;polaris privileges&lt;/code&gt;, so policy privileges such as &lt;code&gt;POLICY_ATTACH&lt;/code&gt; can be granted to and revoked from a catalog role from the CLI.&lt;/li&gt;
+&lt;li&gt;Cloudflare R2 credential vending. The new extension module
+&lt;code&gt;polaris-extensions-storage-cloudflare-r2&lt;/code&gt; provides the &lt;code&gt;R2_LOCAL_SIGNING&lt;/code&gt; credential vending
+mechanism for S3-compatible storage that uses an R2 endpoint. The server signs temporary R2
+credentials locally from a parent token in its configuration, scoped to the table&amp;rsquo;s location. Set
+the default parent token with &lt;code&gt;polaris.storage.cloudflare-r2.access-key&lt;/code&gt; and &lt;code&gt;.secret-key&lt;/code&gt;, and
+named tokens with &lt;code&gt;polaris.storage.cloudflare-r2.&amp;lt;storage&amp;gt;.access-key&lt;/code&gt; and &lt;code&gt;.secret-key&lt;/code&gt;. Named
+tokens apply only when &lt;code&gt;RESOLVE_CREDENTIALS_BY_STORAGE_NAME&lt;/code&gt; is true. A realm opts in by adding
+&lt;code&gt;R2_LOCAL_SIGNING&lt;/code&gt; to &lt;code&gt;SUPPORTED_S3_CREDENTIAL_VENDING_MECHANISMS&lt;/code&gt;, whose default stays &lt;code&gt;[STS]&lt;/code&gt;.
+The parent tokens are server-wide: every realm that opts in can use them. Anyone with
+&lt;code&gt;CATALOG_CREATE&lt;/code&gt; or &lt;code&gt;CATALOG_WRITE_PROPERTIES&lt;/code&gt; can point a catalog at any bucket its parent token
+reaches. When named tokens apply, they can also set the catalog&amp;rsquo;s &lt;code&gt;storageName&lt;/code&gt; to pick any named
+token. Scope every parent token, default and named, to only the buckets its catalogs need. The
+server bundle includes the module.&lt;/li&gt;
+&lt;li&gt;GCS vended credentials can now work on buckets with Hierarchical Namespace (HNS). The new
+realm-level feature flag &lt;code&gt;GCS_HNS_PARENT_FOLDER_CREATION_ENABLED&lt;/code&gt; (off by default) enables HNS
+support: the write rule also covers the &lt;code&gt;folders/&amp;lt;path&amp;gt;/&lt;/code&gt; prefix of each write location, and
+Polaris creates the missing parent folders of write locations before vending, within a 10 second
+total limit. With the flag off, vended credentials are unchanged and writes that create folders
+on HNS buckets fail. See the GCS configuration page for permissions.&lt;/li&gt;
+&lt;li&gt;Helm chart: added &lt;code&gt;storage.secret.azureTenantId&lt;/code&gt;, &lt;code&gt;azureClientId&lt;/code&gt; and &lt;code&gt;azureClientSecret&lt;/code&gt;, which load
+&lt;code&gt;polaris.storage.azure.tenant-id&lt;/code&gt;, &lt;code&gt;client-id&lt;/code&gt; and &lt;code&gt;client-secret&lt;/code&gt; from the &lt;code&gt;Secret&lt;/code&gt; named by
+&lt;code&gt;storage.secret.name&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;New &lt;code&gt;TABLE_READ_LINEAGE&lt;/code&gt;, &lt;code&gt;TABLE_INGEST_LINEAGE&lt;/code&gt;, &lt;code&gt;VIEW_READ_LINEAGE&lt;/code&gt;, and &lt;code&gt;VIEW_INGEST_LINEAGE&lt;/code&gt;
+privileges control access to lineage for tables and views. They can be granted to catalog roles
+at catalog and namespace scope, and on an individual table or view. Table and view lineage
+privileges never confer each other.&lt;/li&gt;
+&lt;li&gt;Added the Apache Cassandra backend (beta) for the NoSQL metastore, available in the Polaris
+server and the Admin Tool with &lt;code&gt;polaris.persistence.type=nosql&lt;/code&gt; and
+&lt;code&gt;polaris.persistence.nosql.backend=Cassandra&lt;/code&gt;. It requires Apache Cassandra 5.0 or later, and the
+configured keyspace must be created before bootstrapping. Cassandra 4.x can be used by creating
+the tables manually. Connections support username/password authentication and TLS or mTLS via
+the Quarkus TLS Registry.&lt;/li&gt;
+&lt;li&gt;NoSQL persistence can read and write a new index format, version 2, which is designed to reduce
+the cost of reading few entries from large indexes and of updating them. The version used for new
+and rewritten indexes is configured with &lt;code&gt;polaris.persistence.preferred-index-write-version&lt;/code&gt; and
+defaults to &lt;code&gt;1&lt;/code&gt;. The &amp;ldquo;NoSQL index formats&amp;rdquo; page of the documentation describes the format
+versions.&lt;/li&gt;
+&lt;li&gt;OAuth 2.0 Protected Resource Metadata (RFC 9728): when
+&lt;code&gt;quarkus.oidc.resource-metadata.enabled=true&lt;/code&gt;, Polaris serves
+&lt;code&gt;/.well-known/oauth-protected-resource&lt;/code&gt;, advertising the authorization server for the
+&lt;code&gt;/api&lt;/code&gt; resource (the shared parent of &lt;code&gt;/api/catalog&lt;/code&gt; and &lt;code&gt;/api/management&lt;/code&gt;). This is
+server-side metadata only &amp;ndash; it benefits clients that already support RFC 9728 discovery;
+it does not change behavior for clients that don&amp;rsquo;t.&lt;/li&gt;
+&lt;li&gt;OPA: operators can set static key/value properties with
+&lt;code&gt;polaris.authorization.opa.context-properties.*&lt;/code&gt;. Polaris sends them to OPA under
+&lt;code&gt;input.context.properties&lt;/code&gt;, so a policy shared by several Polaris deployments can tell them
+apart.&lt;/li&gt;
+&lt;li&gt;Added optional &lt;code&gt;stsEndpoint&lt;/code&gt; field to &lt;code&gt;SigV4AuthenticationParameters&lt;/code&gt; for catalog federation. When set, Polaris calls AWS STS AssumeRole for the connection against this endpoint instead of the SDK default. The endpoint must be an absolute http or https URI, and plain http endpoints log a warning. This is allowed by default; operators can set &lt;code&gt;ALLOW_SETTING_S3_ENDPOINTS&lt;/code&gt; to &lt;code&gt;false&lt;/code&gt; to block it.&lt;/li&gt;
+&lt;li&gt;SigV4 catalog federation can now sign with static keys from a named server-side AWS credential,
+referenced by &lt;code&gt;storageName&lt;/code&gt; in &lt;code&gt;SigV4AuthenticationParameters&lt;/code&gt;. When &lt;code&gt;roleArn&lt;/code&gt; is also set, those
+keys call STS AssumeRole. Otherwise they sign directly, which covers Iceberg REST catalogs that
+have no IAM role, and AWS services such as Glue when the operator prefers named keys. Operators
+configure the keys under &lt;code&gt;polaris.storage.aws.&amp;lt;storage-name&amp;gt;.access-key&lt;/code&gt; / &lt;code&gt;.secret-key&lt;/code&gt; and
+enable &lt;code&gt;RESOLVE_CREDENTIALS_BY_STORAGE_NAME&lt;/code&gt;. At least one of &lt;code&gt;roleArn&lt;/code&gt; or &lt;code&gt;storageName&lt;/code&gt; must be
+set. &lt;code&gt;roleSessionName&lt;/code&gt; / &lt;code&gt;externalId&lt;/code&gt; / &lt;code&gt;sessionPolicy&lt;/code&gt; require &lt;code&gt;roleArn&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;Added a Table Metrics Reports REST API (beta) for querying persisted Iceberg scan and commit metrics reports. The OpenAPI spec and query SPI ship in the &lt;code&gt;polaris-extensions-metrics-reports*&lt;/code&gt; extension modules; the HTTP endpoint returns an empty result (HTTP 200) unless a durable query backend (e.g. the JDBC extension) is installed. Report payloads are reconstructed from the persisted metrics records and contain only the persisted fields, not the complete original Iceberg report. Reads are gated by the new &lt;code&gt;TABLE_READ_METRICS&lt;/code&gt; privilege.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3 id="changes" id="changes"&gt;Changes&lt;a class="heading-anchor" href="#changes" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;NoSQL: &lt;code&gt;fair-retries&lt;/code&gt; does not apply to locally synchronized commits, which use FIFO admission;
+conflict retry backoff still applies.&lt;/li&gt;
+&lt;li&gt;For Azure storage configurations with &lt;code&gt;hierarchical&lt;/code&gt; set to true, credential vending now
+generates a directory-scoped SAS token for locations that use the BLOB endpoint
+(&lt;code&gt;blob.core.windows.net&lt;/code&gt;), as it already did for the ADLS endpoint. Previously, a container-level
+SAS token was issued for BLOB locations.&lt;/li&gt;
+&lt;li&gt;The credential refresh endpoint (&lt;code&gt;*.refresh-credentials-endpoint&lt;/code&gt; in the &lt;code&gt;config&lt;/code&gt; of a
+&lt;code&gt;LoadTableResult&lt;/code&gt;) is now included only when credentials were actually vended for the request.
+Storage configurations that return no credentials no longer advertise the endpoint.&lt;/li&gt;
+&lt;li&gt;Creating, registering and committing to tables now validates each directory that holds manifest
+lists, statistics files and partition statistics files once, instead of validating every such
+file, so the cost of location validation no longer grows with a table&amp;rsquo;s snapshot history. When
+one of these references is rejected, the &lt;code&gt;Invalid locations&lt;/code&gt; error now names its directory rather
+than the file.&lt;/li&gt;
+&lt;li&gt;The binary distribution now includes the &lt;code&gt;server/config/application.properties&lt;/code&gt; and
+&lt;code&gt;admin/config/application.properties&lt;/code&gt; configuration files, with a selection of commonly changed
+properties, all commented out. The default configuration of the server and of the admin tool is
+unchanged.&lt;/li&gt;
+&lt;li&gt;GCS service account impersonation now uses &lt;code&gt;STORAGE_CREDENTIAL_DURATION_SECONDS&lt;/code&gt;, the same
+realm setting that S3 and Azure use. Set it below 3600 to request a shorter GCS source token.
+At 3600 or above, Polaris continues to request one hour from Google IAM.&lt;/li&gt;
+&lt;li&gt;The Management API request wrappers &lt;code&gt;CreatePrincipalRequest&lt;/code&gt;, &lt;code&gt;CreatePrincipalRoleRequest&lt;/code&gt;,
+&lt;code&gt;CreateCatalogRoleRequest&lt;/code&gt;, &lt;code&gt;GrantPrincipalRoleRequest&lt;/code&gt;, &lt;code&gt;GrantCatalogRoleRequest&lt;/code&gt;,
+&lt;code&gt;AddGrantRequest&lt;/code&gt; and &lt;code&gt;RevokeGrantRequest&lt;/code&gt; now declare their wrapped field (&lt;code&gt;principal&lt;/code&gt;,
+&lt;code&gt;principalRole&lt;/code&gt;, &lt;code&gt;catalogRole&lt;/code&gt; or &lt;code&gt;grant&lt;/code&gt;) as &lt;code&gt;required&lt;/code&gt; in the OpenAPI specification. Clients
+generated from the specification, including the Polaris Python SDK, now type that field as
+required instead of optional. Requests that already send the field are unaffected.&lt;/li&gt;
+&lt;li&gt;The NoSQL DynamoDB backend now uses strongly consistent reads, which consume about twice
+the read capacity of eventually consistent reads. Deployments using provisioned capacity
+may need to adjust it.&lt;/li&gt;
+&lt;li&gt;The OPA authorizer is now a supported feature, no longer in preview. Polaris no longer reports a
+readiness warning when &lt;code&gt;polaris.authorization.type&lt;/code&gt; is set to &lt;code&gt;opa&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;BasePolarisSparkCatalog&lt;/code&gt; and &lt;code&gt;PolarisSparkCatalog&lt;/code&gt; now implement &lt;code&gt;java.io.Closeable&lt;/code&gt;, closing the underlying &lt;code&gt;PolarisRESTCatalog&lt;/code&gt; (and the Iceberg &lt;code&gt;SparkCatalog&lt;/code&gt; if it is &lt;code&gt;Closeable&lt;/code&gt;) when &lt;code&gt;close()&lt;/code&gt; is called (&lt;a href="https://github.com/apache/polaris/issues/6281"&gt;#6281&lt;/a&gt;).&lt;/li&gt;
+&lt;li&gt;The Polaris Spark client bundle no longer ships the &lt;code&gt;org.apache.polaris.core.*&lt;/code&gt; classes, because
+the Spark plugin no longer depends on &lt;code&gt;polaris-core&lt;/code&gt;. Applications that relied on these classes
+being available on the classpath through the Spark client bundle must add &lt;code&gt;polaris-core&lt;/code&gt;
+explicitly.&lt;/li&gt;
+&lt;li&gt;The Polaris Spark client now authenticates generic-table requests through the Iceberg
+&lt;code&gt;AuthManager&lt;/code&gt; selected by &lt;code&gt;rest.auth.type&lt;/code&gt;, instead of always reusing the Iceberg catalog&amp;rsquo;s
+OAuth2 session. When &lt;code&gt;credential&lt;/code&gt; is configured, the Iceberg catalog and the generic-table client
+each perform their own token exchange, so Polaris sees two token requests per catalog
+initialization.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3 id="deprecations" id="deprecations"&gt;Deprecations&lt;a class="heading-anchor" href="#deprecations" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;The &lt;code&gt;polaris.authorization.type&lt;/code&gt; configuration property is deprecated in favor of
+&lt;code&gt;polaris.authorization.authorizer.type&lt;/code&gt;. The legacy property is still honored when the new one is
+not set.&lt;/li&gt;
+&lt;li&gt;Ranger properties set directly under &lt;code&gt;polaris.authorization.ranger.authz.*&lt;/code&gt;,
+&lt;code&gt;polaris.authorization.ranger.plugin.*&lt;/code&gt; and &lt;code&gt;polaris.authorization.ranger.xasecure.*&lt;/code&gt; (e.g.
+&lt;code&gt;polaris.authorization.ranger.authz.default.policy.rest.url&lt;/code&gt;) are deprecated in favor of
+&lt;code&gt;polaris.authorization.ranger.properties.*&lt;/code&gt;. The legacy properties are still honored; when a
+property is set both ways, the new one takes precedence. Polaris logs a warning at startup when
+legacy properties are used.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;userArn&lt;/code&gt; in &lt;code&gt;AwsStorageConfigInfo&lt;/code&gt; (management API) and &lt;code&gt;user_arn&lt;/code&gt; in the CLI setup
+configuration are documented as deprecated and informational only. Polaris does not use them to
+assume roles or to vend credentials, so no client or server behavior changes.&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3 id="fixes" id="fixes"&gt;Fixes&lt;a class="heading-anchor" href="#fixes" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;Python CLI: &lt;code&gt;polaris policies create&lt;/code&gt; now reports a clear &lt;code&gt;Missing required argument: --policy-type&lt;/code&gt; error when the policy type is omitted, instead of failing with a pydantic
+validation error.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;commitTransaction&lt;/code&gt; now returns &lt;code&gt;400 Bad Request&lt;/code&gt; instead of an internal error when it cannot
+validate a table&amp;rsquo;s locations: an update changing &lt;code&gt;write.data.path&lt;/code&gt; or &lt;code&gt;write.metadata.path&lt;/code&gt;, or
+any commit on a table whose entity does not record its location, which is the case until the table
+is next committed by Polaris 1.3.0 or later. It is allowed when &lt;code&gt;ALLOW_TABLE_LOCATION_OVERLAP&lt;/code&gt; is
+enabled; &lt;code&gt;ALLOW_NAMESPACE_LOCATION_OVERLAP&lt;/code&gt; no longer applies and still governs namespaces.&lt;/li&gt;
+&lt;li&gt;Asynchronous cleanup tasks now run all of their retry attempts. Only the first attempt was
+executed, so a transient failure left table, view, manifest and metadata files undeleted after a
+drop with purge, without reporting an error.&lt;/li&gt;
+&lt;li&gt;AWS credentials vended for write access now also allow &lt;code&gt;s3:AbortMultipartUpload&lt;/code&gt; on the same
+locations as &lt;code&gt;s3:PutObject&lt;/code&gt;, so clients can cancel failed multipart uploads. The vended policy is
+intersected with the catalog&amp;rsquo;s IAM role, so the role must grant &lt;code&gt;s3:AbortMultipartUpload&lt;/code&gt; as well
+for the change to take effect; roles that do not grant it keep working as before.&lt;/li&gt;
+&lt;li&gt;Batch file cleanup now retries storage deletion failures reported by &lt;code&gt;FileIO&lt;/code&gt;. Tasks that
+exhaust their retries remain persisted for inspection and recovery using custom admin tools;
+Polaris does not automatically replay them. Persistent storage errors such as denied deletes
+can therefore cause failed tasks to accumulate. Iceberg 1.12.0&amp;rsquo;s Azure &lt;code&gt;ADLSFileIO&lt;/code&gt; still logs
+and suppresses deletion exceptions (&lt;a href="https://github.com/apache/polaris/issues/5482"&gt;#5482&lt;/a&gt;),
+and its &lt;code&gt;GCSFileIO&lt;/code&gt; bulk deletion ignores per-object failure results.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;bootstrap --credentials-file&lt;/code&gt; no longer reports success for a file that names no realms. Such
+a file bootstrapped nothing and still exited 0; the command now names the file and exits with
+an error.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;polaris catalog-roles summarize&lt;/code&gt; no longer fails for a role that holds a catalog, table or
+view grant. It read fields that those grant types do not declare, so the command printed part
+of the summary and then exited with an error. Grants on a policy or a semantic model now name
+the object they apply to as well, instead of showing the privilege alone.&lt;/li&gt;
+&lt;li&gt;The Python CLI&amp;rsquo;s &lt;code&gt;policies update&lt;/code&gt; now keeps the policy&amp;rsquo;s description when
+&lt;code&gt;--policy-description&lt;/code&gt; is not given. Before, it sent no description, which cleared the existing
+one.&lt;/li&gt;
+&lt;li&gt;Fixed &lt;code&gt;polaris principals create&lt;/code&gt; incorrectly using the global &lt;code&gt;--client-id&lt;/code&gt;
+authentication option as the new principal&amp;rsquo;s client ID. The value was sent
+in the create request but ignored by the server. Supplying a different value
+could also cause authentication to fail before the request was sent. The
+global &lt;code&gt;--client-id&lt;/code&gt; option is now used only for authentication, and the
+server generates the new principal&amp;rsquo;s client ID.&lt;/li&gt;
+&lt;li&gt;Fixed argument validation for &lt;code&gt;polaris privileges table grant|revoke&lt;/code&gt; and &lt;code&gt;polaris privileges view grant|revoke&lt;/code&gt;.
+The commands now report a validation error when &lt;code&gt;--table&lt;/code&gt; or &lt;code&gt;--view&lt;/code&gt; is missing, instead of failing with an
+unexpected error and exit code 1.&lt;/li&gt;
+&lt;li&gt;The Python CLI&amp;rsquo;s &lt;code&gt;polaris profiles delete&lt;/code&gt; and &lt;code&gt;polaris profiles get&lt;/code&gt; now fail when the named
+profile does not exist. For a profile that was already gone, or whose name was misspelled,
+&lt;code&gt;delete&lt;/code&gt; reported &lt;code&gt;deleted successfully&lt;/code&gt; and &lt;code&gt;get&lt;/code&gt; printed &lt;code&gt;not found&lt;/code&gt;, and both exited 0.&lt;/li&gt;
+&lt;li&gt;The Python CLI&amp;rsquo;s &lt;code&gt;profiles&lt;/code&gt; subcommands now act on the profile named by the positional argument
+rather than the one given to the global &lt;code&gt;--profile&lt;/code&gt; option. &lt;code&gt;polaris profiles delete prod --profile dev&lt;/code&gt; deleted &lt;code&gt;dev&lt;/code&gt; and exited 0, and &lt;code&gt;profiles get&lt;/code&gt; printed another profile&amp;rsquo;s stored
+settings, because the target depended on which of the two was written last.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;AfterUpdateTable&lt;/code&gt; events emitted for a &lt;code&gt;commitTransaction&lt;/code&gt; request now carry the metadata of the
+table named in each change. Previously the metadata was matched to changes by position, so a
+transaction that updated the same table more than once attached another table&amp;rsquo;s metadata (or
+&lt;code&gt;null&lt;/code&gt;) to the later events. When the same table is updated more than once in one request, every
+event for that table carries the final merged metadata (the state that actually committed), not a
+snapshot after each individual change.&lt;/li&gt;
+&lt;li&gt;Dell ECS credential vending now uses &lt;code&gt;arn:aws:s3:::&lt;/code&gt; for S3 session policy resources while
+preserving the ECS role URN in STS AssumeRole requests.&lt;/li&gt;
+&lt;li&gt;Federated catalog list endpoints now return 400 for invalid &lt;code&gt;pageToken&lt;/code&gt; or &lt;code&gt;pageSize&lt;/code&gt; instead of a 500 or an endless page loop.&lt;/li&gt;
+&lt;li&gt;View endpoints on a federated catalog whose remote catalog does not support views now return
+HTTP 400 instead of HTTP 500. &lt;code&gt;createView&lt;/code&gt;, &lt;code&gt;registerView&lt;/code&gt;, &lt;code&gt;loadView&lt;/code&gt;, &lt;code&gt;replaceView&lt;/code&gt;,
+&lt;code&gt;dropView&lt;/code&gt;, &lt;code&gt;viewExists&lt;/code&gt; and &lt;code&gt;renameView&lt;/code&gt; dereferenced a view catalog that is null for such a
+catalog, while &lt;code&gt;listViews&lt;/code&gt; already returned HTTP 400.&lt;/li&gt;
+&lt;li&gt;GCS credential vending for a bucket-root location (e.g. &lt;code&gt;gs://bucket&lt;/code&gt;) now authorizes objects in
+the bucket again. The generated access-boundary condition used an empty-path prefix of &lt;code&gt;/&lt;/code&gt;,
+producing &lt;code&gt;.../objects//&lt;/code&gt;, which no object name can start with, so every read, write and list was
+denied.&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;uri&lt;/code&gt; is now ignored for &lt;code&gt;HADOOP&lt;/code&gt; connection configurations and is no longer validated. The
+Hadoop catalog is initialized from &lt;code&gt;warehouse&lt;/code&gt; and never uses &lt;code&gt;uri&lt;/code&gt;. Previously, values such as
+&lt;code&gt;hdfs://namenode:8020/warehouse&lt;/code&gt; or &lt;code&gt;s3://bucket/warehouse&lt;/code&gt; were rejected with
+&lt;code&gt;400 Invalid remote URI&lt;/code&gt;, and omitting the field failed with &lt;code&gt;500 Internal Server Error&lt;/code&gt;. A
+&lt;code&gt;HADOOP&lt;/code&gt; catalog created without &lt;code&gt;uri&lt;/code&gt; cannot be loaded by an older Polaris version, which matters
+only when downgrading.&lt;/li&gt;
+&lt;li&gt;A missing &lt;code&gt;uri&lt;/code&gt; on an &lt;code&gt;ICEBERG_REST&lt;/code&gt; or &lt;code&gt;HIVE&lt;/code&gt; connection now returns &lt;code&gt;400 Bad Request&lt;/code&gt; with the
+message &lt;code&gt;uri is required for &amp;lt;TYPE&amp;gt; connections&lt;/code&gt; instead of &lt;code&gt;500 Internal Server Error&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;Creating an external catalog with a &lt;code&gt;HADOOP&lt;/code&gt;, &lt;code&gt;HIVE&lt;/code&gt; or &lt;code&gt;BIGQUERY&lt;/code&gt; connection and an
+authentication type other than &lt;code&gt;IMPLICIT&lt;/code&gt; now returns &lt;code&gt;400 Bad Request&lt;/code&gt; when the federation
+extension for that connection type is installed (Hive and BigQuery Metastore federation are
+opt-in). These connection types only support &lt;code&gt;IMPLICIT&lt;/code&gt; authentication; previously such a
+catalog was created, its secret was stored, and every later request against it failed with
+&lt;code&gt;500 Internal Server Error&lt;/code&gt;. A catalog that was created with such a combination before this
+change cannot serve any request and is now also rejected when updated; drop and recreate it
+with &lt;code&gt;IMPLICIT&lt;/code&gt; authentication.&lt;/li&gt;
+&lt;li&gt;JDBC persistence now runs a database operation at least once when
+&lt;code&gt;polaris.persistence.relational.jdbc.max-retries&lt;/code&gt; is set to &lt;code&gt;0&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;Read-only AWS credentials vended without explicit KMS keys now use the catalog role&amp;rsquo;s partition
+in the wildcard KMS resource ARN (&lt;code&gt;arn:aws-cn:kms:...&lt;/code&gt; / &lt;code&gt;arn:aws-us-gov:kms:...&lt;/code&gt;), so SSE-KMS
+decrypt works in China and GovCloud. Commercial &lt;code&gt;aws&lt;/code&gt; is unchanged.&lt;/li&gt;
+&lt;li&gt;A Management API request to one of the endpoints above whose wrapped field is an explicit &lt;code&gt;null&lt;/code&gt;
+now returns &lt;code&gt;400 Bad Request&lt;/code&gt; instead of &lt;code&gt;500 Internal Server Error&lt;/code&gt;.&lt;/li&gt;
+&lt;li&gt;Requests naming a catalog or a namespace that does not exist now report &lt;code&gt;404 Not Found&lt;/code&gt; instead
+of failing with an internal error. Listing the applicable policies of a missing catalog, and
+registering a table with &lt;code&gt;overwrite&lt;/code&gt; into a missing namespace, returned HTTP 500.&lt;/li&gt;
+&lt;li&gt;Removing a namespace&amp;rsquo;s &lt;code&gt;location&lt;/code&gt; property is now rejected with &lt;code&gt;400 Bad Request&lt;/code&gt; when it would
+move the namespace. A namespace stored at a custom location fell back to its name-derived
+location and moved unchecked, including when &lt;code&gt;ALLOW_NAMESPACE_CUSTOM_LOCATION&lt;/code&gt; is off and the
+stored location predates it. To move a namespace to its name-derived location, set &lt;code&gt;location&lt;/code&gt; to
+that value first; removing the property from a namespace already there is unchanged.&lt;/li&gt;
+&lt;li&gt;NoSQL index stripe staging keys are injective: &lt;code&gt;IndexKey.toSafeString&lt;/code&gt; now escapes &lt;code&gt;x&lt;/code&gt; (the
+hex-escape prefix), so keys such as &lt;code&gt;&amp;quot;a b&amp;quot;&lt;/code&gt; and &lt;code&gt;&amp;quot;ax20b&amp;quot;&lt;/code&gt; no longer share a persist name.
+Previously two stripes in one commit could replace each other and the committed index would
+reference a stripe that was never written.&lt;/li&gt;
+&lt;li&gt;NoSQL maintenance now retains every catalog object that a retained commit of the catalogs history
+references. Previously, it only retained the newest object of each catalog, so with a
+&lt;code&gt;catalogs-history-retain&lt;/code&gt; rule that keeps older commits, those commits could reference catalog
+objects that maintenance had purged.&lt;/li&gt;
+&lt;li&gt;The OPA authorizer&amp;rsquo;s configured HTTP timeout now also applies to establishing the connection and
+to leasing a pooled connection, not only to reading the response. Each phase is bounded by the
+timeout independently. Previously connecting to an unreachable OPA server or leasing a connection
+from an exhausted pool could block for Apache HttpClient&amp;rsquo;s multi-minute defaults instead of the
+configured value.&lt;/li&gt;
+&lt;li&gt;The production readiness check for &lt;code&gt;OPTIMIZED_SIBLING_CHECK&lt;/code&gt; now evaluates each realm with its
+effective settings: a realm override where present, the default otherwise. Previously it looked
+at the override map alone, so a realm that enabled the check and inherited
+&lt;code&gt;ALLOW_OPTIMIZED_SIBLING_CHECK&lt;/code&gt; from the defaults was refused at startup, while a realm that
+inherited the enabled check but overrode the acknowledgement to &lt;code&gt;false&lt;/code&gt; was not reported.&lt;/li&gt;
+&lt;li&gt;The cleanup tasks scheduled by a drop with purge now vend STS credentials with the dropped table&amp;rsquo;s
+or view&amp;rsquo;s catalog, namespace and table in the session tags and role session name
+(&lt;code&gt;SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL&lt;/code&gt;, &lt;code&gt;SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL&lt;/code&gt;).
+Previously the task&amp;rsquo;s name was used as the catalog and table, and the namespace was missing.&lt;/li&gt;
+&lt;li&gt;Registering an Iceberg table with &lt;code&gt;overwrite=true&lt;/code&gt; now preserves its idempotency keys when
+the table UUID is unchanged. Within-TTL create and update retries continue to replay success,
+preventing an older update from overwriting newer table properties. Replacements with a
+different UUID do not inherit the previous table&amp;rsquo;s keys.&lt;/li&gt;
+&lt;li&gt;The view update endpoint now honours &lt;code&gt;ALLOW_SPECIFYING_FILE_IO_IMPL&lt;/code&gt;. &lt;code&gt;replaceView&lt;/code&gt; accepted an
+&lt;code&gt;io-impl&lt;/code&gt; property that &lt;code&gt;createView&lt;/code&gt;, &lt;code&gt;createTable&lt;/code&gt;, &lt;code&gt;updateTable&lt;/code&gt; and &lt;code&gt;commitTransaction&lt;/code&gt; all
+reject while the configuration is disabled, so the property could still be set on a view by
+creating it without one and adding it on a later replace.&lt;/li&gt;
+&lt;li&gt;A request body that cannot be read now gets a &lt;code&gt;400 Bad Request&lt;/code&gt; whose Iceberg error envelope
+says what is wrong, on both the management and the Iceberg REST API. A body missing a required
+property or carrying a value of the wrong type previously returned &lt;code&gt;400&lt;/code&gt; with an empty body, and
+malformed JSON returned the generic message &lt;code&gt;HTTP 400 Bad Request&lt;/code&gt;; they now return messages such
+as &lt;code&gt;Invalid value: missing required property 'currentEntityVersion'&lt;/code&gt;,
+&lt;code&gt;Invalid value: unknown type id 'NOPE' for property 'storageConfigInfo'&lt;/code&gt; and
+&lt;code&gt;Invalid JSON: Unexpected end-of-input ...&lt;/code&gt;. The messages name the property and the problem
+without exposing internal type names.&lt;/li&gt;
+&lt;li&gt;Failed table commits with &lt;code&gt;ICEBERG_ROLLBACK_COMPACTION_ON_CONFLICTS&lt;/code&gt; enabled now return HTTP 409
+when the table has no current snapshot, or when a branch is created or removed concurrently.&lt;/li&gt;
+&lt;li&gt;S3 credentials vended for a bucket-root location now permit listing the bucket. The generated
+&lt;code&gt;s3:prefix&lt;/code&gt; condition was &lt;code&gt;/*&lt;/code&gt;, which no object key matches, so every &lt;code&gt;ListBucket&lt;/code&gt; was denied
+while reads and writes on the same grant succeeded.&lt;/li&gt;
+&lt;li&gt;Semantic-model create and update now reject document bodies with extra content after the first
+JSON object.&lt;/li&gt;
+&lt;li&gt;Loading a table with &lt;code&gt;snapshots=refs&lt;/code&gt; no longer fails with HTTP 400 (&lt;code&gt;Cannot set metadata location with changes to table metadata&lt;/code&gt;) when a snapshot outside the table&amp;rsquo;s refs has statistics or
+partition statistics files, which Trino writes on every insert by default.&lt;/li&gt;
+&lt;li&gt;The Spark plugin catalog now implements Spark&amp;rsquo;s &lt;code&gt;FunctionCatalog&lt;/code&gt;, so Iceberg HASH write
+clustering can resolve &lt;code&gt;bucket&lt;/code&gt;, &lt;code&gt;days&lt;/code&gt;, and &lt;code&gt;truncate&lt;/code&gt; partition transforms. Time travel
+(&lt;code&gt;VERSION AS OF&lt;/code&gt; / &lt;code&gt;TIMESTAMP AS OF&lt;/code&gt;) and CTAS/RTAS schema nullability
+(&lt;code&gt;use-nullable-query-schema&lt;/code&gt;) are forwarded to Iceberg&amp;rsquo;s Spark catalog. &lt;code&gt;REFRESH TABLE&lt;/code&gt; on a
+Paimon table invalidates Paimon&amp;rsquo;s catalog cache, and &lt;code&gt;DROP TABLE&lt;/code&gt; can remove a leftover Polaris
+registration when the physical Paimon table is already gone.&lt;/li&gt;
+&lt;li&gt;Table properties set with &lt;code&gt;TBLPROPERTIES&lt;/code&gt; when creating a Delta table through the Polaris Spark
+client are now persisted in Polaris and returned when the table is loaded. Previously they were
+dropped.&lt;/li&gt;
+&lt;li&gt;The Spark plugin&amp;rsquo;s generic-table REST client now sends &lt;code&gt;header.*&lt;/code&gt; catalog properties on every
+request, matching Iceberg&amp;rsquo;s REST catalog. Iceberg tables already sent those headers; Delta, Hudi,
+and Paimon registration calls did not, so &lt;code&gt;header.Polaris-Realm&lt;/code&gt; could route generic-table
+traffic to the default realm.&lt;/li&gt;
+&lt;li&gt;A retried table purge task no longer fails permanently when a snapshot&amp;rsquo;s manifest list was
+already deleted by the cleanup tasks of an earlier attempt. Previously, the table&amp;rsquo;s current
+metadata file was left behind in that case.&lt;/li&gt;
+&lt;li&gt;Location overlap checks for new tables are no longer skipped when &lt;code&gt;VALIDATE_VIEW_LOCATION_OVERLAP&lt;/code&gt;
+is false. That flag now only controls the checks for views, as documented. Creating, staging or
+registering a table at a location that overlaps another table or namespace is rejected unless
+&lt;code&gt;ALLOW_TABLE_LOCATION_OVERLAP&lt;/code&gt; is enabled.&lt;/li&gt;
+&lt;li&gt;Table and view metadata updates now reconcile unknown persistence outcomes by reading back the
+metadata location and notification timestamp. Confirmed updates return success; unconfirmed
+updates retain their metadata files and report an unknown outcome.&lt;/li&gt;
+&lt;li&gt;Tokens issued by Polaris are now bound to the realm they were issued for, and are rejected when
+presented to a different realm.&lt;/li&gt;
+&lt;li&gt;Updating a catalog without &lt;code&gt;properties&lt;/code&gt;, for example to change only its &lt;code&gt;storageConfigInfo&lt;/code&gt;, no
+longer removes all of its properties except &lt;code&gt;default-base-location&lt;/code&gt;. A &lt;code&gt;properties&lt;/code&gt; map in the
+request still replaces the catalog&amp;rsquo;s properties, and an empty map still clears them.&lt;/li&gt;
+&lt;li&gt;Updating a principal, principal role or catalog role with &lt;code&gt;&amp;quot;properties&amp;quot;: null&lt;/code&gt; no longer removes
+all of its properties, and the properties are kept. &lt;code&gt;properties&lt;/code&gt; is still required in these
+requests. A map replaces the properties, and an empty map clears them.&lt;/li&gt;
+&lt;/ul&gt;</description></item><item><title>Apache Polaris 1.9.1</title><link>https://polaris.apache.org/downloads/1.9.1/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.9.1/</guid><description>&lt;p&gt;Released on November 29th, 2026.&lt;/p&gt;
+&lt;h3 id="downloads" id="downloads"&gt;Downloads&lt;a class="heading-anchor" href="#downloads" aria-label="Anchor"&gt;🔗&lt;/a&gt;
+&lt;/h3&gt;
+&lt;table&gt;
+ &lt;thead&gt;
+ &lt;tr&gt;
+ &lt;th&gt;Artifact&lt;/th&gt;
+ &lt;th&gt;PGP Sig&lt;/th&gt;
+ &lt;th&gt;SHA-512&lt;/th&gt;
+ &lt;/tr&gt;
+ &lt;/thead&gt;
+ &lt;tbody&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.1/apache-polaris-1.9.1.tar.gz"&gt;source tar.gz&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.1/apache-polaris-1.9.1.tar.gz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.1/apache-polaris-1.9.1.tar.gz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.1/polaris-bin-1.9.1.tgz"&gt;binary tgz&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.1/polaris-bin-1.9.1.tgz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.1/polaris-bin-1.9.1.tgz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;/tr&gt;
+ &lt;tr&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.1/polaris-bin-1.9.1.zip"&gt;binary zip&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.1/polaris-bin-1.9.1.zip.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.1/polaris-bin-1.9.1.zip.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
  &lt;/tr&gt;
  &lt;tr&gt;
  &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.9.1/polaris-spark-3.5_2.12-1.9.1-bundle.jar"&gt;Spark 3.5 with Scala 2.12 Client Jar&lt;/a&gt;&lt;/td&gt;
@@ -54,19 +597,19 @@
  &lt;/thead&gt;
  &lt;tbody&gt;
  &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.0/apache-polaris-1.9.0.tar.gz"&gt;source tar.gz&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.0/apache-polaris-1.9.0.tar.gz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.0/apache-polaris-1.9.0.tar.gz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.0/apache-polaris-1.9.0.tar.gz"&gt;source tar.gz&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.0/apache-polaris-1.9.0.tar.gz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.0/apache-polaris-1.9.0.tar.gz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
  &lt;/tr&gt;
  &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.0/polaris-bin-1.9.0.tgz"&gt;binary tgz&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.0/polaris-bin-1.9.0.tgz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.0/polaris-bin-1.9.0.tgz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.0/polaris-bin-1.9.0.tgz"&gt;binary tgz&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.0/polaris-bin-1.9.0.tgz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.0/polaris-bin-1.9.0.tgz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
  &lt;/tr&gt;
  &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.0/polaris-bin-1.9.0.zip"&gt;binary zip&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.0/polaris-bin-1.9.0.zip.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.9.0/polaris-bin-1.9.0.zip.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.0/polaris-bin-1.9.0.zip"&gt;binary zip&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.0/polaris-bin-1.9.0.zip.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.9.0/polaris-bin-1.9.0.zip.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
  &lt;/tr&gt;
  &lt;tr&gt;
  &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.9.0/polaris-spark-3.5_2.12-1.9.0-bundle.jar"&gt;Spark 3.5 with Scala 2.12 Client Jar&lt;/a&gt;&lt;/td&gt;
@@ -458,19 +1001,19 @@ API, so &lt;code&gt;javax.ws.rs:jsr311-api&lt;/code&gt; is now shipped with the 
  &lt;/thead&gt;
  &lt;tbody&gt;
  &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.8.0/apache-polaris-1.8.0.tar.gz"&gt;source tar.gz&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.8.0/apache-polaris-1.8.0.tar.gz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.8.0/apache-polaris-1.8.0.tar.gz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.8.0/apache-polaris-1.8.0.tar.gz"&gt;source tar.gz&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.8.0/apache-polaris-1.8.0.tar.gz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.8.0/apache-polaris-1.8.0.tar.gz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
  &lt;/tr&gt;
  &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.8.0/polaris-bin-1.8.0.tgz"&gt;binary tgz&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.8.0/polaris-bin-1.8.0.tgz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.8.0/polaris-bin-1.8.0.tgz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.8.0/polaris-bin-1.8.0.tgz"&gt;binary tgz&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.8.0/polaris-bin-1.8.0.tgz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.8.0/polaris-bin-1.8.0.tgz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
  &lt;/tr&gt;
  &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.8.0/polaris-bin-1.8.0.zip"&gt;binary zip&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.8.0/polaris-bin-1.8.0.zip.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.8.0/polaris-bin-1.8.0.zip.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.8.0/polaris-bin-1.8.0.zip"&gt;binary zip&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.8.0/polaris-bin-1.8.0.zip.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
+ &lt;td&gt;&lt;a href="https://archive.apache.org/dist/polaris/1.8.0/polaris-bin-1.8.0.zip.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
  &lt;/tr&gt;
  &lt;tr&gt;
  &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.8.0/polaris-spark-3.5_2.12-1.8.0-bundle.jar"&gt;Spark 3.5 with Scala 2.12 Client Jar&lt;/a&gt;&lt;/td&gt;
@@ -1102,50 +1645,7 @@ that they, run following SQL statement under &lt;code&gt;POLARIS_SCHEMA&lt;/code
 &lt;li&gt;Please don&amp;rsquo;t enable &lt;a href="https://github.com/apache/polaris/blob/740993963cb41c2c1b4638be5e04dd00f1263c98/polaris-core/src/main/java/org/apache/polaris/core/config/FeatureConfiguration.java#L346"&gt;OPTIMIZED_SIBLING_CHECK&lt;/a&gt; feature configuration, once the above SQL statements are run. As it may lead to incorrect behavior, due to missing data for location_without_scheme column.&lt;/li&gt;
 &lt;/ul&gt;
 &lt;/li&gt;
-&lt;/ul&gt;</description></item><item><title>Apache Polaris 1.10.0</title><link>https://polaris.apache.org/downloads/1.10.0/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.10.0/</guid><description>&lt;p&gt;Released on December 25th, 2026.&lt;/p&gt;
-&lt;h3 id="downloads" id="downloads"&gt;Downloads&lt;a class="heading-anchor" href="#downloads" aria-label="Anchor"&gt;🔗&lt;/a&gt;
-&lt;/h3&gt;
-&lt;table&gt;
- &lt;thead&gt;
- &lt;tr&gt;
- &lt;th&gt;Artifact&lt;/th&gt;
- &lt;th&gt;PGP Sig&lt;/th&gt;
- &lt;th&gt;SHA-512&lt;/th&gt;
- &lt;/tr&gt;
- &lt;/thead&gt;
- &lt;tbody&gt;
- &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/apache-polaris-1.10.0.tar.gz"&gt;source tar.gz&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/apache-polaris-1.10.0.tar.gz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/apache-polaris-1.10.0.tar.gz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
- &lt;/tr&gt;
- &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.tgz"&gt;binary tgz&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.tgz.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.tgz.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
- &lt;/tr&gt;
- &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.zip"&gt;binary zip&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.zip.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://dlcdn.apache.org/polaris/1.10.0/polaris-bin-1.10.0.zip.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
- &lt;/tr&gt;
- &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.10.0/polaris-spark-3.5_2.12-1.10.0-bundle.jar"&gt;Spark 3.5 with Scala 2.12 Client Jar&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.10.0/polaris-spark-3.5_2.12-1.10.0-bundle.jar.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.12/1.10.0/polaris-spark-3.5_2.12-1.10.0-bundle.jar.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
- &lt;/tr&gt;
- &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.10.0/polaris-spark-3.5_2.13-1.10.0-bundle.jar"&gt;Spark 3.5 with Scala 2.13 Client Jar&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.10.0/polaris-spark-3.5_2.13-1.10.0-bundle.jar.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.10.0/polaris-spark-3.5_2.13-1.10.0-bundle.jar.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
- &lt;/tr&gt;
- &lt;tr&gt;
- &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.10.0/polaris-spark-4.0_2.13-1.10.0-bundle.jar"&gt;Spark 4.0 with Scala 2.13 Client Jar&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.10.0/polaris-spark-4.0_2.13-1.10.0-bundle.jar.asc"&gt;.asc&lt;/a&gt;&lt;/td&gt;
- &lt;td&gt;&lt;a href="https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.10.0/polaris-spark-4.0_2.13-1.10.0-bundle.jar.sha512"&gt;.sha512&lt;/a&gt;&lt;/td&gt;
- &lt;/tr&gt;
- &lt;/tbody&gt;
-&lt;/table&gt;</description></item><item><title>Apache Polaris 1.0.1-incubating</title><link>https://polaris.apache.org/downloads/1.0.1/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.0.1/</guid><description>&lt;p&gt;Released on August 16th, 2025.&lt;/p&gt;
+&lt;/ul&gt;</description></item><item><title>Apache Polaris 1.0.1-incubating</title><link>https://polaris.apache.org/downloads/1.0.1/</link><pubDate>Mon, 01 Jan 0001 00:00:00 +0000</pubDate><guid>https://polaris.apache.org/downloads/1.0.1/</guid><description>&lt;p&gt;Released on August 16th, 2025.&lt;/p&gt;
 &lt;h3 id="downloads" id="downloads"&gt;Downloads&lt;a class="heading-anchor" href="#downloads" aria-label="Anchor"&gt;🔗&lt;/a&gt;
 &lt;/h3&gt;
 &lt;table&gt;
