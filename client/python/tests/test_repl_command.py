@@ -24,6 +24,7 @@ from cli_test_utils import CLITestBase
 from apache_polaris.cli.command.repl import ReplCommand, PolarisRepl
 from apache_polaris.cli.constants import Commands
 from apache_polaris.cli.exceptions import CliError
+from apache_polaris.sdk.catalog.exceptions import ApiException as CatalogApiException
 from apache_polaris.sdk.management.exceptions import ApiException
 
 
@@ -87,11 +88,14 @@ class TestReplCommand(CLITestBase):
     def test_repl_handles_api_exception(
         self, mock_parse: MagicMock, mock_print_api_exc: MagicMock
     ) -> None:
-        api_exc = ApiException(status=500, reason="server error")
-        mock_parse.side_effect = api_exc
-        repl = PolarisRepl(self.build_mock_client())
-        repl.default("catalogs list")
-        mock_print_api_exc.assert_called_once_with(api_exc)
+        for exc_class in (ApiException, CatalogApiException):
+            with self.subTest(exc_class=exc_class.__module__):
+                mock_print_api_exc.reset_mock()
+                api_exc = exc_class(status=404, reason="not found")
+                mock_parse.side_effect = api_exc
+                repl = PolarisRepl(self.build_mock_client())
+                repl.default("tables get t --catalog c --namespace ns")
+                mock_print_api_exc.assert_called_once_with(api_exc)
 
     @patch("apache_polaris.cli.options.parser.Parser.parse", side_effect=SystemExit(2))
     def test_repl_swallows_system_exit(self, _mock_parse: MagicMock) -> None:
