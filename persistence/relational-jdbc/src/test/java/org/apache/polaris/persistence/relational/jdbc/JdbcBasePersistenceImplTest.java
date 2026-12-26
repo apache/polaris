@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDefaultDiagServiceImpl;
@@ -50,12 +51,15 @@ import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.PolarisGrantRecord;
 import org.apache.polaris.core.entity.PolarisPrincipalSecrets;
 import org.apache.polaris.core.persistence.EntityAlreadyExistsException;
+import org.apache.polaris.core.persistence.LocationOverlapResult;
 import org.apache.polaris.core.persistence.PersistenceCommitStateUnknownException;
 import org.apache.polaris.core.persistence.RetryOnConcurrencyException;
 import org.apache.polaris.core.persistence.pagination.Page;
 import org.apache.polaris.core.persistence.pagination.PageToken;
 import org.apache.polaris.core.policy.PolarisPolicyMappingRecord;
 import org.apache.polaris.core.policy.PredefinedPolicyTypes;
+import org.apache.polaris.core.storage.StorageLocation;
+import org.apache.polaris.persistence.relational.jdbc.TestLocationHelpers.TestLocationBasedEntity;
 import org.h2.jdbcx.JdbcConnectionPool;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -850,5 +854,192 @@ class JdbcBasePersistenceImplTest {
     PolarisPrincipalSecrets dbSecrets = impl.loadPrincipalSecrets(callCtx, clientId);
     assertThat(dbSecrets).isNotNull();
     assertThat(dbSecrets.getCredentialsVersionForSecret(secretA)).isPresent();
+  }
+
+  @Test
+  void hasOverlappingSiblingsParentChildAndSearchRoot() throws SQLException, IOException {
+    TestPersistence tp =
+        newTestPersistence(newH2DatasourceOperations("overlapping_siblings_parent_child"));
+    JdbcBasePersistenceImpl impl = tp.impl();
+    PolarisCallContext callCtx = tp.callCtx();
+
+    long catalogId = 200L;
+    PolarisBaseEntity nsFoo =
+        TestLocationHelpers.newLocationNamespace(catalogId, 201L, "ns_foo", "s3://bucket/foo/");
+    impl.writeEntity(callCtx, nsFoo, true, null);
+
+    // Parent/child overlap: existing parent vs new child, and searchRoot scoping.
+    TestLocationBasedEntity newChild =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, 202L, "new_child", "s3://bucket/foo/newchild/"));
+    assertThat(impl.hasOverlappingSiblings(callCtx, newChild, Set.of(catalogId), null))
+        .isEqualTo(new LocationOverlapResult.Overlap("s3://bucket/foo/"));
+    assertThat(
+            impl.hasOverlappingSiblings(
+                callCtx, newChild, Set.of(catalogId), StorageLocation.of("s3://bucket/foo/")))
+        .isEqualTo(new LocationOverlapResult.Overlap("s3://bucket/foo/"));
+    assertThat(
+            impl.hasOverlappingSiblings(
+                callCtx, newChild, Set.of(catalogId), StorageLocation.of("s3://bucket/other/")))
+        .isEqualTo(new LocationOverlapResult.NoOverlap());
+
+    // Reverse direction: candidate parent overlaps existing nested child location.
+    PolarisBaseEntity nsFoobar =
+        TestLocationHelpers.newLocationNamespace(
+            catalogId, 204L, "ns_foobar", "s3://bucket/foo/bar/");
+    impl.writeEntity(callCtx, nsFoobar, true, null);
+    TestLocationBasedEntity candidateRoot =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, 206L, "candidate_root", "s3://bucket/"));
+    assertThat(impl.hasOverlappingSiblings(callCtx, candidateRoot, Set.of(catalogId), null))
+        .isInstanceOf(LocationOverlapResult.Overlap.class);
+  }
+
+  @Test
+  void hasOverlappingSiblingsExcludesAncestorAndSelfRename() throws SQLException, IOException {
+    TestPersistence tp =
+        newTestPersistence(newH2DatasourceOperations("overlapping_siblings_exclusions"));
+    JdbcBasePersistenceImpl impl = tp.impl();
+    PolarisCallContext callCtx = tp.callCtx();
+
+    long catalogId = 200L;
+    PolarisBaseEntity nsFoo =
+        TestLocationHelpers.newLocationNamespace(catalogId, 201L, "ns_foo", "s3://bucket/foo/");
+    impl.writeEntity(callCtx, nsFoo, true, null);
+
+    // Own ancestor containing child is excluded; exact same location as ancestor still conflicts.
+    TestLocationBasedEntity newChild =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, 202L, "new_child", "s3://bucket/foo/newchild/"));
+    assertThat(
+            impl.hasOverlappingSiblings(callCtx, newChild, Set.of(catalogId, nsFoo.getId()), null))
+        .isEqualTo(new LocationOverlapResult.NoOverlap());
+    TestLocationBasedEntity sameAsAncestor =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, 203L, "same_as_ancestor", "s3://bucket/foo/"));
+    assertThat(
+            impl.hasOverlappingSiblings(
+                callCtx, sameAsAncestor, Set.of(catalogId, nsFoo.getId()), null))
+        .isEqualTo(new LocationOverlapResult.Overlap("s3://bucket/foo/"));
+
+    // Persisted entity itself (e.g. rename) does not conflict with its own location.
+    TestLocationBasedEntity renamedFoo =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, nsFoo.getId(), "renamed_foo", "s3://bucket/foo/"));
+    assertThat(impl.hasOverlappingSiblings(callCtx, renamedFoo, Set.of(catalogId), null))
+        .isEqualTo(new LocationOverlapResult.NoOverlap());
+  }
+
+  @Test
+  void hasOverlappingSiblingsHandlesNormalizationAndSchemes() throws SQLException, IOException {
+    TestPersistence tp =
+        newTestPersistence(newH2DatasourceOperations("overlapping_siblings_normalization"));
+    JdbcBasePersistenceImpl impl = tp.impl();
+    PolarisCallContext callCtx = tp.callCtx();
+
+    long catalogId = 200L;
+    PolarisBaseEntity nsFoo =
+        TestLocationHelpers.newLocationNamespace(catalogId, 201L, "ns_foo", "s3://bucket/foo/");
+    PolarisBaseEntity nsFoobar =
+        TestLocationHelpers.newLocationNamespace(
+            catalogId, 204L, "ns_foobar", "s3://bucket/foo/bar/");
+    impl.writeEntity(callCtx, nsFoo, true, null);
+    impl.writeEntity(callCtx, nsFoobar, true, null);
+
+    // Trailing-slash and S3 scheme normalization variants match stored s3://bucket/foo/bar/
+    // (nsFoo is in parentPathIds so the assertion specifically targets the nested sibling).
+    for (String check :
+        List.of("s3://bucket/foo/bar", "s3://bucket/foo/bar/", "s3a://bucket/foo/bar/")) {
+      TestLocationBasedEntity candidate =
+          new TestLocationBasedEntity(
+              TestLocationHelpers.newLocationNamespace(catalogId, 207L, "candidate", check));
+      assertThat(
+              impl.hasOverlappingSiblings(
+                  callCtx, candidate, Set.of(catalogId, nsFoo.getId()), null))
+          .as("location=%s", check)
+          .isEqualTo(new LocationOverlapResult.Overlap("s3://bucket/foo/bar/"));
+    }
+
+    // A different storage scheme (gs:// vs s3://) is not an overlapping S3Location.
+    TestLocationBasedEntity differentScheme =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, 207L, "different_scheme", "gs://bucket/foo/bar/"));
+    assertThat(
+            impl.hasOverlappingSiblings(
+                callCtx, differentScheme, Set.of(catalogId, nsFoo.getId()), null))
+        .isEqualTo(new LocationOverlapResult.NoOverlap());
+
+    // Disjoint location does not overlap.
+    TestLocationBasedEntity disjoint =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, 208L, "disjoint", "s3://other/data/stuff/"));
+    assertThat(impl.hasOverlappingSiblings(callCtx, disjoint, Set.of(catalogId), null))
+        .isEqualTo(new LocationOverlapResult.NoOverlap());
+  }
+
+  @Test
+  void hasOverlappingSiblingsReflectsEntityDrops() throws SQLException, IOException {
+    TestPersistence tp =
+        newTestPersistence(newH2DatasourceOperations("overlapping_siblings_drops"));
+    JdbcBasePersistenceImpl impl = tp.impl();
+    PolarisCallContext callCtx = tp.callCtx();
+
+    long catalogId = 200L;
+    PolarisBaseEntity nsFoo =
+        TestLocationHelpers.newLocationNamespace(catalogId, 201L, "ns_foo", "s3://bucket/foo/");
+    PolarisBaseEntity nsFoobar =
+        TestLocationHelpers.newLocationNamespace(
+            catalogId, 204L, "ns_foobar", "s3://bucket/foo/bar/");
+    PolarisBaseEntity nsFoobarDup =
+        TestLocationHelpers.newLocationNamespace(
+            catalogId, 205L, "ns_foobar_dup", "s3://bucket/foo/bar/");
+    impl.writeEntity(callCtx, nsFoo, true, null);
+    impl.writeEntity(callCtx, nsFoobar, true, null);
+    impl.writeEntity(callCtx, nsFoobarDup, true, null);
+
+    // Dropping one duplicate keeps overlap active.
+    impl.deleteEntity(callCtx, nsFoobar);
+    TestLocationBasedEntity barProbe =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, 209L, "bar_probe", "s3://bucket/foo/bar"));
+    assertThat(
+            impl.hasOverlappingSiblings(callCtx, barProbe, Set.of(catalogId, nsFoo.getId()), null))
+        .isEqualTo(new LocationOverlapResult.Overlap("s3://bucket/foo/bar/"));
+
+    // Dropping the remaining duplicate and parent clears all overlaps.
+    impl.deleteEntity(callCtx, nsFoobarDup);
+    impl.deleteEntity(callCtx, nsFoo);
+    assertThat(impl.hasOverlappingSiblings(callCtx, barProbe, Set.of(catalogId), null))
+        .isEqualTo(new LocationOverlapResult.NoOverlap());
+  }
+
+  @Test
+  void testHasOverlappingSiblingsUnsupportedTooManyPathComponents() {
+    long catalogId = 104L;
+    PolarisCallContext callCtx = newCallContext();
+
+    String atLimitLocation = "s3://bucket/" + "a/".repeat(37); // 40 '/' characters
+    TestLocationBasedEntity atLimitEntity =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, 301L, "ns_at_limit", atLimitLocation));
+    assertThat(impl.hasOverlappingSiblings(callCtx, atLimitEntity, Set.of(catalogId), null))
+        .isEqualTo(new LocationOverlapResult.NoOverlap());
+
+    String overLimitLocation = "s3://bucket/" + "a/".repeat(38); // 41 '/' characters (> 40)
+    TestLocationBasedEntity overLimitEntity =
+        new TestLocationBasedEntity(
+            TestLocationHelpers.newLocationNamespace(
+                catalogId, 302L, "ns_over_limit", overLimitLocation));
+    assertThat(impl.hasOverlappingSiblings(callCtx, overLimitEntity, Set.of(catalogId), null))
+        .isEqualTo(new LocationOverlapResult.Unsupported());
   }
 }

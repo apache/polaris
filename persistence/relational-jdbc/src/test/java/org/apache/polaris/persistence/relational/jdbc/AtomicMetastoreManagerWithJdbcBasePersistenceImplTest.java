@@ -31,7 +31,6 @@ import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDefaultDiagServiceImpl;
 import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.context.RealmContext;
-import org.apache.polaris.core.entity.LocationBasedEntity;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntityConstants;
@@ -47,6 +46,7 @@ import org.apache.polaris.core.persistence.PolarisTestMetaStoreManager;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
 import org.apache.polaris.core.persistence.dao.entity.EntityResult;
 import org.apache.polaris.core.persistence.pagination.PageToken;
+import org.apache.polaris.persistence.relational.jdbc.TestLocationHelpers.TestLocationBasedEntity;
 import org.assertj.core.api.Assertions;
 import org.h2.jdbcx.JdbcConnectionPool;
 import org.junit.jupiter.api.Test;
@@ -119,8 +119,8 @@ public abstract class AtomicMetastoreManagerWithJdbcBasePersistenceImplTest
     catalog = metaStoreManager.createCatalog(callContext, catalog, List.of()).getCatalog();
 
     PolarisBaseEntity existingNamespace =
-        buildLocationBasedNamespace(
-            catalog,
+        TestLocationHelpers.newLocationNamespace(
+            catalog.getId(),
             metaStoreManager.generateNewEntityId(callContext).getId(),
             "existing",
             "s3://bucket/warehouse/existing/");
@@ -129,8 +129,8 @@ public abstract class AtomicMetastoreManagerWithJdbcBasePersistenceImplTest
 
     TestLocationBasedEntity candidateNamespace =
         new TestLocationBasedEntity(
-            buildLocationBasedNamespace(
-                catalog,
+            TestLocationHelpers.newLocationNamespace(
+                catalog.getId(),
                 metaStoreManager.generateNewEntityId(callContext).getId(),
                 "candidate",
                 "s3://bucket/warehouse/existing/child"));
@@ -142,8 +142,8 @@ public abstract class AtomicMetastoreManagerWithJdbcBasePersistenceImplTest
 
     TestLocationBasedEntity nonOverlappingNamespace =
         new TestLocationBasedEntity(
-            buildLocationBasedNamespace(
-                catalog,
+            TestLocationHelpers.newLocationNamespace(
+                catalog.getId(),
                 metaStoreManager.generateNewEntityId(callContext).getId(),
                 "non_overlapping",
                 "s3://bucket/warehouse/non-overlapping"));
@@ -156,8 +156,11 @@ public abstract class AtomicMetastoreManagerWithJdbcBasePersistenceImplTest
     // The persisted entity itself, e.g. when renamed, does not conflict with its own location.
     TestLocationBasedEntity renamedNamespace =
         new TestLocationBasedEntity(
-            buildLocationBasedNamespace(
-                catalog, existingNamespace.getId(), "renamed", "s3://bucket/warehouse/existing/"));
+            TestLocationHelpers.newLocationNamespace(
+                catalog.getId(),
+                existingNamespace.getId(),
+                "renamed",
+                "s3://bucket/warehouse/existing/"));
 
     Assertions.assertThat(
             metaStoreManager.hasOverlappingSiblings(
@@ -275,31 +278,5 @@ public abstract class AtomicMetastoreManagerWithJdbcBasePersistenceImplTest
     return metaStoreManager
         .createEntityIfNotExists(callContext, List.of(catalog), namespace)
         .getEntity();
-  }
-
-  private static PolarisBaseEntity buildLocationBasedNamespace(
-      PolarisBaseEntity catalog, long entityId, String name, String baseLocation) {
-    return new PolarisBaseEntity.Builder()
-        .catalogId(catalog.getId())
-        .parentId(catalog.getId())
-        .id(entityId)
-        .typeCode(PolarisEntityType.NAMESPACE.getCode())
-        .subTypeCode(PolarisEntitySubType.NULL_SUBTYPE.getCode())
-        .name(name)
-        .propertiesAsMap(Map.of(PolarisEntityConstants.ENTITY_BASE_LOCATION, baseLocation))
-        .internalPropertiesAsMap(Map.of())
-        .build();
-  }
-
-  private static class TestLocationBasedEntity extends PolarisEntity
-      implements LocationBasedEntity {
-    TestLocationBasedEntity(PolarisBaseEntity sourceEntity) {
-      super(sourceEntity);
-    }
-
-    @Override
-    public String getBaseLocation() {
-      return getPropertiesAsMap().get(PolarisEntityConstants.ENTITY_BASE_LOCATION);
-    }
   }
 }
