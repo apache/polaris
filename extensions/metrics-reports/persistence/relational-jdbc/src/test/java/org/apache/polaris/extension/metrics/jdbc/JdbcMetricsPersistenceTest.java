@@ -19,7 +19,11 @@
 package org.apache.polaris.extension.metrics.jdbc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
+import jakarta.enterprise.inject.Instance;
 import java.io.InputStream;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -29,6 +33,7 @@ import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.apache.polaris.core.context.RealmContext;
+import org.apache.polaris.core.persistence.MetaStoreManagerFactory;
 import org.apache.polaris.core.persistence.metrics.CommitMetricsRecord;
 import org.apache.polaris.core.persistence.metrics.MetricsRecordIdentity;
 import org.apache.polaris.core.persistence.metrics.ScanMetricsRecord;
@@ -266,6 +271,27 @@ class JdbcMetricsPersistenceTest {
     assertThat(commits.items())
         .extracting(MetricsRecordIdentity::reportId)
         .containsExactly(commit.reportId());
+  }
+
+  @Test
+  void listReportsOnNonJdbcMetastoreDoesNotActivateDatasource() {
+    @SuppressWarnings("unchecked")
+    Instance<DatasourceOperations> datasourceOperations = mock(Instance.class);
+    MetaStoreManagerFactory factory = mock(MetaStoreManagerFactory.class);
+    JdbcMetricsPersistence persistence =
+        new JdbcMetricsPersistence(datasourceOperations, () -> "TEST_REALM", factory);
+
+    Page<MetricsRecordIdentity> page =
+        persistence.listReports(
+            Set.of(MetricsQuerySpi.MetricType.SCAN),
+            1L,
+            List.of(new MetricsQuerySpi.TableSelector(2L, null)),
+            null,
+            null,
+            PageToken.fromLimit(10));
+
+    assertThat(page.items()).isEmpty();
+    verify(datasourceOperations, never()).get();
   }
 
   private static class TestJdbcConfiguration implements RelationalJdbcConfiguration {

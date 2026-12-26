@@ -28,7 +28,8 @@ plugins {
 }
 
 dependencies {
-  // The application under test: the full Polaris service plus the OPA authorizer extension.
+  // The application under test: the full Polaris service plus the OPA authorizer extension and the
+  // metrics reports extensions that the server distribution ships.
   implementation(enforcedPlatform(libs.quarkus.bom)) {
     // Quarkus 3.40 downgraded Jackson from 2.22 to 2.21, but we need jackson-annotations version
     // 2.22 for Jackson 3. Remove this for for the Quarkus 4 upgrade.
@@ -36,6 +37,8 @@ dependencies {
   }
   implementation(project(":polaris-runtime-service"))
   runtimeOnly(project(":polaris-extensions-auth-opa"))
+  runtimeOnly(project(":polaris-extensions-metrics-reports"))
+  runtimeOnly(project(":polaris-extensions-metrics-reports-jdbc"))
 
   // Integration-test dependencies. The `intTest` source set inherits `testImplementation` (see the
   // polaris-runtime convention plugin).
@@ -51,6 +54,7 @@ dependencies {
 
   testImplementation("io.quarkus:quarkus-junit")
   testImplementation("io.rest-assured:rest-assured")
+  testImplementation(libs.assertj.core)
   testImplementation(libs.jakarta.ws.rs.api)
 
   // The base class org.apache.polaris.service.it.test.PolarisRestCatalogFileIntegrationTest extends
