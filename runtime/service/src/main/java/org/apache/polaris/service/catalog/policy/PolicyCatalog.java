@@ -41,6 +41,7 @@ import java.util.stream.Stream;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.AlreadyExistsException;
+import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.PolarisEntity;
@@ -455,6 +456,9 @@ public class PolicyCatalog {
 
   private List<PolarisEntity> getFullPath(Namespace namespace, String targetName) {
     if (namespace == null || namespace.isEmpty()) {
+      if (!Strings.isNullOrEmpty(targetName)) {
+        throw new BadRequestException("namespace is required when target-name is specified");
+      }
       // catalog
       return List.of(catalogEntity);
     } else if (Strings.isNullOrEmpty(targetName)) {
