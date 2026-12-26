@@ -47,7 +47,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-public class SparkDeltaIT extends SparkIntegrationBase {
+public abstract class SparkDeltaBaseIT extends SparkIntegrationBase {
   private String defaultNs;
   private String tableRootDir;
 
@@ -59,11 +59,11 @@ public class SparkDeltaIT extends SparkIntegrationBase {
         .build();
   }
 
-  private String getTableLocation(String tableName) {
+  protected String getTableLocation(String tableName) {
     return String.format("%s/%s", tableRootDir, tableName);
   }
 
-  private String getTableNameWithRandomSuffix() {
+  protected String getTableNameWithRandomSuffix() {
     return generateName("deltatb");
   }
 
@@ -193,25 +193,8 @@ public class SparkDeltaIT extends SparkIntegrationBase {
             + "TBLPROPERTIES ('test-owner' = 'test-user', 'enabled-read-table-formats' = 'ICEBERG')",
         deltatb, getTableLocation(deltatb));
 
-    // Read the generic table directly from the Polaris server. DESCRIBE TABLE EXTENDED reads the
-    // properties from the Delta log and would not reveal whether Polaris stored them.
-    try (PolarisRESTCatalog polarisCatalog = new PolarisRESTCatalog()) {
-      polarisCatalog.initialize(
-          catalogName,
-          Map.of(
-              CatalogProperties.URI,
-              endpoints.catalogApiEndpoint().toString(),
-              CatalogProperties.WAREHOUSE_LOCATION,
-              catalogName,
-              AuthProperties.AUTH_TYPE,
-              AuthProperties.AUTH_TYPE_OAUTH2,
-              OAuth2Properties.TOKEN,
-              sparkToken,
-              OAuth2Properties.OAUTH2_SERVER_URI,
-              endpoints.catalogApiEndpoint() + "/v1/oauth/tokens"));
-      GenericTable table =
-          polarisCatalog.loadGenericTable(TableIdentifier.of(defaultNs, deltatb));
-
+    try {
+      GenericTable table = loadGenericTable(deltatb);
       assertThat(table.format()).isEqualTo("delta");
       assertThat(table.properties())
           .containsEntry("test-owner", "test-user")
@@ -273,14 +256,27 @@ public class SparkDeltaIT extends SparkIntegrationBase {
     // create delta table with no location
     assertThatThrownBy(() -> sql("CREATE TABLE %s (id INT, name STRING) USING DELTA", deltatb))
         .isInstanceOf(UnsupportedOperationException.class);
+  }
 
-    // CTAS fails
-    assertThatThrownBy(
-            () ->
-                sql(
-                    "CREATE TABLE %s USING DELTA LOCATION '%s' AS SELECT 1 AS id",
-                    deltatb, getTableLocation(deltatb)))
-        .isInstanceOf(IllegalArgumentException.class);
+  protected GenericTable loadGenericTable(String deltatb) throws Exception {
+    // Read the generic table directly from the Polaris server. DESCRIBE TABLE EXTENDED reads the
+    // properties from the Delta log and would not reveal whether Polaris stored them.
+    try (PolarisRESTCatalog polarisCatalog = new PolarisRESTCatalog()) {
+      polarisCatalog.initialize(
+          catalogName,
+          Map.of(
+              CatalogProperties.URI,
+              endpoints.catalogApiEndpoint().toString(),
+              CatalogProperties.WAREHOUSE_LOCATION,
+              catalogName,
+              AuthProperties.AUTH_TYPE,
+              AuthProperties.AUTH_TYPE_OAUTH2,
+              OAuth2Properties.TOKEN,
+              sparkToken,
+              OAuth2Properties.OAUTH2_SERVER_URI,
+              endpoints.catalogApiEndpoint() + "/v1/oauth/tokens"));
+      return polarisCatalog.loadGenericTable(TableIdentifier.of(defaultNs, deltatb));
+    }
   }
 
   @Test
@@ -295,16 +291,6 @@ public class SparkDeltaIT extends SparkIntegrationBase {
     Dataset<Row> df = spark.createDataFrame(data, schema);
 
     String deltatb = getTableNameWithRandomSuffix();
-    // saveAsTable requires support for delta requires CTAS support for third party catalog
-    // in delta catalog, which is currently not supported.
-    assertThatThrownBy(
-            () ->
-                df.write()
-                    .format("delta")
-                    .option("path", getTableLocation(deltatb))
-                    .saveAsTable(deltatb))
-        .isInstanceOf(IllegalArgumentException.class);
-
     // verify regular dataframe saving still works
     df.write().format("delta").save(getTableLocation(deltatb));
 
