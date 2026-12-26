@@ -27,8 +27,11 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
 import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import org.apache.iceberg.MetadataUpdate;
@@ -248,6 +251,18 @@ public class IcebergCatalogAdapter
       RealmContext realmContext,
       SecurityContext securityContext) {
     updateNamespacePropertiesRequest.validate();
+    Set<String> seenRemovals = new HashSet<>();
+    Set<String> duplicateRemovals = new LinkedHashSet<>();
+    for (String key : updateNamespacePropertiesRequest.removals()) {
+      if (!seenRemovals.add(key)) {
+        duplicateRemovals.add(key);
+      }
+    }
+    if (!duplicateRemovals.isEmpty()) {
+      throw new BadRequestException(
+          "Invalid namespace properties update: cannot remove keys more than once: %s",
+          duplicateRemovals);
+    }
     validateIcebergProperties(realmConfig, updateNamespacePropertiesRequest.updates());
     Namespace ns =
         NamespaceUtils.splitNamespace(namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR);
