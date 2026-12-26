@@ -239,6 +239,8 @@ public class IcebergRestCatalogEventServiceDelegator
       RealmContext realmContext,
       SecurityContext securityContext) {
     String catalogName = prefixParser.prefixToCatalogName(prefix);
+    Namespace namespaceObj =
+        NamespaceUtils.splitNamespace(namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR);
     if (polarisEventDispatcher.hasListeners(PolarisEventType.BEFORE_DROP_NAMESPACE)) {
       polarisEventDispatcher.dispatch(
           new PolarisEvent(
@@ -246,10 +248,7 @@ public class IcebergRestCatalogEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(
-                      EventAttributes.NAMESPACE,
-                      NamespaceUtils.splitNamespace(
-                          namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR))
+                  .put(EventAttributes.NAMESPACE, namespaceObj)
                   .build()));
     }
     Response resp =
@@ -261,6 +260,7 @@ public class IcebergRestCatalogEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
+                  .put(EventAttributes.NAMESPACE, namespaceObj)
                   .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .build()));
     }
