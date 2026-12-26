@@ -112,6 +112,7 @@ Connection config properties (URI and authentication) take precedence if the sam
 ### Custom HTTP headers
 
 Properties prefixed with `header.` add an HTTP header to every request sent to the remote catalog.
+These can be specified as connection properties or catalog properties (connection properties take precedence).
 For example, BigLake requires a billing project on each request:
 
 ```bash
@@ -119,9 +120,30 @@ polaris catalogs update analytics_rest \
     --set-property header.x-goog-user-project=my-gcp-project
 ```
 
-The warning in Outbound HTTP settings applies: headers set this way are visible to catalog clients
-through `/config`, so use the connection's authentication parameters for credentials, never a
-`header.Authorization` property.
+Headers set as catalog properties are exposed to catalog clients through `/config`.
+Use connection properties for non-secret headers (such as billing project, tenant ID, or tracing ID) that should not be advertised to catalog clients via `/config`.
+
+Custom headers can be configured directly on the connection config via `connectionConfigInfo.properties` in the Management API. Connection properties are omitted from `/config` responses to catalog clients, though they are visible through the Management API to anyone who can read the catalog:
+
+```json
+{
+  "connectionConfigInfo": {
+    "connectionType": "ICEBERG_REST",
+    "uri": "https://remote-polaris.example.com/catalog/v1",
+    "remoteCatalogName": "remote_catalog",
+    "properties": {
+      "header.x-goog-user-project": "my-gcp-project"
+    },
+    "authenticationParameters": {
+      "authenticationType": "BEARER",
+      "bearerToken": "sample-token"
+    }
+  }
+}
+```
+*(Only relevant fields shown)*
+
+Connection `properties` are stored as plain text and returned by the Management API. Do not put API keys, gateway tokens, `header.Authorization`, or other secrets in connection `properties`; anything secret must go through `authenticationParameters` so the credential manager handles it securely.
 
 ## Operational notes
 

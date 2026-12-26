@@ -299,13 +299,22 @@ class BigLakeCatalogValidatorTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"HEADER.X-GOOG-USER-PROJECT", "header.X-Goog-User-Project"})
-  void rejectsNonCanonicalConnectionQuotaProjectKey(String propertyName) {
+  @ValueSource(strings = {"HEADER.X-GOOG-USER-PROJECT", "Header.x-goog-user-project"})
+  void rejectsNonCanonicalConnectionQuotaProjectPrefix(String propertyName) {
     assertThatThrownBy(() ->
             validator.validate(
                 bigLakeCatalogWithProperties(Map.of(propertyName, "connection-project"), Map.of())))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("header.x-goog-user-project");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"header.X-Goog-User-Project", "header.X-GOOG-USER-PROJECT"})
+  void acceptsConnectionQuotaProjectWithCaseInsensitiveHeaderName(String propertyName) {
+    assertThatCode(() ->
+            validator.validate(
+                bigLakeCatalogWithProperties(Map.of(propertyName, "connection-project"), Map.of())))
+        .doesNotThrowAnyException();
   }
 
   @ParameterizedTest
@@ -367,6 +376,17 @@ class BigLakeCatalogValidatorTest {
         .hasMessageContaining("multiple case variants");
   }
 
+  @Test
+  void rejectsNonCanonicalConnectionQuotaProjectWithCatalogCanonicalCaseVariant() {
+    assertThatThrownBy(() ->
+            validator.validate(
+                bigLakeCatalogWithProperties(
+                    Map.of("header.X-Goog-User-Project", "connection-project"),
+                    Map.of("header.x-goog-user-project", "catalog-project"))))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("multiple case variants");
+  }
+
   @ParameterizedTest
   @NullAndEmptySource
   @ValueSource(strings = {" ", "\t"})
@@ -383,8 +403,8 @@ class BigLakeCatalogValidatorTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"HEADER.X-GOOG-USER-PROJECT", "header.X-Goog-User-Project"})
-  void ignoresNonCanonicalConnectionQuotaProjectOverride(String propertyName) {
+  @ValueSource(strings = {"HEADER.X-GOOG-USER-PROJECT", "Header.x-goog-user-project"})
+  void ignoresNonCanonicalConnectionQuotaProjectPrefix(String propertyName) {
     assertThatCode(() ->
             validator.validate(
                 bigLakeCatalogWithProperties(
