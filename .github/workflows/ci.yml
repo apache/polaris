@@ -595,8 +595,9 @@ jobs:
         uses: medyagh/setup-minikube@e9e035a86bbc3caea26a450bd4dbf9d0c453682e # v0.0.21
         with:
           # The chart only uses Kubernetes resources that have been stable for years, so it is tested
-          # with the latest Kubernetes version only.
-          kubernetes-version: 'v1.37.3'
+          # with the latest Kubernetes version only, but never newer than the installed minikube knows
+          # (minikube then queries the GitHub API, which fails when rate-limited).
+          kubernetes-version: 'v1.37.0'
       - name: Download image artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
