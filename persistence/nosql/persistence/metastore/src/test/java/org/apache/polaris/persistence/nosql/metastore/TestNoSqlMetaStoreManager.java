@@ -62,6 +62,7 @@ import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.entity.PolarisGrantRecord;
 import org.apache.polaris.core.entity.PolarisPrivilege;
 import org.apache.polaris.core.entity.PrincipalEntity;
 import org.apache.polaris.core.persistence.BasePolarisMetaStoreManagerTest;
@@ -86,6 +87,7 @@ import org.apache.polaris.core.storage.StorageLocation;
 import org.apache.polaris.ids.api.MonotonicClock;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.RealmPersistenceFactory;
+import org.apache.polaris.persistence.nosql.api.backend.Backend;
 import org.apache.polaris.persistence.nosql.api.commit.CommitterState;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.index.UpdatableIndex;
@@ -98,6 +100,7 @@ import org.apache.polaris.persistence.nosql.coretypes.changes.Change;
 import org.apache.polaris.persistence.nosql.coretypes.changes.ChangeAdd;
 import org.apache.polaris.persistence.nosql.coretypes.principals.PrincipalsObj;
 import org.apache.polaris.persistence.nosql.coretypes.realm.PolicyMapping;
+import org.apache.polaris.persistence.nosql.coretypes.refs.References;
 import org.apache.polaris.persistence.nosql.metastore.committers.CatalogChangeCommitterWrapper;
 import org.apache.polaris.persistence.nosql.metastore.committers.ChangeResult;
 import org.apache.polaris.persistence.nosql.metastore.committers.SupportsCatalogChangeCommit;
@@ -136,6 +139,7 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
   @Inject RealmConfigurationSource configurationSource;
   @Inject Privileges privileges;
   @Inject MonotonicClock monotonicClock;
+  @Inject Backend backend;
 
   String realmId;
   RealmContext realmContext;
@@ -1180,6 +1184,93 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
                 .grantUsageOnRoleToGrantee(otherSession, catalog, catalogAdminRole, principalRole)
                 .getReturnStatus())
         .isEqualTo(BaseResult.ReturnStatus.ENTITY_CANNOT_BE_RESOLVED);
+  }
+
+  /**
+   * Maintenance purges the references of a dropped catalog. Grants of principal roles on that
+   * catalog's roles that are still present are stale, and loading the principal roles and their
+   * grants skips them.
+   */
+  @Test
+  void loadingPrincipalRolesSkipsGrantsOnRolesOfAPurgedCatalog() {
+    var catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStore.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.CATALOG,
+            PolarisEntitySubType.NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            "purgedCatalog");
+    catalog = metaStore.createCatalog(callContext, catalog, List.of()).getCatalog();
+    var catalogAdminRole =
+        metaStore
+            .readEntityByName(
+                callContext,
+                List.of(catalog),
+                PolarisEntityType.CATALOG_ROLE,
+                PolarisEntitySubType.ANY_SUBTYPE,
+                PolarisEntityConstants.getNameOfCatalogAdminRole())
+            .getEntity();
+    var principalRole =
+        metaStore
+            .createEntityIfNotExists(
+                callContext,
+                null,
+                new PolarisBaseEntity(
+                    PolarisEntityConstants.getNullId(),
+                    metaStore.generateNewEntityId(callContext).getId(),
+                    PolarisEntityType.PRINCIPAL_ROLE,
+                    PolarisEntitySubType.NULL_SUBTYPE,
+                    PolarisEntityConstants.getRootEntityId(),
+                    "purgedCatalogPrincipalRole"))
+            .getEntity();
+    assertThat(
+            metaStore
+                .grantUsageOnRoleToGrantee(callContext, catalog, catalogAdminRole, principalRole)
+                .isSuccess())
+        .isTrue();
+    var serviceAdmin =
+        metaStore
+            .readEntityByName(
+                callContext,
+                null,
+                PolarisEntityType.PRINCIPAL_ROLE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                PolarisEntityConstants.getNameOfPrincipalServiceAdminRole())
+            .getEntity();
+    assertThat(metaStore.dropEntityIfExists(callContext, null, catalog, null, false).isSuccess())
+        .isTrue();
+
+    // Purge the dropped catalog's references like maintenance, but keep the grants.
+    backend.batchDeleteRefs(Map.of(realmId, References.catalogReferenceNames(catalog.getId())));
+
+    var catalogId = catalog.getId();
+    for (var role : List.of(serviceAdmin, principalRole)) {
+      var session = newSession();
+      var resolved =
+          metaStore.loadResolvedEntityByName(
+              session, 0L, 0L, PolarisEntityType.PRINCIPAL_ROLE, role.getName());
+      soft.assertThat(resolved.isSuccess()).describedAs("resolve %s", role.getName()).isTrue();
+      soft.assertThat(resolved.getEntityGrantRecords())
+          .describedAs("grant records of resolved %s", role.getName())
+          .noneMatch(grant -> grant.getSecurableCatalogId() == catalogId);
+      var grants = metaStore.loadGrantsToGrantee(session, role);
+      soft.assertThat(grants.isSuccess()).describedAs("grants of %s", role.getName()).isTrue();
+      soft.assertThat(grants.getGrantRecords())
+          .describedAs("grants of %s", role.getName())
+          .noneMatch(grant -> grant.getSecurableCatalogId() == catalogId);
+    }
+    // The service admin's other grants are still loaded.
+    soft.assertThat(metaStore.loadGrantsToGrantee(newSession(), serviceAdmin).getGrantRecords())
+        .extracting(PolarisGrantRecord::getPrivilegeCode)
+        .contains(PolarisPrivilege.SERVICE_MANAGE_ACCESS.getCode());
+  }
+
+  private PolarisCallContext newSession() {
+    return new PolarisCallContext(
+        realmContext,
+        metaStoreManagerFactory.getOrCreateSession(realmContext),
+        configurationSource);
   }
 
   @Test
