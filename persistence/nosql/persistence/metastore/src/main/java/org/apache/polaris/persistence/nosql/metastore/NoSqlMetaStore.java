@@ -24,6 +24,7 @@ import static java.lang.String.format;
 import static java.util.Objects.requireNonNull;
 import static org.apache.polaris.core.entity.PolarisEntityConstants.ENTITY_BASE_LOCATION;
 import static org.apache.polaris.core.persistence.dao.entity.BaseResult.ReturnStatus.ENTITY_ALREADY_EXISTS;
+import static org.apache.polaris.core.persistence.dao.entity.BaseResult.ReturnStatus.ENTITY_CANNOT_BE_RESOLVED;
 import static org.apache.polaris.core.persistence.dao.entity.BaseResult.ReturnStatus.ENTITY_NOT_FOUND;
 import static org.apache.polaris.persistence.nosql.api.index.IndexContainer.newUpdatableIndex;
 import static org.apache.polaris.persistence.nosql.api.index.IndexKey.INDEX_KEY_SERIALIZER;
@@ -195,97 +196,137 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
                 }));
   }
 
+  /**
+   * Creates the catalog, then its admin role, then the grants of the admin role, each in a commit
+   * of its own.
+   *
+   * <p>The catalog commit decides on the catalogs reference only, so a create that loses that
+   * commit, for example to a create of the same name on another node, writes no role and no grants.
+   * The role and the grants are written only once the catalog exists, and both writes are
+   * idempotent.
+   *
+   * <p>The grants are written only if the catalog, its admin role and the principal roles still
+   * exist. If one of them was dropped after the catalog commit, no grants are written and the
+   * result is {@code ENTITY_CANNOT_BE_RESOLVED}.
+   *
+   * <p>If writing the role or the grants fails, the catalog exists without them, as with the JDBC
+   * metastore; the service admin can still drop it. A call with the ID of an existing catalog of
+   * the same name is a retry of the same create: it returns that catalog and writes the role and
+   * the grants again, which completes a create that failed after the catalog commit.
+   *
+   * <p>The management API uses a new ID for each request, so repeating a failed request there does
+   * not complete the create but returns {@code ENTITY_ALREADY_EXISTS}. The catalog has to be
+   * dropped and created again.
+   */
   CreateCatalogResult createCatalog(
       PolarisBaseEntity catalog, List<PolarisBaseEntity> principalRoles) {
     checkArgument(catalog != null && catalog.getType() == PolarisEntityType.CATALOG);
 
     LOGGER.debug("create catalog #{} '{}'", catalog.getId(), catalog.getName());
 
-    return performChange(
-        PolarisEntityType.CATALOG,
-        CatalogsObj.class,
-        CreateCatalogResult.class,
-        0L,
-        ((state, ref, byName, byId) -> {
-          var nameKey = IndexKey.key(catalog.getName());
-          var idKey = IndexKey.key(catalog.getId());
+    var catalogCommit =
+        performChange(
+            PolarisEntityType.CATALOG,
+            CatalogsObj.class,
+            CatalogCommit.class,
+            0L,
+            ((state, ref, byName, byId) -> {
+              var nameKey = IndexKey.key(catalog.getName());
+              var idKey = IndexKey.key(catalog.getId());
 
-          // check if that catalog has already been created
-          var existing = byName.get(nameKey);
-          var persistence = state.persistence();
-          var catalogObj = existing != null ? persistence.fetch(existing, CatalogObj.class) : null;
+              // check if that catalog has already been created
+              var existing = byName.get(nameKey);
+              var persistence = state.persistence();
+              var catalogObj =
+                  existing != null ? persistence.fetch(existing, CatalogObj.class) : null;
 
-          // if found, probably a retry, simply return the previously created catalog
-          // TODO not sure how a "retry" could happen with the same ID though (see
-          //  PolarisMetaStoreManagerImpl.createCatalog())...
-          if (catalogObj != null && catalogObj.stableId() != catalog.getId()) {
-            // A catalog with the same name already exists (different ID)
-            return new ChangeResult.NoChange<>(
-                new CreateCatalogResult(ENTITY_ALREADY_EXISTS, null));
-          }
-          if (catalogObj == null) {
-            catalogObj =
-                EntityObjMappings.<CatalogObj, CatalogObj.Builder>mapToObj(
-                        catalog, Optional.empty())
-                    .id(persistence.generateId())
-                    .build();
-            state.writeOrReplace("catalog", catalogObj);
-          }
+              if (catalogObj != null) {
+                // The same ID is a retry of this create, a different ID another catalog with the
+                // same name.
+                return new ChangeResult.NoChange<>(
+                    catalogObj.stableId() == catalog.getId()
+                        ? new CatalogCommit(catalogObj, false)
+                        : new CatalogCommit(null, false));
+              }
 
-          initializeCatalogIfNecessary(persistence, catalogObj);
+              checkState(!byId.contains(idKey), "Catalog ID %s already used", catalog.getId());
 
-          checkState(!byId.contains(idKey), "Catalog ID %s already used", catalog.getId());
+              catalogObj =
+                  EntityObjMappings.<CatalogObj, CatalogObj.Builder>mapToObj(
+                          catalog, Optional.empty())
+                      .id(persistence.generateId())
+                      .build();
+              state.writeOrReplace("catalog", catalogObj);
 
-          // 'persistStorageIntegrationIfNeeded' is a no-op in all implementations ?!?!?
-          // persistStorageIntegrationIfNeeded(callCtx, catalog, integration);
+              // The only write of this callback outside its commit. Creating the catalog's
+              // references is idempotent, and a create that loses its commit leaves them empty.
+              initializeCatalogIfNecessary(persistence, catalogObj);
 
-          var catalogAdminRoleObj =
-              createCatalogRoleIdempotent(
-                  catalogObj,
-                  persistence.generateId(),
-                  PolarisEntityConstants.getNameOfCatalogAdminRole());
+              byName.put(nameKey, objRef(catalogObj));
+              byId.put(idKey, nameKey);
 
-          var catalogAdminRole = mapToEntity(catalogAdminRoleObj, catalogObj.stableId());
+              return new ChangeResult.CommitChange<>(new CatalogCommit(catalogObj, true));
+            }));
 
-          var grants = new ArrayList<SecurableGranteePrivilegeTuple>();
+    var catalogObj = catalogCommit.catalogObj();
+    if (catalogObj == null) {
+      // A catalog with the same name already exists (different ID)
+      return new CreateCatalogResult(ENTITY_ALREADY_EXISTS, null);
+    }
+    var catalogEntity = catalogCommit.created() ? catalog : mapToEntity(catalogObj, 0L);
 
-          // grant the catalog admin role access-management on the catalog
-          grants.add(
-              new SecurableGranteePrivilegeTuple(
-                  catalog, catalogAdminRole, PolarisPrivilege.CATALOG_MANAGE_ACCESS));
-          // grant the catalog admin role metadata-management on the catalog; this one is revocable
-          grants.add(
-              new SecurableGranteePrivilegeTuple(
-                  catalog, catalogAdminRole, PolarisPrivilege.CATALOG_MANAGE_METADATA));
+    // 'persistStorageIntegrationIfNeeded' is a no-op in all implementations ?!?!?
+    // persistStorageIntegrationIfNeeded(callCtx, catalog, integration);
 
-          var effRoles =
-              principalRoles.isEmpty()
-                  ? List.of(
-                      requireNonNull(
-                          lookupEntityByName(
-                              0L,
-                              0L,
-                              PolarisEntityType.PRINCIPAL_ROLE.getCode(),
-                              PolarisEntityConstants.getNameOfPrincipalServiceAdminRole())))
-                  : principalRoles;
+    var catalogAdminRoleObj =
+        createCatalogRoleIdempotent(
+            catalogObj, generateNewId(), PolarisEntityConstants.getNameOfCatalogAdminRole());
 
-          for (PolarisBaseEntity effRole : effRoles) {
-            grants.add(
-                new SecurableGranteePrivilegeTuple(
-                    catalogAdminRole, effRole, PolarisPrivilege.CATALOG_ROLE_USAGE));
-          }
+    var catalogAdminRole = mapToEntity(catalogAdminRoleObj, catalogObj.stableId());
 
-          persistGrantsOrRevokes(
-              true, false, grants.toArray(SecurableGranteePrivilegeTuple[]::new));
+    var grants = new ArrayList<SecurableGranteePrivilegeTuple>();
 
-          byName.put(nameKey, objRef(catalogObj));
-          byId.put(idKey, nameKey);
+    // grant the catalog admin role access-management on the catalog
+    grants.add(
+        new SecurableGranteePrivilegeTuple(
+            catalogEntity, catalogAdminRole, PolarisPrivilege.CATALOG_MANAGE_ACCESS));
+    // grant the catalog admin role metadata-management on the catalog; this one is revocable
+    grants.add(
+        new SecurableGranteePrivilegeTuple(
+            catalogEntity, catalogAdminRole, PolarisPrivilege.CATALOG_MANAGE_METADATA));
 
-          // created
-          return new ChangeResult.CommitChange<>(
-              new CreateCatalogResult(catalog, catalogAdminRole));
-        }));
+    var effRoles =
+        principalRoles.isEmpty()
+            ? List.of(
+                requireNonNull(
+                    lookupEntityByName(
+                        0L,
+                        0L,
+                        PolarisEntityType.PRINCIPAL_ROLE.getCode(),
+                        PolarisEntityConstants.getNameOfPrincipalServiceAdminRole())))
+            : principalRoles;
+
+    for (PolarisBaseEntity effRole : effRoles) {
+      grants.add(
+          new SecurableGranteePrivilegeTuple(
+              catalogAdminRole, effRole, PolarisPrivilege.CATALOG_ROLE_USAGE));
+    }
+
+    try {
+      persistGrantsOrRevokes(true, true, grants.toArray(SecurableGranteePrivilegeTuple[]::new));
+    } catch (GrantsMutation.EntityCannotBeResolvedException e) {
+      // The catalog, its admin role or a principal role was dropped after the catalog commit.
+      return new CreateCatalogResult(ENTITY_CANNOT_BE_RESOLVED, null);
+    }
+
+    return new CreateCatalogResult(catalogEntity, catalogAdminRole);
   }
+
+  /**
+   * The outcome of the catalog commit of {@link #createCatalog(PolarisBaseEntity, List)}: the
+   * catalog, unless another catalog has the name, and whether the commit created it.
+   */
+  private record CatalogCommit(@Nullable CatalogObj catalogObj, boolean created) {}
 
   private static void initializeCatalogIfNecessary(Persistence persistence, CatalogObj catalog) {
     persistence.createReferencesSilent(catalogReferenceNames(catalog.stableId()));
