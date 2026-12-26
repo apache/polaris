@@ -204,6 +204,7 @@ public record TestServices(
     private Supplier<FileIOFactory> fileIOFactorySupplier = MeasuredFileIOFactory::new;
     private UnaryOperator<PolarisMetaStoreManager> metaStoreManagerDecorator =
         UnaryOperator.identity();
+    private UnaryOperator<EntityCache> entityCacheDecorator = UnaryOperator.identity();
     private PolarisAuthorizer authorizer;
     private final PolarisEventMetadataFactory eventMetadataFactory =
         new PolarisEventMetadataFactory() {
@@ -272,6 +273,11 @@ public record TestServices(
 
     public Builder metaStoreManagerDecorator(UnaryOperator<PolarisMetaStoreManager> decorator) {
       this.metaStoreManagerDecorator = decorator;
+      return this;
+    }
+
+    public Builder entityCacheDecorator(UnaryOperator<EntityCache> decorator) {
+      this.entityCacheDecorator = decorator;
       return this;
     }
 
@@ -393,7 +399,8 @@ public record TestServices(
           };
 
       EntityCache entityCache =
-          metaStoreManagerFactory.getOrCreateEntityCache(realmContext, realmConfig);
+          entityCacheDecorator.apply(
+              metaStoreManagerFactory.getOrCreateEntityCache(realmContext, realmConfig));
       ResolverFactory resolverFactory =
           (_principal, referenceCatalogName) ->
               new Resolver(
