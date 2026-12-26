@@ -42,8 +42,10 @@ import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.entity.PolarisPrivilege;
 import org.apache.polaris.core.entity.PolarisTaskConstants;
 import org.apache.polaris.core.entity.PrincipalEntity;
+import org.apache.polaris.core.entity.PrincipalRoleEntity;
 import org.apache.polaris.core.entity.TaskEntity;
 import org.apache.polaris.core.exceptions.AlreadyExistsException;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
@@ -54,6 +56,8 @@ import org.assertj.core.api.Assertions;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.threeten.extra.MutableClock;
 
 /**
@@ -88,9 +92,9 @@ public abstract class BasePolarisMetaStoreManagerTest {
     polarisTestMetaStoreManager.validateBootstrap();
   }
 
-  /** re-bootstrapping an already-bootstrapped service must be a graceful no-op */
+  /** re-bootstrapping an already-bootstrapped service must leave it exactly as it was */
   @Test
-  protected void testBootstrapAgainIsNoOp() {
+  protected void testBootstrapAgainLeavesTheRealmIntact() {
     PolarisMetaStoreManager metaStoreManager = polarisTestMetaStoreManager.polarisMetaStoreManager;
     // the test driver bootstrapped the service already; bootstrap a second time
     BaseResult secondBootstrap =
@@ -98,6 +102,41 @@ public abstract class BasePolarisMetaStoreManagerTest {
     Assertions.assertThat(secondBootstrap.getReturnStatus())
         .isEqualTo(BaseResult.ReturnStatus.ENTITY_ALREADY_EXISTS);
     // the existing realm must be left fully intact
+    polarisTestMetaStoreManager.validateBootstrap();
+  }
+
+  /** a bootstrap interrupted before its grants were written must be completed by a re-run */
+  @ParameterizedTest
+  @EnumSource(
+      value = PolarisPrivilege.class,
+      names = {"PRINCIPAL_ROLE_USAGE", "SERVICE_MANAGE_ACCESS"})
+  protected void testBootstrapCompletesPartialBootstrap(PolarisPrivilege missingGrant) {
+    PolarisMetaStoreManager metaStoreManager = polarisTestMetaStoreManager.polarisMetaStoreManager;
+    PolarisCallContext callContext = polarisTestMetaStoreManager.polarisCallContext;
+    PrincipalEntity rootPrincipal = metaStoreManager.findRootPrincipal(callContext).orElseThrow();
+    PrincipalRoleEntity serviceAdmin =
+        metaStoreManager
+            .findPrincipalRoleByName(
+                callContext, PolarisEntityConstants.getNameOfPrincipalServiceAdminRole())
+            .orElseThrow();
+
+    // leave the realm as an interrupted bootstrap leaves it: every entity exists, but one of the
+    // two grants that make the root principal an administrator was never written
+    boolean usageGrant = missingGrant == PolarisPrivilege.PRINCIPAL_ROLE_USAGE;
+    PolarisEntityCore grantee = usageGrant ? rootPrincipal : serviceAdmin;
+    PolarisEntityCore securable =
+        usageGrant ? serviceAdmin : PolarisTestMetaStoreManager.rootContainerEntity();
+    Assertions.assertThat(
+            metaStoreManager
+                .revokePrivilegeOnSecurableFromRole(
+                    callContext, grantee, null, securable, missingGrant)
+                .isSuccess())
+        .isTrue();
+
+    BaseResult secondBootstrap = metaStoreManager.bootstrapPolarisService(callContext);
+
+    Assertions.assertThat(secondBootstrap.getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.ENTITY_ALREADY_EXISTS);
     polarisTestMetaStoreManager.validateBootstrap();
   }
 
