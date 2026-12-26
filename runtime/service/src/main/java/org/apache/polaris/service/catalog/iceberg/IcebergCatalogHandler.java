@@ -120,6 +120,8 @@ import org.apache.polaris.core.persistence.PolarisResolvedPathWrapper;
 import org.apache.polaris.core.persistence.TransactionWorkspaceMetaStoreManager;
 import org.apache.polaris.core.persistence.dao.entity.EntitiesResult;
 import org.apache.polaris.core.persistence.dao.entity.EntityWithPath;
+import org.apache.polaris.core.persistence.pagination.EntityIdToken;
+import org.apache.polaris.core.persistence.pagination.Page;
 import org.apache.polaris.core.persistence.pagination.PageToken;
 import org.apache.polaris.core.persistence.pagination.PageTokenUtil;
 import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
@@ -322,11 +324,20 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     } else {
       PageToken pageRequest =
           PageToken.build(pageToken, pageSize, maxPageSize(), this::shouldDecodeToken);
-      var results = ((LocalIcebergCatalog) baseCatalog).listNamespaces(parent, pageRequest);
+      Page<Namespace> results =
+          filter
+              ? paginateFilteredLocalEntities(
+                  token -> ((LocalIcebergCatalog) baseCatalog).listNamespaces(parent, token),
+                  pageRequest,
+                  ns ->
+                      new ResolverPath(
+                          Arrays.asList(ns.levels()), PolarisEntityType.NAMESPACE, true),
+                  this::namespacePolarisSecurable,
+                  op)
+              : ((LocalIcebergCatalog) baseCatalog).listNamespaces(parent, pageRequest);
       rejectIncompleteListing(pageToken, pageSize, results.encodedResponseToken());
-      List<Namespace> items = filter ? filterNamespaces(results.items(), op) : results.items();
       return ListNamespacesResponse.builder()
-          .addAll(items)
+          .addAll(results.items())
           .nextPageToken(results.encodedResponseToken())
           .build();
     }
@@ -434,12 +445,22 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     } else {
       PageToken pageRequest =
           PageToken.build(pageToken, pageSize, maxPageSize(), this::shouldDecodeToken);
-      var results = ((LocalIcebergCatalog) baseCatalog).listTables(namespace, pageRequest);
+      Page<TableIdentifier> results =
+          filter
+              ? paginateFilteredLocalEntities(
+                  token -> ((LocalIcebergCatalog) baseCatalog).listTables(namespace, token),
+                  pageRequest,
+                  id ->
+                      new ResolverPath(
+                          PolarisCatalogHelpers.tableIdentifierToList(id),
+                          PolarisEntityType.TABLE_LIKE,
+                          true),
+                  this::tableLikePolarisSecurable,
+                  op)
+              : ((LocalIcebergCatalog) baseCatalog).listTables(namespace, pageRequest);
       rejectIncompleteListing(pageToken, pageSize, results.encodedResponseToken());
-      List<TableIdentifier> items =
-          filter ? filterTableIdentifiers(results.items(), op) : results.items();
       return ListTablesResponse.builder()
-          .addAll(items)
+          .addAll(results.items())
           .nextPageToken(results.encodedResponseToken())
           .build();
     }
@@ -1690,12 +1711,22 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     } else {
       PageToken pageRequest =
           PageToken.build(pageToken, pageSize, maxPageSize(), this::shouldDecodeToken);
-      var results = ((LocalIcebergCatalog) baseCatalog).listViews(namespace, pageRequest);
+      Page<TableIdentifier> results =
+          filter
+              ? paginateFilteredLocalEntities(
+                  token -> ((LocalIcebergCatalog) baseCatalog).listViews(namespace, token),
+                  pageRequest,
+                  id ->
+                      new ResolverPath(
+                          PolarisCatalogHelpers.tableIdentifierToList(id),
+                          PolarisEntityType.TABLE_LIKE,
+                          true),
+                  this::tableLikePolarisSecurable,
+                  op)
+              : ((LocalIcebergCatalog) baseCatalog).listViews(namespace, pageRequest);
       rejectIncompleteListing(pageToken, pageSize, results.encodedResponseToken());
-      List<TableIdentifier> items =
-          filter ? filterTableIdentifiers(results.items(), op) : results.items();
       return ListTablesResponse.builder()
-          .addAll(items)
+          .addAll(results.items())
           .nextPageToken(results.encodedResponseToken())
           .build();
     }
@@ -2081,6 +2112,107 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
         .filter(i -> decisions.get(i).isAllowed())
         .mapToObj(i -> resolvable.get(i).entity())
         .toList();
+  }
+
+  /**
+   * Incrementally fetches and authorizes raw pages of local entities until the requested page is
+   * filled (plus one lookahead item to determine whether a next page exists) or the container is
+   * exhausted. Unauthorized entities never produce empty pages, never leak their entity IDs in
+   * {@code nextPageToken}, and do not count against unpaginated {@code maxPageSize} limits.
+   */
+  private <T> Page<T> paginateFilteredLocalEntities(
+      Function<PageToken, Page<T>> fetchRawPage,
+      PageToken pageRequest,
+      Function<T, ResolverPath> toResolverPath,
+      Function<T, PolarisSecurable> toSecurable,
+      PolarisAuthorizableOperation op) {
+    int targetSize = pageRequest.pageSize().orElse(-1);
+    int effectiveMaxPageSize = maxPageSize();
+    List<Map.Entry<Long, T>> collected = new ArrayList<>();
+    PageToken currentToken = pageRequest;
+
+    while (true) {
+      Page<T> rawPage = fetchRawPage.apply(currentToken);
+      List<T> rawItems = rawPage.items();
+      if (!rawItems.isEmpty()) {
+        collected.addAll(authorizeLocalEntitiesWithIds(rawItems, toResolverPath, toSecurable, op));
+      }
+      if (targetSize > 0 && collected.size() > targetSize) {
+        break;
+      }
+      String nextRawEncoded = rawPage.encodedResponseToken();
+      if (nextRawEncoded == null) {
+        break;
+      }
+      currentToken = PageToken.build(nextRawEncoded, targetSize, effectiveMaxPageSize, () -> true);
+    }
+
+    if (targetSize <= 0) {
+      return Page.fromItems(collected.stream().map(Map.Entry::getValue).toList());
+    }
+    return Page.mapped(
+        PageToken.fromLimit(targetSize),
+        collected.stream(),
+        Map.Entry::getValue,
+        entry -> entry == null ? null : EntityIdToken.fromEntityId(entry.getKey()));
+  }
+
+  private <T> List<Map.Entry<Long, T>> authorizeLocalEntitiesWithIds(
+      List<T> rawItems,
+      Function<T, ResolverPath> toResolverPath,
+      Function<T, PolarisSecurable> toSecurable,
+      PolarisAuthorizableOperation op) {
+    var principal = polarisPrincipal();
+    PolarisAuthorizableOperation entityOp = entityVisibilityOperation(op);
+    List<Candidate<T>> candidates = new ArrayList<>(rawItems.size());
+    for (T entity : rawItems) {
+      candidates.add(
+          new Candidate<>(
+              entity,
+              toResolverPath.apply(entity),
+              new SingleTargetAuthorizationIntent(entityOp, toSecurable.apply(entity))));
+    }
+
+    PolarisResolutionManifest filterManifest = newResolutionManifest();
+    candidates.forEach(candidate -> filterManifest.addPath(candidate.path()));
+    AuthorizationState authzState = new AuthorizationState(filterManifest);
+
+    authorizer()
+        .resolveAuthorizationInputs(
+            authzState,
+            new AuthorizationBatchRequest(
+                principal, candidates.stream().map(Candidate::intent).toList()));
+
+    List<Candidate<T>> resolvable = new ArrayList<>(candidates.size());
+    List<Long> entityIds = new ArrayList<>(candidates.size());
+    for (Candidate<T> candidate : candidates) {
+      PolarisResolvedPathWrapper resolved =
+          filterManifest.getResolvedPath(ResolvedPathKey.of(candidate.path()), true);
+      if (resolved != null) {
+        resolvable.add(candidate);
+        entityIds.add(resolved.getRawLeafEntity().getId());
+      }
+    }
+
+    List<AuthorizationDecision> decisions =
+        authorizer()
+            .authorize(
+                authzState,
+                new AuthorizationBatchRequest(
+                    principal, resolvable.stream().map(Candidate::intent).toList()));
+    Preconditions.checkState(
+        decisions.size() == resolvable.size(),
+        "Authorizer returned %s decisions for %s requests",
+        decisions.size(),
+        resolvable.size());
+
+    List<Map.Entry<Long, T>> visible = new ArrayList<>();
+    for (int i = 0; i < resolvable.size(); i++) {
+      if (decisions.get(i).isAllowed()) {
+        visible.add(Map.entry(entityIds.get(i), resolvable.get(i).entity()));
+      }
+    }
+    return visible;
   }
 
   /**
