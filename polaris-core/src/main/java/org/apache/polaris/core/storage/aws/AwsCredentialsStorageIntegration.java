@@ -397,7 +397,8 @@ public class AwsCredentialsStorageIntegration
           canWrite,
           region,
           storageConfigurationInfo.getAwsAccountId(),
-          storageConfigurationInfo.getAwsPartition())) {
+          storageConfigurationInfo.getAwsPartition(),
+          !isFlashBladePrn(storageConfigurationInfo.getRoleARN()))) {
         statementCount++;
       }
     }
@@ -433,7 +434,8 @@ public class AwsCredentialsStorageIntegration
       boolean canWrite,
       String region,
       String accountId,
-      String awsPartition) {
+      String awsPartition,
+      boolean allowWildcardKms) {
 
     boolean hasEncryptionKeys = hasKmsKeys(encryptionKeys);
     boolean hasDecryptionKeys = hasKmsKeys(decryptionKeys);
@@ -471,9 +473,11 @@ public class AwsCredentialsStorageIntegration
     }
 
     // Only add wildcard KMS access for read-only operations on AWS S3 when no specific keys are
-    // configured. This does not apply to services like Minio where region and accountId are not
-    // available.
-    boolean shouldAddWildcard = !hasEncryptionKeys && !hasDecryptionKeys && !canWrite && isAwsS3;
+    // configured and wildcard KMS ARNs are allowed (e.g. FlashBlade PRN roles reject synthetic
+    // arn:*:kms:*:key/* resources). This does not apply to services like Minio where region and
+    // accountId are not available.
+    boolean shouldAddWildcard =
+        !hasEncryptionKeys && !hasDecryptionKeys && !canWrite && isAwsS3 && allowWildcardKms;
     if (shouldAddWildcard) {
       IamStatement.Builder allowKms = buildKmsDecryptionStatement();
       addAllKeysResource(awsPartition, region, accountId, allowKms);
@@ -535,8 +539,21 @@ public class AwsCredentialsStorageIntegration
     if (roleArn != null && roleArn.startsWith("urn:ecs:")) {
       return "arn:aws:s3:::";
     }
+    // Everpure FlashBlade uses PRNs with empty partition and requires array and account fields
+    // from the role PRN in S3 policy resources: prn::s3:<array>:<account>:
+    if (isFlashBladePrn(roleArn)) {
+      String[] parts = roleArn.split(":", 6);
+      // Defensive check: ROLE_ARN_PATTERN enforces 5 colons, though mocks may bypass validation.
+      if (parts.length == 6) {
+        return String.format("prn::s3:%s:%s:", parts[3], parts[4]);
+      }
+    }
     String awsPartition = storageConfig.getAwsPartition();
     return String.format("arn:%s:s3:::", awsPartition != null ? awsPartition : "aws");
+  }
+
+  private static boolean isFlashBladePrn(String roleArn) {
+    return roleArn != null && roleArn.startsWith("prn:");
   }
 
   private static @NonNull String parseS3Path(StorageUri uri) {
