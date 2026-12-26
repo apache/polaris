@@ -635,62 +635,39 @@ public class ProductionReadinessChecks {
 
   @Produces
   public ProductionReadinessCheck checkConnectionCredentialVendors(
-      @Any Instance<ConnectionCredentialVendor> credentialVendors,
-      FeaturesConfiguration featureConfiguration) {
+      @Any Instance<ConnectionCredentialVendor> credentialVendors) {
     var federation = FeatureConfiguration.ENABLE_CATALOG_FEDERATION;
     var authTypes = FeatureConfiguration.SUPPORTED_EXTERNAL_CATALOG_AUTHENTICATION_TYPES;
-    var authTypesKey = authTypes.key();
-    // Only authentication types that are configured explicitly are checked. The flag's code
-    // default includes GCP, for which there is no ConnectionCredentialVendor (see #6303). Telling
-    // explicit values from code defaults needs the raw feature configuration, so this check does
-    // not use checkDefaultsAndRealms.
-    boolean authTypesInDefaults = featureConfiguration.defaults().containsKey(authTypesKey);
-
-    var allAuthTypes = new java.util.HashSet<String>();
-    var defaults = defaultsConfig();
-    if (authTypesInDefaults && defaults.getConfig(federation)) {
-      allAuthTypes.addAll(defaults.getConfig(authTypes));
-    }
-
-    featureConfiguration
-        .realmOverrides()
-        .forEach((realmId, overrides) -> {
-          if (!authTypesInDefaults && !overrides.overrides().containsKey(authTypesKey)) {
-            return;
+    var offendingProperty = format("polaris.features.\"%s\"", authTypes.key());
+    return checkDefaultsAndRealms((realmId, realm) -> {
+      var errors = new ArrayList<Error>();
+      if (!realm.getConfig(federation)) {
+        return errors;
+      }
+      for (var name : realm.getConfig(authTypes)) {
+        try {
+          var type = org.apache.polaris.core.connection.AuthenticationType.valueOf(name);
+          if (credentialVendors.select(AuthType.Literal.of(type)).isUnsatisfied()) {
+            errors.add(
+                Error.ofSevere(
+                    format(
+                        "Catalog federation is enabled but no ConnectionCredentialVendor found for "
+                            + "authentication type '%s'. External catalog connections using this "
+                            + "authentication type will fail.",
+                        type),
+                    offendingProperty));
           }
-          var realm = realmConfig(realmId);
-          if (realm.getConfig(federation)) {
-            allAuthTypes.addAll(realm.getConfig(authTypes));
-          }
-        });
-
-    var errors = new ArrayList<Error>();
-    for (var name : allAuthTypes) {
-      try {
-        var type = org.apache.polaris.core.connection.AuthenticationType.valueOf(name);
-        if (credentialVendors.select(AuthType.Literal.of(type)).isUnsatisfied()) {
+        } catch (IllegalArgumentException e) {
           errors.add(
               Error.ofSevere(
                   format(
-                      "Catalog federation is enabled but no ConnectionCredentialVendor found for "
-                          + "authentication type '%s'. External catalog connections using this "
-                          + "authentication type will fail.",
-                      type),
-                  format("polaris.features.\"%s\"", authTypesKey)));
+                      "Invalid authentication type '%s' in SUPPORTED_EXTERNAL_CATALOG_AUTHENTICATION_TYPES "
+                          + "configuration.",
+                      name),
+                  offendingProperty));
         }
-      } catch (IllegalArgumentException e) {
-        errors.add(
-            Error.ofSevere(
-                format(
-                    "Invalid authentication type '%s' in SUPPORTED_EXTERNAL_CATALOG_AUTHENTICATION_TYPES "
-                        + "configuration.",
-                    name),
-                format("polaris.features.\"%s\"", authTypesKey)));
       }
-    }
-
-    return errors.isEmpty()
-        ? ProductionReadinessCheck.OK
-        : ProductionReadinessCheck.of(errors.toArray(new Error[0]));
+      return errors;
+    });
   }
 }
