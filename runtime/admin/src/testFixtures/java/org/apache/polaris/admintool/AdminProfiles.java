@@ -32,7 +32,14 @@ public final class AdminProfiles {
     @Override
     public Map<String, String> getConfigOverrides() {
       return Map.of(
-          "polaris.persistence.type", "nosql", "polaris.persistence.nosql.backend", "InMemory");
+          "polaris.persistence.type",
+          "nosql",
+          "polaris.persistence.nosql.backend",
+          "InMemory",
+          // The admin tool runs with the server's configuration, which may contain server-only
+          // persistence settings.
+          "polaris.persistence.auto-bootstrap-types",
+          "nosql");
     }
   }
 
@@ -40,7 +47,12 @@ public final class AdminProfiles {
     @Override
     public Map<String, String> getConfigOverrides() {
       return Map.of(
-          "polaris.persistence.type", "nosql", "polaris.persistence.nosql.backend", "MongoDb");
+          "polaris.persistence.type",
+          "nosql",
+          "polaris.persistence.nosql.backend",
+          "MongoDb",
+          "polaris.persistence.auto-bootstrap-types",
+          "nosql");
     }
 
     @Override
@@ -53,7 +65,12 @@ public final class AdminProfiles {
     @Override
     public Map<String, String> getConfigOverrides() {
       return Map.of(
-          "polaris.persistence.type", "nosql", "polaris.persistence.nosql.backend", "Cassandra");
+          "polaris.persistence.type",
+          "nosql",
+          "polaris.persistence.nosql.backend",
+          "Cassandra",
+          "polaris.persistence.auto-bootstrap-types",
+          "nosql");
     }
 
     @Override
@@ -67,6 +84,8 @@ public final class AdminProfiles {
     public Map<String, String> getConfigOverrides() {
       return Map.of(
           "polaris.persistence.type",
+          "relational-jdbc",
+          "polaris.persistence.auto-bootstrap-types",
           "relational-jdbc",
           // These two options are required to "trigger" the enablement of JDBC data sources in
           // admin-tool tests, but do not harm other tests.
@@ -88,6 +107,8 @@ public final class AdminProfiles {
     public Map<String, String> getConfigOverrides() {
       return Map.of(
           "polaris.persistence.type",
+          "relational-jdbc",
+          "polaris.persistence.auto-bootstrap-types",
           "relational-jdbc",
           "polaris.persistence.relational.jdbc.database-type",
           "cockroachdb",
