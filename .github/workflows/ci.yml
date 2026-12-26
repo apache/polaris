@@ -184,6 +184,7 @@ jobs:
         with: &setup-java-vars
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
       - name: Setup test environment
         uses: $/.github/actions/setup-test-env
       - name: Prepare Gradle build cache
@@ -536,6 +537,7 @@ jobs:
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: 'v4.3.3'
+          checksum-policy: required
       - name: Set up chart-testing
         run: |
           CT_VERSION=3.14.0
@@ -883,6 +885,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15'
