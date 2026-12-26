@@ -22,6 +22,7 @@ import static java.util.concurrent.TimeUnit.MINUTES;
 import static org.apache.polaris.service.it.env.PolarisClient.buildObjectMapper;
 
 import com.fasterxml.jackson.jakarta.rs.json.JacksonJsonProvider;
+import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.client.Client;
 import jakarta.ws.rs.client.ClientBuilder;
 import java.util.ServiceLoader;
@@ -60,7 +61,12 @@ public interface PolarisServerManager {
     return ClientBuilder.newBuilder()
         .readTimeout(5, MINUTES)
         .connectTimeout(1, MINUTES)
-        .register(new JacksonJsonProvider(buildObjectMapper()))
+        // With the default priority, the Quarkus REST client prefers its own Jackson reader, which
+        // matches the more specific "application/json" media type. That reader can fail with an NPE
+        // when it races with the client closing the request context, so give this provider a
+        // higher priority to have it used for all JSON responses.
+        // See https://github.com/quarkusio/quarkus/issues/59542
+        .register(new JacksonJsonProvider(buildObjectMapper()), Priorities.USER - 1)
         .build();
   }
 
