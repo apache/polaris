@@ -163,6 +163,7 @@ public class CatalogEntity extends PolarisEntity implements LocationBasedEntity 
             .setStorageType(StorageConfigInfo.StorageTypeEnum.GCS)
             .setAllowedLocations(gcpConfigModel.getAllowedLocations())
             .setStorageName(gcpConfigModel.getStorageName())
+            .setHierarchical(gcpConfigModel.isHierarchical())
             .build();
       }
       if (configInfo instanceof FileStorageConfigurationInfo fileConfigModel) {
@@ -380,12 +381,13 @@ public class CatalogEntity extends PolarisEntity implements LocationBasedEntity 
                     .build();
             break;
           case GCS:
+            GcpStorageConfigInfo gcpConfigModel = (GcpStorageConfigInfo) storageConfigModel;
             config =
                 GcpStorageConfigurationInfo.builder()
                     .allowedLocations(allowedLocations)
                     .storageName(storageConfigModel.getStorageName())
-                    .gcpServiceAccount(
-                        ((GcpStorageConfigInfo) storageConfigModel).getGcsServiceAccount())
+                    .gcpServiceAccount(gcpConfigModel.getGcsServiceAccount())
+                    .hierarchical(gcpConfigModel.getHierarchical())
                     .build();
             break;
           case FILE:
