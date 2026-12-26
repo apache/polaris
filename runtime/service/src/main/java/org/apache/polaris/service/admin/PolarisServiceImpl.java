@@ -27,6 +27,7 @@ import jakarta.ws.rs.core.SecurityContext;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.BadRequestException;
@@ -640,6 +641,8 @@ public class PolarisServiceImpl
   }
 
   private static Namespace toNamespace(List<String> parts) {
+    Preconditions.checkArgument(
+        parts.stream().noneMatch(Objects::isNull), "Namespace levels must not be null");
     return Namespace.of(parts.toArray(new String[0]));
   }
 
