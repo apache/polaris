@@ -119,8 +119,6 @@ dependencies {
   implementation("com.azure:azure-storage-file-datalake")
   implementation(libs.msal4j)
 
-  compileOnly(libs.swagger.annotations)
-
   implementation(platform(libs.jackson.bom))
   implementation("com.fasterxml.jackson.core:jackson-annotations")
   implementation("com.fasterxml.jackson.core:jackson-core")

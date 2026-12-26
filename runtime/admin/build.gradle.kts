@@ -32,8 +32,6 @@ dependencies {
   implementation(project(":polaris-api-management-service"))
   implementation(project(":polaris-api-iceberg-service"))
 
-  compileOnly("com.fasterxml.jackson.core:jackson-annotations")
-
   runtimeOnly(project(":polaris-relational-jdbc"))
   runtimeOnly("org.postgresql:postgresql")
 
@@ -83,7 +81,6 @@ dependencies {
 
   implementation(project(":polaris-runtime-common"))
 
-  compileOnly("com.fasterxml.jackson.core:jackson-annotations")
   compileOnly("com.fasterxml.jackson.core:jackson-databind")
 
   testImplementation(project(":polaris-runtime-test-common"))
