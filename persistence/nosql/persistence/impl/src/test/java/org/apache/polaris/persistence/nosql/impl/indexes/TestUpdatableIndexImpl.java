@@ -19,6 +19,7 @@
 package org.apache.polaris.persistence.nosql.impl.indexes;
 
 import static java.util.Objects.requireNonNull;
+import static java.util.function.Function.identity;
 import static org.apache.polaris.persistence.nosql.api.index.IndexKey.key;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.OBJ_REF_SERIALIZER;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
@@ -37,12 +38,17 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.IntFunction;
 import java.util.function.LongFunction;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
+import org.apache.polaris.ids.api.IdGenerator;
+import org.apache.polaris.ids.api.MonotonicClock;
 import org.apache.polaris.persistence.nosql.api.Persistence;
+import org.apache.polaris.persistence.nosql.api.PersistenceParams;
+import org.apache.polaris.persistence.nosql.api.backend.Backend;
 import org.apache.polaris.persistence.nosql.api.index.ImmutableIndexContainer;
 import org.apache.polaris.persistence.nosql.api.index.Index;
 import org.apache.polaris.persistence.nosql.api.index.IndexContainer;
@@ -59,6 +65,7 @@ import org.apache.polaris.persistence.varint.VarInt;
 import org.assertj.core.api.SoftAssertions;
 import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
 import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -68,9 +75,28 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 @ExtendWith({PersistenceTestExtension.class, SoftAssertionsExtension.class})
 @BackendSpec
-public class TestUpdatableIndexImpl {
+public abstract class TestUpdatableIndexImpl {
   @InjectSoftAssertions SoftAssertions soft;
-  @PolarisPersistence protected Persistence persistence;
+  @PolarisPersistence protected Backend backend;
+  @PolarisPersistence protected MonotonicClock clock;
+  @PolarisPersistence protected IdGenerator idGenerator;
+  protected Persistence persistence;
+
+  /** The index format version used to write the indexes in this test. */
+  abstract int writeVersion();
+
+  @BeforeEach
+  void createPersistence() {
+    persistence =
+        backend.newPersistence(
+            identity(),
+            PersistenceParams.BuildablePersistenceParams.builder()
+                .preferredIndexWriteVersion(writeVersion())
+                .build(),
+            UUID.randomUUID().toString(),
+            clock,
+            idGenerator);
+  }
 
   @ParameterizedTest
   @ValueSource(ints = {0, 1, 2})
@@ -474,6 +500,9 @@ public class TestUpdatableIndexImpl {
     var updatable = updatableIndexForTest(Map.of(), Map.of(), OBJ_TEST_SERIALIZER);
     var value1kB = ObjTestValue.objTestValueOfSize(1024);
     var numValues = persistence.params().maxIndexStripeSize().asLong() / 1024 * 5;
+    // Version 2 puts whole blocks of up to 64 entries into a stripe. A block of 1 kB values is
+    // bigger than half of a stripe, so a stripe holds only one block.
+    var v2 = writeVersion() == V2IndexFormat.VERSION;
 
     for (int i = 0; i < numValues; i++) {
       updatable.put(key("k" + i), value1kB);
@@ -483,7 +512,8 @@ public class TestUpdatableIndexImpl {
 
     var toPersist = new ArrayList<Map.Entry<String, Obj>>();
     var indexed = updatable.toIndexed("idx-", (n, o) -> toPersist.add(Map.entry(n, o)));
-    soft.assertThat(toPersist).hasSize(6);
+    // Version 2: 640 entries in blocks of 64, one block per stripe.
+    soft.assertThat(toPersist).hasSize(v2 ? 10 : 6);
 
     toPersist.stream().map(Map.Entry::getValue).forEach(o -> persistence.write(o, Obj.class));
 
@@ -509,7 +539,9 @@ public class TestUpdatableIndexImpl {
 
     toPersist.clear();
     indexed = updatable.toIndexed("idx-", (n, o) -> toPersist.add(Map.entry(n, o)));
-    soft.assertThat(toPersist).hasSize(12);
+    // Version 2: the first stripe grows to 125 entries, which still fit into one stripe. The other
+    // nine stripes grow to at least 128 entries, which do not fit, and are split in two.
+    soft.assertThat(toPersist).hasSize(v2 ? 19 : 12);
     toPersist.stream().map(Map.Entry::getValue).forEach(o -> persistence.write(o, Obj.class));
 
     deserialized = indexed.indexForRead(persistence, OBJ_TEST_SERIALIZER);
@@ -587,7 +619,8 @@ public class TestUpdatableIndexImpl {
     var maxEmbeddedEntrySize =
         persistence.params().maxEmbeddedIndexSize().asLong()
             / UpdatableIndexImpl.FORCE_SPILL_MAX_EMBEDDED_ENTRY_DIVISOR;
-    var value = objTestValueOfSize(valueSizeAroundUpperBound(key, maxEmbeddedEntrySize, 0));
+    var value =
+        objTestValueOfSize(valueSizeAroundUpperBound(writeVersion(), key, maxEmbeddedEntrySize, 0));
 
     updatable.put(key, value);
 
@@ -605,7 +638,7 @@ public class TestUpdatableIndexImpl {
     var largeValue =
         objTestValueOfSize(
             valueSizeAroundUpperBound(
-                largeKey, persistence.params().maxIndexStripeSize().asLong(), 0));
+                writeVersion(), largeKey, persistence.params().maxIndexStripeSize().asLong(), 0));
 
     updatable.put(largeKey, largeValue);
 
@@ -613,7 +646,7 @@ public class TestUpdatableIndexImpl {
     var indexed = updatable.toIndexed("idx-", (n, o) -> toPersist.add(Map.entry(n, o)));
 
     soft.assertThat(toPersist).hasSize(1);
-    soft.assertThat(indexed.embedded().remaining()).isEqualTo(2);
+    soft.assertThat(indexed.embedded().remaining()).isEqualTo(emptyIndexSize());
     soft.assertThat(indexed.stripes()).hasSize(1);
 
     toPersist.stream().map(Map.Entry::getValue).forEach(o -> persistence.write(o, Obj.class));
@@ -637,7 +670,10 @@ public class TestUpdatableIndexImpl {
     var largeValue =
         objTestValueOfSize(
             valueSizeAroundUpperBound(
-                largeKey, persistence.params().maxIndexStripeSize().asLong() / 2, 0));
+                writeVersion(),
+                largeKey,
+                persistence.params().maxIndexStripeSize().asLong() / 2,
+                0));
     var firstValue = objTestValueFromString("cafe");
     var lastValue = objTestValueFromString("babe");
 
@@ -649,7 +685,7 @@ public class TestUpdatableIndexImpl {
     var indexed = updatable.toIndexed("idx-", (n, o) -> toPersist.add(Map.entry(n, o)));
 
     soft.assertThat(toPersist).hasSize(1);
-    soft.assertThat(indexed.embedded().remaining()).isEqualTo(2);
+    soft.assertThat(indexed.embedded().remaining()).isEqualTo(emptyIndexSize());
     soft.assertThat(indexed.stripes()).hasSize(1);
 
     toPersist.stream().map(Map.Entry::getValue).forEach(o -> persistence.write(o, Obj.class));
@@ -688,7 +724,9 @@ public class TestUpdatableIndexImpl {
     var maxEmbeddedEntrySize =
         persistence.params().maxEmbeddedIndexSize().asLong()
             / UpdatableIndexImpl.FORCE_SPILL_MAX_EMBEDDED_ENTRY_DIVISOR;
-    var value = objTestValueOfSize(valueSizeAroundUpperBound(key, maxEmbeddedEntrySize, 1));
+    var value =
+        objTestValueOfSize(
+            valueSizeAroundUpperBound(IndexImpl.VERSION, key, maxEmbeddedEntrySize, 1));
     var legacyEmbedded = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
     legacyEmbedded.add(indexElement(key, value));
 
@@ -742,6 +780,7 @@ public class TestUpdatableIndexImpl {
     var forceSpillValue =
         objTestValueOfSize(
             valueSizeAroundUpperBound(
+                writeVersion(),
                 forceSpillKey,
                 persistence.params().maxEmbeddedIndexSize().asLong()
                     / UpdatableIndexImpl.FORCE_SPILL_MAX_EMBEDDED_ENTRY_DIVISOR,
@@ -786,6 +825,7 @@ public class TestUpdatableIndexImpl {
     var forceSpillValue =
         objTestValueOfSize(
             valueSizeAroundUpperBound(
+                writeVersion(),
                 forceSpillKey,
                 persistence.params().maxEmbeddedIndexSize().asLong()
                     / UpdatableIndexImpl.FORCE_SPILL_MAX_EMBEDDED_ENTRY_DIVISOR,
@@ -855,6 +895,7 @@ public class TestUpdatableIndexImpl {
     var forceSpillValue =
         objTestValueOfSize(
             valueSizeAroundUpperBound(
+                writeVersion(),
                 forceSpillKey,
                 persistence.params().maxEmbeddedIndexSize().asLong()
                     / UpdatableIndexImpl.FORCE_SPILL_MAX_EMBEDDED_ENTRY_DIVISOR,
@@ -953,14 +994,25 @@ public class TestUpdatableIndexImpl {
   }
 
   private static int valueSizeAroundUpperBound(
-      IndexKey key, long maxEntrySerializedSize, int delta) {
+      int version, IndexKey key, long maxEntrySerializedSize, int delta) {
     var valueSize = (int) Math.min(maxEntrySerializedSize, Integer.MAX_VALUE);
-    while (IndexImpl.singleEntrySerializedSizeUpperBound(
-            key, VarInt.varIntLen(valueSize) + valueSize)
+    while (singleEntrySerializedSizeUpperBound(
+            version, key, VarInt.varIntLen(valueSize) + valueSize)
         > maxEntrySerializedSize) {
       valueSize--;
     }
     return valueSize + delta;
+  }
+
+  private static long singleEntrySerializedSizeUpperBound(
+      int version, IndexKey key, int valueSerializedSize) {
+    return version == V2IndexFormat.VERSION
+        ? V2IndexFormat.singleEntrySerializedSizeUpperBound(key, valueSerializedSize)
+        : IndexImpl.singleEntrySerializedSizeUpperBound(key, valueSerializedSize);
+  }
+
+  private int emptyIndexSize() {
+    return newStoreIndex(OBJ_TEST_SERIALIZER, writeVersion()).serialize().remaining();
   }
 
   <V> UpdatableIndexImpl<V> updatableIndexForTest(
