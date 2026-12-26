@@ -20,11 +20,13 @@ package org.apache.polaris.service.catalog.policy;
 
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.noSuchNamespaceException;
 
+import com.google.common.base.Preconditions;
 import com.google.common.base.Strings;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.BadRequestException;
@@ -241,13 +243,12 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
     switch (target.getType()) {
       case CATALOG -> {}
       case NAMESPACE -> {
-        Namespace targetNamespace = Namespace.of(target.getPath().toArray(new String[0]));
+        Namespace targetNamespace = Namespace.of(targetPath(target));
         resolutionManifest.addPath(
             new ResolverPath(Arrays.asList(targetNamespace.levels()), PolarisEntityType.NAMESPACE));
       }
       case TABLE_LIKE -> {
-        TableIdentifier targetIdentifier =
-            TableIdentifier.of(target.getPath().toArray(new String[0]));
+        TableIdentifier targetIdentifier = TableIdentifier.of(targetPath(target));
         resolutionManifest.addPath(
             new ResolverPath(
                 PolarisCatalogHelpers.tableIdentifierToList(targetIdentifier),
@@ -300,6 +301,13 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
         .throwIfDenied();
 
     initializeCatalog();
+  }
+
+  private static String[] targetPath(PolicyAttachmentTarget target) {
+    Preconditions.checkArgument(
+        target.getPath().stream().noneMatch(Objects::isNull),
+        "Policy target path must not contain null elements");
+    return target.getPath().toArray(new String[0]);
   }
 
   private PolarisAuthorizableOperation determinePolicyMappingOperation(
