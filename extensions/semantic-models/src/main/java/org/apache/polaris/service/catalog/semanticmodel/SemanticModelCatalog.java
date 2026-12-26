@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Splitter;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -73,10 +74,13 @@ public class SemanticModelCatalog {
   private static final Logger LOGGER = LoggerFactory.getLogger(SemanticModelCatalog.class);
 
   /**
-   * Separator between the namespace path and the name in an Ossie {@code dataset.source}, per the
-   * IRC catalog object-identifier scheme (e.g. {@code sales.store_sales}).
+   * Separator used in Ossie {@code dataset.source} string shorthand (e.g. {@code
+   * sales.store_sales}). A {@code '.'} inside an Iceberg table name is written with Ossie's {@code
+   * kind: table} identifier list, not this string form.
    */
   private static final char SOURCE_SEPARATOR = '.';
+
+  private static final String TABLE_SOURCE_KIND = "table";
 
   private final CallContext callContext;
   private final PolarisResolutionManifestCatalogView resolvedEntityView;
@@ -315,7 +319,8 @@ public class SemanticModelCatalog {
    * catalog identifier, so validating it here prevents every client from persisting dangling
    * references. A {@code datasets} field that is present but not an array fails with 400, so the
    * per-dataset checks cannot be bypassed by sending it in another shape. Every dataset must define
-   * a string {@code source}; a missing or non-string source, or one that does not resolve to a
+   * a {@code source}: a string shorthand, or Ossie's {@code kind: table} object with an {@code
+   * identifier} list. A missing source, an unsupported kind, or one that does not resolve to a
    * {@code TABLE_LIKE} entity, fails with 400 and a JSON-Pointer to the offending dataset.
    */
   private void resolveAndValidateSources(JsonNode semanticModel) {
@@ -333,16 +338,15 @@ public class SemanticModelCatalog {
     for (int datasetIdx = 0; datasetIdx < datasets.size(); datasetIdx++) {
       String pointer = String.format("/semantic_model/datasets/%d/source", datasetIdx);
       JsonNode source = datasets.get(datasetIdx).get("source");
-      if (source == null || !source.isTextual()) {
+      if (source == null || source.isNull()) {
         throw new BadRequestException(
-            "Semantic model dataset at %s must define a string 'source'", pointer);
+            "Semantic model dataset at %s must define a 'source'", pointer);
       }
-      resolveSourceOrThrow(source.asText(), pointer);
+      resolveSourceOrThrow(parseSource(source, pointer), pointer);
     }
   }
 
-  private void resolveSourceOrThrow(String source, String pointer) {
-    TableIdentifier tableIdentifier = parseSource(source, pointer);
+  private void resolveSourceOrThrow(TableIdentifier tableIdentifier, String pointer) {
     // Sources are parsed from the opaque document, so they cannot be pre-registered on this
     // request's resolution manifest. Resolve each one with a fresh single-use manifest that
     // registers the table path as an optional passthrough.
@@ -361,17 +365,65 @@ public class SemanticModelCatalog {
         || resolved.getRawLeafEntity().getType() != PolarisEntityType.TABLE_LIKE) {
       throw new BadRequestException(
           "Semantic model source '%s' at %s does not resolve to a table or view in catalog '%s'",
-          source, pointer, catalogEntity.getName());
+          tableIdentifier, pointer, catalogEntity.getName());
     }
   }
 
-  private TableIdentifier parseSource(String source, String pointer) {
-    List<String> parts = Splitter.on(SOURCE_SEPARATOR).splitToList(source);
+  /**
+   * Parses Ossie {@code dataset.source}. A string is last-segment shorthand ({@code
+   * namespace.path.name}). A {@code kind: table} object uses the identifier list as Iceberg
+   * namespace levels plus table name, so a part may contain {@code '.'}.
+   */
+  private static TableIdentifier parseSource(JsonNode source, String pointer) {
+    if (source.isTextual()) {
+      return parseStringSource(source.asText(), pointer);
+    }
+    if (source.isObject()) {
+      return parseTableSource(source, pointer);
+    }
+    throw new BadRequestException(
+        "Semantic model dataset at %s must define a string 'source' or a table source object",
+        pointer);
+  }
+
+  private static TableIdentifier parseStringSource(String source, String pointer) {
+    return tableIdentifierFromParts(
+        Splitter.on(SOURCE_SEPARATOR).splitToList(source), source, pointer);
+  }
+
+  private static TableIdentifier parseTableSource(JsonNode source, String pointer) {
+    JsonNode kind = source.get("kind");
+    if (kind == null || !kind.isTextual()) {
+      throw new BadRequestException("Semantic model source at %s must set 'kind'", pointer);
+    }
+    if (!TABLE_SOURCE_KIND.equals(kind.asText())) {
+      throw new BadRequestException(
+          "Semantic model source at %s has unsupported kind '%s'; Polaris only resolves kind 'table'",
+          pointer, kind.asText());
+    }
+    JsonNode identifier = source.get("identifier");
+    if (identifier == null || !identifier.isArray()) {
+      throw new BadRequestException(
+          "Semantic model source at %s must set 'identifier' to an array of names", pointer);
+    }
+    List<String> parts = new ArrayList<>(identifier.size());
+    for (JsonNode part : identifier) {
+      if (!part.isTextual() || part.asText().isEmpty()) {
+        throw new BadRequestException(
+            "Semantic model source at %s identifier parts must be non-empty strings", pointer);
+      }
+      parts.add(part.asText());
+    }
+    return tableIdentifierFromParts(parts, parts.toString(), pointer);
+  }
+
+  private static TableIdentifier tableIdentifierFromParts(
+      List<String> parts, String sourceDisplay, String pointer) {
     if (parts.size() < 2 || parts.stream().anyMatch(String::isEmpty)) {
       throw new BadRequestException(
           "Semantic model source '%s' at %s must be a namespace-qualified identifier "
               + "'<namespace-path>.<name>'",
-          source, pointer);
+          sourceDisplay, pointer);
     }
     String name = parts.get(parts.size() - 1);
     String[] levels = parts.subList(0, parts.size() - 1).toArray(new String[0]);
