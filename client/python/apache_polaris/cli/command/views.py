@@ -132,12 +132,12 @@ class ViewCommand(Command):
         view_name = cast(str, self.view_name)
 
         namespace_dot = ".".join(namespace_list)
+        resp = catalog_api.load_view(
+            prefix=catalog_name, namespace=ns_str, view=view_name
+        )
         print(f"View: {namespace_dot}.{view_name}")
         print("-" * 80)
         try:
-            resp = catalog_api.load_view(
-                prefix=catalog_name, namespace=ns_str, view=view_name
-            )
             # Metadata
             metadata = resp.metadata
             current_version = next(
