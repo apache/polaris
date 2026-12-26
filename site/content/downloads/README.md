@@ -68,7 +68,6 @@ release_version: "[version]"  # Used for active/EOL categorization
 release_date: [YYYY-MM-DD]. # Date of release in YYYY-MM-DD format
 weight: [number]  # Negative weight derived from the version, e.g. 1.2.3 -> -10203
 hide_summary: true
-exclude_search: true
 type: downloads
 menus:
   main:

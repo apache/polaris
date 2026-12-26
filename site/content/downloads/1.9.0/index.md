@@ -23,7 +23,6 @@ release_version: "1.9.0"
 release_date: "2026-11-14"
 weight: -10900
 hide_summary: true
-exclude_search: false
 type: downloads
 menus:
   main:
