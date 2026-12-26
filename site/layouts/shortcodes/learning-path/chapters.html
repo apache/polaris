@@ -1,0 +1,73 @@
+{{/*
+Licensed to the Apache Software Foundation (ASF) under one
+or more contributor license agreements.  See the NOTICE file
+distributed with this work for additional information
+regarding copyright ownership.  The ASF licenses this file
+to you under the Apache License, Version 2.0 (the
+"License"); you may not use this file except in compliance
+with the License.  You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+*/}}
+{{- /*
+  Chapter timeline of a learning path, grouped into parts.
+  Reads `params.parts` from the page front matter. A chapter links to its page when
+  `page` resolves to an existing page in this section, otherwise it is shown as
+  "Coming soon".
+*/ -}}
+{{- $page := .Page -}}
+{{- $number := 0 -}}
+<div class="learning-path">
+  {{- range $partIndex, $part := $page.Params.parts }}
+  <section class="learning-part" aria-labelledby="learning-part-{{ $partIndex }}">
+    <header class="learning-part__header">
+      <p class="learning-part__index">Part {{ add $partIndex 1 }}</p>
+      <h3 id="learning-part-{{ $partIndex }}" class="learning-part__title">{{ $part.title }}</h3>
+      {{- with $part.summary }}
+      <p class="learning-part__summary">{{ . }}</p>
+      {{- end }}
+    </header>
+    <ol class="learning-steps" start="{{ add $number 1 }}">
+      {{- range $part.chapters }}
+      {{- $number = add $number 1 }}
+      {{- $target := $page.GetPage .page }}
+      <li class="learning-step{{ if not $target }} learning-step--soon{{ end }}">
+        <span class="learning-step__marker" aria-hidden="true">{{ $number }}</span>
+        {{- if $target }}
+        <a class="learning-step__card" href="{{ $target.RelPermalink }}">
+        {{- else }}
+        <div class="learning-step__card">
+        {{- end }}
+          <span class="learning-step__icon" aria-hidden="true"><i class="{{ .icon }}"></i></span>
+          <span class="learning-step__body">
+            <span class="learning-step__meta">
+              <span class="learning-badge learning-badge--{{ .kind | urlize }}">{{ .kind }}</span>
+              {{- with .duration }}
+              <span class="learning-step__duration"><i class="fa-regular fa-clock" aria-hidden="true"></i>{{ . }}</span>
+              {{- end }}
+              {{- if not $target }}
+              <span class="learning-badge learning-badge--soon">Coming soon</span>
+              {{- end }}
+            </span>
+            <span class="learning-step__title">Chapter {{ $number }}: {{ .title }}</span>
+            <span class="learning-step__summary">{{ .summary }}</span>
+          </span>
+          {{- if $target }}
+          <i class="learning-step__arrow fa-solid fa-arrow-right" aria-hidden="true"></i>
+        </a>
+          {{- else }}
+        </div>
+          {{- end }}
+      </li>
+      {{- end }}
+    </ol>
+  </section>
+  {{- end }}
+</div>
