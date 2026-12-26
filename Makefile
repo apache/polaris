@@ -314,18 +314,21 @@ helm-install-plugins: check-dependencies ## Install required Helm plugins (unitt
 	else \
 		HELM_PLUGIN_FLAGS=""; \
 	fi; \
-	if helm plugin list | grep -q "^unittest"; then \
-		echo "Plugin 'unittest' is already installed."; \
-	else \
-		echo "Installing 'unittest' plugin..."; \
-		helm plugin install $$HELM_PLUGIN_FLAGS --version $(HELM_UNITTEST_PLUGIN_VERSION) https://github.com/helm-unittest/helm-unittest.git; \
-	fi; \
-	if helm plugin list | grep -q "^schema"; then \
-		echo "Plugin 'schema' is already installed."; \
-	else \
-		echo "Installing 'schema' plugin..."; \
-		helm plugin install $$HELM_PLUGIN_FLAGS --version $(HELM_SCHEMA_PLUGIN_VERSION) https://github.com/losisin/helm-values-schema-json.git; \
-	fi
+	ensure_plugin() { \
+		INSTALLED_VERSION=$$(helm plugin list | awk -v name="$$1" '$$1 == name { print $$2 }'); \
+		if [ -z "$$INSTALLED_VERSION" ]; then \
+			echo "Installing '$$1' plugin $$2..."; \
+			helm plugin install $$HELM_PLUGIN_FLAGS --version "$$2" "$$3"; \
+		elif [ "v$$INSTALLED_VERSION" = "$$2" ]; then \
+			echo "Plugin '$$1' $$2 is already installed."; \
+		else \
+			echo "--- ERROR: Helm plugin '$$1' v$$INSTALLED_VERSION is installed, but $$2 is required."; \
+			echo "Run 'helm plugin uninstall $$1 && make helm-install-plugins' to replace it. Exiting. ---"; \
+			exit 1; \
+		fi; \
+	}; \
+	ensure_plugin unittest $(HELM_UNITTEST_PLUGIN_VERSION) https://github.com/helm-unittest/helm-unittest.git; \
+	ensure_plugin schema $(HELM_SCHEMA_PLUGIN_VERSION) https://github.com/losisin/helm-values-schema-json.git
 	@echo "--- Helm plugins installed ---"
 
 helm-lint: DEPENDENCIES := ct yamllint
