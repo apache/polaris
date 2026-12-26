@@ -173,6 +173,40 @@ as a connection property) when you rely on them.
 Connection properties take precedence over catalog-level `properties` when the same key is present.
 Credentials must never be placed here; use the Polaris process identity as described above.
 
+## Restricting a catalog to some databases
+
+By default, a Hive federated catalog exposes every database of the metastore. To let several
+Polaris catalogs share one HMS while each exposes its own databases, set the `allowed-databases`
+connection property to a comma-separated list of database names. Polaris applies it itself; it is
+not forwarded to `HiveCatalog`.
+
+```json
+"connectionConfigInfo": {
+  "connectionType": "HIVE",
+  "uri": "thrift://hms.example.internal:9083",
+  "warehouse": "s3://analytics-bucket/warehouse/",
+  "authenticationParameters": { "authenticationType": "IMPLICIT" },
+  "properties": { "allowed-databases": "team_a_db, team_a_staging" }
+}
+```
+
+When the property is set, it applies to every caller, in addition to the usual authorization checks:
+
+- Namespace listings only include the allowed databases.
+- Any other database appears absent: loading it, or a table or view in it, fails with a "does not
+  exist" error, and existence checks report it as missing.
+- Creating a namespace that is not an allowed database is rejected, as is creating, registering,
+  or modifying a table or view in such a database. These requests never reach the metastore.
+- Renaming a table or view requires both the source and the destination database to be allowed.
+
+Database names are matched ignoring case, as HMS does. The list must name at least one database.
+Metadata tables such as `db.orders.snapshots` belong to database `db`.
+
+The allow-list controls which databases the catalog exposes, not where table data lives. It
+does not check the location or metadata file of a table created or registered in an allowed
+database, so it can point at storage that another database uses. Use the catalog's storage
+configuration and storage permissions to keep the data of different catalogs apart.
+
 ## Limitations and operational notes
 
 - **Single identity:** Because only `IMPLICIT` authentication is permitted, Polaris cannot mix
