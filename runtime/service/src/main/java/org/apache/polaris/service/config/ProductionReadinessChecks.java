@@ -556,6 +556,102 @@ public class ProductionReadinessChecks {
             : List.of());
   }
 
+  /**
+   * {@link org.apache.polaris.core.storage.cache.StorageCredentialCache} treats an out-of-range
+   * {@code STORAGE_CREDENTIAL_REFRESH_BUFFER_SECONDS} as a non-fatal misconfiguration: it logs a
+   * warning and falls back to the default half-lifetime behavior rather than failing a live
+   * credential request over an operator's typo. This check instead surfaces the same problem at
+   * startup, loudly, before any request is affected.
+   */
+  @Produces
+  public ProductionReadinessCheck checkStorageCredentialRefreshBuffer(
+      FeaturesConfiguration featureConfiguration) {
+    var bufferFlag = FeatureConfiguration.STORAGE_CREDENTIAL_REFRESH_BUFFER_SECONDS;
+    var durationFlag = FeatureConfiguration.STORAGE_CREDENTIAL_DURATION_SECONDS;
+    var message =
+        format(
+            "%s must be >= 0 and less than %s. The invalid value is ignored at runtime and the "
+                + "default half-lifetime behavior is used instead.",
+            bufferFlag.key(), durationFlag.key());
+    var errors = new ArrayList<Error>();
+
+    Integer defaultDuration =
+        parseIntOrDefault(
+            featureConfiguration.defaults().get(durationFlag.key()),
+            durationFlag.defaultValue(),
+            format("polaris.features.\"%s\"", durationFlag.key()),
+            errors);
+    Integer defaultBuffer =
+        parseIntOrDefault(
+            featureConfiguration.defaults().get(bufferFlag.key()),
+            bufferFlag.defaultValue(),
+            format("polaris.features.\"%s\"", bufferFlag.key()),
+            errors);
+    if (defaultDuration != null
+        && defaultBuffer != null
+        && (defaultBuffer < 0 || defaultBuffer >= defaultDuration)) {
+      errors.add(Error.of(message, format("polaris.features.\"%s\"", bufferFlag.key())));
+    }
+
+    featureConfiguration
+        .realmOverrides()
+        .forEach((realmId, overrides) -> {
+          String bufferOverride = overrides.overrides().get(bufferFlag.key());
+          if (bufferOverride == null) {
+            return;
+          }
+          String bufferLocation =
+              format(
+                  "polaris.features.realm-overrides.\"%s\".overrides.\"%s\"",
+                  realmId, bufferFlag.key());
+          Integer buffer = parseInt(bufferOverride, bufferLocation, errors);
+          if (buffer == null) {
+            return;
+          }
+          Integer duration =
+              parseIntOrDefault(
+                  overrides.overrides().get(durationFlag.key()),
+                  defaultDuration != null ? defaultDuration : durationFlag.defaultValue(),
+                  format(
+                      "polaris.features.realm-overrides.\"%s\".overrides.\"%s\"",
+                      realmId, durationFlag.key()),
+                  errors);
+          if (duration == null) {
+            return;
+          }
+          if (buffer < 0 || buffer >= duration) {
+            errors.add(Error.of(message, bufferLocation));
+          }
+        });
+
+    return errors.isEmpty()
+        ? ProductionReadinessCheck.OK
+        : ProductionReadinessCheck.of(errors.toArray(new Error[0]));
+  }
+
+  /**
+   * Parses {@code value} as an integer, recording a readiness-check {@link Error} at {@code
+   * location} (instead of throwing {@link NumberFormatException}) if it isn't one. Returns null
+   * when unparseable, so the caller can skip any comparison that depends on it -- the recorded
+   * Error already explains why that comparison didn't run.
+   */
+  private static Integer parseInt(String value, String location, List<Error> errors) {
+    try {
+      return Integer.parseInt(value);
+    } catch (NumberFormatException e) {
+      errors.add(Error.of(format("\"%s\" is not a valid integer", value), location));
+      return null;
+    }
+  }
+
+  private static Integer parseIntOrDefault(
+      String value, int defaultValue, String location, List<Error> errors) {
+    // Both branches must stay boxed: mixing a primitive int with an Integer here makes the
+    // ternary's static type int, which auto-unboxes the parseInt() branch via intValue() even
+    // when it returns null for an unparseable value -- an NPE instead of the intended null.
+    return value == null ? Integer.valueOf(defaultValue) : parseInt(value, location, errors);
+  }
+
   @Produces
   public ProductionReadinessCheck checkOverlappingSiblingCheckSettings() {
     var optimizedSiblingCheck = FeatureConfiguration.OPTIMIZED_SIBLING_CHECK;
