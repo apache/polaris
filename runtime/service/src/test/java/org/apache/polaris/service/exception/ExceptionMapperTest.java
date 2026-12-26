@@ -53,6 +53,7 @@ import org.apache.polaris.core.exceptions.CommitConflictException;
 import org.apache.polaris.core.exceptions.FileIOUnknownHostException;
 import org.apache.polaris.core.exceptions.PolarisException;
 import org.apache.polaris.core.exceptions.PolarisServiceUnavailableException;
+import org.apache.polaris.core.exceptions.RealmNotAvailableException;
 import org.apache.polaris.core.persistence.PersistenceCommitStateUnknownException;
 import org.apache.polaris.core.persistence.PolicyMappingAlreadyExistsException;
 import org.apache.polaris.core.policy.exceptions.NoSuchMappingException;
@@ -284,11 +285,22 @@ public class ExceptionMapperTest {
     assertThat(response.getStatus()).isEqualTo(expectedStatus);
   }
 
+  @Test
+  public void testUnavailableRealmDoesNotExposeExceptionDetails() {
+    try (Response response =
+        new PolarisExceptionMapper()
+            .toResponse(new RealmNotAvailableException("realm is unavailable"))) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.UNAUTHORIZED.getStatusCode());
+      assertThat(response.getEntity()).isNull();
+    }
+  }
+
   static Stream<Arguments> polarisExceptionStatusCodes() {
     return Stream.of(
         Arguments.of(new AlreadyExistsException("msg"), 409),
         Arguments.of(new CommitConflictException("msg"), 409),
         Arguments.of(new PolarisServiceUnavailableException(0, "msg"), 503),
+        Arguments.of(new RealmNotAvailableException("msg"), 401),
         Arguments.of(new InvalidPolicyException("msg"), 400),
         Arguments.of(new PolicyAttachException("msg"), 400),
         Arguments.of(new PolicyInUseException("msg"), 400),
