@@ -34,6 +34,7 @@ params:
   # `page` resolves to an existing file in this directory; until then it is shown
   # as "Coming soon". Chapters are flat files (`<page>.md`), not page bundles, because
   # the guides CI (`it/site_checks/markdown_testing.py`) only tests `guides/*/*.md`.
+  # Use `shell` code fences for commands in chapters: the CI doesn't run `bash` fences.
   facts:
     - icon: fa-regular fa-clock
       label: "About 95 minutes"
@@ -113,7 +114,8 @@ Hands-on chapters follow the same structure, so you always know where you are:
 3. **Under the hood:** what Polaris stored, and which REST calls were made.
 4. **Checkpoint:** a quick check that confirms the exercise worked.
 
-The commands in every chapter are run by the project's CI, so they stay in sync with Polaris.
+The project's CI will run the commands in the hands-on chapters to help keep them in sync with
+Polaris.
 
 ## Before you start
 

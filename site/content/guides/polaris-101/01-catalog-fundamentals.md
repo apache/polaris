@@ -31,7 +31,7 @@ tags:
 Before you start any containers, it helps to know what problem a catalog solves. This chapter
 has no commands to run. Instead, it follows one table, `sales.orders`, from a set of files in
 object storage to something Spark and Trino can both query, and shows where Apache Polaris fits
-along the way. You start the local environment in Chapter 3.
+along the way. Starting the local environment is covered in Chapter 3.
 
 ## From files to tables
 
@@ -118,19 +118,20 @@ Iceberg REST support they already have, so for Iceberg tables there's nothing Po
 to install. Polaris then takes care of what gets hard once several teams and engines share one
 lakehouse:
 
-- **Every engine sees the same tables,** and the same current version of each one. In Chapter 6,
-  you write a table with Spark and read it back with Trino.
+- **Every engine sees the same tables,** and the same current version of each one. Writing a
+  table with Spark and reading it back with Trino is covered in Chapter 6.
 - **Access is defined once.** Privileges on catalogs, namespaces and tables live in Polaris and
-  apply to every engine that connects to it (Chapter 5).
+  apply to every engine that connects to it (covered in Chapter 5).
 - **Engines don't hold storage keys.** Polaris vends short-lived credentials, scoped to the table
-  being loaded (Chapter 2).
+  being loaded (covered in Chapter 2).
 - **One deployment, many catalogs.** A single Polaris deployment can host several catalogs on
   S3, Azure or Google Cloud Storage. It can optionally also federate catalogs that live in other
   systems.
 - **Teams and environments stay apart.** Realms keep the data and principals of different
-  tenants separate within the same deployment (Chapter 2).
+  tenants separate within the same deployment (covered in Chapter 2).
 - **Everything is manageable over an API.** Catalogs, principals and roles are managed through
-  a REST API, which the Polaris CLI and Console build on (Chapter 4).
+  a REST API, which the Polaris CLI and Console build on
+  (covered in Chapter 4).
 
 ## Recap
 
