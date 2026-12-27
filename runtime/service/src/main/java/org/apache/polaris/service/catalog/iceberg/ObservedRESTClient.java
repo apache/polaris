@@ -35,8 +35,11 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Exposes upstream error details while delegating request and error handling to Iceberg. */
-record ObservedRESTClient(RESTClient delegate, @Nullable FailureObserver failureObserver)
+/** Observes and optionally maps upstream errors before delegating to Iceberg. */
+record ObservedRESTClient(
+    RESTClient delegate,
+    @Nullable FailureObserver failureObserver,
+    @Nullable FailureMapper failureMapper)
     implements RESTClient {
   private static final Logger LOGGER = LoggerFactory.getLogger(ObservedRESTClient.class);
 
@@ -54,9 +57,15 @@ record ObservedRESTClient(RESTClient delegate, @Nullable FailureObserver failure
     void onFailure(Failure failure);
   }
 
+  @FunctionalInterface
+  interface FailureMapper {
+    /** Returns the exception to throw, or null to let Iceberg handle the error. */
+    @Nullable RuntimeException map(Failure failure);
+  }
+
   private Consumer<ErrorResponse> observeErrors(
       @Nullable Class<?> responseType, Consumer<ErrorResponse> errorHandler) {
-    if (failureObserver == null || !(errorHandler instanceof ErrorHandler handler)) {
+    if (!(errorHandler instanceof ErrorHandler handler)) {
       return errorHandler;
     }
     Stage stage =
@@ -75,10 +84,19 @@ record ObservedRESTClient(RESTClient delegate, @Nullable FailureObserver failure
 
       @Override
       public void accept(ErrorResponse error) {
-        try {
-          failureObserver.onFailure(new Failure(stage, wireStatus, error));
-        } catch (RuntimeException e) {
-          LOGGER.warn("Federated REST failure observer threw an exception");
+        Failure failure = new Failure(stage, wireStatus, error);
+        if (failureObserver != null) {
+          try {
+            failureObserver.onFailure(failure);
+          } catch (RuntimeException e) {
+            LOGGER.warn("Federated REST failure observer threw an exception");
+          }
+        }
+        if (failureMapper != null) {
+          RuntimeException mapped = failureMapper.map(failure);
+          if (mapped != null) {
+            throw mapped;
+          }
         }
         handler.accept(error);
       }
@@ -87,7 +105,8 @@ record ObservedRESTClient(RESTClient delegate, @Nullable FailureObserver failure
 
   @Override
   public RESTClient withAuthSession(AuthSession session) {
-    return new ObservedRESTClient(delegate.withAuthSession(session), failureObserver);
+    return new ObservedRESTClient(
+        delegate.withAuthSession(session), failureObserver, failureMapper);
   }
 
   @Override

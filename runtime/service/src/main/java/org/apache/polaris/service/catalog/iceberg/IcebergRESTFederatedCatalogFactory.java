@@ -34,6 +34,7 @@ import org.apache.polaris.core.connection.ConnectionConfigInfoDpo;
 import org.apache.polaris.core.connection.ConnectionType;
 import org.apache.polaris.core.connection.iceberg.IcebergRestConnectionConfigInfoDpo;
 import org.apache.polaris.core.credentials.PolarisCredentialManager;
+import org.apache.polaris.service.catalog.iceberg.ObservedRESTClient.FailureMapper;
 import org.apache.polaris.service.catalog.iceberg.ObservedRESTClient.FailureObserver;
 import org.jspecify.annotations.Nullable;
 
@@ -42,14 +43,18 @@ import org.jspecify.annotations.Nullable;
 @Identifier(ConnectionType.ICEBERG_REST_FACTORY_IDENTIFIER)
 public class IcebergRESTFederatedCatalogFactory implements FederatedCatalogFactory {
   private final @Nullable FailureObserver failureObserver;
+  private final @Nullable FailureMapper failureMapper;
 
   public IcebergRESTFederatedCatalogFactory() {
     this.failureObserver = null;
+    this.failureMapper = null;
   }
 
   @Inject
-  IcebergRESTFederatedCatalogFactory(Instance<FailureObserver> failureObservers) {
+  IcebergRESTFederatedCatalogFactory(
+      Instance<FailureObserver> failureObservers, Instance<FailureMapper> failureMappers) {
     this.failureObserver = failureObservers.isUnsatisfied() ? null : failureObservers.get();
+    this.failureMapper = failureMappers.isUnsatisfied() ? null : failureMappers.get();
   }
 
   @Override
@@ -73,7 +78,8 @@ public class IcebergRESTFederatedCatalogFactory implements FederatedCatalogFacto
                         .uri(config.get(org.apache.iceberg.CatalogProperties.URI))
                         .withHeaders(RESTUtil.configHeaders(config))
                         .build(),
-                    failureObserver));
+                    failureObserver,
+                    failureMapper));
 
     // Merge properties with precedence: connection config properties override catalog properties
     // to ensure required settings like URI and authentication cannot be accidentally overwritten.

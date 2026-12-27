@@ -19,14 +19,19 @@
 package org.apache.polaris.service.catalog.iceberg;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.Headers;
+import jakarta.enterprise.inject.Instance;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import org.apache.iceberg.rest.RESTCatalog;
@@ -34,12 +39,71 @@ import org.apache.polaris.core.connection.ImplicitAuthenticationParametersDpo;
 import org.apache.polaris.core.connection.iceberg.IcebergRestConnectionConfigInfoDpo;
 import org.apache.polaris.core.credentials.PolarisCredentialManager;
 import org.apache.polaris.core.credentials.connection.ConnectionCredentials;
+import org.apache.polaris.service.catalog.iceberg.ObservedRESTClient.Failure;
+import org.apache.polaris.service.catalog.iceberg.ObservedRESTClient.FailureMapper;
+import org.apache.polaris.service.catalog.iceberg.ObservedRESTClient.FailureObserver;
+import org.apache.polaris.service.catalog.iceberg.ObservedRESTClient.Stage;
 import org.apache.polaris.service.distcache.HttpTestServer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 class IcebergRESTFederatedCatalogFactoryTest {
+
+  @Test
+  @ExtendWith(MockitoExtension.class)
+  void mapsConfigFailureWithoutObserver(
+      @Mock Instance<FailureObserver> observers, @Mock Instance<FailureMapper> mappers)
+      throws IOException {
+    List<Failure> failures = new ArrayList<>();
+    RuntimeException mapped = new IllegalStateException("Mapped config failure");
+    when(observers.isUnsatisfied()).thenReturn(true);
+    when(mappers.get())
+        .thenReturn(failure -> {
+          failures.add(failure);
+          return mapped;
+        });
+    var factory = new IcebergRESTFederatedCatalogFactory(observers, mappers);
+    try (HttpTestServer server =
+        new HttpTestServer(
+            "/v1/config",
+            exchange -> {
+              byte[] body =
+                  """
+                  {"error":{"code":403,"type":"FixtureError","message":"Denied"}}
+                  """
+                      .getBytes(StandardCharsets.UTF_8);
+              exchange.getResponseHeaders().add("Content-Type", "application/json");
+              exchange.sendResponseHeaders(401, body.length);
+              try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+              }
+            })) {
+      var config =
+          new IcebergRestConnectionConfigInfoDpo(
+              server.getUri().toString(),
+              new ImplicitAuthenticationParametersDpo(),
+              null,
+              "remote-catalog",
+              Map.of());
+      var credentials = mock(PolarisCredentialManager.class);
+      when(credentials.getConnectionCredentials(config)).thenReturn(ConnectionCredentials.EMPTY);
+
+      assertThatThrownBy(() -> factory.createCatalog(config, credentials, Map.of()))
+          .isSameAs(mapped);
+      assertThat(failures)
+          .singleElement()
+          .satisfies(failure -> {
+            assertThat(failure.stage()).isEqualTo(Stage.CONFIG);
+            assertThat(failure.wireStatus()).isEqualTo(OptionalInt.of(401));
+            assertThat(failure.error().code()).isEqualTo(403);
+          });
+    }
+  }
 
   static Stream<Arguments> headerProperties() {
     return Stream.of(
