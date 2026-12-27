@@ -1022,9 +1022,13 @@ class JdbcBasePersistenceImplTest {
   }
 
   @Test
-  void testHasOverlappingSiblingsUnsupportedTooManyPathComponents() {
+  void testHasOverlappingSiblingsUnsupportedTooManyPathComponents() throws Exception {
+    TestPersistence tp =
+        newTestPersistence(newH2DatasourceOperations("overlapping_siblings_unsupported"));
+    JdbcBasePersistenceImpl impl = tp.impl();
+    PolarisCallContext callCtx = tp.callCtx();
+
     long catalogId = 104L;
-    PolarisCallContext callCtx = newCallContext();
 
     String atLimitLocation = "s3://bucket/" + "a/".repeat(37); // 40 '/' characters
     TestLocationBasedEntity atLimitEntity =
