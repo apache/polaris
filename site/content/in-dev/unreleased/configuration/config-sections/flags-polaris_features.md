@@ -331,10 +331,10 @@ If true, the generic-tables endpoints are enabled
 
 ##### `polaris.features."ENABLE_OPENLINEAGE_INGEST"`
 
-If true, the OpenLineage ingest endpoints are enabled and advertised to clients in the catalog configuration response during endpoint discovery. If false, the endpoints return 501 Not Implemented and are not advertised. The routes are always mounted when the OpenLineage extension is assembled into the server; this flag is the runtime switch that turns the feature on or off.
+If true, the OpenLineage ingest endpoints are enabled and advertised to clients in the catalog configuration response during endpoint discovery. If false, the endpoints return 501 Not Implemented and are not advertised. The routes are always mounted when the OpenLineage extension is assembled into the server; this flag is the runtime switch that turns the feature on or off. This is an experimental feature: the API is under active development and may change in a backward-incompatible way. The bundled ingest provider accepts and discards every event, so nothing is stored or forwarded. It is disabled by default.
 
 - **Type:** `Boolean`
-- **Default:** `true`
+- **Default:** `false`
 
 ---
 

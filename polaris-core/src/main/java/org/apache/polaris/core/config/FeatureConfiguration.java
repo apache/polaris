@@ -659,8 +659,11 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "the catalog configuration response during endpoint discovery. If false, the "
                   + "endpoints return 501 Not Implemented and are not advertised. The routes are "
                   + "always mounted when the OpenLineage extension is assembled into the server; "
-                  + "this flag is the runtime switch that turns the feature on or off.")
-          .defaultValue(true)
+                  + "this flag is the runtime switch that turns the feature on or off. This is an "
+                  + "experimental feature: the API is under active development and may change in a "
+                  + "backward-incompatible way. The bundled ingest provider accepts and discards "
+                  + "every event, so nothing is stored or forwarded. It is disabled by default.")
+          .defaultValue(false) // experimental feature, keep it off by default
           .buildFeatureConfiguration();
 
   public static final FeatureConfiguration<List<String>> SUPPORTED_CATALOG_CONNECTION_TYPES =
