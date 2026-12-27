@@ -44,3 +44,7 @@ Released on November 29th, 2026.
 | [Spark 3.5 with Scala 2.13 Client Jar](https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.9.1/polaris-spark-3.5_2.13-1.9.1-bundle.jar)                        | [.asc](https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.9.1/polaris-spark-3.5_2.13-1.9.1-bundle.jar.asc) | [.sha512](https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-3.5_2.13/1.9.1/polaris-spark-3.5_2.13-1.9.1-bundle.jar.sha512) |
 | [Spark 4.0 with Scala 2.13 Client Jar](https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.9.1/polaris-spark-4.0_2.13-1.9.1-bundle.jar)                        | [.asc](https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.9.1/polaris-spark-4.0_2.13-1.9.1-bundle.jar.asc) | [.sha512](https://repo1.maven.org/maven2/org/apache/polaris/polaris-spark-4.0_2.13/1.9.1/polaris-spark-4.0_2.13-1.9.1-bundle.jar.sha512) |
 
+### Release Notes
+
+This is a maintenance release on the 1.9.0 release.
+- Updated the UBI9 OpenJDK 21 runtime Docker base image to 1.24-5 (OpenJDK 21.0.13.1.2, [#6188](https://github.com/apache/polaris/pull/6188))
