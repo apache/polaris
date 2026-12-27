@@ -379,7 +379,7 @@ public class ProductionReadinessChecks {
     if (Boolean.parseBoolean(configValue.getValue())) {
       return ProductionReadinessCheck.of(
           Error.ofSevere(
-              "Quarkus REST Jackson reflection-free serializers must be disabled because Polaris REST JSON handling relies on registered ObjectMapper customizations for Iceberg request and response models.",
+              "Quarkus REST Jackson reflection-free serializers must be disabled because Polaris REST JSON handling relies on registered ObjectMapper customizations.",
               REFLECTION_FREE_SERIALIZERS_PROPERTY));
     }
     return ProductionReadinessCheck.OK;

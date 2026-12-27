@@ -31,7 +31,7 @@ import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.collection.MutableAttributeMap;
-import org.apache.polaris.service.config.PolarisIcebergObjectMapperCustomizer;
+import org.apache.polaris.service.config.PolarisObjectMapperCustomizer;
 import org.apache.polaris.service.events.EventAttributes;
 import org.apache.polaris.service.events.PolarisEvent;
 import org.apache.polaris.service.events.PolarisEventMetadata;
@@ -69,7 +69,7 @@ class AwsCloudWatchEventListenerTest {
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
   static {
-    new PolarisIcebergObjectMapperCustomizer("1M").customize(OBJECT_MAPPER);
+    new PolarisObjectMapperCustomizer("1M").customize(OBJECT_MAPPER);
   }
 
   @Mock private AwsCloudWatchConfiguration config;

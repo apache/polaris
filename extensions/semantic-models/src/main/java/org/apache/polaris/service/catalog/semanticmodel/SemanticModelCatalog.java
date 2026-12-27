@@ -297,8 +297,7 @@ public class SemanticModelCatalog {
     try {
       // TODO: delegate full Ossie JSON-schema validation to SemanticDocumentValidator.
       // Reject content after the first JSON value. FAIL_ON_TRAILING_TOKENS is applied per read
-      // rather than on the shared mapper: Iceberg's REST deserializers call codec.readTree() on
-      // nested values, which would then fail on the enclosing object's remaining fields.
+      // because enabling it on the shared mapper would also affect the other Polaris APIs.
       return objectMapper
           .readerFor(JsonNode.class)
           .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
