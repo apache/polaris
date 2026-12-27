@@ -30,7 +30,6 @@ import org.apache.iceberg.rest.RESTResponse;
 import org.apache.iceberg.rest.auth.AuthSession;
 import org.apache.iceberg.rest.responses.ConfigResponse;
 import org.apache.iceberg.rest.responses.ErrorResponse;
-import org.apache.iceberg.rest.responses.OAuthTokenResponse;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -64,15 +63,16 @@ record ObservedRESTClient(
   }
 
   private Consumer<ErrorResponse> observeErrors(
-      @Nullable Class<?> responseType, Consumer<ErrorResponse> errorHandler) {
+      Class<?> responseType, Consumer<ErrorResponse> errorHandler) {
+    Stage stage = responseType == ConfigResponse.class ? Stage.CONFIG : Stage.CATALOG_OPERATION;
+    return observeErrors(stage, errorHandler);
+  }
+
+  private Consumer<ErrorResponse> observeErrors(Stage stage, Consumer<ErrorResponse> errorHandler) {
     if (!(errorHandler instanceof ErrorHandler handler)) {
       return errorHandler;
     }
-    Stage stage =
-        responseType == OAuthTokenResponse.class
-            ? Stage.OAUTH
-            : responseType == ConfigResponse.class ? Stage.CONFIG : Stage.CATALOG_OPERATION;
-    // Iceberg selects the response parser based on the handler's runtime type.
+    // HTTPClient only calls parseResponse on an ErrorHandler, so the wrapper must be one too.
     return new ErrorHandler() {
       private OptionalInt wireStatus = OptionalInt.empty();
 
@@ -89,7 +89,7 @@ record ObservedRESTClient(
           try {
             failureObserver.onFailure(failure);
           } catch (RuntimeException e) {
-            LOGGER.warn("Federated REST failure observer threw an exception");
+            LOGGER.warn("Federated REST failure observer threw an exception", e);
           }
         }
         if (failureMapper != null) {
@@ -116,7 +116,7 @@ record ObservedRESTClient(
 
   @Override
   public void head(String path, Map<String, String> headers, Consumer<ErrorResponse> errorHandler) {
-    delegate.head(path, headers, observeErrors(null, errorHandler));
+    delegate.head(path, headers, observeErrors(Stage.CATALOG_OPERATION, errorHandler));
   }
 
   @Override
@@ -238,7 +238,8 @@ record ObservedRESTClient(
       Class<T> responseType,
       Map<String, String> headers,
       Consumer<ErrorResponse> errorHandler) {
+    // Iceberg 1.12 uses postForm only for OAuth token requests.
     return delegate.postForm(
-        path, formData, responseType, headers, observeErrors(responseType, errorHandler));
+        path, formData, responseType, headers, observeErrors(Stage.OAUTH, errorHandler));
   }
 }
