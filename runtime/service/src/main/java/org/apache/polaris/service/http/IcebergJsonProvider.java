@@ -21,6 +21,7 @@ package org.apache.polaris.service.http;
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
 import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.StreamWriteFeature;
@@ -110,7 +111,18 @@ public class IcebergJsonProvider
       throws IOException {
     try (JsonParser parser = objectMapper.createParser(entityStream)) {
       // An empty body is passed on as null, as for all other request types.
-      return parser.nextToken() == null ? null : objectMapper.readValue(parser, type);
+      if (parser.nextToken() == null) {
+        return null;
+      }
+      RESTMessage message = objectMapper.readValue(parser, type);
+      // FAIL_ON_TRAILING_TOKENS cannot be used for this. Iceberg's deserializers read nested values
+      // with ObjectMapper.readTree(), which would then reject the rest of the enclosing object.
+      // TODO: Use FAIL_ON_TRAILING_TOKENS instead of this check after updating to an Iceberg
+      //  release that contains https://github.com/apache/iceberg/pull/19462.
+      if (parser.nextToken() != null) {
+        throw new JsonParseException(parser, "Unexpected content after the JSON value");
+      }
+      return message;
     }
   }
 

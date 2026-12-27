@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -213,6 +214,28 @@ public class OpaPolarisAuthorizerFactoryTest {
             .isEqualTo("factory-realm");
         factory.cleanup();
       }
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  public void testFactoryRejectsContentAfterTheOpaResponse() throws Exception {
+    HttpServer server =
+        createServer(new String[1], "{\"result\":{\"allow\":true}} {\"result\":{\"allow\":false}}");
+    try (JavaPoolAsyncExec asyncExec = new JavaPoolAsyncExec()) {
+      OpaPolarisAuthorizerFactory factory =
+          new OpaPolarisAuthorizerFactory(
+              defaultConfig(tenantConfigWithContextProperties(server, Map.of())),
+              Clock.systemUTC(),
+              asyncExec,
+              () -> null,
+              () -> "realm");
+      PolarisAuthorizer authorizer = factory.create(null);
+      assertThatThrownBy(() -> authorizeGetCatalog(authorizer))
+          .hasMessage("OPA query failed")
+          .hasCauseInstanceOf(JsonProcessingException.class);
+      factory.cleanup();
     } finally {
       server.stop(0);
     }
@@ -612,6 +635,11 @@ public class OpaPolarisAuthorizerFactoryTest {
 
   private HttpServer createServerWithRequestCapture(String[] capturedRequestBody)
       throws IOException {
+    return createServer(capturedRequestBody, "{\"result\":{\"allow\":true}}");
+  }
+
+  private HttpServer createServer(String[] capturedRequestBody, String response)
+      throws IOException {
     HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
     server.createContext(
         "/v1/data/polaris/allow",
@@ -621,7 +649,6 @@ public class OpaPolarisAuthorizerFactoryTest {
             byte[] requestBytes = exchange.getRequestBody().readAllBytes();
             capturedRequestBody[0] = new String(requestBytes, StandardCharsets.UTF_8);
 
-            String response = "{\"result\":{\"allow\":true}}";
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, response.length());
             try (OutputStream os = exchange.getResponseBody()) {

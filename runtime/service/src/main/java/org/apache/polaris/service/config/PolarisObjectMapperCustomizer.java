@@ -64,14 +64,14 @@ public class PolarisObjectMapperCustomizer implements ObjectMapperCustomizer {
   @Override
   public void customize(ObjectMapper objectMapper) {
     objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    objectMapper.configure(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, true);
     // Responses of the generic table and policy APIs contain these two Iceberg types.
     objectMapper.registerModule(
         new SimpleModule()
             .addSerializer(Namespace.class, new RESTSerializers.NamespaceSerializer())
-            .addDeserializer(Namespace.class, new RESTSerializers.NamespaceDeserializer())
+            .addDeserializer(Namespace.class, new Serializers.NamespaceDeserializer())
             .addSerializer(TableIdentifier.class, new RESTSerializers.TableIdentifierSerializer())
-            .addDeserializer(
-                TableIdentifier.class, new RESTSerializers.TableIdentifierDeserializer()));
+            .addDeserializer(TableIdentifier.class, new Serializers.TableIdentifierDeserializer()));
     Serializers.registerSerializers(objectMapper);
     objectMapper
         .getFactory()

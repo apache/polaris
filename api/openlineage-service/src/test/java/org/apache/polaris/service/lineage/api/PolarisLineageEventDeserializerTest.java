@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openlineage.server.OpenLineage;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -153,6 +154,21 @@ class PolarisLineageEventDeserializerTest {
   @Test
   void schemaUrlWithNonOpenLineagePrefixFallsBackToRunEvent() throws Exception {
     assertThat(parse(SPOOFED_PREFIX_JOB_EVENT).event()).isInstanceOf(OpenLineage.RunEvent.class);
+  }
+
+  @Test
+  void batchIsReadWhenTrailingTokensAreRejected() throws Exception {
+    List<PolarisLineageEvent> batch =
+        MAPPER
+            .copy()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .readerForListOf(PolarisLineageEvent.class)
+            .readValue("[" + RUN_EVENT + "," + JOB_EVENT + "]");
+    assertThat(batch)
+        .extracting(PolarisLineageEvent::event)
+        .satisfiesExactly(
+            event -> assertThat(event).isInstanceOf(OpenLineage.RunEvent.class),
+            event -> assertThat(event).isInstanceOf(OpenLineage.JobEvent.class));
   }
 
   @Test

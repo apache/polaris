@@ -28,6 +28,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Arrays;
 import java.util.List;
@@ -87,9 +88,8 @@ class SemanticModelCatalogTest {
       "{\"name\":\"m\",\"datasets\":[{\"name\":\"d\",\"source\":\"sales.store_sales\"}]}";
 
   // Mirrors the shared runtime mapper, which rejects content after the first JSON value.
-  // The shared mapper is passed as-is; SemanticModelCatalog applies FAIL_ON_TRAILING_TOKENS per
-  // read, so trailing-content rejection does not depend on how the mapper is configured.
-  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final ObjectMapper MAPPER =
+      new ObjectMapper().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
   private PolarisResolutionManifestCatalogView view;
   private PolarisMetaStoreManager metaStoreManager;

@@ -27,6 +27,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
+import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.catalog.TableIdentifierParser;
+import org.apache.iceberg.util.JsonUtil;
 import org.apache.polaris.core.admin.model.AddGrantRequest;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogRole;
@@ -59,6 +63,29 @@ public final class Serializers {
     module.addDeserializer(AddGrantRequest.class, new AddGrantRequestDeserializer());
     module.addDeserializer(RevokeGrantRequest.class, new RevokeGrantRequestDeserializer());
     mapper.registerModule(module);
+  }
+
+  /**
+   * Replaces Iceberg's deserializer, which reads the value with {@code ObjectMapper.readTree()}.
+   * With {@code FAIL_ON_TRAILING_TOKENS} that rejects the rest of the enclosing object.
+   *
+   * <p>TODO: Use Iceberg's deserializers again after updating to an Iceberg release that contains
+   * https://github.com/apache/iceberg/pull/19462.
+   */
+  public static final class NamespaceDeserializer extends JsonDeserializer<Namespace> {
+    @Override
+    public Namespace deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
+      return Namespace.of(JsonUtil.getStringArray(ctxt.readTree(p)));
+    }
+  }
+
+  /** Replaces Iceberg's deserializer, see {@link NamespaceDeserializer}. */
+  public static final class TableIdentifierDeserializer extends JsonDeserializer<TableIdentifier> {
+    @Override
+    public TableIdentifier deserialize(JsonParser p, DeserializationContext ctxt)
+        throws IOException {
+      return TableIdentifierParser.fromJson(ctxt.readTree(p));
+    }
   }
 
   /**

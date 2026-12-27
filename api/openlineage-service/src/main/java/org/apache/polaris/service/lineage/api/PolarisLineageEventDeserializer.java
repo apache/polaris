@@ -57,7 +57,9 @@ public class PolarisLineageEventDeserializer extends JsonDeserializer<PolarisLin
   public PolarisLineageEvent deserialize(JsonParser parser, DeserializationContext context)
       throws IOException {
     ObjectCodec codec = parser.getCodec();
-    JsonNode node = codec.readTree(parser);
+    // Not codec.readTree(): with FAIL_ON_TRAILING_TOKENS, it rejects the events after this one in a
+    // batch.
+    JsonNode node = context.readTree(parser);
     JsonNode schemaUrl = node.get("schemaURL");
     Class<? extends OpenLineage.BaseEvent> target =
         variantFor(schemaUrl == null ? null : schemaUrl.asText());
