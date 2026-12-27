@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.service.task;
 
+import static org.apache.polaris.service.task.TaskTestUtils.TASK_LOCATION;
 import static org.apache.polaris.service.task.TaskTestUtils.addTaskLocation;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -95,13 +96,13 @@ class TableCleanupTaskHandlerNoSqlTest {
 
     // Multi-byte so a char-length check would miss the IndexKey byte limit.
     String longSegment = "é".repeat(400);
-    String manifestPath = "s3://bucket/" + longSegment + "/manifest.avro";
-    String secondManifestPath = "s3://bucket/" + longSegment + "/manifest-2.avro";
-    String manifestListPath = "s3://bucket/" + longSegment + "/manifest-list.avro";
-    String secondManifestListPath = "s3://bucket/" + longSegment + "/manifest-list-2.avro";
-    String statsPath = "s3://bucket/" + longSegment + "/stats.puffin";
-    String partitionStatsPath = "s3://bucket/" + longSegment + "/partition-stats.parquet";
-    String previousMetadataPath = "s3://bucket/" + longSegment + "/v1.metadata.json";
+    String manifestPath = TASK_LOCATION + longSegment + "/manifest.avro";
+    String secondManifestPath = TASK_LOCATION + longSegment + "/manifest-2.avro";
+    String manifestListPath = TASK_LOCATION + longSegment + "/manifest-list.avro";
+    String secondManifestListPath = TASK_LOCATION + longSegment + "/manifest-list-2.avro";
+    String statsPath = TASK_LOCATION + longSegment + "/stats.puffin";
+    String partitionStatsPath = TASK_LOCATION + longSegment + "/partition-stats.parquet";
+    String previousMetadataPath = TASK_LOCATION + longSegment + "/v1.metadata.json";
     TableIdentifier tableIdentifier =
         TableIdentifier.of(Namespace.of("db1", "schema1"), "longpath");
 

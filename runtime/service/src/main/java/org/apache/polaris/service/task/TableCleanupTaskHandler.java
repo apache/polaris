@@ -19,11 +19,13 @@
 package org.apache.polaris.service.task;
 
 import static org.apache.polaris.core.config.FeatureConfiguration.TABLE_METADATA_CLEANUP_BATCH_SIZE;
+import static org.apache.polaris.service.task.FileCleanupTaskHandler.isUnderTableLocation;
 
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -200,16 +202,21 @@ public class TableCleanupTaskHandler implements TaskHandler {
       IcebergTableLikeEntity tableEntity,
       PolarisMetaStoreManager metaStoreManager,
       PolarisCallContext polarisCallContext) {
+    Set<String> tableLocations =
+        TaskUtils.storageLocations(cleanupTask.getInternalPropertiesAsMap());
     // read the manifest list for each snapshot. dedupe the manifest files and schedule a
     // cleanupTask
     // for each manifest file and its data files to be deleted
     return tableMetadata.snapshots().stream()
-        .flatMap(sn -> readManifests(sn, fileIO, tableEntity).stream())
+        .flatMap(sn -> readManifests(sn, fileIO, tableEntity, tableLocations).stream())
         // distinct by manifest path, since multiple snapshots will contain the same
         // manifest
         .collect(Collectors.toMap(ManifestFile::path, Function.identity(), (mf1, mf2) -> mf1))
         .values()
         .stream()
+        // the task's credentials only cover the table locations, so check the location first
+        .filter(
+            mf -> isUnderTableLocation(tableLocations, tableEntity.getTableIdentifier(), mf.path()))
         .filter(mf -> TaskUtils.exists(mf.path(), fileIO))
         .map(mf -> {
           String taskName = childTaskName("manifest-file-cleanup", cleanupTask);
@@ -241,9 +248,23 @@ public class TableCleanupTaskHandler implements TaskHandler {
    * it lists. If the manifest list was already missing on the first attempt (for example, deleted
    * outside Polaris), the manifests and data files it lists are left behind, and the warning logged
    * here is the only trace of that.
+   *
+   * <p>A manifest list outside {@code tableLocations} is skipped as well, for example one written
+   * before the table location was changed. The credentials of the task do not cover it, so reading
+   * it would fail the whole purge. Files listed only in skipped manifest lists or manifests are
+   * left behind, even those within {@code tableLocations}.
    */
   private static List<ManifestFile> readManifests(
-      Snapshot snapshot, FileIO fileIO, IcebergTableLikeEntity tableEntity) {
+      Snapshot snapshot,
+      FileIO fileIO,
+      IcebergTableLikeEntity tableEntity,
+      Set<String> tableLocations) {
+    String manifestList = snapshot.manifestListLocation();
+    // Snapshots of v1 tables may embed their manifests instead of having a manifest list.
+    if (manifestList != null
+        && !isUnderTableLocation(tableLocations, tableEntity.getTableIdentifier(), manifestList)) {
+      return List.of();
+    }
     try {
       return snapshot.allManifests(fileIO);
     } catch (NotFoundException e) {
