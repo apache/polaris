@@ -31,10 +31,10 @@ public interface DynamoDbConfiguration {
 
   /**
    * Base name of the DynamoDB tables that store Polaris entities and grant records. Each realm has
-   * its own table, {@code <table-name>_<realm id>}. Defaults to {@code polaris}. See {@link
+   * its own table, {@code <table-name-prefix>_<realm id>}. Defaults to {@code polaris}. See {@link
    * DynamoDbTableNames}.
    */
-  Optional<String> tableName();
+  Optional<String> tableNamePrefix();
 
   /**
    * Optional endpoint override for the DynamoDB client, e.g. {@code http://localhost:8000} to

@@ -23,13 +23,13 @@ import java.util.regex.Pattern;
 
 /**
  * Resolves the DynamoDB table that holds a realm's items. Each realm has its own table, named
- * {@code <table-name>_<realm id>}. One table for several realms is not supported yet; every key
- * still starts with the realm id, so it can be added later without changing the stored items.
+ * {@code <table-name-prefix>_<realm id>}. One table for several realms is not supported yet; every
+ * key still starts with the realm id, so it can be added later without changing the stored items.
  */
 public final class DynamoDbTableNames {
 
   /** Used when no table name is configured, giving tables such as {@code polaris_POLARIS}. */
-  public static final String DEFAULT_TABLE_NAME = "polaris";
+  public static final String DEFAULT_TABLE_NAME_PREFIX = "polaris";
 
   // DynamoDB table names:
   // https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.NamingRulesDataTypes.html
@@ -45,7 +45,7 @@ public final class DynamoDbTableNames {
    * @throws IllegalArgumentException if the realm id or the resulting name is not a valid table
    *     name
    */
-  public static String forRealm(Optional<String> configuredTableName, String realmId) {
+  public static String forRealm(Optional<String> configuredTableNamePrefix, String realmId) {
     if (realmId == null || !REALM_ID.matcher(realmId).matches()) {
       throw new IllegalArgumentException(
           String.format(
@@ -53,7 +53,7 @@ public final class DynamoDbTableNames {
                   + "letters, digits, '_', '-' or '.'",
               realmId));
     }
-    String tableName = configuredTableName.orElse(DEFAULT_TABLE_NAME) + "_" + realmId;
+    String tableName = configuredTableNamePrefix.orElse(DEFAULT_TABLE_NAME_PREFIX) + "_" + realmId;
     if (!TABLE_NAME.matcher(tableName).matches()) {
       throw new IllegalArgumentException(
           String.format(
