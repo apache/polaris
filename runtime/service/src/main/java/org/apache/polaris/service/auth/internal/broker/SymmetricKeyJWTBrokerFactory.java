@@ -73,7 +73,8 @@ public class SymmetricKeyJWTBrokerFactory implements TokenBrokerFactory {
               checkState(secret != null || file != null, "Either file or secret must be set");
               String resolvedSecret =
                   Objects.requireNonNullElseGet(secret, () -> readSecretFromDisk(file));
-              return AlgorithmAndVerifier.of(Algorithm.HMAC256(resolvedSecret));
+              return AlgorithmAndVerifier.of(
+                  Algorithm.HMAC256(resolvedSecret), config.tokenBroker().issuedAtLeeway());
             });
     return new JWTBroker(
         metaStoreManager,

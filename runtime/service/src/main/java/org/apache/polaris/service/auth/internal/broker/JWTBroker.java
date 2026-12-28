@@ -26,6 +26,7 @@ import com.auth0.jwt.interfaces.DecodedJWT;
 import com.auth0.jwt.interfaces.JWTVerifier;
 import com.auth0.jwt.interfaces.Verification;
 import com.google.common.annotations.VisibleForTesting;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
@@ -72,13 +73,6 @@ public class JWTBroker implements TokenBroker {
    */
   @VisibleForTesting static final String CLAIM_KEY_REALM = "polaris-realm";
 
-  /**
-   * Tolerance for an {@code iat} claim that is ahead of this node's clock. A token minted by one
-   * Polaris node and immediately presented to another node whose clock is slightly behind would
-   * otherwise be rejected, because {@code iat} has second granularity. Expiry is not relaxed.
-   */
-  @VisibleForTesting static final long ISSUED_AT_LEEWAY_SECONDS = 5;
-
   private final PolarisMetaStoreManager metaStoreManager;
   private final PolarisCallContext polarisCallContext;
   private final String realmId;
@@ -104,21 +98,24 @@ public class JWTBroker implements TokenBroker {
   /**
    * Builds a {@link JWTVerifier} for the given algorithm. Intended to be called once per realm by a
    * {@link TokenBrokerFactory} so the verifier can be reused across request-scoped brokers.
+   *
+   * @param issuedAtLeeway tolerance for an {@code iat} claim that is ahead of this node's clock;
+   *     expiry is not relaxed
    */
-  static JWTVerifier buildVerifier(Algorithm algorithm) {
-    return verification(algorithm).build();
+  static JWTVerifier buildVerifier(Algorithm algorithm, Duration issuedAtLeeway) {
+    return verification(algorithm, issuedAtLeeway).build();
   }
 
   /**
-   * The claim expectations {@link #buildVerifier(Algorithm)} verifies against, before the verifier
-   * is built. Exposed so tests can build the same configuration against a fixed clock.
+   * The claim expectations {@link #buildVerifier(Algorithm, Duration)} verifies against, before the
+   * verifier is built. Exposed so tests can build the same configuration against a fixed clock.
    */
   @VisibleForTesting
-  static Verification verification(Algorithm algorithm) {
+  static Verification verification(Algorithm algorithm, Duration issuedAtLeeway) {
     return JWT.require(algorithm)
         .withIssuer(ISSUER_KEY)
         .withClaim(CLAIM_KEY_ACTIVE, true)
-        .acceptIssuedAt(ISSUED_AT_LEEWAY_SECONDS);
+        .acceptIssuedAt(issuedAtLeeway.toSeconds());
   }
 
   @Override

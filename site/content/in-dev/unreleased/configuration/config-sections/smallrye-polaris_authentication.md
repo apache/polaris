@@ -30,6 +30,7 @@ build:
 | `polaris.authentication.authenticator.type` | `default` | `string` | The type of the identity provider. Must be a registered (`Authenticator`) identifier. |
 | `polaris.authentication.token-service.type` | `default` | `string` | The type of the OAuth2 service. Must be a registered (`IcebergRestOAuth2ApiService`) identifier. |
 | `polaris.authentication.token-broker.max-token-generation` | `PT1H` | `duration` | The maximum token duration.  |
+| `polaris.authentication.token-broker.issued-at-leeway` | `PT5S` | `duration` | How far the `iat` (issued at) claim of a token may be ahead of the clock of the node that verifies it. A token minted by one Polaris node and immediately presented to another node whose clock is slightly behind would otherwise be rejected. Fractions of a second are ignored, because `iat` has second granularity. Set to `PT0S` to disable the leeway. Token expiry is always enforced without leeway. |
 | `polaris.authentication.token-broker.type` | `rsa-key-pair` | `string` | The type of the token broker factory. Must be a registered (`TokenBrokerFactory`) identifier. |
 | `polaris.authentication.token-broker.rsa-key-pair.public-key-file` |  | `path` | The path to the public key file.  |
 | `polaris.authentication.token-broker.rsa-key-pair.private-key-file` |  | `path` | The path to the private key file.  |
@@ -40,6 +41,7 @@ build:
 | `polaris.authentication.`_`<realm>`_`.authenticator.type` | `default` | `string` | The type of the identity provider. Must be a registered (`Authenticator`) identifier. |
 | `polaris.authentication.`_`<realm>`_`.token-service.type` | `default` | `string` | The type of the OAuth2 service. Must be a registered (`IcebergRestOAuth2ApiService`) identifier. |
 | `polaris.authentication.`_`<realm>`_`.token-broker.max-token-generation` | `PT1H` | `duration` | The maximum token duration.  |
+| `polaris.authentication.`_`<realm>`_`.token-broker.issued-at-leeway` | `PT5S` | `duration` | How far the `iat` (issued at) claim of a token may be ahead of the clock of the node that verifies it. A token minted by one Polaris node and immediately presented to another node whose clock is slightly behind would otherwise be rejected. Fractions of a second are ignored, because `iat` has second granularity. Set to `PT0S` to disable the leeway. Token expiry is always enforced without leeway. |
 | `polaris.authentication.`_`<realm>`_`.token-broker.type` | `rsa-key-pair` | `string` | The type of the token broker factory. Must be a registered (`TokenBrokerFactory`) identifier. |
 | `polaris.authentication.`_`<realm>`_`.token-broker.rsa-key-pair.public-key-file` |  | `path` | The path to the public key file.  |
 | `polaris.authentication.`_`<realm>`_`.token-broker.rsa-key-pair.private-key-file` |  | `path` | The path to the private key file.  |

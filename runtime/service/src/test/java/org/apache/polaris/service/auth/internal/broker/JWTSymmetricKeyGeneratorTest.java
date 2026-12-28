@@ -26,6 +26,7 @@ import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.exceptions.IncorrectClaimException;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -43,6 +44,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 public class JWTSymmetricKeyGeneratorTest {
+
+  private static final Duration DEFAULT_LEEWAY = Duration.ofSeconds(5);
 
   /** Sanity test to verify that we can generate a token */
   @Test
@@ -68,7 +71,7 @@ public class JWTSymmetricKeyGeneratorTest {
             "test-realm",
             666,
             algorithm,
-            JWTBroker.buildVerifier(algorithm));
+            JWTBroker.buildVerifier(algorithm, DEFAULT_LEEWAY));
     TokenResponse token =
         generator.generateFromClientSecrets(
             clientId,
@@ -298,14 +301,20 @@ public class JWTSymmetricKeyGeneratorTest {
 
   @ParameterizedTest
   @CsvSource({
-    "  0, true", // issued at the verification instant
-    "  4, true",
-    "  5, true", // max issued-at leeway
-    "  6, false",
-    " 10, false",
+    "PT5S,    0, true", // issued at the verification instant
+    "PT5S,    4, true",
+    "PT5S,    5, true", // max issued-at leeway
+    "PT5S,    6, false",
+    "PT5S,   10, false",
+    "PT0S,    0, true", // leeway disabled
+    "PT0S,    1, false",
+    "PT0.9S,  1, false", // fractions of a second are ignored
+    "PT1M,   60, true",
+    "PT1M,   61, false",
   })
-  public void testVerifyIssuedAtLeeway(long issuedAtOffsetSeconds, boolean recognized) {
-    testVerifyToken(issuedAtOffsetSeconds, 3600, recognized);
+  public void testVerifyIssuedAtLeeway(
+      Duration issuedAtLeeway, long issuedAtOffsetSeconds, boolean recognized) {
+    testVerifyToken(issuedAtLeeway, issuedAtOffsetSeconds, 3600, recognized);
   }
 
   @ParameterizedTest
@@ -317,11 +326,14 @@ public class JWTSymmetricKeyGeneratorTest {
     "  10, true",
   })
   public void testVerifyExpiresAtNoLeeway(long expiresAtOffsetSeconds, boolean recognized) {
-    testVerifyToken(-3600, expiresAtOffsetSeconds, recognized);
+    testVerifyToken(DEFAULT_LEEWAY, -3600, expiresAtOffsetSeconds, recognized);
   }
 
   private void testVerifyToken(
-      long issuedAtOffsetSeconds, long expiresAtOffsetSeconds, boolean recognized) {
+      Duration issuedAtLeeway,
+      long issuedAtOffsetSeconds,
+      long expiresAtOffsetSeconds,
+      boolean recognized) {
     // Claims and verification are pinned to the same instant, so the outcome does not depend on
     // the test runner's wall clock.
     Instant verifiedAt = Instant.parse("2026-01-01T00:00:00Z");
@@ -338,7 +350,7 @@ public class JWTSymmetricKeyGeneratorTest {
             .sign(Algorithm.HMAC256("polaris"));
 
     TokenVerificationResult result =
-        tokenBroker(Clock.fixed(verifiedAt, ZoneOffset.UTC)).verify(token);
+        tokenBroker(Clock.fixed(verifiedAt, ZoneOffset.UTC), issuedAtLeeway).verify(token);
 
     assertThat(result)
         .isInstanceOf(
@@ -352,14 +364,14 @@ public class JWTSymmetricKeyGeneratorTest {
   }
 
   private TokenBroker tokenBroker(String realmId) {
-    return tokenBroker(Clock.systemUTC(), realmId);
+    return tokenBroker(Clock.systemUTC(), DEFAULT_LEEWAY, realmId);
   }
 
-  private TokenBroker tokenBroker(Clock clock) {
-    return tokenBroker(clock, "test-realm");
+  private TokenBroker tokenBroker(Clock clock, Duration issuedAtLeeway) {
+    return tokenBroker(clock, issuedAtLeeway, "test-realm");
   }
 
-  private TokenBroker tokenBroker(Clock clock, String realmId) {
+  private TokenBroker tokenBroker(Clock clock, Duration issuedAtLeeway, String realmId) {
     PolarisCallContext polarisCallContext = Mockito.mock(PolarisCallContext.class);
     PolarisMetaStoreManager metastoreManager = Mockito.mock(PolarisMetaStoreManager.class);
     long principalId = 123L;
@@ -378,7 +390,8 @@ public class JWTSymmetricKeyGeneratorTest {
     // the Verification interface. Going through JWTBroker.verification keeps this on the same claim
     // expectations the production verifier uses, including the issued-at leeway.
     JWTVerifier verifier =
-        ((JWTVerifier.BaseVerification) JWTBroker.verification(algorithm)).build(clock);
+        ((JWTVerifier.BaseVerification) JWTBroker.verification(algorithm, issuedAtLeeway))
+            .build(clock);
     return new JWTBroker(metastoreManager, polarisCallContext, realmId, 666, algorithm, verifier);
   }
 

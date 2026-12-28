@@ -20,6 +20,7 @@ package org.apache.polaris.service.auth.internal.broker;
 
 import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.interfaces.JWTVerifier;
+import java.time.Duration;
 
 /**
  * Holds a JWT {@link Algorithm} and its derived {@link JWTVerifier}. Built once per realm by a
@@ -28,7 +29,7 @@ import com.auth0.jwt.interfaces.JWTVerifier;
  */
 record AlgorithmAndVerifier(Algorithm algorithm, JWTVerifier verifier) {
 
-  static AlgorithmAndVerifier of(Algorithm algorithm) {
-    return new AlgorithmAndVerifier(algorithm, JWTBroker.buildVerifier(algorithm));
+  static AlgorithmAndVerifier of(Algorithm algorithm, Duration issuedAtLeeway) {
+    return new AlgorithmAndVerifier(algorithm, JWTBroker.buildVerifier(algorithm, issuedAtLeeway));
   }
 }

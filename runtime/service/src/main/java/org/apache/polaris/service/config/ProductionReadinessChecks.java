@@ -178,6 +178,13 @@ public class ProductionReadinessChecks {
         .realms()
         .forEach((realm, config) -> {
           if (config.type() != AuthenticationType.EXTERNAL) {
+            if (config.tokenBroker().issuedAtLeeway().isNegative()) {
+              errors.add(
+                  Error.ofSevere(
+                      "The issued-at leeway of the token broker must not be negative.",
+                      "polaris.authentication.%stoken-broker.issued-at-leeway"
+                          .formatted(authRealmSegment(realm))));
+            }
             if (config.tokenBroker().type().equals("rsa-key-pair")) {
               if (config
                   .tokenBroker()

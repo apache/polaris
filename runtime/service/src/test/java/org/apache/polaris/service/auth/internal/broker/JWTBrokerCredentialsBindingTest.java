@@ -27,6 +27,7 @@ import static org.mockito.Mockito.when;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.interfaces.DecodedJWT;
+import java.time.Duration;
 import java.util.Optional;
 import org.apache.polaris.core.DigestUtils;
 import org.apache.polaris.core.PolarisCallContext;
@@ -74,7 +75,7 @@ public class JWTBrokerCredentialsBindingTest {
             "test-realm",
             3600,
             algorithm,
-            JWTBroker.buildVerifier(algorithm));
+            JWTBroker.buildVerifier(algorithm, Duration.ofSeconds(5)));
 
     when(metaStore.loadPrincipalSecrets(callContext, CLIENT_ID))
         .thenReturn(new PrincipalSecretsResult(secrets));

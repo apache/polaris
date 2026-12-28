@@ -395,6 +395,7 @@ Sets the configmap authentication options for a given realm.
 {{- $_ = set $map (printf "%s.token-service.type" $prefix) (dig "tokenService" "type" "default" $auth) -}}
 {{- $_ = set $map (printf "%s.token-broker.type" $prefix) $tokenBrokerType -}}
 {{- $_ = set $map (printf "%s.token-broker.max-token-generation" $prefix) (dig "tokenBroker" "maxTokenGeneration" "PT1H" $auth) -}}
+{{- $_ = set $map (printf "%s.token-broker.issued-at-leeway" $prefix) (dig "tokenBroker" "issuedAtLeeway" "PT5S" $auth) -}}
 {{- $secretName := dig "tokenBroker" "secret" "name" "" $auth -}}
 {{- if $secretName -}}
 {{- $subpath := empty $realm | ternary "" (printf "%s/" (urlquery $realm)) -}}

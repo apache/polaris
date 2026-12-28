@@ -1042,6 +1042,12 @@ authentication:
     # -- Maximum token generation duration (e.g., PT1H for 1 hour).
     # @section -- Authentication
     maxTokenGeneration: PT1H
+    # -- How far the issue time of a token may be ahead of the clock of the Polaris pod that verifies
+    # it (e.g., PT5S for 5 seconds). Increase it if the clocks of your nodes drift further apart than
+    # that. Fractions of a second are ignored. Set to PT0S to disable the leeway. Token expiry is
+    # always enforced without leeway.
+    # @section -- Authentication
+    issuedAtLeeway: PT5S
     # The secret to pull the public and private keys, or the symmetric key secret from.
     secret:
       # -- The name of the secret to pull the keys from. If not provided, a key pair will be generated.

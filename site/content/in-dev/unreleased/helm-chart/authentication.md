@@ -112,6 +112,20 @@ authentication:
     maxTokenGeneration: PT1H  # 1 hour (ISO 8601 duration)
 ```
 
+### Clock Skew
+
+When running multiple replicas, a token issued by one pod may be presented to another pod whose clock is slightly behind. By default, Polaris accepts tokens whose issue time is up to 5 seconds ahead of the clock of the pod that verifies them. If the clocks of your nodes drift further apart than that, increase the leeway:
+
+```yaml
+authentication:
+  tokenBroker:
+    issuedAtLeeway: PT30S  # 30 seconds (ISO 8601 duration)
+```
+
+Set it to `PT0S` to disable the leeway. Token expiry is always enforced without leeway.
+
+Realms configured under `authentication.realmOverrides` do not inherit this value: set `tokenBroker.issuedAtLeeway` in each override that needs a leeway other than the default.
+
 ## External Authentication (OIDC)
 
 External authentication delegates token issuance to an external Identity Provider (IDP) that supports OpenID Connect (OIDC). Polaris validates tokens using the IDP's public keys.
