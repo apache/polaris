@@ -39,7 +39,7 @@ UV_VERSION := $(shell cat client/python/pyproject.toml | grep -A1 tool.uv | grep
 # The generated Helm values schema depends on the plugin version: when bumping it, run
 # 'make helm-schema-generate' and commit the changes.
 # renovate: datasource=github-releases depName=losisin/helm-values-schema-json
-HELM_SCHEMA_PLUGIN_VERSION := v2.6.1
+HELM_SCHEMA_PLUGIN_VERSION := v3.0.1
 # renovate: datasource=github-releases depName=helm-unittest/helm-unittest
 HELM_UNITTEST_PLUGIN_VERSION := v1.3.0
 
