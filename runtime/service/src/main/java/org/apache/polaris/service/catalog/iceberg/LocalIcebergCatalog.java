@@ -47,6 +47,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -692,10 +693,18 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
 
     if (triggerCleanup && dropEntityResult.getCleanupTaskId() != null) {
       LOGGER.info(
-          "Scheduled cleanup task {} for table {}",
+          "Created cleanup task {} for table {}",
           dropEntityResult.getCleanupTaskId(),
           tableIdentifier);
-      taskExecutor.addTaskHandlerContext(dropEntityResult.getCleanupTaskId(), callContext);
+      try {
+        taskExecutor.addTaskHandlerContext(dropEntityResult.getCleanupTaskId(), callContext);
+      } catch (RejectedExecutionException e) {
+        LOGGER.warn(
+            "Cleanup task {} for table {} was rejected; cleanup was not scheduled",
+            dropEntityResult.getCleanupTaskId(),
+            tableIdentifier,
+            e);
+      }
     }
 
     return true;
@@ -1304,8 +1313,16 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
 
     if (purge && lastMetadata != null && dropEntityResult.getCleanupTaskId() != null) {
       LOGGER.info(
-          "Scheduled cleanup task {} for view {}", dropEntityResult.getCleanupTaskId(), identifier);
-      taskExecutor.addTaskHandlerContext(dropEntityResult.getCleanupTaskId(), callContext);
+          "Created cleanup task {} for view {}", dropEntityResult.getCleanupTaskId(), identifier);
+      try {
+        taskExecutor.addTaskHandlerContext(dropEntityResult.getCleanupTaskId(), callContext);
+      } catch (RejectedExecutionException e) {
+        LOGGER.warn(
+            "Cleanup task {} for view {} was rejected; cleanup was not scheduled",
+            dropEntityResult.getCleanupTaskId(),
+            identifier,
+            e);
+      }
     }
 
     return true;
