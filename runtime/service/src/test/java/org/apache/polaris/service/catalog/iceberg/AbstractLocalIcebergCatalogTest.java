@@ -2412,6 +2412,32 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
   }
 
   @Test
+  public void testDropViewWithPurgeWhenTaskSubmissionIsRejected() {
+    if (this.requiresNamespaceCreate()) {
+      catalog.createNamespace(NS);
+    }
+    catalog
+        .buildView(TABLE)
+        .withSchema(SCHEMA)
+        .withDefaultNamespace(NS)
+        .withQuery("spark", VIEW_QUERY)
+        .create();
+
+    Mockito.doThrow(new RejectedExecutionException("queue is full"))
+        .when(taskExecutor)
+        .addTaskHandlerContext(Mockito.anyLong(), Mockito.any());
+
+    Assertions.assertThat(catalog.dropView(TABLE)).isTrue();
+    Assertions.assertThatPredicate(catalog::viewExists).rejects(TABLE);
+
+    List<PolarisBaseEntity> tasks =
+        metaStoreManager
+            .loadTasks(polarisContext, "testExecutor", PageToken.fromLimit(1))
+            .getEntities();
+    Assertions.assertThat(tasks).hasSize(1);
+  }
+
+  @Test
   public void testDropTableWithPurgeDisabled() {
     // Create a catalog with purge disabled:
     String noPurgeCatalogName = CATALOG_NAME + "_no_purge";
