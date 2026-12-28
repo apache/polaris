@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.core.persistence;
 
+import static org.apache.polaris.core.policy.PredefinedPolicyTypes.DATA_COMPACTION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -33,8 +34,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import org.apache.iceberg.catalog.Namespace;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.PolarisDefaultDiagServiceImpl;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
@@ -46,8 +50,12 @@ import org.apache.polaris.core.entity.PolarisGrantRecord;
 import org.apache.polaris.core.entity.PolarisPrivilege;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
 import org.apache.polaris.core.persistence.dao.entity.EntityResult;
+import org.apache.polaris.core.persistence.dao.entity.LoadPolicyMappingsResult;
+import org.apache.polaris.core.persistence.dao.entity.PolicyAttachmentResult;
 import org.apache.polaris.core.persistence.dao.entity.PrivilegeResult;
 import org.apache.polaris.core.persistence.dao.entity.ResolvedEntityResult;
+import org.apache.polaris.core.policy.PolarisPolicyMappingRecord;
+import org.apache.polaris.core.policy.PolicyEntity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -365,6 +373,163 @@ public class AtomicOperationMetaStoreManagerTest {
             callCtx, role, null, securable, PolarisPrivilege.TABLE_WRITE_DATA)
         : manager.revokePrivilegeOnSecurableFromRole(
             callCtx, role, null, securable, PolarisPrivilege.TABLE_WRITE_DATA);
+  }
+
+  /** A policy that was dropped after its mapping was read is skipped, not returned as null. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void testLoadPoliciesSkipsConcurrentlyDroppedPolicies(boolean byType) {
+    PolarisBaseEntity target = buildEntity(1, 1);
+    PolicyEntity dropped = buildPolicy(300L, "dropped");
+    PolicyEntity live = buildPolicy(301L, "live");
+    List<PolarisPolicyMappingRecord> mappings =
+        List.of(mappingRecord(target, dropped), mappingRecord(target, live));
+    when(metaStore.lookupEntity(any(), eq(CATALOG_ID), eq(ENTITY_ID), anyInt())).thenReturn(target);
+    when(metaStore.loadAllPoliciesOnTarget(any(), anyLong(), anyLong())).thenReturn(mappings);
+    when(metaStore.loadPoliciesOnTargetByType(any(), anyLong(), anyLong(), anyInt()))
+        .thenReturn(mappings);
+    when(metaStore.lookupEntities(any(), anyList())).thenReturn(Arrays.asList(null, live));
+
+    LoadPolicyMappingsResult result =
+        byType
+            ? manager.loadPoliciesOnEntityByType(callCtx, target, DATA_COMPACTION)
+            : manager.loadPoliciesOnEntity(callCtx, target);
+
+    assertThat(result.isSuccess()).isTrue();
+    assertThat(result.getEntities()).containsExactly(live);
+  }
+
+  /** The mapping of a dropped policy does not block another policy of the same type. */
+  @Test
+  public void testAttachPolicyReplacesMappingOfDroppedPolicy() {
+    PolarisBaseEntity target = buildEntity(1, 1);
+    PolicyEntity policy = buildPolicy(301L, "live");
+    PolarisPolicyMappingRecord stale = mappingRecord(target, buildPolicy(300L, "dropped"));
+    doThrow(new PolicyMappingAlreadyExistsException(stale))
+        .doNothing()
+        .when(metaStore)
+        .writeToPolicyMappingRecords(any(), any());
+
+    PolicyAttachmentResult result =
+        manager.attachPolicyToEntity(callCtx, List.of(), target, List.of(), policy, Map.of());
+
+    assertThat(result.isSuccess()).isTrue();
+    verifyPolicyLookups(300L, 1);
+    verify(metaStore).deleteFromPolicyMappingRecords(callCtx, stale);
+    verify(metaStore, times(2)).writeToPolicyMappingRecords(callCtx, mappingRecord(target, policy));
+  }
+
+  /** Another policy that is attached while the mapping of a dropped policy is replaced is kept. */
+  @Test
+  public void testAttachPolicyKeepsConcurrentlyAttachedPolicy() {
+    PolarisBaseEntity target = buildEntity(1, 1);
+    PolicyEntity concurrent = buildPolicy(302L, "concurrent");
+    PolarisPolicyMappingRecord stale = mappingRecord(target, buildPolicy(300L, "dropped"));
+    doThrow(new PolicyMappingAlreadyExistsException(stale))
+        .doThrow(new PolicyMappingAlreadyExistsException(mappingRecord(target, concurrent)))
+        .when(metaStore)
+        .writeToPolicyMappingRecords(any(), any());
+    when(metaStore.lookupEntity(
+            any(), eq(CATALOG_ID), eq(302L), eq(PolarisEntityType.POLICY.getCode())))
+        .thenReturn(concurrent);
+
+    PolicyAttachmentResult result =
+        manager.attachPolicyToEntity(
+            callCtx, List.of(), target, List.of(), buildPolicy(301L, "live"), Map.of());
+
+    assertThat(result.getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.POLICY_MAPPING_OF_SAME_TYPE_ALREADY_EXISTS);
+    verifyPolicyLookups(300L, 1);
+    verifyPolicyLookups(302L, 1);
+    verify(metaStore).deleteFromPolicyMappingRecords(any(), any());
+    verify(metaStore).deleteFromPolicyMappingRecords(callCtx, stale);
+    verify(metaStore, times(2)).writeToPolicyMappingRecords(any(), any());
+  }
+
+  /** The mapping of a policy that was dropped while it was being attached is not written again. */
+  @Test
+  public void testAttachPolicyDoesNotRestoreMappingOfDroppedPolicy() {
+    PolarisBaseEntity target = buildEntity(1, 1);
+    PolicyEntity dropped = buildPolicy(300L, "dropped");
+    PolarisPolicyMappingRecord stale = mappingRecord(target, dropped);
+    doThrow(new PolicyMappingAlreadyExistsException(stale))
+        .when(metaStore)
+        .writeToPolicyMappingRecords(any(), any());
+
+    PolicyAttachmentResult result =
+        manager.attachPolicyToEntity(callCtx, List.of(), target, List.of(), dropped, Map.of());
+
+    assertThat(result.getReturnStatus()).isEqualTo(BaseResult.ReturnStatus.ENTITY_NOT_FOUND);
+    verifyPolicyLookups(300L, 1);
+    verify(metaStore).deleteFromPolicyMappingRecords(callCtx, stale);
+    verify(metaStore).writeToPolicyMappingRecords(any(), any());
+  }
+
+  /** Attaching a policy gives up when mappings of dropped policies keep getting in the way. */
+  @Test
+  public void testAttachPolicyGivesUpAfterReplacingTooManyMappings() {
+    PolarisBaseEntity target = buildEntity(1, 1);
+    PolarisPolicyMappingRecord stale = mappingRecord(target, buildPolicy(300L, "dropped"));
+    doThrow(new PolicyMappingAlreadyExistsException(stale))
+        .when(metaStore)
+        .writeToPolicyMappingRecords(any(), any());
+
+    PolicyAttachmentResult result =
+        manager.attachPolicyToEntity(
+            callCtx, List.of(), target, List.of(), buildPolicy(301L, "live"), Map.of());
+
+    assertThat(result.getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.POLICY_MAPPING_OF_SAME_TYPE_ALREADY_EXISTS);
+    verifyPolicyLookups(300L, 5);
+    verify(metaStore, times(5)).deleteFromPolicyMappingRecords(callCtx, stale);
+    verify(metaStore, times(6)).writeToPolicyMappingRecords(any(), any());
+  }
+
+  /** The mapping of a policy that still exists is kept and reported as a conflict. */
+  @Test
+  public void testAttachPolicyKeepsMappingOfExistingPolicy() {
+    PolarisBaseEntity target = buildEntity(1, 1);
+    PolicyEntity existing = buildPolicy(300L, "existing");
+    PolarisPolicyMappingRecord mapping = mappingRecord(target, existing);
+    doThrow(new PolicyMappingAlreadyExistsException(mapping))
+        .when(metaStore)
+        .writeToPolicyMappingRecords(any(), any());
+    when(metaStore.lookupEntity(
+            any(), eq(CATALOG_ID), eq(300L), eq(PolarisEntityType.POLICY.getCode())))
+        .thenReturn(existing);
+
+    PolicyAttachmentResult result =
+        manager.attachPolicyToEntity(
+            callCtx, List.of(), target, List.of(), buildPolicy(301L, "other"), Map.of());
+
+    assertThat(result.getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.POLICY_MAPPING_OF_SAME_TYPE_ALREADY_EXISTS);
+    verifyPolicyLookups(300L, 1);
+    verify(metaStore, never()).deleteFromPolicyMappingRecords(any(), any());
+  }
+
+  private void verifyPolicyLookups(long policyId, int times) {
+    verify(metaStore, times(times))
+        .lookupEntity(callCtx, CATALOG_ID, policyId, PolarisEntityType.POLICY.getCode());
+  }
+
+  private static PolicyEntity buildPolicy(long id, String name) {
+    return new PolicyEntity.Builder(Namespace.of("ns"), name, DATA_COMPACTION)
+        .setCatalogId(CATALOG_ID)
+        .setParentId(PARENT_ID)
+        .setId(id)
+        .build();
+  }
+
+  private static PolarisPolicyMappingRecord mappingRecord(
+      PolarisBaseEntity target, PolicyEntity policy) {
+    return new PolarisPolicyMappingRecord(
+        target.getCatalogId(),
+        target.getId(),
+        policy.getCatalogId(),
+        policy.getId(),
+        policy.getPolicyTypeCode(),
+        Map.of());
   }
 
   private void verifyGrantRecordChange(

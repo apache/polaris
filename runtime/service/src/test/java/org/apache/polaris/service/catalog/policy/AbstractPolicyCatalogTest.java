@@ -35,6 +35,7 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.Schema;
@@ -73,6 +74,7 @@ import org.apache.polaris.core.persistence.resolver.ResolverFactory;
 import org.apache.polaris.core.policy.PredefinedPolicyTypes;
 import org.apache.polaris.core.policy.exceptions.NoSuchMappingException;
 import org.apache.polaris.core.policy.exceptions.NoSuchPolicyException;
+import org.apache.polaris.core.policy.exceptions.PolicyAttachException;
 import org.apache.polaris.core.policy.exceptions.PolicyInUseException;
 import org.apache.polaris.core.policy.exceptions.PolicyVersionMismatchException;
 import org.apache.polaris.core.policy.validator.InvalidPolicyException;
@@ -617,6 +619,49 @@ public abstract class AbstractPolicyCatalogTest {
             String.format(
                 "The policy mapping of same type (%s) for %s already exists",
                 DATA_COMPACTION.getName(), CATALOG_NAME));
+  }
+
+  @Test
+  public void testPolicyDroppedWhileBeingAttached() {
+    icebergCatalog.createNamespace(NS);
+    policyCatalog.createPolicy(POLICY1, DATA_COMPACTION.getName(), "test", "{\"enable\": false}");
+    policyCatalog.createPolicy(POLICY2, DATA_COMPACTION.getName(), "test", "{\"enable\": true}");
+
+    // Another request drops the policy after this one resolved it, but before it is attached.
+    PolarisMetaStoreManager droppedBeforeAttach = Mockito.spy(metaStoreManager);
+    Mockito.doAnswer(
+            invocation -> {
+              policyCatalog.dropPolicy(POLICY1, true);
+              return invocation.callRealMethod();
+            })
+        .when(droppedBeforeAttach)
+        .attachPolicyToEntity(
+            Mockito.any(),
+            Mockito.any(),
+            Mockito.any(),
+            Mockito.any(),
+            Mockito.any(),
+            Mockito.any());
+    PolicyCatalog catalog =
+        new PolicyCatalog(
+            droppedBeforeAttach,
+            polarisContext,
+            new PolarisPassthroughResolutionView(
+                resolutionManifestFactory, authenticatedRoot, CATALOG_NAME));
+    try {
+      catalog.attachPolicy(POLICY1, POLICY_ATTACH_TARGET_NS, Map.of());
+    } catch (PolicyAttachException e) {
+      // Some backends notice the drop and refuse to attach the policy, which is fine as well.
+    }
+    assertThatThrownBy(() -> policyCatalog.loadPolicy(POLICY1))
+        .isInstanceOf(NoSuchPolicyException.class);
+
+    // The dropped policy must neither break reads nor block another policy of the same type.
+    assertThat(policyCatalog.getApplicablePolicies(NS, null, null)).isEmpty();
+    policyCatalog.attachPolicy(POLICY2, POLICY_ATTACH_TARGET_NS, Map.of());
+    assertThat(policyCatalog.getApplicablePolicies(NS, null, null))
+        .extracting(ApplicablePolicy::getName)
+        .containsExactly(POLICY2.name());
   }
 
   @Test

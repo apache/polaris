@@ -96,6 +96,9 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
    */
   private static final int MAX_GRANT_RECORD_CHANGE_ATTEMPTS = 10;
 
+  /** Maximum number of mappings of dropped policies that are replaced when attaching a policy. */
+  private static final int MAX_STALE_POLICY_MAPPING_REPLACEMENTS = 5;
+
   private final Clock clock;
 
   public AtomicOperationMetaStoreManager(Clock clock, PolarisDiagnostics diagnostics) {
@@ -1939,18 +1942,41 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
             policy.getId(),
             policy.getPolicyTypeCode(),
             parameters);
-    try {
-      ms.writeToPolicyMappingRecords(callCtx, mappingRecord);
-    } catch (IllegalArgumentException e) {
-      return new PolicyAttachmentResult(
-          BaseResult.ReturnStatus.UNEXPECTED_ERROR_SIGNALED, "Unknown policy type");
-    } catch (PolicyMappingAlreadyExistsException e) {
-      return new PolicyAttachmentResult(
-          BaseResult.ReturnStatus.POLICY_MAPPING_OF_SAME_TYPE_ALREADY_EXISTS,
-          e.getExistingRecord().getPolicyTypeCode());
+    for (int replaced = 0; ; replaced++) {
+      try {
+        ms.writeToPolicyMappingRecords(callCtx, mappingRecord);
+        return new PolicyAttachmentResult(mappingRecord);
+      } catch (IllegalArgumentException e) {
+        return new PolicyAttachmentResult(
+            BaseResult.ReturnStatus.UNEXPECTED_ERROR_SIGNALED, "Unknown policy type");
+      } catch (PolicyMappingAlreadyExistsException e) {
+        PolarisPolicyMappingRecord existingRecord = e.getExistingRecord();
+        boolean giveUp = replaced >= MAX_STALE_POLICY_MAPPING_REPLACEMENTS;
+        if (giveUp) {
+          LOGGER.debug("Giving up after replacing {} mappings of dropped policies", replaced);
+        }
+        if (giveUp
+            || ms.lookupEntity(
+                    callCtx,
+                    existingRecord.getPolicyCatalogId(),
+                    existingRecord.getPolicyId(),
+                    PolarisEntityType.POLICY.getCode())
+                != null) {
+          return new PolicyAttachmentResult(
+              BaseResult.ReturnStatus.POLICY_MAPPING_OF_SAME_TYPE_ALREADY_EXISTS,
+              existingRecord.getPolicyTypeCode());
+        }
+        // The policy was dropped while it was being attached, or its drop was interrupted, and its
+        // mapping was left behind. Nobody can detach a policy that is gone, so replace the mapping.
+        LOGGER.debug("Replacing the mapping of dropped policy {}", existingRecord.getPolicyId());
+        ms.deleteFromPolicyMappingRecords(callCtx, existingRecord);
+        if (existingRecord.getPolicyCatalogId() == policy.getCatalogId()
+            && existingRecord.getPolicyId() == policy.getId()) {
+          // The dropped policy is the one being attached, so do not write its mapping again.
+          return new PolicyAttachmentResult(BaseResult.ReturnStatus.ENTITY_NOT_FOUND, null);
+        }
+      }
     }
-
-    return new PolicyAttachmentResult(mappingRecord);
   }
 
   /**
@@ -1972,6 +1998,9 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
                     policyMappingRecord.getPolicyCatalogId(), policyMappingRecord.getPolicyId()))
             .distinct()
             .collect(Collectors.toList());
-    return ms.lookupEntities(callCtx, policyEntityIds);
+    // A policy may have been dropped after its mapping was read or written.
+    return ms.lookupEntities(callCtx, policyEntityIds).stream()
+        .filter(Objects::nonNull)
+        .collect(Collectors.toList());
   }
 }
