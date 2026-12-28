@@ -77,6 +77,41 @@ set a value at a higher level.
 
 {{% include-config-section "smallrye-polaris_service_identity" %}}
 
+### `polaris.token-signing`
+
+{{% include-config-section "smallrye-polaris_token_signing" %}}
+
+Polaris starts with no key sets by default. Defining a set loads and validates the keys at startup.
+This setting leaves the existing authentication token broker and GCS attribution keys unchanged.
+Use a separate set for each purpose.
+
+The PEM provider uses RS256 and requires RSA keys of at least 3072 bits. This example signs with
+`v2` and verifies signatures from both `v1` and `v2`.
+
+```properties
+polaris.token-signing.key-sets.staging.type=pem
+polaris.token-signing.key-sets.staging.pem.active-key-id=v2
+polaris.token-signing.key-sets.staging.pem.private-key-file=/keys/staging-v2.pem
+polaris.token-signing.key-sets.staging.pem.public-key-files.v1=/keys/staging-v1.pub
+polaris.token-signing.key-sets.staging.pem.public-key-files.v2=/keys/staging-v2.pub
+```
+
+Use one key per file. The private key must have a `BEGIN PRIVATE KEY` header and each public key a
+`BEGIN PUBLIC KEY` header. Key IDs are case-sensitive. Quote IDs containing dots in property names,
+for example `public-key-files."keys/v2.1"`.
+
+For verification only, configure public keys and omit both `active-key-id` and `private-key-file`.
+For signing only, omit `public-key-files`. A set can also sign with `v2` and verify only `v1`.
+Features that verify their own signatures require a public key for the active ID. If configured,
+that public key must match the private key. An empty set or a mismatched pair prevents startup.
+
+Polaris reads PEM files once per startup. Rotate from `v1` to `v2` in three rolling restarts.
+
+1. Deploy the new public key to every verifier while retaining `v1`.
+2. Switch the signing replicas to the new private key and set `active-key-id` to `v2`.
+3. Keep the old public key until all tokens issued by the last `v1` signer have expired, including
+   any clock skew allowance. Then remove it from the verifiers.
+
 ## Storage & Credentials
 
 ### `polaris.storage`

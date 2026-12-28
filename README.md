@@ -52,6 +52,7 @@ The repository is organized into the following groups of Gradle modules. Each le
 
 - **Core**
   - [`polaris-core`](./polaris-core/README.md) - entity definitions and core business logic
+  - `polaris-token-signing` - shared token signing and signature verification with named key sets
 - **[API](./api/README.md)** - generated from the OpenAPI specifications:
   - `polaris-api-management-model`, `polaris-api-management-service` - Polaris Management API
   - `polaris-api-iceberg-service` - Iceberg REST service
