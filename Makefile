@@ -36,6 +36,12 @@ UV_LOCK_FLAGS ?=
 BUILD_VERSION := $(shell cat version.txt)
 GIT_COMMIT := $(shell git rev-parse HEAD)
 UV_VERSION := $(shell cat client/python/pyproject.toml | grep -A1 tool.uv | grep -v tool.uv | grep required-version | sed 's/required-version *= *"\([^"]*\)".*/\1/')
+# The generated Helm values schema depends on the plugin version: when bumping it, run
+# 'make helm-schema-generate' and commit the changes.
+# renovate: datasource=github-releases depName=losisin/helm-values-schema-json
+HELM_SCHEMA_PLUGIN_VERSION := v3.0.1
+# renovate: datasource=github-releases depName=helm-unittest/helm-unittest
+HELM_UNITTEST_PLUGIN_VERSION := v1.3.0
 
 ##@ General
 
@@ -308,18 +314,21 @@ helm-install-plugins: check-dependencies ## Install required Helm plugins (unitt
 	else \
 		HELM_PLUGIN_FLAGS=""; \
 	fi; \
-	if helm plugin list | grep -q "^unittest"; then \
-		echo "Plugin 'unittest' is already installed."; \
-	else \
-		echo "Installing 'unittest' plugin..."; \
-		helm plugin install $$HELM_PLUGIN_FLAGS https://github.com/helm-unittest/helm-unittest.git; \
-	fi; \
-	if helm plugin list | grep -q "^schema"; then \
-		echo "Plugin 'schema' is already installed."; \
-	else \
-		echo "Installing 'schema' plugin..."; \
-		helm plugin install $$HELM_PLUGIN_FLAGS https://github.com/losisin/helm-values-schema-json.git; \
-	fi
+	ensure_plugin() { \
+		INSTALLED_VERSION=$$(helm plugin list | awk -v name="$$1" '$$1 == name { print $$2 }'); \
+		if [ -z "$$INSTALLED_VERSION" ]; then \
+			echo "Installing '$$1' plugin $$2..."; \
+			helm plugin install $$HELM_PLUGIN_FLAGS --version "$$2" "$$3"; \
+		elif [ "v$$INSTALLED_VERSION" = "$$2" ]; then \
+			echo "Plugin '$$1' $$2 is already installed."; \
+		else \
+			echo "--- ERROR: Helm plugin '$$1' v$$INSTALLED_VERSION is installed, but $$2 is required."; \
+			echo "Run 'helm plugin uninstall $$1 && make helm-install-plugins' to replace it. Exiting. ---"; \
+			exit 1; \
+		fi; \
+	}; \
+	ensure_plugin unittest $(HELM_UNITTEST_PLUGIN_VERSION) https://github.com/helm-unittest/helm-unittest.git; \
+	ensure_plugin schema $(HELM_SCHEMA_PLUGIN_VERSION) https://github.com/losisin/helm-values-schema-json.git
 	@echo "--- Helm plugins installed ---"
 
 helm-lint: DEPENDENCIES := ct yamllint
@@ -333,7 +342,7 @@ helm-schema-generate: DEPENDENCIES := helm
 .PHONY: helm-schema-generate
 helm-schema-generate: helm-install-plugins ## Generate Helm chart JSON schema from values.yaml
 	@echo "--- Generating Helm values schema ---"
-	@helm schema -f helm/polaris/values.yaml -o helm/polaris/values.schema.json --use-helm-docs --draft 7
+	@helm schema -f helm/polaris/values.yaml -o helm/polaris/values.schema.json --use-helm-docs --draft 7 --nullable=none --indent 4
 	@echo "--- Helm values schema generated ---"
 
 helm-schema-verify: DEPENDENCIES := helm git

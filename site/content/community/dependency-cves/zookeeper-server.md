@@ -36,6 +36,7 @@ versions:
   - "1.8.0"
   - "1.9.0"
   - "1.9.1"
+  - "1.10.0"
 components:
   - pkg:maven/org.apache.zookeeper/zookeeper@3.8.6
   - pkg:maven/org.apache.zookeeper/zookeeper-jute@3.8.6

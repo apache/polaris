@@ -102,6 +102,30 @@ class StorageAccessConfigProviderTest {
   }
 
   @Test
+  void testActivatedRolesArePassedAsASortedList() {
+    RealmContext realmContext = () -> "test-realm";
+    CallContext callContext = mock(CallContext.class);
+    when(callContext.getRealmConfig())
+        .thenReturn(new RealmConfigImpl((rc, name) -> null, realmContext));
+    provider =
+        new StorageAccessConfigProvider(
+            callContext,
+            PolarisPrincipal.of("principal", AttributeMap.EMPTY, Set.of("reader", "admin")),
+            realmContext,
+            integrationProvider);
+
+    PolarisResolvedPathWrapper tablePath =
+        resolvedPath(
+            entity(PolarisEntityType.CATALOG, "cat"),
+            entity(PolarisEntityType.NAMESPACE, "ns1"),
+            entity(PolarisEntityType.NAMESPACE, "ns2"),
+            entity(PolarisEntityType.TABLE_LIKE, "tbl"));
+    provider.getStorageAccessConfig(TABLE, LOCATIONS, ACTIONS, Optional.empty(), tablePath);
+
+    assertThat(capturedContext().activatedRoles()).containsExactly("admin", "reader");
+  }
+
+  @Test
   void testContextFromResolvedPathWithoutCatalogRoot() {
     provider.getStorageAccessConfig(
         TABLE,

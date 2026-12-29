@@ -37,9 +37,6 @@ params:
 #  params:
 #    show_page_toc: true
 #    release_version: 'X.Y.Z'
-# All releases except the latest should have the following params:
-robots: noindex
-exclude_search: true
 # The front matter items below should not be copied (they are just here to hide this template):
 toc_hide: true
 hide_summary: true

@@ -22,6 +22,8 @@ import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_CA
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_ENTITY_VERSION;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_GRANT_RECORDS_VERSION;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_ID;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_NAME;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_PARENT_ID;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_REALM_ID;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.PK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK;
@@ -55,6 +57,7 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -167,15 +170,16 @@ public class DynamoDbBasePersistence implements BasePersistence {
   /** Upper bound on attempts of a snapshot read cancelled by concurrent writes. */
   private static final int MAX_TRANSACT_GET_ATTEMPTS = 5;
 
-  /** First wait before retrying a cancelled snapshot read; doubles on each attempt, capped. */
-  private static final long TRANSACT_GET_BASE_BACKOFF_MILLIS = 20;
+  /** Upper bound on attempts of a delete cancelled by concurrent writes. */
+  private static final int MAX_DELETE_ATTEMPTS = 5;
 
-  private static final long TRANSACT_GET_MAX_BACKOFF_MILLIS = 1_000;
+  /** Upper bound of the first wait before a retry; doubles on each attempt, capped. */
+  private static final long BASE_BACKOFF_MILLIS = 20;
 
-  /** Re-reads a delete may do when a concurrent update changes the entity's versions. */
-  private static final int MAX_DELETE_ATTEMPTS = 3;
+  private static final long MAX_BACKOFF_MILLIS = 1_000;
 
   private static final String VERSIONS_MATCH = "#ev = :ev AND #grv = :grv";
+  private static final String NAME_AND_PARENT_MATCH = "#name = :name AND #parentId = :parentId";
   private static final String KEY_ABSENT = "attribute_not_exists(#pk)";
   private static final String SENTINEL_ABSENT_OR_OWNED = "attribute_not_exists(#pk) OR #id = :id";
 
@@ -183,11 +187,25 @@ public class DynamoDbBasePersistence implements BasePersistence {
   private final String tableName;
   private final String realmId;
   private final IdGenerator idGenerator = new IdGenerator();
+  private final Sleeper sleeper;
+
+  /** Waits between retries, like {@link Thread#sleep(long)}. */
+  @FunctionalInterface
+  interface Sleeper {
+    void sleep(long millis) throws InterruptedException;
+  }
 
   public DynamoDbBasePersistence(DynamoDbClient client, String tableName, String realmId) {
+    this(client, tableName, realmId, Thread::sleep);
+  }
+
+  /** Lets tests replace the waits between retries. */
+  DynamoDbBasePersistence(
+      DynamoDbClient client, String tableName, String realmId, Sleeper sleeper) {
     this.client = client;
     this.tableName = tableName;
     this.realmId = realmId;
+    this.sleeper = sleeper;
   }
 
   // ---- Ids -------------------------------------------------------------------------------------
@@ -301,7 +319,8 @@ public class DynamoDbBasePersistence implements BasePersistence {
   public void deleteEntity(@NonNull PolarisCallContext callCtx, @NonNull PolarisBaseEntity entity) {
     // Delete by the stored state, not the caller's copy: a concurrent rename may have moved the
     // sentinel, and deleting the caller's (old) name could remove a sentinel another entity now
-    // owns. Like JDBC, a concurrent update does not fail the delete: re-read and try again.
+    // owns. Only a rename or re-parent changes the keys to delete, so like JDBC, a concurrent
+    // update of anything else does not fail the delete.
     for (int attempt = 1; ; attempt++) {
       PolarisBaseEntity current = readEntity(entity.getId());
       if (current == null) {
@@ -310,7 +329,7 @@ public class DynamoDbBasePersistence implements BasePersistence {
       try {
         client.transactWriteItems(b ->
             b.transactItems(
-                deleteIfVersionsMatch(current),
+                deleteIfNameAndParentMatch(current),
                 deleteSentinelIfOwned(current),
                 deleteChild(current)));
         return;
@@ -319,8 +338,16 @@ public class DynamoDbBasePersistence implements BasePersistence {
           throw e;
         }
         if (attempt == MAX_DELETE_ATTEMPTS) {
-          throw concurrentModification(e, current);
+          throw new RetryOnConcurrencyException(
+              e,
+              "Delete of an entity kept conflicting with concurrent writes after %s attempts"
+                  + " (catalogId=%s, id=%s, type=%s)",
+              attempt,
+              current.getCatalogId(),
+              current.getId(),
+              current.getType());
         }
+        backOff(attempt);
       }
     }
   }
@@ -1133,12 +1160,13 @@ public class DynamoDbBasePersistence implements BasePersistence {
     }
   }
 
-  private static void backOff(int attempt) {
-    long millis =
-        Math.min(
-            TRANSACT_GET_MAX_BACKOFF_MILLIS, TRANSACT_GET_BASE_BACKOFF_MILLIS << (attempt - 1));
+  /** Waits a random time, so that competing requests do not retry in lockstep. */
+  private void backOff(int attempt) {
+    // Limit the shift so that it cannot overflow; the delay is capped long before that.
+    int shift = Math.min(attempt - 1, 10);
+    long maxMillis = Math.min(MAX_BACKOFF_MILLIS, BASE_BACKOFF_MILLIS << shift);
     try {
-      Thread.sleep(millis);
+      sleeper.sleep(ThreadLocalRandom.current().nextLong(maxMillis / 2, maxMillis + 1));
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted while backing off a DynamoDB retry", e);
@@ -1214,15 +1242,18 @@ public class DynamoDbBasePersistence implements BasePersistence {
         .build();
   }
 
-  private TransactWriteItem deleteIfVersionsMatch(PolarisBaseEntity expected) {
+  private TransactWriteItem deleteIfNameAndParentMatch(PolarisBaseEntity expected) {
     return TransactWriteItem.builder()
         .delete(
             Delete.builder()
                 .tableName(tableName)
                 .key(key(entityPk(realmId, expected.getId()), SK_ENTITY))
-                .conditionExpression(VERSIONS_MATCH)
-                .expressionAttributeNames(versionNames())
-                .expressionAttributeValues(versionValues(expected))
+                .conditionExpression(NAME_AND_PARENT_MATCH)
+                .expressionAttributeNames(Map.of("#name", A_NAME, "#parentId", A_PARENT_ID))
+                .expressionAttributeValues(
+                    Map.of(
+                        ":name", AttributeValue.fromS(expected.getName()),
+                        ":parentId", numberValue(expected.getParentId())))
                 .build())
         .build();
   }

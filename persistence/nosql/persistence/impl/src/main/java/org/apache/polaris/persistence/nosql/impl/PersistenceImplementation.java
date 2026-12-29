@@ -195,10 +195,10 @@ public final class PersistenceImplementation implements Persistence {
       newPrevious[newPreviousIdx++] = current.get().id();
     }
     for (var previousPointer : reference.previousPointers()) {
-      newPrevious[newPreviousIdx++] = previousPointer;
       if (newPreviousIdx == sizeLimit) {
         break;
       }
+      newPrevious[newPreviousIdx++] = previousPointer;
     }
     if (newPreviousIdx < sizeLimit) {
       newPrevious = Arrays.copyOf(newPrevious, newPreviousIdx);

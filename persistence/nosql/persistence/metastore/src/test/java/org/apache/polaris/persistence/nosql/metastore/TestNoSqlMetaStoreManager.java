@@ -57,6 +57,7 @@ import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.NamespaceEntity;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
+import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
@@ -72,6 +73,7 @@ import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
 import org.apache.polaris.core.persistence.dao.entity.CreateCatalogResult;
 import org.apache.polaris.core.persistence.dao.entity.CreatePrincipalResult;
+import org.apache.polaris.core.persistence.dao.entity.DropEntityResult;
 import org.apache.polaris.core.persistence.dao.entity.EntityResult;
 import org.apache.polaris.core.persistence.dao.entity.LoadGrantsResult;
 import org.apache.polaris.core.persistence.dao.entity.LoadPolicyMappingsResult;
@@ -1019,6 +1021,99 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
     assertThat(metaStore.dropEntityIfExists(otherSession, null, catalog, Map.of(), false))
         .extracting(BaseResult::getReturnStatus)
         .isEqualTo(BaseResult.ReturnStatus.NAMESPACE_NOT_EMPTY);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"rename", "move", "recreate"})
+  void dropDoesNotApplyToTableNoLongerAtTheNameTheCallerRead(String change) {
+    var catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStore.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.CATALOG,
+            PolarisEntitySubType.NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            "dropTableCatalog");
+    catalog = metaStore.createCatalog(callContext, catalog, List.of()).getCatalog();
+    var ns1 =
+        createEntity(
+                List.of(catalog),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                "ns1",
+                Map.of())
+            .getEntity();
+    var ns2 =
+        createEntity(
+                List.of(catalog),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                "ns2",
+                Map.of())
+            .getEntity();
+    var table =
+        createEntity(
+                List.of(catalog, ns1),
+                PolarisEntityType.TABLE_LIKE,
+                PolarisEntitySubType.ICEBERG_TABLE,
+                "tbl",
+                Map.of())
+            .getEntity();
+    var tablePath = List.<PolarisEntityCore>of(catalog, ns1);
+
+    // The table that exists after the change, which the drop must leave alone.
+    var otherTable =
+        switch (change) {
+          case "rename" ->
+              metaStore
+                  .renameEntity(
+                      callContext,
+                      tablePath,
+                      table,
+                      tablePath,
+                      new PolarisEntity.Builder(PolarisEntity.of(table)).setName("renamed").build())
+                  .getEntity();
+          case "move" ->
+              metaStore
+                  .renameEntity(
+                      callContext,
+                      tablePath,
+                      table,
+                      List.of(catalog, ns2),
+                      new PolarisEntity.Builder(PolarisEntity.of(table))
+                          .setParentId(ns2.getId())
+                          .build())
+                  .getEntity();
+          case "recreate" -> {
+            assertThat(metaStore.dropEntityIfExists(callContext, tablePath, table, null, false))
+                .extracting(BaseResult::isSuccess, BOOLEAN)
+                .isTrue();
+            yield createEntity(
+                    List.of(catalog, ns1),
+                    PolarisEntityType.TABLE_LIKE,
+                    PolarisEntitySubType.ICEBERG_TABLE,
+                    "tbl",
+                    Map.of())
+                .getEntity();
+          }
+          default -> throw new IllegalArgumentException(change);
+        };
+    assertThat(otherTable).isNotNull();
+
+    // Drop the table as the caller read it, before the change.
+    soft.assertThat(metaStore.dropEntityIfExists(callContext, tablePath, table, Map.of(), true))
+        .extracting(BaseResult::getReturnStatus, DropEntityResult::getCleanupTaskId)
+        .containsExactly(BaseResult.ReturnStatus.ENTITY_NOT_FOUND, null);
+    soft.assertThat(
+            metaStore
+                .loadEntity(
+                    callContext,
+                    otherTable.getCatalogId(),
+                    otherTable.getId(),
+                    PolarisEntityType.TABLE_LIKE)
+                .getEntity())
+        .extracting(PolarisBaseEntity::getEntityVersion)
+        .isEqualTo(otherTable.getEntityVersion());
   }
 
   @Test
