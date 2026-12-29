@@ -2504,7 +2504,7 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
    * this race differently, but it must map to a 404 rather than a 500.
    */
   protected Class<? extends RuntimeException> concurrentDropOnCommitException() {
-    // The relational backend can no longer resolve the dropped table's path.
+    // The in-memory backend can no longer resolve the dropped table's path.
     return NotFoundException.class;
   }
 
