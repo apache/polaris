@@ -167,8 +167,8 @@ Finally, two additional span attributes are added to all request parent spans:
 
 - `polaris.request.id`: The unique identifier of the request, if set by the caller through the
   `X-Request-ID` header.
-- `polaris.realm`: The unique identifier of the realm. Always set (unless the request failed because
-  of a realm resolution error).
+- `polaris.realm.id`: The unique identifier of the realm. Always set (unless the request failed
+  because of a realm resolution error).
 
 ### Troubleshooting Traces
 
