@@ -126,18 +126,24 @@ public class ManifestFileCleanupTaskHandler extends FileCleanupTaskHandler {
         manifestFile.path(),
         manifestFile.content());
     // Delete content files sequentially in fixed-size chunks before the manifest so failures
-    // cannot leave orphans, with bounded logs and retry scope per chunk (the overall timeout in
-    // awaitCompletion still applies to the manifest deletion).
+    // reported by the FileIO cannot leave orphans, with bounded logs and retry scope per chunk
+    // (note: some FileIOs such as GCSFileIO in Iceberg 1.12.0 ignore per-object bulk-delete
+    // failures; tracked in apache/iceberg#18463). The overall timeout in awaitCompletion still
+    // applies to the manifest deletion.
     // SupportsBulkOperations FileIOs (such as ResolvingFileIO and its delegates) use bulk delete;
     // non-bulk FileIOs still fan out per chunk via executorService.
     String contentTypeLabel =
         manifestFile.content() == ManifestContent.DATA ? "data_files" : "delete_files";
     List<Throwable> failures = new CopyOnWriteArrayList<>();
     AtomicBoolean abortedRemainingChunks = new AtomicBoolean(false);
+    AtomicBoolean stopRemainingChunks = new AtomicBoolean(false);
     CompletableFuture<Void> deletion = CompletableFuture.completedFuture(null);
     for (List<String> chunk : Lists.partition(contentFiles, CONTENT_FILE_DELETE_BATCH_SIZE)) {
       deletion =
           deletion.thenCompose(v -> {
+            if (stopRemainingChunks.get()) {
+              return CompletableFuture.completedFuture(null);
+            }
             if (failures.size() >= MAX_FAILED_CHUNKS) {
               if (abortedRemainingChunks.compareAndSet(false, true)) {
                 LOGGER
@@ -161,6 +167,9 @@ public class ManifestFileCleanupTaskHandler extends FileCleanupTaskHandler {
     }
     deletion =
         deletion.thenCompose(v -> {
+          if (stopRemainingChunks.get()) {
+            return CompletableFuture.completedFuture(null);
+          }
           if (!failures.isEmpty()) {
             var ex =
                 new RuntimeException(
@@ -181,7 +190,14 @@ public class ManifestFileCleanupTaskHandler extends FileCleanupTaskHandler {
               .log("All content files in manifest deleted - deleting manifest");
           return tryDelete(tableId, fileIO, manifestFile.path(), manifestFile.path(), null, 1);
         });
-    awaitCompletion(deletion, "deletion of files in manifest " + manifestFile.path());
+    try {
+      awaitCompletion(deletion, "deletion of files in manifest " + manifestFile.path());
+    } catch (RuntimeException | Error e) {
+      // Stop unstarted chunks and manifest deletion once awaitCompletion exits (e.g. on timeout)
+      // because handleTask closes the FileIO in its finally block.
+      stopRemainingChunks.set(true);
+      throw e;
+    }
   }
 
   // Iceberg requires distinct readers for data manifests (DataFile) and delete manifests

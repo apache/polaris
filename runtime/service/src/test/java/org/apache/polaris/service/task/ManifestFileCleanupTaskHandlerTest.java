@@ -39,8 +39,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.StreamSupport;
 import org.apache.iceberg.ManifestFile;
@@ -568,6 +570,44 @@ class ManifestFileCleanupTaskHandlerTest {
     assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).accepts(manifestFile.path());
   }
 
+  @Test
+  public void testCleanupFilesStopsNewChunksAfterTimeout()
+      throws IOException, InterruptedException {
+    CountDownLatch firstChunkStarted = new CountDownLatch(1);
+    CountDownLatch releaseFirstChunk = new CountDownLatch(1);
+    BulkInMemoryFileIO fileIO = new BulkInMemoryFileIO();
+    fileIO.setBlockFirstDeleteCall(firstChunkStarted, releaseFirstChunk);
+    Mockito.when(taskFileIOSupplier.apply(Mockito.any(), Mockito.any())).thenReturn(fileIO);
+    ManifestFileCleanupTaskHandler handler =
+        new ManifestFileCleanupTaskHandler(taskFileIOSupplier, executor, Duration.ofMillis(200));
+
+    TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
+    int chunkSize = ManifestFileCleanupTaskHandler.CONTENT_FILE_DELETE_BATCH_SIZE;
+    List<String> dataFilePaths = createBulkDataFiles(fileIO, chunkSize * 2);
+
+    ManifestFile manifestFile =
+        TaskTestUtils.manifestFile(
+            fileIO,
+            TASK_LOCATION + "manifest-timeout.avro",
+            100L,
+            dataFilePaths.toArray(String[]::new));
+
+    TaskEntity task = manifestCleanupTask(tableIdentifier, manifestFile);
+
+    assertThatThrownBy(() -> handler.handleTask(task, polarisCallContext))
+        .isInstanceOf(FileDeletionTimeoutException.class);
+    assertThat(firstChunkStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+    // Release chunk 1 and wait for the executor to drain any chained stages.
+    releaseFirstChunk.countDown();
+    executor.shutdown();
+    assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+
+    assertThat(fileIO.getBulkDeleteCalls()).hasSize(1);
+    assertThat(fileIO.getDeleteEvents()).doesNotContain("single:" + manifestFile.path());
+    assertThatPredicate((String f) -> TaskUtils.exists(f, fileIO)).accepts(manifestFile.path());
+  }
+
   private static List<String> createBulkDataFiles(BulkInMemoryFileIO fileIO, int totalFiles) {
     List<String> dataFilePaths = new ArrayList<>(totalFiles);
     for (int i = 0; i < totalFiles; i++) {
@@ -594,9 +634,16 @@ class ManifestFileCleanupTaskHandlerTest {
     private final Set<String> failingPaths = new HashSet<>();
     private final AtomicInteger failureCount = new AtomicInteger(0);
     private int maxFailures = 0;
+    private CountDownLatch firstDeleteStarted;
+    private CountDownLatch releaseFirstDelete;
 
     public void setMaxFailures(int maxFailures) {
       this.maxFailures = maxFailures;
+    }
+
+    public void setBlockFirstDeleteCall(CountDownLatch started, CountDownLatch release) {
+      this.firstDeleteStarted = started;
+      this.releaseFirstDelete = release;
     }
 
     public void addFailingPath(String path) {
@@ -622,6 +669,15 @@ class ManifestFileCleanupTaskHandlerTest {
       List<String> paths = StreamSupport.stream(pathsToDelete.spliterator(), false).toList();
       bulkDeleteCalls.add(paths);
       deleteEvents.add("bulk:" + paths.size());
+      if (bulkDeleteCalls.size() == 1 && firstDeleteStarted != null && releaseFirstDelete != null) {
+        firstDeleteStarted.countDown();
+        try {
+          releaseFirstDelete.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new RuntimeException(e);
+        }
+      }
       if (failureCount.incrementAndGet() <= maxFailures
           || paths.stream().anyMatch(failingPaths::contains)) {
         throw new BulkDeletionFailureException(1);
