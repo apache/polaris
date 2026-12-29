@@ -132,6 +132,7 @@ dependencies {
     api(project(":polaris-runtime-service"))
     api(project(":polaris-runtime-service-it"))
     api(project(":polaris-runtime-spark-tests"))
+    api(project(":polaris-runtime-flink-tests"))
 
     api(project(":polaris-tests"))
   }
