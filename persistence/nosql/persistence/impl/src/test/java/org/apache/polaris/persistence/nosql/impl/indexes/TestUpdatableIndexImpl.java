@@ -101,13 +101,13 @@ public abstract class TestUpdatableIndexImpl {
   @ParameterizedTest
   @ValueSource(ints = {0, 1, 2})
   public void reuseUntouchedContainerAfterReadsAndMissingKeyRemoval(int stripeCount) {
-    var embedded = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
+    var embedded = newStoreIndex(OBJ_REF_SERIALIZER, writeVersion());
     var value = randomObjId();
     embedded.put(key("embedded"), value);
     var containerBuilder = ImmutableIndexContainer.<ObjRef>builder().embedded(embedded.serialize());
     for (var i = 0; i < stripeCount; i++) {
       var stripeKey = key("stripe-" + i);
-      var stripe = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
+      var stripe = newStoreIndex(OBJ_REF_SERIALIZER, writeVersion());
       stripe.put(stripeKey, value);
       var stripeObj =
           persistence.write(
@@ -156,7 +156,7 @@ public abstract class TestUpdatableIndexImpl {
 
   @Test
   public void modifiedContainerPreservesNewValue() {
-    var embedded = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
+    var embedded = newStoreIndex(OBJ_REF_SERIALIZER, writeVersion());
     var originalValue = randomObjId();
     embedded.put(key("original"), originalValue);
     var container =
@@ -178,7 +178,7 @@ public abstract class TestUpdatableIndexImpl {
 
   @Test
   public void untouchedOversizedEmbeddedIndexStillSpills() {
-    var embedded = newStoreIndex(OBJ_TEST_SERIALIZER, IndexImpl.VERSION);
+    var embedded = newStoreIndex(OBJ_TEST_SERIALIZER, writeVersion());
     var entryKey = key("oversized");
     var value = objTestValueOfSize((int) persistence.params().maxEmbeddedIndexSize().asLong() + 1);
     embedded.put(entryKey, value);
@@ -1019,13 +1019,13 @@ public abstract class TestUpdatableIndexImpl {
       List<InternalIndexElement<V>> referenceContents,
       List<InternalIndexElement<V>> embeddedContents,
       IndexValueSerializer<V> serializer) {
-    var embedded = newStoreIndex(serializer, IndexImpl.VERSION);
+    var embedded = newStoreIndex(serializer, writeVersion());
     embeddedContents.forEach(embedded::add);
 
     var indexContainerBuilder = ImmutableIndexContainer.<V>builder().embedded(embedded.serialize());
 
     if (!referenceContents.isEmpty()) {
-      var reference = newStoreIndex(serializer, IndexImpl.VERSION);
+      var reference = newStoreIndex(serializer, writeVersion());
       referenceContents.forEach(reference::add);
       var stripeObj =
           persistence.write(

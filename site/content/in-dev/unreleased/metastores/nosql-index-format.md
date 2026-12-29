@@ -53,4 +53,7 @@ When upgrading from a version older than 1.10, or when you may need to roll back
 2. Make sure that you will not need to roll back to a version that cannot read version 2.
 3. Set the option to `2`, or remove it, and restart the Polaris nodes.
 
+Versions older than 1.10 do not start with this option in their configuration file, so remove it
+when rolling back.
+
 Setting the option back to `1` does not make the stored data readable by older Polaris versions.
