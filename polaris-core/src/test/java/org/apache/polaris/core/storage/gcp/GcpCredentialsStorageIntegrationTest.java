@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.interfaces.DecodedJWT;
@@ -603,6 +604,44 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                 Optional.empty(),
                 CredentialVendingContext.empty()))
         .hasRootCause(stsError);
+  }
+
+  @Test
+  void testServerLoginFailureIsLoggedAndDropsCause() throws IOException {
+    GoogleCredentials source = Mockito.mock(GoogleCredentials.class);
+    Mockito.when(source.createScoped(Mockito.any(String.class))).thenReturn(source);
+    HttpResponseException tokenEndpointError =
+        new HttpResponseException.Builder(400, "Bad Request", new HttpHeaders())
+            .setContent("invalid_grant")
+            .build();
+    IOException loginFailure =
+        new IOException("Error getting access token for service account", tokenEndpointError);
+    Mockito.doThrow(loginFailure).when(source).refresh();
+    GcpCredentialsStorageIntegration integration =
+        new GcpCredentialsStorageIntegration(
+            source,
+            NetHttpTransport::new,
+            GcpStorageConfigurationInfo.builder().addAllowedLocations("gs://bucket/path").build(),
+            EMPTY_REALM_CONFIG,
+            Mockito.mock(GcpCredentialOps.class));
+
+    try (LogCapture logs = new LogCapture()) {
+      // With the cause, IcebergExceptionMapper would answer with the token endpoint's status.
+      assertThatThrownBy(() ->
+              integration.getStorageAccessConfig(
+                  toGrants(Set.of("gs://bucket/path"), Set.of(), Set.of()),
+                  Optional.empty(),
+                  CredentialVendingContext.empty()))
+          .isExactlyInstanceOf(RuntimeException.class)
+          .hasMessage("Unable to refresh GCP credentials")
+          .hasNoCause();
+      assertThat(logs.events())
+          .filteredOn(event -> event.getLevel() == Level.ERROR)
+          .singleElement()
+          .satisfies(event ->
+              assertThat(((ThrowableProxy) event.getThrowableProxy()).getThrowable())
+                  .isSameAs(loginFailure));
+    }
   }
 
   @Test

@@ -362,7 +362,11 @@ public class GcpCredentialsStorageIntegration
     try {
       sourceCredentials.refresh();
     } catch (IOException e) {
-      throw new RuntimeException("Unable to refresh GCP credentials", e);
+      // This is the server's own login, which API clients cannot fix, so it must stay a 500. The
+      // cause is logged but not attached, because the exception mapper would otherwise return the
+      // HTTP status of the token endpoint, such as 400 or 403.
+      LOGGER.error("Unable to refresh GCP credentials", e);
+      throw new RuntimeException("Unable to refresh GCP credentials");
     }
 
     GoogleCredentials credentialsToDownscope = resolveSourceCredentials(key);
