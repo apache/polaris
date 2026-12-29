@@ -263,10 +263,14 @@ tasks.withType(Test::class.java).configureEach {
   if ("intTest" == name || "cloutTest" == name) {
     val logsDir = buildDir.map { b -> b.asFile.resolve("logs") }
 
+    // This property is not honored in a per-profile application.properties file, so we need to set
+    // it here. Use an environment variable, because Quarkus passes system properties on to the
+    // server it starts. That breaks Quarkus 4, which uses a separate log file per server and reads
+    // the HTTP port from it.
+    environment("QUARKUS_LOG_FILE_PATH", logsDir.get().resolve("polaris.log").absolutePath)
+
     // JVM arguments provider does not interfere with Gradle's cache keys
-    jvmArgumentProviders.add(
-      IntTestArgumentProvider(logsDir, quarkusProperties, quarkusTestArgLine),
-    )
+    jvmArgumentProviders.add(IntTestArgumentProvider(quarkusProperties, quarkusTestArgLine))
 
     // delete files from previous runs
     doFirst(IntTestCleanup(logsDir, buildDir))
@@ -286,7 +290,6 @@ class IntTestCleanup(
 }
 
 class IntTestArgumentProvider(
-  @get:Internal val logsDir: Provider<File>,
   @get:Input val quarkusProperties: Provider<Map<String, String>>,
   @get:Input val quarkusTestArgLine: String,
 ) : CommandLineArgumentProvider {
@@ -296,9 +299,6 @@ class IntTestArgumentProvider(
     if (quarkusTestArgLine.isNotBlank()) {
       args.add("-Dquarkus.test.arg-line=$quarkusTestArgLine")
     }
-    // This property is not honored in a per-profile application.properties file,
-    // so we need to set it here.
-    args.add("-Dquarkus.log.file.path=${logsDir.get().resolve("polaris.log").absolutePath}")
 
     // Add `quarkus.*` system properties, other than the ones explicitly set above
     quarkusProperties
