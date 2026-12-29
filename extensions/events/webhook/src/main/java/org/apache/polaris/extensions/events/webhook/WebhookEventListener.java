@@ -68,7 +68,8 @@ public class WebhookEventListener implements PolarisEventListener {
 
   static final String SIGNATURE_HEADER = "Polaris-Signature-256";
   static final String EVENT_TYPE_HEADER = "Polaris-Event";
-  static final String REST_CLIENT_URL = "quarkus.rest-client.polaris-webhook.url";
+  static final String REST_CLIENT_ENDPOINT_KEYS =
+      "quarkus.rest-client.polaris-webhook.url, .uri or .override-uri";
 
   private static final CloudEventsEventJsonMapper EVENT_JSON_MAPPER =
       new CloudEventsEventJsonMapper();
@@ -106,7 +107,8 @@ public class WebhookEventListener implements PolarisEventListener {
   }
 
   /** Same URL the REST client uses: override-uri, then uri, then url, keyed by class name. */
-  private static URI resolveEndpoint(RestClientsConfig restClientsConfig) {
+  @VisibleForTesting
+  static URI resolveEndpoint(RestClientsConfig restClientsConfig) {
     RestClientsConfig.RestClientConfig clientConfig =
         restClientsConfig.clients().get(WebhookHttpClient.class.getName());
     if (clientConfig == null) {
@@ -124,7 +126,9 @@ public class WebhookEventListener implements PolarisEventListener {
   void start() {
     if (endpoint == null) {
       throw new IllegalStateException(
-          "The webhook event listener is enabled but " + REST_CLIENT_URL + " is not set");
+          "The webhook event listener is enabled but none of "
+              + REST_CLIENT_ENDPOINT_KEYS
+              + " is set");
     }
     validateEndpoint(endpoint, requireHttps);
     registerMetrics();
@@ -155,12 +159,13 @@ public class WebhookEventListener implements PolarisEventListener {
   static void validateEndpoint(URI endpoint, boolean requireHttps) {
     String scheme = endpoint.getScheme();
     if (scheme == null) {
-      throw new IllegalStateException(REST_CLIENT_URL + " must include a scheme (https://...)");
+      throw new IllegalStateException(
+          REST_CLIENT_ENDPOINT_KEYS + " must include a scheme (https://...)");
     }
     String lower = scheme.toLowerCase(Locale.ROOT);
     if (requireHttps && !"https".equals(lower)) {
       throw new IllegalStateException(
-          REST_CLIENT_URL
+          REST_CLIENT_ENDPOINT_KEYS
               + " must use https when polaris.event-listener.webhook.require-https is true (got"
               + " scheme '"
               + scheme
@@ -168,7 +173,7 @@ public class WebhookEventListener implements PolarisEventListener {
     }
     if (!"https".equals(lower) && !"http".equals(lower)) {
       throw new IllegalStateException(
-          REST_CLIENT_URL + " must use http or https (got scheme '" + scheme + "')");
+          REST_CLIENT_ENDPOINT_KEYS + " must use http or https (got scheme '" + scheme + "')");
     }
   }
 
