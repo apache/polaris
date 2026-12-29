@@ -143,6 +143,7 @@ import org.apache.polaris.service.catalog.common.CatalogUtils;
 import org.apache.polaris.service.catalog.common.LocationOverlapValidator;
 import org.apache.polaris.service.catalog.common.LocationUtils;
 import org.apache.polaris.service.catalog.io.FileIOFactory;
+import org.apache.polaris.service.catalog.io.LocationRestrictedFileIO;
 import org.apache.polaris.service.catalog.io.StorageAccessConfigProvider;
 import org.apache.polaris.service.catalog.validation.IcebergPropertiesValidation;
 import org.apache.polaris.service.events.EventAttributes;
@@ -1622,12 +1623,12 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
   }
 
   /**
-   * Validates, before storage credentials are vended for a table, that none of the table's
-   * locations outside its base location overlaps another table or namespace. Credentials vended for
-   * the table cover these locations, but the checks done when the table was created or updated may
-   * not have covered an entity created afterwards at an overlapping location.
+   * Validates, before storage credentials are vended for a table or its files are read to plan a
+   * scan, that none of the table's locations outside its base location overlaps another table or
+   * namespace. Both give access to these locations, but the checks done when the table was created
+   * or updated may not have covered an entity created afterwards at an overlapping location.
    */
-  void validateNoLocationOverlapForCredentialVending(
+  void validateNoLocationOverlapForStorageAccess(
       TableIdentifier identifier,
       String baseLocation,
       Set<String> tableLocations,
@@ -1668,7 +1669,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
             .addKeyValue(StructuredLogKeys.TABLE_IDENTIFIER, identifier)
             .addKeyValue(StructuredLogKeys.TABLE_LOCATION, location)
             .setCause(e)
-            .log("Table location overlap validation failed for credential vending");
+            .log("Table location overlap validation failed for storage access");
         throw new ForbiddenException(
             "Table '%s' has a location that overlaps another table or namespace: '%s'",
             identifier, location);
@@ -2962,6 +2963,21 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         Optional.ofNullable(resolvedEntityView.getResolvedCatalogEntity()).orElse(catalogEntity);
     return realmConfig.getConfig(
         FeatureConfiguration.ALLOW_EXTERNAL_METADATA_FILE_LOCATION, resolvedCatalogEntity);
+  }
+
+  /** Builds a read-only FileIO that can only read files in the given locations of a table. */
+  FileIO loadFileIOForScanPlanning(
+      TableIdentifier identifier,
+      Set<String> tableLocations,
+      PolarisResolvedPathWrapper resolvedStorageEntity) {
+    FileIO fileIO =
+        loadFileIOForTableLike(
+            identifier,
+            tableLocations,
+            resolvedStorageEntity,
+            new HashMap<>(tableDefaultProperties),
+            Set.of(PolarisStorageActions.READ, PolarisStorageActions.LIST));
+    return new LocationRestrictedFileIO(fileIO, tableLocations);
   }
 
   /**

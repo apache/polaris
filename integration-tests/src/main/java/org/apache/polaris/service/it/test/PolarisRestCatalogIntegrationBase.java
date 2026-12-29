@@ -1409,12 +1409,7 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
   @ParameterizedTest
   @CsvSource(
       delimiter = '|',
-      value = {
-        "POST|plan|{}",
-        "GET|plan/plan-1|",
-        "DELETE|plan/plan-1|",
-        "POST|tasks|{\"plan-task\": \"task-1\"}"
-      })
+      value = {"GET|plan/plan-1|", "DELETE|plan/plan-1|", "POST|tasks|{\"plan-task\": \"task-1\"}"})
   public void testScanPlanningEndpointsNotImplemented(String method, String path, String body) {
     restCatalog.createNamespace(Namespace.of("ns1"));
     restCatalog.buildTable(TableIdentifier.of(Namespace.of("ns1"), "tbl1"), SCHEMA).create();
@@ -1425,6 +1420,19 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
         body == null ? endpoint.method(method) : endpoint.method(method, Entity.json(body))) {
       assertThat(response)
           .returns(Response.Status.NOT_IMPLEMENTED.getStatusCode(), Response::getStatus);
+    }
+  }
+
+  @Test
+  public void testPlanTableScanNotEnabled() {
+    restCatalog.createNamespace(Namespace.of("ns1"));
+    restCatalog.buildTable(TableIdentifier.of(Namespace.of("ns1"), "tbl1"), SCHEMA).create();
+    try (Response response =
+        catalogApi
+            .request("v1/{cat}/namespaces/ns1/tables/tbl1/plan", Map.of("cat", currentCatalogName))
+            .post(Entity.json("{}"))) {
+      assertThat(response)
+          .returns(Response.Status.NOT_ACCEPTABLE.getStatusCode(), Response::getStatus);
     }
   }
 

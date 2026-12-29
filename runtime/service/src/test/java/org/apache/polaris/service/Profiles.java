@@ -153,6 +153,7 @@ public final class Profiles {
               "true")
           .put("polaris.features.\"DROP_WITH_PURGE_ENABLED\"", "true")
           .put("polaris.features.\"ENABLE_CATALOG_FEDERATION\"", "true")
+          .put("polaris.features.\"ENABLE_SERVER_SIDE_SCAN_PLANNING\"", "true")
           .build();
     }
   }

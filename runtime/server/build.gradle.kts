@@ -60,6 +60,7 @@ dependencies {
   runtimeOnly(project(":polaris-extensions-openlineage"))
   runtimeOnly(project(":polaris-extensions-metrics-reports"))
   runtimeOnly(project(":polaris-extensions-metrics-reports-jdbc"))
+  runtimeOnly(project(":polaris-extensions-scan-planning-local"))
   runtimeOnly(project(":polaris-extensions-storage-cloudflare-r2"))
 
   val nonRestCatalogs = providers.gradleProperty("NonRESTCatalogs").orNull

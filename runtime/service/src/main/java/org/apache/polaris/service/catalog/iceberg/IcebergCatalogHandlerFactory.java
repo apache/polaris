@@ -35,6 +35,7 @@ import org.apache.polaris.core.credentials.PolarisCredentialManager;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactory;
 import org.apache.polaris.core.persistence.resolver.ResolverFactory;
+import org.apache.polaris.extension.scanplanning.spi.ScanPlanner;
 import org.apache.polaris.service.catalog.AccessDelegationModeResolver;
 import org.apache.polaris.service.catalog.CatalogPrefixParser;
 import org.apache.polaris.service.catalog.io.StorageAccessConfigProvider;
@@ -57,6 +58,7 @@ public class IcebergCatalogHandlerFactory {
   @Inject ReservedProperties reservedProperties;
   @Inject CatalogHandlerUtils catalogHandlerUtils;
   @Inject @Any Instance<FederatedCatalogFactory> federatedCatalogFactories;
+  @Inject Instance<ScanPlanner> scanPlanners;
   @Inject StorageAccessConfigProvider storageAccessConfigProvider;
   @Inject IcebergMetricsReporter metricsReporter;
   @Inject Clock clock;
@@ -83,6 +85,7 @@ public class IcebergCatalogHandlerFactory {
         .reservedProperties(reservedProperties)
         .catalogHandlerUtils(catalogHandlerUtils)
         .federatedCatalogFactories(federatedCatalogFactories)
+        .scanPlanners(scanPlanners)
         .storageAccessConfigProvider(storageAccessConfigProvider)
         .eventAttributeMap(eventAttributeMap)
         .metricsReporter(metricsReporter)

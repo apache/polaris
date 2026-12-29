@@ -115,6 +115,7 @@ import org.apache.polaris.core.persistence.resolver.ResolverFactory;
 import org.apache.polaris.core.persistence.resolver.ResolverStatus;
 import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.StorageAccessConfig;
+import org.apache.polaris.extension.scanplanning.spi.ScanPlanner;
 import org.apache.polaris.service.catalog.AccessDelegationMode;
 import org.apache.polaris.service.catalog.AccessDelegationModeResolver;
 import org.apache.polaris.service.catalog.CatalogPrefixParser;
@@ -156,6 +157,9 @@ class IcebergCatalogHandlerTest {
 
   @SuppressWarnings("unchecked")
   private final Instance<FederatedCatalogFactory> federatedCatalogFactories = mock(Instance.class);
+
+  @SuppressWarnings("unchecked")
+  private final Instance<ScanPlanner> scanPlanners = mock(Instance.class);
 
   @BeforeEach
   void setUp() {
@@ -221,6 +225,7 @@ class IcebergCatalogHandlerTest {
         .localCatalogFactory(localCatalogFactory)
         .reservedProperties(mock(ReservedProperties.class))
         .catalogHandlerUtils(catalogHandlerUtils)
+        .scanPlanners(scanPlanners)
         .storageAccessConfigProvider(storageAccessConfigProvider)
         .eventAttributeMap(mock(MutableAttributeMap.class))
         .metricsReporter(mock(IcebergMetricsReporter.class))

@@ -113,7 +113,7 @@ To grant the full set of privileges (drop, list, read, write, etc.) on an object
 | TABLE_LIST | Granting `TABLE_LIST` on a catalog lets a caller list tables in any namespace in that catalog, without a separate grant on each namespace. Granting `TABLE_LIST` on a namespace lets a caller list all tables in that namespace. Granting it on an individual table lets the caller check whether that table exists with a `HEAD` request. For example, `TABLE_LIST` on `sales.orders` is enough for `HEAD` on that table, even without `TABLE_LIST` on `sales`. |
 | TABLE_READ_PROPERTIES | Enables reading properties of the table. |
 | TABLE_WRITE_PROPERTIES | Enables configuring properties for the table. |
-| TABLE_READ_DATA | Enables reading data from the table by receiving short-lived read-only storage credentials from the catalog. |
+| TABLE_READ_DATA | Enables reading data from the table by receiving short-lived read-only storage credentials from the catalog. Also enables planning scans of the table in the server, when server-side scan planning is enabled. |
 | TABLE_WRITE_DATA | Enables writing data to the table by receiving short-lived read+write storage credentials from the catalog. |
 | TABLE_READ_METRICS | Enables reading table scan and commit metrics reports. Does not grant access to table data. Can be granted on any table, but metrics reports are currently only produced for Iceberg tables. |
 | TABLE_FULL_METADATA | Grants all table privileges, except TABLE_READ_DATA, TABLE_WRITE_DATA and TABLE_READ_METRICS, which need to be granted individually. |
