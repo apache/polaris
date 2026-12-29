@@ -22,6 +22,7 @@ import com.google.common.annotations.VisibleForTesting;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import io.quarkus.restclient.config.RestClientsConfig;
 import io.smallrye.common.annotation.Identifier;
 import io.smallrye.faulttolerance.api.ExponentialBackoff;
 import jakarta.annotation.PostConstruct;
@@ -32,7 +33,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
@@ -40,7 +40,6 @@ import javax.crypto.spec.SecretKeySpec;
 import org.apache.polaris.service.events.CloudEventsEventJsonMapper;
 import org.apache.polaris.service.events.PolarisEvent;
 import org.apache.polaris.service.events.listeners.PolarisEventListener;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.faulttolerance.Fallback;
 import org.eclipse.microprofile.faulttolerance.Retry;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
@@ -98,12 +97,27 @@ public class WebhookEventListener implements PolarisEventListener {
       WebhookEventListenerConfiguration config,
       MeterRegistry meterRegistry,
       @RestClient WebhookHttpClient client,
-      @ConfigProperty(name = REST_CLIENT_URL) Optional<URI> restClientUrl) {
-    this.endpoint = restClientUrl.orElse(null);
+      RestClientsConfig restClientsConfig) {
+    this.endpoint = resolveEndpoint(restClientsConfig);
     this.secret = config.secret().orElse(null);
     this.requireHttps = config.requireHttps();
     this.meterRegistry = meterRegistry;
     this.client = client;
+  }
+
+  /** Same URL the REST client uses: override-uri, then uri, then url, keyed by class name. */
+  private static URI resolveEndpoint(RestClientsConfig restClientsConfig) {
+    RestClientsConfig.RestClientConfig clientConfig =
+        restClientsConfig.clients().get(WebhookHttpClient.class.getName());
+    if (clientConfig == null) {
+      return null;
+    }
+    return clientConfig
+        .overrideUri()
+        .or(clientConfig::uri)
+        .or(clientConfig::url)
+        .map(URI::create)
+        .orElse(null);
   }
 
   @PostConstruct

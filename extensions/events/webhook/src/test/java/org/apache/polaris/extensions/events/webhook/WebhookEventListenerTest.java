@@ -20,8 +20,14 @@ package org.apache.polaris.extensions.events.webhook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.quarkus.restclient.config.RestClientsConfig;
 import java.net.URI;
+import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -29,6 +35,22 @@ import org.junit.jupiter.api.Test;
  * WebhookEventListenerQuarkusTest} and {@code WebhookEventListenerIT}.
  */
 class WebhookEventListenerTest {
+
+  @Test
+  void failsFastWhenEndpointNotConfigured() {
+    WebhookEventListener listener = listenerWithUrl(Optional.empty(), true);
+    assertThatThrownBy(listener::start)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining(WebhookEventListener.REST_CLIENT_URL);
+  }
+
+  @Test
+  void failsFastWhenHttpsRequiredButHttpConfigured() {
+    WebhookEventListener listener = listenerWithUrl(Optional.of("http://example.com/hook"), true);
+    assertThatThrownBy(listener::start)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("https");
+  }
 
   @Test
   void isTransientClassification() {
@@ -58,5 +80,21 @@ class WebhookEventListenerTest {
     assertThat(WebhookEventListener.isReservedHeader("Polaris-Event")).isTrue();
     assertThat(WebhookEventListener.isReservedHeader("content-type")).isTrue();
     assertThat(WebhookEventListener.isReservedHeader("Authorization")).isFalse();
+  }
+
+  private static WebhookEventListener listenerWithUrl(Optional<String> url, boolean requireHttps) {
+    WebhookEventListenerConfiguration config = mock(WebhookEventListenerConfiguration.class);
+    when(config.secret()).thenReturn(Optional.empty());
+    when(config.requireHttps()).thenReturn(requireHttps);
+
+    RestClientsConfig restClients = mock(RestClientsConfig.class);
+    RestClientsConfig.RestClientConfig clientConfig =
+        mock(RestClientsConfig.RestClientConfig.class);
+    when(restClients.clients()).thenReturn(Map.of(WebhookHttpClient.class.getName(), clientConfig));
+    when(clientConfig.overrideUri()).thenReturn(Optional.empty());
+    when(clientConfig.uri()).thenReturn(Optional.empty());
+    when(clientConfig.url()).thenReturn(url);
+
+    return new WebhookEventListener(config, mock(MeterRegistry.class), null, restClients);
   }
 }
