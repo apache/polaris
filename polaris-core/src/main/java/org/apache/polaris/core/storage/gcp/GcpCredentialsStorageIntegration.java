@@ -31,6 +31,7 @@ import com.google.api.client.util.BackOff;
 import com.google.api.client.util.ExponentialBackOff;
 import com.google.api.client.util.NanoClock;
 import com.google.api.client.util.Sleeper;
+import com.google.api.gax.rpc.ApiException;
 import com.google.api.services.storage.Storage;
 import com.google.api.services.storage.model.Folder;
 import com.google.auth.http.HttpCredentialsAdapter;
@@ -359,15 +360,7 @@ public class GcpCredentialsStorageIntegration
     Set<String> listLocations = key.allowedListLocations();
     Set<String> writeLocations = key.allowedWriteLocations();
 
-    try {
-      sourceCredentials.refresh();
-    } catch (IOException e) {
-      // This is the server's own login, which API clients cannot fix, so it must stay a 500. The
-      // cause is logged but not attached, because the exception mapper would otherwise return the
-      // HTTP status of the token endpoint, such as 400 or 403.
-      LOGGER.error("Unable to refresh GCP credentials", e);
-      throw new RuntimeException("Unable to refresh GCP credentials");
-    }
+    refreshServerCredentials(sourceCredentials);
 
     GoogleCredentials credentialsToDownscope = resolveSourceCredentials(key);
 
@@ -391,8 +384,11 @@ public class GcpCredentialsStorageIntegration
           .addKeyValue(StructuredLogKeys.LIST_LOCATIONS, listLocations)
           .addKeyValue(StructuredLogKeys.WRITE_LOCATIONS, writeLocations)
           .addKeyValue(StructuredLogKeys.ACCESS_BOUNDARY, convertToString(accessBoundary))
-          .log("Unable to refresh access credentials", e);
-      throw new RuntimeException("Unable to fetch access credentials " + e.getMessage(), e);
+          .setCause(e)
+          .log("Unable to refresh access credentials");
+      // Polaris supplies both the token and the access boundary, so API clients cannot fix this
+      // either: it stays a 500, without the cause, as in refreshServerCredentials().
+      throw new RuntimeException("Unable to fetch access credentials");
     }
 
     // GCS_HNS_PARENT_FOLDER_CREATION_ENABLED, resolved in buildCacheKey.
@@ -414,6 +410,20 @@ public class GcpCredentialsStorageIntegration
         String.valueOf(token.getExpirationTime().getTime()));
 
     return accessConfig.build();
+  }
+
+  /**
+   * Obtains a token for the server's own credentials. API clients cannot fix a failure, so it must
+   * be a 500: the cause is logged but not attached, because the exception mapper would otherwise
+   * return the HTTP status of the token endpoint, such as 400 or 403.
+   */
+  private static void refreshServerCredentials(GoogleCredentials credentials) {
+    try {
+      credentials.refresh();
+    } catch (IOException e) {
+      LOGGER.error("Unable to refresh GCP credentials", e);
+      throw new RuntimeException("Unable to refresh GCP credentials");
+    }
   }
 
   /**
@@ -446,6 +456,9 @@ public class GcpCredentialsStorageIntegration
               params.signingKeyId(),
               key.transportFactory());
       source = exchanger.federatedCredentials(subject, key.realmId());
+      // Otherwise the login happens inside the impersonation call, where gRPC reports a failure as
+      // UNAUTHENTICATED, which the exception mapper answers with a 403.
+      refreshServerCredentials(source);
     }
     int lifetimeSeconds =
         Math.min(
@@ -482,9 +495,10 @@ public class GcpCredentialsStorageIntegration
 
       AccessToken accessToken = new AccessToken(response.getAccessToken(), expirationDate);
       return GoogleCredentials.create(accessToken);
-    } catch (IOException e) {
-      throw new RuntimeException(
-          "Unable to impersonate GCP service account: " + targetServiceAccount, e);
+    } catch (IOException | ApiException e) {
+      // The message reaches API clients, so it does not name the service account.
+      LOGGER.error("Unable to impersonate GCP service account {}", targetServiceAccount, e);
+      throw new RuntimeException("Unable to impersonate the configured GCP service account", e);
     }
   }
 

@@ -22,7 +22,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.azure.core.exception.AzureException;
 import com.azure.core.exception.HttpResponseException;
-import com.google.api.client.http.HttpHeaders;
 import com.google.api.gax.grpc.GrpcStatusCode;
 import com.google.api.gax.rpc.ApiExceptionFactory;
 import com.google.cloud.storage.StorageException;
@@ -46,13 +45,6 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.sts.model.StsException;
 
 public class IcebergExceptionMapperTest {
-  private static com.google.api.client.http.HttpResponseException gcpHttpResponseException(
-      int statusCode) {
-    return new com.google.api.client.http.HttpResponseException.Builder(
-            statusCode, "", new HttpHeaders())
-        .build();
-  }
-
   private static RuntimeException gcpApiException(Status.Code code) {
     return ApiExceptionFactory.createException("", null, GrpcStatusCode.of(code), false);
   }
@@ -100,11 +92,11 @@ public class IcebergExceptionMapperTest {
                     new RuntimeException(new UnknownHostException())),
                 404),
             Arguments.of(new RuntimeException("Error persisting entity"), 500),
-            // Shape of a failed downscoping in GcpCredentialsStorageIntegration
+            // Shape of a failed impersonation in GcpCredentialsStorageIntegration
             Arguments.of(
                 new RuntimeException(
-                    "Unable to fetch access credentials",
-                    new IOException(gcpHttpResponseException(403))),
+                    "Unable to impersonate the configured GCP service account",
+                    gcpApiException(Status.Code.PERMISSION_DENIED)),
                 403),
             Arguments.of(gcpApiException(Status.Code.PERMISSION_DENIED), 403),
             Arguments.of(gcpApiException(Status.Code.UNAUTHENTICATED), 403),
@@ -149,10 +141,7 @@ public class IcebergExceptionMapperTest {
                         Arguments.of(
                             StsException.builder().message("").statusCode(entry.getKey()).build(),
                             entry.getValue()),
-                        Arguments.of(new StorageException(entry.getKey(), ""), entry.getValue()),
-                        Arguments.of(
-                            new RuntimeException(gcpHttpResponseException(entry.getKey())),
-                            entry.getValue()))
+                        Arguments.of(new StorageException(entry.getKey(), ""), entry.getValue()))
                     .flatMap(args ->
                         Stream.of(
                             args,

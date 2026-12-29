@@ -234,7 +234,6 @@ public class IcebergExceptionMapper implements ExceptionMapper<RuntimeException>
       case HttpResponseException hre -> hre.getResponse().getStatusCode();
       case StorageException se -> se.getCode();
       case ApiException ae -> ae.getStatusCode().getCode().getHttpStatusCode();
-      case com.google.api.client.http.HttpResponseException ghre -> ghre.getStatusCode();
       default -> UNKNOWN_CLOUD_HTTP_CODE;
     };
   }
@@ -252,8 +251,7 @@ public class IcebergExceptionMapper implements ExceptionMapper<RuntimeException>
         || t instanceof StsException
         || t instanceof AzureException
         || t instanceof StorageException
-        || t instanceof ApiException
-        || t instanceof com.google.api.client.http.HttpResponseException)) {
+        || t instanceof ApiException)) {
       return Optional.empty();
     }
 
