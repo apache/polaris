@@ -40,7 +40,7 @@ public record PemTestKeys(Path privateKeyFile, Path publicKeyFile, RSAPublicKey 
         (RSAPublicKey) pair.getPublic());
   }
 
-  private static Path write(Path directory, String label, byte[] bytes) throws IOException {
+  static Path write(Path directory, String label, byte[] bytes) throws IOException {
     return Files.writeString(
         Files.createTempFile(directory, "key", ".pem"),
         "-----BEGIN "

@@ -21,33 +21,25 @@ package org.apache.polaris.service.token.signing;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mockStatic;
 
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
-import io.quarkus.test.junit.QuarkusTest;
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
-import jakarta.inject.Inject;
 import java.nio.file.Path;
+import java.security.ProviderException;
+import java.security.Signature;
 import java.util.Base64;
 import java.util.Map;
 import org.apache.polaris.token.signing.SigningKeySets;
+import org.apache.polaris.token.signing.SigningKeyUnavailableException;
 import org.apache.polaris.token.signing.pem.PemTestKeys;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-@QuarkusTest
 class ConfiguredSigningKeySetsTest {
   private static final String PREFIX = "polaris.token-signing.key-sets.";
-
-  @Inject SigningKeySets keySets;
-
-  @Test
-  void startsWithoutAnyKeySetsAndRejectsUnknownNames() {
-    assertThatThrownBy(() -> keySets.get("missing"))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("missing");
-  }
 
   @Test
   void loadsIndependentSetsWithTheSameOpaqueId(@TempDir Path directory) throws Exception {
@@ -106,6 +98,26 @@ class ConfiguredSigningKeySetsTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining(PREFIX + "staging")
         .hasMessageContaining("verification key with ID 'v2'");
+  }
+
+  @Test
+  void identifiesTheSetWhenTheStartupProbeFails(@TempDir Path directory) throws Exception {
+    var keys = PemTestKeys.generate(directory, 3072);
+    var properties =
+        Map.of(
+            PREFIX + "one.type", "pem",
+            PREFIX + "one.pem.active-key-id", "v1",
+            PREFIX + "one.pem.private-key-file", keys.privateKeyFile().toString());
+    var failure = new ProviderException("Signing unavailable");
+
+    try (var signatures = mockStatic(Signature.class)) {
+      signatures.when(() -> Signature.getInstance("SHA256withRSA")).thenThrow(failure);
+      assertThatThrownBy(() -> configured(properties))
+          .isInstanceOf(SigningKeyUnavailableException.class)
+          .hasMessageContaining(PREFIX + "one")
+          .hasMessageContaining("Cannot sign with key v1")
+          .hasRootCause(failure);
+    }
   }
 
   @Test

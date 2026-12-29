@@ -24,7 +24,11 @@ import java.util.Optional;
 public interface SigningKeySet {
   /**
    * Resolve once per issuance. Use the same handle for the header and the signature, even if the
-   * active key changes in the meantime.
+   * active key changes in the meantime. Providers must also expose the active key through {@link
+   * #verificationKey(String)} using its key ID.
+   *
+   * <p>This lookup may block, for example when the provider first loads a key from a remote key
+   * store. Do not call it on an I/O thread.
    *
    * @return the active key, or empty for a verification-only set
    * @throws SigningKeyUnavailableException if the provider is temporarily unavailable
@@ -35,8 +39,8 @@ public interface SigningKeySet {
    * Looks up the exact ID without falling back to the active key. Check that the token algorithm
    * matches {@link VerificationKey#algorithm()} before verifying the original signed bytes.
    *
-   * <p>Providers must support verification without a remote call per token. Providers backed by a
-   * remote key store can cache verification keys locally.
+   * <p>This lookup may block on a cache miss. Do not call it on an I/O thread. Providers must
+   * support verification without a remote call per token, for example by caching keys locally.
    *
    * @return the verification key, or empty if {@code keyId} is {@code null} or has no verification
    *     key in this set

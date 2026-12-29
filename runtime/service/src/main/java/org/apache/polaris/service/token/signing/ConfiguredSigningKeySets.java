@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.Map;
 import org.apache.polaris.token.signing.SigningKeySet;
 import org.apache.polaris.token.signing.SigningKeySets;
+import org.apache.polaris.token.signing.SigningKeyUnavailableException;
 import org.apache.polaris.token.signing.pem.PemSigningKeySet;
 
 /** Load all configured key sets at startup so invalid settings fail before serving requests. */
@@ -47,13 +48,16 @@ public class ConfiguredSigningKeySets implements SigningKeySets {
             "Unsupported token signing key set type '" + config.type() + "' for " + name);
       }
       var pem = config.pem();
+      String property = "polaris.token-signing.key-sets." + name;
       try {
         sets.put(
             name,
             new PemSigningKeySet(pem.activeKeyId(), pem.privateKeyFile(), pem.publicKeyFiles()));
       } catch (IllegalArgumentException e) {
-        throw new IllegalArgumentException(
-            "Invalid polaris.token-signing.key-sets." + name + ": " + e.getMessage(), e);
+        throw new IllegalArgumentException("Invalid " + property + ": " + e.getMessage(), e);
+      } catch (SigningKeyUnavailableException e) {
+        throw new SigningKeyUnavailableException(
+            "Cannot initialize " + property + ": " + e.getMessage(), e);
       }
     }
     this.keySets = Map.copyOf(sets);

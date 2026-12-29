@@ -21,16 +21,24 @@ package org.apache.polaris.token.signing.pem;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyFactory;
+import java.security.KeyPairGenerator;
+import java.security.ProviderException;
 import java.security.Signature;
 import java.security.SignatureException;
+import java.security.interfaces.RSAPrivateKey;
 import java.security.spec.InvalidKeySpecException;
+import java.security.spec.RSAPrivateKeySpec;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.IntStream;
@@ -91,17 +99,17 @@ class PemSigningKeySetTest {
   }
 
   @Test
-  void separatesSigningAndVerificationAndTreatsIdsAsOpaque() {
+  void derivesTheActiveVerifierAndTreatsIdsAsOpaque() {
     String id = "keys/one.v1";
     var issuing =
         new PemSigningKeySet(Optional.of(id), Optional.of(first.privateKeyFile()), Map.of());
     var verifying = verificationOnly(id, first.publicKeyFile());
-    assertThat(issuing.verificationKey(id)).isEmpty();
     assertThat(verifying.activeKey()).isEmpty();
     assertThat(verifying.verificationKey("one.v1")).isEmpty();
     assertThat(verifying.verificationKey("keys/ONE.v1")).isEmpty();
 
     byte[] signature = issuing.activeKey().orElseThrow().sign(MESSAGE);
+    assertThat(issuing.verificationKey(id).orElseThrow().verify(MESSAGE, signature)).isTrue();
     var verifier = verifying.verificationKey(id).orElseThrow();
     assertThat(verifier.verify(MESSAGE, signature)).isTrue();
     assertThat(verifier.verify(new byte[] {1}, signature)).isFalse();
@@ -110,6 +118,27 @@ class PemSigningKeySetTest {
     assertThat(other.verificationKey(id).orElseThrow().verify(MESSAGE, signature)).isFalse();
     signature[0] ^= 1;
     assertThat(verifier.verify(MESSAGE, signature)).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void reportsProviderFailureWhenLoadingOrDerivingTheVerifier(boolean publicKeyConfigured)
+      throws Exception {
+    Map<String, Path> publicKeys =
+        publicKeyConfigured ? Map.of("v1", first.publicKeyFile()) : Map.of();
+    var failure = new ProviderException("Verification key unavailable");
+    var factory = spy(KeyFactory.getInstance("RSA"));
+    doThrow(failure).when(factory).generatePublic(any());
+
+    try (var factories = mockStatic(KeyFactory.class)) {
+      factories.when(() -> KeyFactory.getInstance("RSA")).thenReturn(factory);
+      assertThatThrownBy(() ->
+              new PemSigningKeySet(
+                  Optional.of("v1"), Optional.of(first.privateKeyFile()), publicKeys))
+          .isInstanceOf(SigningKeyUnavailableException.class)
+          .hasMessageContaining("verification key with ID 'v1'")
+          .hasCause(failure);
+    }
   }
 
   @Test
@@ -183,20 +212,43 @@ class PemSigningKeySetTest {
   }
 
   @Test
-  void signsWithTheActiveKeyWhileVerifyingOnlyOlderKeys() {
+  void derivesTheActiveVerifierAlongsideOlderPublicKeys() {
     var set =
         new PemSigningKeySet(
             Optional.of("v2"),
             Optional.of(second.privateKeyFile()),
             Map.of("v1", first.publicKeyFile()));
 
-    var signer = set.activeKey().orElseThrow();
-    assertThat(signer.keyId()).isEqualTo("v2");
-    assertThat(set.verificationKey("v2")).isEmpty();
-    assertThat(set.verificationKey("v1")).isPresent();
-    var external = verificationOnly("v2", second.publicKeyFile());
-    byte[] signature = signer.sign(MESSAGE);
-    assertThat(external.verificationKey("v2").orElseThrow().verify(MESSAGE, signature)).isTrue();
+    var previous =
+        new PemSigningKeySet(Optional.of("v1"), Optional.of(first.privateKeyFile()), Map.of());
+    byte[] oldSignature = previous.activeKey().orElseThrow().sign(MESSAGE);
+    byte[] newSignature = set.activeKey().orElseThrow().sign(MESSAGE);
+    assertThat(set.verificationKey("v1").orElseThrow().verify(MESSAGE, oldSignature)).isTrue();
+    assertThat(set.verificationKey("v2").orElseThrow().verify(MESSAGE, newSignature)).isTrue();
+  }
+
+  @Test
+  void requiresAPublicKeyWhenThePrivateKeyLacksThePublicExponent(@TempDir Path directory)
+      throws Exception {
+    var generator = KeyPairGenerator.getInstance("RSA");
+    generator.initialize(3072);
+    var pair = generator.generateKeyPair();
+    var key = (RSAPrivateKey) pair.getPrivate();
+    var spec = new RSAPrivateKeySpec(key.getModulus(), key.getPrivateExponent());
+    var privateKey = KeyFactory.getInstance("RSA").generatePrivate(spec);
+    Path privateFile = PemTestKeys.write(directory, "PRIVATE KEY", privateKey.getEncoded());
+    Path publicFile = PemTestKeys.write(directory, "PUBLIC KEY", pair.getPublic().getEncoded());
+
+    assertThatThrownBy(
+            () -> new PemSigningKeySet(Optional.of("v1"), Optional.of(privateFile), Map.of()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("v1")
+        .hasMessageContaining("public-key-files");
+
+    var set =
+        new PemSigningKeySet(Optional.of("v1"), Optional.of(privateFile), Map.of("v1", publicFile));
+    byte[] signature = set.activeKey().orElseThrow().sign(MESSAGE);
+    assertThat(set.verificationKey("v1").orElseThrow().verify(MESSAGE, signature)).isTrue();
   }
 
   @Test

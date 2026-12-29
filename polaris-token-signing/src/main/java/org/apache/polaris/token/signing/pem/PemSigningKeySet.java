@@ -26,9 +26,11 @@ import java.security.KeyFactory;
 import java.security.ProviderException;
 import java.security.Signature;
 import java.security.interfaces.RSAKey;
+import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.RSAPublicKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 import java.util.HashMap;
@@ -52,8 +54,8 @@ public final class PemSigningKeySet implements SigningKeySet {
 
   /**
    * Loads an unencrypted PKCS#8 private key and X.509 SubjectPublicKeyInfo public keys. Omit both
-   * signing settings for verification only. The active key's public key is optional and must match
-   * the private key when present.
+   * signing settings for verification only. The active public key is derived from the private key
+   * unless supplied explicitly, in which case the two keys must match.
    */
   public PemSigningKeySet(
       Optional<String> activeKeyId,
@@ -68,21 +70,19 @@ public final class PemSigningKeySet implements SigningKeySet {
 
     Map<String, VerificationKey> keys = new HashMap<>();
     publicKeyFiles.forEach((id, path) -> keys.put(id, RsaVerifier.load(id, path)));
-    verifiers = Map.copyOf(keys);
     if (activeKeyId.isEmpty()) {
       signer = Optional.empty();
-      return;
+    } else {
+      String id = activeKeyId.orElseThrow();
+      var active = RsaSigner.load(id, privateKeyFile.orElseThrow());
+      VerificationKey verifier = keys.computeIfAbsent(id, ignored -> active.deriveVerifier());
+      byte[] probe = new byte[0];
+      if (!verifier.verify(probe, active.sign(probe))) {
+        throw new IllegalArgumentException("Signing key pair does not match for key ID " + id);
+      }
+      signer = Optional.of(active);
     }
-
-    String id = activeKeyId.orElseThrow();
-    var active = RsaSigner.load(id, privateKeyFile.orElseThrow());
-    byte[] probe = new byte[0];
-    byte[] signature = active.sign(probe);
-    VerificationKey verifier = verifiers.get(id);
-    if (verifier != null && !verifier.verify(probe, signature)) {
-      throw new IllegalArgumentException("Signing key pair does not match for key ID " + id);
-    }
-    signer = Optional.of(active);
+    verifiers = Map.copyOf(keys);
   }
 
   @Override
@@ -95,8 +95,11 @@ public final class PemSigningKeySet implements SigningKeySet {
     return keyId == null ? Optional.empty() : Optional.ofNullable(verifiers.get(keyId));
   }
 
-  private static IllegalArgumentException keyLoadError(String role, String id, Exception cause) {
+  private static RuntimeException keyLoadError(String role, String id, Exception cause) {
     String message = "Cannot load RSA " + role + " key with ID '" + id + "'";
+    if (cause instanceof ProviderException) {
+      return new SigningKeyUnavailableException(message, cause);
+    }
     if (cause instanceof IllegalArgumentException) {
       message += ": " + cause.getMessage();
     }
@@ -131,8 +134,27 @@ public final class PemSigningKeySet implements SigningKeySet {
         var key = (RSAPrivateKey) factory.generatePrivate(new PKCS8EncodedKeySpec(der));
         validate(id, key);
         return new RsaSigner(id, key);
-      } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
+      } catch (IOException
+          | GeneralSecurityException
+          | IllegalArgumentException
+          | ProviderException e) {
         throw keyLoadError("signing", id, e);
+      }
+    }
+
+    private RsaVerifier deriveVerifier() {
+      if (!(key instanceof RSAPrivateCrtKey crt)) {
+        throw new IllegalArgumentException(
+            "Cannot derive the public key for key ID '"
+                + keyId
+                + "'. Configure public-key-files for this ID.");
+      }
+      try {
+        var spec = new RSAPublicKeySpec(crt.getModulus(), crt.getPublicExponent());
+        var factory = KeyFactory.getInstance("RSA");
+        return new RsaVerifier(keyId, (RSAPublicKey) factory.generatePublic(spec));
+      } catch (GeneralSecurityException | ProviderException e) {
+        throw keyLoadError("verification", keyId, e);
       }
     }
 
@@ -167,7 +189,10 @@ public final class PemSigningKeySet implements SigningKeySet {
         var key = (RSAPublicKey) factory.generatePublic(new X509EncodedKeySpec(der));
         validate(id, key);
         return new RsaVerifier(id, key);
-      } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
+      } catch (IOException
+          | GeneralSecurityException
+          | IllegalArgumentException
+          | ProviderException e) {
         throw keyLoadError("verification", id, e);
       }
     }
