@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.polaris.service.signing;
+package org.apache.polaris.service.token.signing;
 
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,8 +31,8 @@ import jakarta.inject.Inject;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Map;
-import org.apache.polaris.signing.SigningKeySets;
-import org.apache.polaris.signing.pem.PemTestKeys;
+import org.apache.polaris.token.signing.SigningKeySets;
+import org.apache.polaris.token.signing.pem.PemTestKeys;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -90,6 +90,22 @@ class ConfiguredSigningKeySetsTest {
     assertThat(sets.get("one").verificationKey(id).orElseThrow().verify(bytes, signature)).isTrue();
     assertThat(sets.get("two").verificationKey(id).orElseThrow().verify(bytes, signature))
         .isFalse();
+  }
+
+  @Test
+  void identifiesTheSetAndFailedVerificationKeyAtStartup(@TempDir Path directory) throws Exception {
+    var valid = PemTestKeys.generate(directory, 3072);
+    var properties =
+        Map.of(
+            PREFIX + "staging.type", "pem",
+            PREFIX + "staging.pem.public-key-files.v1", valid.publicKeyFile().toString(),
+            PREFIX + "staging.pem.public-key-files.v2",
+                directory.resolve("missing.pem").toString());
+
+    assertThatThrownBy(() -> configured(properties))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining(PREFIX + "staging")
+        .hasMessageContaining("verification key with ID 'v2'");
   }
 
   @Test

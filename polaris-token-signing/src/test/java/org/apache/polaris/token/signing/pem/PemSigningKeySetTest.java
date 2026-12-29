@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.polaris.signing.pem;
+package org.apache.polaris.token.signing.pem;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,10 +30,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.Signature;
 import java.security.SignatureException;
+import java.security.spec.InvalidKeySpecException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.IntStream;
-import org.apache.polaris.signing.SigningKeyUnavailableException;
+import org.apache.polaris.token.signing.SigningKeyUnavailableException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -76,6 +77,17 @@ class PemSigningKeySetTest {
             Optional.of(second.privateKeyFile()),
             Map.of("v2", second.publicKeyFile()));
     assertThat(retired.verificationKey("v1")).isEmpty();
+  }
+
+  @Test
+  void missingKeyIdDoesNotFallBackToTheActiveKey() {
+    var set =
+        new PemSigningKeySet(
+            Optional.of("v1"),
+            Optional.of(first.privateKeyFile()),
+            Map.of("v1", first.publicKeyFile()));
+
+    assertThat(set.verificationKey(null)).isEmpty();
   }
 
   @Test
@@ -223,13 +235,28 @@ class PemSigningKeySetTest {
     Path file = directory.resolve("public.pem");
     assertThatThrownBy(() -> verificationOnly("v1", file))
         .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("verification key with ID 'v1'")
         .hasCauseInstanceOf(IOException.class);
     assertThatThrownBy(() -> verificationOnly("v1", first.privateKeyFile()))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("PUBLIC KEY");
     Files.writeString(file, "-----BEGIN PUBLIC KEY-----\ninvalid!\n-----END PUBLIC KEY-----");
     assertThatThrownBy(() -> verificationOnly("v1", file))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("verification key with ID 'v1'")
+        .hasMessageNotContaining("invalid!");
+  }
+
+  @Test
+  void identifiesInvalidSigningKeyWithoutPrintingItsContents(@TempDir Path directory)
+      throws IOException {
+    Path file = directory.resolve("private.pem");
+    Files.writeString(file, "-----BEGIN PRIVATE KEY-----\nAQIDBA==\n-----END PRIVATE KEY-----");
+    assertThatThrownBy(() -> new PemSigningKeySet(Optional.of("v2"), Optional.of(file), Map.of()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("signing key with ID 'v2'")
+        .hasMessageNotContaining("AQIDBA==")
+        .hasCauseInstanceOf(InvalidKeySpecException.class);
   }
 
   private static PemSigningKeySet verificationOnly(String id, Path publicKeyFile) {

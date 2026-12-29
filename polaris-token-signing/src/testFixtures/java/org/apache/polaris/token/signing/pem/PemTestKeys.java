@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.polaris.signing.pem;
+package org.apache.polaris.token.signing.pem;
 
 import java.io.IOException;
 import java.nio.file.Files;

@@ -16,16 +16,16 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.polaris.service.signing;
+package org.apache.polaris.service.token.signing;
 
 import io.quarkus.runtime.Startup;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.HashMap;
 import java.util.Map;
-import org.apache.polaris.signing.SigningKeySet;
-import org.apache.polaris.signing.SigningKeySets;
-import org.apache.polaris.signing.pem.PemSigningKeySet;
+import org.apache.polaris.token.signing.SigningKeySet;
+import org.apache.polaris.token.signing.SigningKeySets;
+import org.apache.polaris.token.signing.pem.PemSigningKeySet;
 
 /** Load all configured key sets at startup so invalid settings fail before serving requests. */
 @ApplicationScoped

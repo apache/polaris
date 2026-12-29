@@ -16,21 +16,14 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.polaris.signing;
+package org.apache.polaris.token.signing;
 
-/** Thread-safe handle to one verification key. */
-public interface VerificationKey {
-  /** The opaque ID of this key within its set. */
-  String keyId();
-
-  /** The JWS algorithm bound to this key, independent of the token header. */
-  String algorithm();
-
+/** Cluster-wide token signing key sets. Each feature selects its own set from configuration. */
+public interface SigningKeySets {
   /**
-   * Verifies the original signed bytes against the raw JWS signature using this key's algorithm.
+   * Looks up a configured key set. The name must come from trusted configuration, never a token.
    *
-   * @return true for a valid signature, false for an invalid or malformed signature
-   * @throws SigningKeyUnavailableException if the provider cannot perform the operation
+   * @throws IllegalArgumentException if the name is not configured
    */
-  boolean verify(byte[] message, byte[] signature);
+  SigningKeySet get(String name);
 }

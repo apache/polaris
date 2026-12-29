@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.polaris.service.signing;
+package org.apache.polaris.service.token.signing;
 
 import io.smallrye.config.ConfigMapping;
 import java.nio.file.Path;

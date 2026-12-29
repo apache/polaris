@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.polaris.signing;
+package org.apache.polaris.token.signing;
 
 import java.util.Optional;
 
@@ -35,7 +35,11 @@ public interface SigningKeySet {
    * Looks up the exact ID without falling back to the active key. Check that the token algorithm
    * matches {@link VerificationKey#algorithm()} before verifying the original signed bytes.
    *
-   * @return the verification key, or empty if the ID has no verification key in this set
+   * <p>Providers must support verification without a remote call per token. Providers backed by a
+   * remote key store can cache verification keys locally.
+   *
+   * @return the verification key, or empty if {@code keyId} is {@code null} or has no verification
+   *     key in this set
    * @throws SigningKeyUnavailableException if the provider is temporarily unavailable
    */
   Optional<VerificationKey> verificationKey(String keyId);

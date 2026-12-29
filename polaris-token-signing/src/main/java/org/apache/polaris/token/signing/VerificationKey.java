@@ -16,13 +16,22 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.polaris.signing;
+package org.apache.polaris.token.signing;
 
-/**
- * A provider failure prevented key lookup, signing, or verification. The token may still be valid.
- */
-public final class SigningKeyUnavailableException extends RuntimeException {
-  public SigningKeyUnavailableException(String message, Throwable cause) {
-    super(message, cause);
-  }
+/** Thread-safe handle to one verification key. */
+public interface VerificationKey {
+  /** The opaque ID of this key within its set. */
+  String keyId();
+
+  /** The JWS algorithm bound to this key, independent of the token header. */
+  String algorithm();
+
+  /**
+   * Locally verifies the original signed bytes against the raw JWS signature using this key's
+   * algorithm.
+   *
+   * @return true for a valid signature, false for an invalid or malformed signature
+   * @throws SigningKeyUnavailableException if the provider cannot perform the operation
+   */
+  boolean verify(byte[] message, byte[] signature);
 }

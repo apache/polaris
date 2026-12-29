@@ -16,14 +16,20 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.polaris.signing;
+package org.apache.polaris.token.signing;
 
-/** Cluster-wide token signing key sets. Each feature selects its own set from configuration. */
-public interface SigningKeySets {
+/** Thread-safe handle to one signing key. Token encoding and claims belong to the caller. */
+public interface SigningKey {
+  /** The opaque ID of this key within its set. */
+  String keyId();
+
+  /** The JWS algorithm bound to this key, for example {@code RS256}. */
+  String algorithm();
+
   /**
-   * Looks up a configured key set. The name must come from trusted configuration, never a token.
+   * Signs the supplied bytes and returns the raw JWS signature, before base64url encoding.
    *
-   * @throws IllegalArgumentException if the name is not configured
+   * @throws SigningKeyUnavailableException if the provider cannot perform the operation
    */
-  SigningKeySet get(String name);
+  byte[] sign(byte[] message);
 }

@@ -16,20 +16,13 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.polaris.signing;
+package org.apache.polaris.token.signing;
 
-/** Thread-safe handle to one signing key. Token encoding and claims belong to the caller. */
-public interface SigningKey {
-  /** The opaque ID of this key within its set. */
-  String keyId();
-
-  /** The JWS algorithm bound to this key, for example {@code RS256}. */
-  String algorithm();
-
-  /**
-   * Signs the supplied bytes and returns the raw JWS signature, before base64url encoding.
-   *
-   * @throws SigningKeyUnavailableException if the provider cannot perform the operation
-   */
-  byte[] sign(byte[] message);
+/**
+ * A provider failure prevented key lookup, signing, or verification. The token may still be valid.
+ */
+public final class SigningKeyUnavailableException extends RuntimeException {
+  public SigningKeyUnavailableException(String message, Throwable cause) {
+    super(message, cause);
+  }
 }

@@ -16,7 +16,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-package org.apache.polaris.signing.pem;
+package org.apache.polaris.token.signing.pem;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -34,10 +34,10 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import org.apache.polaris.signing.SigningKey;
-import org.apache.polaris.signing.SigningKeySet;
-import org.apache.polaris.signing.SigningKeyUnavailableException;
-import org.apache.polaris.signing.VerificationKey;
+import org.apache.polaris.token.signing.SigningKey;
+import org.apache.polaris.token.signing.SigningKeySet;
+import org.apache.polaris.token.signing.SigningKeyUnavailableException;
+import org.apache.polaris.token.signing.VerificationKey;
 
 /**
  * An immutable snapshot of an RS256 key set. Files are read once at construction. Each operation
@@ -66,37 +66,23 @@ public final class PemSigningKeySet implements SigningKeySet {
       throw new IllegalArgumentException("A PEM key set requires at least one key");
     }
 
-    try {
-      KeyFactory factory = KeyFactory.getInstance("RSA");
-      Map<String, VerificationKey> keys = new HashMap<>();
-      for (var entry : publicKeyFiles.entrySet()) {
-        String id = entry.getKey();
-        byte[] der = readPem(entry.getValue(), "PUBLIC KEY");
-        var key = (RSAPublicKey) factory.generatePublic(new X509EncodedKeySpec(der));
-        validate(id, key);
-        keys.put(id, new RsaVerifier(id, key));
-      }
-      verifiers = Map.copyOf(keys);
-      if (activeKeyId.isEmpty()) {
-        signer = Optional.empty();
-        return;
-      }
-
-      String id = activeKeyId.orElseThrow();
-      byte[] der = readPem(privateKeyFile.orElseThrow(), "PRIVATE KEY");
-      var key = (RSAPrivateKey) factory.generatePrivate(new PKCS8EncodedKeySpec(der));
-      validate(id, key);
-      var active = new RsaSigner(id, key);
-      byte[] probe = new byte[0];
-      byte[] signature = active.sign(probe);
-      VerificationKey verifier = verifiers.get(id);
-      if (verifier != null && !verifier.verify(probe, signature)) {
-        throw new IllegalArgumentException("Signing key pair does not match for key ID " + id);
-      }
-      signer = Optional.of(active);
-    } catch (IOException | GeneralSecurityException e) {
-      throw new IllegalArgumentException("Cannot load RSA PEM keys", e);
+    Map<String, VerificationKey> keys = new HashMap<>();
+    publicKeyFiles.forEach((id, path) -> keys.put(id, RsaVerifier.load(id, path)));
+    verifiers = Map.copyOf(keys);
+    if (activeKeyId.isEmpty()) {
+      signer = Optional.empty();
+      return;
     }
+
+    String id = activeKeyId.orElseThrow();
+    var active = RsaSigner.load(id, privateKeyFile.orElseThrow());
+    byte[] probe = new byte[0];
+    byte[] signature = active.sign(probe);
+    VerificationKey verifier = verifiers.get(id);
+    if (verifier != null && !verifier.verify(probe, signature)) {
+      throw new IllegalArgumentException("Signing key pair does not match for key ID " + id);
+    }
+    signer = Optional.of(active);
   }
 
   @Override
@@ -106,7 +92,15 @@ public final class PemSigningKeySet implements SigningKeySet {
 
   @Override
   public Optional<VerificationKey> verificationKey(String keyId) {
-    return Optional.ofNullable(verifiers.get(keyId));
+    return keyId == null ? Optional.empty() : Optional.ofNullable(verifiers.get(keyId));
+  }
+
+  private static IllegalArgumentException keyLoadError(String role, String id, Exception cause) {
+    String message = "Cannot load RSA " + role + " key with ID '" + id + "'";
+    if (cause instanceof IllegalArgumentException) {
+      message += ": " + cause.getMessage();
+    }
+    return new IllegalArgumentException(message, cause);
   }
 
   private static void validate(String id, RSAKey key) {
@@ -114,7 +108,7 @@ public final class PemSigningKeySet implements SigningKeySet {
       throw new IllegalArgumentException("Key ID must not be blank");
     }
     if (key.getModulus().bitLength() < 3072) {
-      throw new IllegalArgumentException("RSA key " + id + " must have at least 3072 bits");
+      throw new IllegalArgumentException("RSA keys must have at least 3072 bits");
     }
   }
 
@@ -130,6 +124,18 @@ public final class PemSigningKeySet implements SigningKeySet {
   }
 
   private record RsaSigner(String keyId, RSAPrivateKey key) implements SigningKey {
+    private static RsaSigner load(String id, Path path) {
+      try {
+        byte[] der = readPem(path, "PRIVATE KEY");
+        var factory = KeyFactory.getInstance("RSA");
+        var key = (RSAPrivateKey) factory.generatePrivate(new PKCS8EncodedKeySpec(der));
+        validate(id, key);
+        return new RsaSigner(id, key);
+      } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
+        throw keyLoadError("signing", id, e);
+      }
+    }
+
     @Override
     public String algorithm() {
       return JWS_ALGORITHM;
@@ -154,6 +160,18 @@ public final class PemSigningKeySet implements SigningKeySet {
   }
 
   private record RsaVerifier(String keyId, RSAPublicKey key) implements VerificationKey {
+    private static RsaVerifier load(String id, Path path) {
+      try {
+        byte[] der = readPem(path, "PUBLIC KEY");
+        var factory = KeyFactory.getInstance("RSA");
+        var key = (RSAPublicKey) factory.generatePublic(new X509EncodedKeySpec(der));
+        validate(id, key);
+        return new RsaVerifier(id, key);
+      } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
+        throw keyLoadError("verification", id, e);
+      }
+    }
+
     @Override
     public String algorithm() {
       return JWS_ALGORITHM;
