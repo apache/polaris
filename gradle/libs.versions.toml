@@ -45,7 +45,7 @@ swagger = "1.6.17"
 agrona = { module = "org.agrona:agrona", version = "2.7.2" }
 antlr4-runtime-spark35 = { module = "org.antlr:antlr4-runtime", version.strictly = "4.9.3" } # spark 3.5 integration tests
 antlr4-runtime-spark40 = { module = "org.antlr:antlr4-runtime", version.strictly = "4.13.1" } # spark 4.0 integration tests
-apache-httpclient5 = { module = "org.apache.httpcomponents.client5:httpclient5", version = "5.6.6" }
+apache-httpclient5 = { module = "org.apache.httpcomponents.client5:httpclient5", version = "5.7" }
 assertj-core = { module = "org.assertj:assertj-core", version = "3.27.7" }
 auth0-jwt = { module = "com.auth0:java-jwt", version = "4.6.2" }
 awaitility = { module = "org.awaitility:awaitility", version = "4.4.1" }
@@ -63,13 +63,13 @@ docker-java-api = { module = "com.github.docker-java:docker-java-api", version =
 errorprone = { module = "com.google.errorprone:error_prone_core", version = "2.54.0" } # required by the polaris-java plugin
 google-cloud-iamcredentials = { module = "com.google.cloud:google-cloud-iamcredentials", version = "2.105.0" }
 google-java-format = { module = "com.google.googlejavaformat:google-java-format", version = "2.0.0" } # required by the polaris-spotless plugin
-floci-testcontainers = { module = "io.floci:testcontainers-floci", version = "2.18.1" }
+floci-testcontainers = { module = "io.floci:testcontainers-floci", version = "2.19.0" }
 graalvm-js-js-scriptengine = { module = "org.graalvm.js:js-scriptengine", version.ref = "ranger-graalvm" }
 graalvm-polyglot-js = { module = "org.graalvm.polyglot:js", version.ref = "ranger-graalvm" }
 graalvm-polyglot-polyglot = { module = "org.graalvm.polyglot:polyglot", version.ref = "ranger-graalvm" }
 google-cloud-storage-bom = { module = "com.google.cloud:google-cloud-storage-bom", version = "2.70.0" }
 guava = { module = "com.google.guava:guava", version = "33.7.2-jre" }
-h2 = { module = "com.h2database:h2", version = "2.5.252" }
+h2 = { module = "com.h2database:h2", version = "2.6.260" }
 hadoop-aws = { module = "org.apache.hadoop:hadoop-aws", version.ref = "hadoop" }
 hadoop-client-api = { module = "org.apache.hadoop:hadoop-client-api", version.ref = "hadoop" }
 hadoop-client-runtime = { module = "org.apache.hadoop:hadoop-client-runtime", version.ref = "hadoop" }

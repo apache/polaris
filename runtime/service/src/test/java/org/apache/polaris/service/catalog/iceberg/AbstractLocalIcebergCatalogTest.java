@@ -2486,6 +2486,40 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
   }
 
   @Test
+  public void testCommitReportsConcurrentDropAsNotFound() {
+    catalog.createNamespace(NS);
+    catalog.buildTable(TABLE, SCHEMA).create();
+
+    // Drop the table after the commit has resolved it, but before the update is written.
+    PolarisMetaStoreManager spiedManager = spy(metaStoreManager);
+    doAnswer(
+            invocation -> {
+              Assertions.assertThat(catalog.dropTable(TABLE, false)).isTrue();
+              return invocation.callRealMethod();
+            })
+        .when(spiedManager)
+        .updateEntityPropertiesIfNotChanged(any(), any(), any());
+    LocalIcebergCatalog spiedCatalog = newIcebergCatalog(CATALOG_NAME, spiedManager, fileIOFactory);
+    spiedCatalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.of(
+            CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+    Table table = spiedCatalog.loadTable(TABLE);
+
+    Assertions.assertThatThrownBy(() -> table.updateProperties().set("key", "value").commit())
+        .isInstanceOf(concurrentDropOnCommitException());
+  }
+
+  /**
+   * The exception a table commit throws when the table is dropped concurrently. Backends report
+   * this race differently, but it must map to a 404 rather than a 500.
+   */
+  protected Class<? extends RuntimeException> concurrentDropOnCommitException() {
+    // The in-memory backend can no longer resolve the dropped table's path.
+    return NotFoundException.class;
+  }
+
+  @Test
   public void testDropTableWithUndroppableEntity() {
     catalog.createNamespace(NS);
     catalog.buildTable(TABLE, SCHEMA).create();
@@ -3643,7 +3677,14 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
 
     Assertions.assertThatThrownBy(() -> catalog.renameTable(from, to))
         .isInstanceOf(expectedException)
-        .hasMessageContaining("rename_from");
+        .hasMessageContaining("rename_from")
+        .satisfies(e -> {
+          // Polaris cannot tell when a concurrent writer finishes, so the transient conflict must
+          // send Retry-After: 0 and let clients back off on their own.
+          if (e instanceof PolarisServiceUnavailableException unavailable) {
+            Assertions.assertThat(unavailable.getRetryAfterSeconds()).isZero();
+          }
+        });
   }
 
   @Test
