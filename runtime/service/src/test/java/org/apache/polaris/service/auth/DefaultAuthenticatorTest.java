@@ -36,7 +36,6 @@ import io.smallrye.common.annotation.Identifier;
 import jakarta.inject.Inject;
 import java.util.Map;
 import java.util.Set;
-import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.admin.model.PrincipalWithCredentialsCredentials;
 import org.apache.polaris.core.auth.PolarisAuthorizer;
 import org.apache.polaris.core.auth.PolarisPrincipal;
@@ -86,7 +85,6 @@ public class DefaultAuthenticatorTest {
   @Inject RealmContextHolder realmContextHolder;
   @Inject PolarisMetaStoreManager metaStoreManager;
   @Inject CallContext callContext;
-  @Inject PolarisDiagnostics diagnostics;
   @Inject ResolutionManifestFactory resolutionManifestFactory;
   @Inject UserSecretsManager userSecretsManager;
   @Inject ServiceIdentityProvider serviceIdentityProvider;
@@ -191,6 +189,29 @@ public class DefaultAuthenticatorTest {
               assertThat(e.getMessage()).isEqualTo("Service unavailable");
               assertThat(e.getRetryAfterSeconds()).isZero();
             });
+  }
+
+  @Test
+  void testPrincipalDroppedBeforeLoadingGrants() {
+    // Given: a principal that is dropped between resolving it and loading its grants
+    PolarisMetaStoreManager metaStoreManagerSpy = Mockito.spy(metaStoreManager);
+    Mockito.doAnswer(
+            invocation -> {
+              newAdminService().deletePrincipal(PRINCIPAL_NAME);
+              return invocation.callRealMethod();
+            })
+        .when(metaStoreManagerSpy)
+        .loadGrantsToGrantee(any(), any());
+
+    PolarisCredential credentials =
+        PolarisCredential.of(null, PRINCIPAL_NAME, Set.of(DefaultAuthenticator.PRINCIPAL_ROLE_ALL));
+
+    DefaultAuthenticator standaloneAuthenticator = newStandaloneAuthenticator(metaStoreManagerSpy);
+
+    // When/Then: authentication should fail as for any other non-existent principal
+    assertThatThrownBy(() -> standaloneAuthenticator.authenticate(identityFor(credentials)))
+        .isInstanceOf(AuthenticationFailedException.class)
+        .hasMessage("Unable to authenticate");
   }
 
   @Test
@@ -730,7 +751,6 @@ public class DefaultAuthenticatorTest {
     DefaultAuthenticator sa = new DefaultAuthenticator();
     sa.metaStoreManager = msm;
     sa.callContext = callContext;
-    sa.diagnostics = diagnostics;
     return sa;
   }
 
