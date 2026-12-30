@@ -19,7 +19,6 @@
 
 package org.apache.polaris.service.catalog.iceberg;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Strings;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
@@ -50,7 +49,7 @@ import org.apache.polaris.core.admin.model.IcebergRestConnectionConfigInfo;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.service.TestServices;
-import org.apache.polaris.service.config.PolarisIcebergObjectMapperCustomizer;
+import org.apache.polaris.service.http.IcebergJsonProvider;
 import org.apache.polaris.service.types.CommitViewRequest;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -300,9 +299,8 @@ public class IcebergCatalogAdapterTest {
    * request whose {@code source} or {@code destination} is null, since the builder rejects nulls.
    */
   private static RenameTableRequest renameRequest(String json) throws IOException {
-    ObjectMapper mapper = new ObjectMapper();
-    new PolarisIcebergObjectMapperCustomizer("1M").customize(mapper);
-    return mapper.readValue(json, RenameTableRequest.class);
+    return IcebergJsonProvider.createObjectMapper(1_000_000)
+        .readValue(json, RenameTableRequest.class);
   }
 
   @ParameterizedTest(name = "create namespace {0} -> 400")
@@ -326,9 +324,8 @@ public class IcebergCatalogAdapterTest {
    * obtain a request whose {@code namespace} is null, since the builder rejects a null namespace.
    */
   private static CreateNamespaceRequest createNamespaceRequest(String json) throws IOException {
-    ObjectMapper mapper = new ObjectMapper();
-    new PolarisIcebergObjectMapperCustomizer("1M").customize(mapper);
-    return mapper.readValue(json, CreateNamespaceRequest.class);
+    return IcebergJsonProvider.createObjectMapper(1_000_000)
+        .readValue(json, CreateNamespaceRequest.class);
   }
 
   /**
@@ -543,8 +540,7 @@ public class IcebergCatalogAdapterTest {
 
   /** Deserializes a commit-view request the same way the server does. */
   private static CommitViewRequest commitViewRequest(String json) throws IOException {
-    ObjectMapper mapper = new ObjectMapper();
-    new PolarisIcebergObjectMapperCustomizer("1M").customize(mapper);
-    return mapper.readValue(json, CommitViewRequest.class);
+    return IcebergJsonProvider.createObjectMapper(1_000_000)
+        .readValue(json, CommitViewRequest.class);
   }
 }
