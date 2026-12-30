@@ -54,6 +54,10 @@ dependencies {
   implementation("com.fasterxml.jackson.core:jackson-core")
   implementation("com.fasterxml.jackson.core:jackson-databind")
 
+  implementation(platform(libs.jackson3.bom))
+  implementation("tools.jackson.core:jackson-core")
+  implementation("tools.jackson.core:jackson-databind")
+
   implementation(libs.slf4j.api)
 
   compileOnly(libs.microprofile.fault.tolerance.api)
