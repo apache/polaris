@@ -546,8 +546,8 @@ Then open a PR against the `main` branch with your changes.
 
 ### Update the dependency CVE assessments
 The website publishes the project's assessment of CVEs that scanners flag in Polaris dependencies,
-as VEX documents generated from the pages under `site/content/community/dependency-cves/` (see the
-[CVE Status for Dependencies](../../dependency-cves/) page). Each page lists the releases that its
+as VEX documents generated from the pages under `site/content/community/security-advisories/dependency-cves/` (see the
+[CVE Status for Dependencies](../../security-advisories/dependency-cves/) page). Each page lists the releases that its
 assessment applies to in its `versions` front matter field, and a release that is not listed has not
 been assessed.
 

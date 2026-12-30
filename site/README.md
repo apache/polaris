@@ -74,7 +74,7 @@ site/bin/create-static-site.sh
 
 ## Dependency CVE assessments (VEX)
 
-Each page in `content/community/dependency-cves/` is the assessment of one or more CVEs in a
+Each page in `content/community/security-advisories/dependency-cves/` is the assessment of one or more CVEs in a
 dependency, for the Polaris releases listed in its `versions`. The site build generates the CycloneDX
 and OpenVEX documents from these pages. Their version and timestamps live in `data/vex.yaml`.
 The VEX documents also identify the container images of each assessed release by digest: when an
