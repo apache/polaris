@@ -113,6 +113,12 @@ Tips:
 * If your Pull Request has conflicts with the `main` branch, please rebase and fix the conflicts.
 * If your PR requires more work or time or bigger changes, please put the PR to "draft" state to indicate that it is not meant to be "thoroughly" reviewed at this point.
 
+#### Closing a Pull Request
+
+* Review time is limited. Committers may close a pull request without a detailed review, for example when the author cannot explain the change when asked or does not engage with review feedback (such as letting an agent answer without reviewing the answers), when the pull request is one of many similar ones that the author cannot follow through on (see the [Guidelines for AI-assisted Contributions](#guidelines-for-ai-assisted-contributions)), or when it skips a [design discussion](#review-open-issues-and-discuss-your-approach) that a large change needs.
+* Committers may also close a technically correct pull request when the problem it solves does not justify the added code and its long-term maintenance. Discussing the problem in an issue or on the dev mailing list first helps to avoid that.
+* When closing a pull request, leave a short comment with the reason. Not disclosing AI usage is not a reason to close a pull request. Anyone can ask to reconsider it on the pull request or on the dev mailing list.
+
 #### Merging a Pull Request
 
 * When a PR is about to be merged, cross-check the commit summary and message for the merged Git commit.
@@ -128,6 +134,8 @@ Contributors may use a variety of tools when preparing changes to Polaris, inclu
 * The pull request author **must understand the implementation end-to-end** and be able to **explain and justify the design and code** during review.
 * Tools, including AI systems, **are not** considered contributors. **Responsibility and authorship remain with the human** submitting the change.
 * **Respect ASF policy**. Contributors are responsible for ensuring generated code can be contributed to Polaris under ASF license and [ASF Generative Tooling Guidance](https://www.apache.org/legal/generative-tooling.html).
+* **Review before anything is published**. Do not let agents act publicly on your behalf, for example open, comment on, review or push to pull requests and issues, without reviewing and confirming what they publish. For example, do not assign issues to agents that open pull requests on their own. The rules for agents are in [AGENTS.md](https://github.com/apache/polaris/blob/main/AGENTS.md).
+* **No bulk submissions**. Agents may search for and suggest issues, but you choose what to work on. Do not let agents go through open issues one after another, or produce pull requests, issues, comments or other public contributions in a loop or on a schedule. Pick issues you understand and can follow through on, including review feedback.
 
 ##### Disclosing AI usage
 
