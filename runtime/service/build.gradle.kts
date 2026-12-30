@@ -260,7 +260,7 @@ tasks.withType(Test::class.java).configureEach {
   // enlarge the max heap size to avoid out of memory error
   maxHeapSize = "4g"
 
-  if ("intTest" == name || "cloutTest" == name) {
+  if ("intTest" == name || "cloudTest" == name) {
     val logsDir = buildDir.map { b -> b.asFile.resolve("logs") }
 
     // JVM arguments provider does not interfere with Gradle's cache keys
