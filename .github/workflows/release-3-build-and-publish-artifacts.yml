@@ -151,6 +151,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21.0.13+9'
+          verify-signature: true
 
       - name: Install Subversion
         run: |
@@ -321,6 +322,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21.0.13+9'
+          verify-signature: true
 
       - name: Check Docker image dependency licenses
         run: |
@@ -391,6 +393,7 @@ jobs:
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: 'v4.3.3'
+          checksum-policy: required
 
       - name: Install Subversion
         run: |
@@ -593,6 +596,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21.0.13+9'
+          verify-signature: true
 
       - name: Install Subversion
         run: |
