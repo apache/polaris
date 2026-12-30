@@ -342,7 +342,7 @@ helm-schema-generate: DEPENDENCIES := helm
 .PHONY: helm-schema-generate
 helm-schema-generate: helm-install-plugins ## Generate Helm chart JSON schema from values.yaml
 	@echo "--- Generating Helm values schema ---"
-	@helm schema -f helm/polaris/values.yaml -o helm/polaris/values.schema.json --use-helm-docs --draft 7
+	@helm schema -f helm/polaris/values.yaml -o helm/polaris/values.schema.json --use-helm-docs --draft 7 --nullable none
 	@echo "--- Helm values schema generated ---"
 
 helm-schema-verify: DEPENDENCIES := helm git
