@@ -114,7 +114,8 @@ class PolarisObjectMapperCustomizerTest {
     for (String apiTypePackage : API_TYPE_PACKAGES) {
       for (ClassPath.ClassInfo classInfo : classPath.getTopLevelClasses(apiTypePackage)) {
         Class<?> apiType = classInfo.load();
-        // TableUpdateNotification is only used in NotificationRequest, which is a RESTMessage.
+        // TableUpdateNotification is only used in NotificationRequest, which is a RESTMessage. Add
+        // other types here that are only used in a RESTMessage.
         if (RESTMessage.class.isAssignableFrom(apiType)
             || apiType == TableUpdateNotification.class) {
           continue;
