@@ -30,6 +30,7 @@ import org.apache.polaris.core.entity.PolarisChangeTrackingVersions;
 import org.apache.polaris.core.entity.PolarisEntityId;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.persistence.PrincipalSecretsGenerator;
 import org.apache.polaris.core.persistence.RetryOnConcurrencyException;
 import org.apache.polaris.persistence.atomic.dynamodb.models.EntityItem;
 import org.junit.jupiter.api.AfterEach;
@@ -138,7 +139,8 @@ class DynamoDbBasePersistenceRetryTest {
   }
 
   private DynamoDbBasePersistence persistence(DynamoDbClient client) {
-    return new DynamoDbBasePersistence(client, "table", "realm1", waits::add);
+    return new DynamoDbBasePersistence(
+        client, "table", "realm1", PrincipalSecretsGenerator.RANDOM_SECRETS, waits::add);
   }
 
   private PolarisCallContext callCtx(DynamoDbClient client) {
@@ -233,6 +235,7 @@ class DynamoDbBasePersistenceRetryTest {
             client,
             "table",
             "realm1",
+            PrincipalSecretsGenerator.RANDOM_SECRETS,
             millis -> {
               throw new InterruptedException();
             });

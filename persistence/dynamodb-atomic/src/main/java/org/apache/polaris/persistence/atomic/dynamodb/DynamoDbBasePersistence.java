@@ -22,8 +22,10 @@ import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_CA
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_ENTITY_VERSION;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_GRANT_RECORDS_VERSION;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_ID;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_MAIN_SECRET_HASH;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_NAME;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_PARENT_ID;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_PRINCIPAL_ID;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_REALM_ID;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.PK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK;
@@ -31,11 +33,13 @@ import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_E
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_GRANT_ON_PREFIX;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_GRANT_TO_PREFIX;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_NAME;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_SECRETS;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.childPk;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.childSk;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.entityPk;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.grantOnSk;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.grantToSk;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.secretsPk;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.sentinelPk;
 import static org.apache.polaris.persistence.atomic.dynamodb.TransactionFailures.conditionFailedAt;
 import static org.apache.polaris.persistence.atomic.dynamodb.TransactionFailures.onlyConflicts;
@@ -72,16 +76,23 @@ import org.apache.polaris.core.entity.PolarisEntityId;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.PolarisGrantRecord;
+import org.apache.polaris.core.entity.PolarisPrincipalSecrets;
+import org.apache.polaris.core.exceptions.AlreadyExistsException;
 import org.apache.polaris.core.persistence.BasePersistence;
 import org.apache.polaris.core.persistence.EntityAlreadyExistsException;
+import org.apache.polaris.core.persistence.IntegrationPersistence;
+import org.apache.polaris.core.persistence.PrincipalSecretsGenerator;
 import org.apache.polaris.core.persistence.RetryOnConcurrencyException;
 import org.apache.polaris.core.persistence.pagination.EntityIdToken;
 import org.apache.polaris.core.persistence.pagination.Page;
 import org.apache.polaris.core.persistence.pagination.PageToken;
+import org.apache.polaris.core.storage.PolarisStorageConfigurationInfo;
+import org.apache.polaris.core.storage.PolarisStorageIntegration;
 import org.apache.polaris.persistence.atomic.dynamodb.models.ChildItem;
 import org.apache.polaris.persistence.atomic.dynamodb.models.EntityItem;
 import org.apache.polaris.persistence.atomic.dynamodb.models.GrantItem;
 import org.apache.polaris.persistence.atomic.dynamodb.models.NameSentinelItem;
+import org.apache.polaris.persistence.atomic.dynamodb.models.PrincipalSecretsItem;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
@@ -137,10 +148,14 @@ import software.amazon.awssdk.services.dynamodb.model.WriteRequest;
  * items are written or deleted in one transaction; the bulk cleanup when an entity is dropped is a
  * chunked, best-effort {@code BatchWriteItem}.
  *
- * <p>This class currently covers entity writes, lookups, listing, multi-entity writes and grants.
- * Realm teardown and events throw {@link UnsupportedOperationException} until they are implemented.
+ * <p>Principal secrets are one base-table item per client id, so a login is one strongly consistent
+ * read, and a rotation is a compare-and-set on the main secret hash.
+ *
+ * <p>This class currently covers entity writes, lookups, listing, multi-entity writes, grants,
+ * realm teardown and principal secrets. Events throw {@link UnsupportedOperationException} until
+ * they are implemented.
  */
-public class DynamoDbBasePersistence implements BasePersistence {
+public class DynamoDbBasePersistence implements BasePersistence, IntegrationPersistence {
 
   /** DynamoDB's limit on items per {@code TransactGetItems} request. */
   private static final int MAX_TRANSACT_GET_ITEMS = 100;
@@ -173,6 +188,9 @@ public class DynamoDbBasePersistence implements BasePersistence {
   /** Upper bound on attempts of a delete cancelled by concurrent writes. */
   private static final int MAX_DELETE_ATTEMPTS = 5;
 
+  /** Attempts to generate a client id that is not taken, before giving up. */
+  private static final int MAX_CLIENT_ID_ATTEMPTS = 5;
+
   /** Upper bound of the first wait before a retry; doubles on each attempt, capped. */
   private static final long BASE_BACKOFF_MILLIS = 20;
 
@@ -187,6 +205,7 @@ public class DynamoDbBasePersistence implements BasePersistence {
   private final String tableName;
   private final String realmId;
   private final IdGenerator idGenerator = new IdGenerator();
+  private final PrincipalSecretsGenerator secretsGenerator;
   private final Sleeper sleeper;
 
   /** Waits between retries, like {@link Thread#sleep(long)}. */
@@ -196,15 +215,28 @@ public class DynamoDbBasePersistence implements BasePersistence {
   }
 
   public DynamoDbBasePersistence(DynamoDbClient client, String tableName, String realmId) {
-    this(client, tableName, realmId, Thread::sleep);
+    this(client, tableName, realmId, PrincipalSecretsGenerator.RANDOM_SECRETS);
+  }
+
+  public DynamoDbBasePersistence(
+      DynamoDbClient client,
+      String tableName,
+      String realmId,
+      PrincipalSecretsGenerator secretsGenerator) {
+    this(client, tableName, realmId, secretsGenerator, Thread::sleep);
   }
 
   /** Lets tests replace the waits between retries. */
   DynamoDbBasePersistence(
-      DynamoDbClient client, String tableName, String realmId, Sleeper sleeper) {
+      DynamoDbClient client,
+      String tableName,
+      String realmId,
+      PrincipalSecretsGenerator secretsGenerator,
+      Sleeper sleeper) {
     this.client = client;
     this.tableName = tableName;
     this.realmId = realmId;
+    this.secretsGenerator = secretsGenerator;
     this.sleeper = sleeper;
   }
 
@@ -351,6 +383,128 @@ public class DynamoDbBasePersistence implements BasePersistence {
       }
     }
   }
+
+  // ---- Principal secrets -----------------------------------------------------------------------
+
+  @Override
+  public @Nullable PolarisPrincipalSecrets loadPrincipalSecrets(
+      @NonNull PolarisCallContext callCtx, @NonNull String clientId) {
+    Map<String, AttributeValue> item = readItem(secretsPk(realmId, clientId), SK_SECRETS);
+    return item == null ? null : PrincipalSecretsItem.toSecrets(item);
+  }
+
+  @Override
+  public @NonNull PolarisPrincipalSecrets generateNewPrincipalSecrets(
+      @NonNull PolarisCallContext callCtx, @NonNull String principalName, long principalId) {
+    // Claim the client id with the write itself, so a taken id is a failed condition and not a
+    // read followed by a write that another caller could slip between. A generator with fixed
+    // secrets (the bootstrap credentials) cannot find another id, so give up after a few attempts.
+    for (int attempt = 1; ; attempt++) {
+      PolarisPrincipalSecrets secrets = secretsGenerator.produceSecrets(principalName, principalId);
+      try {
+        putSecretsIfAbsent(secrets);
+        return secrets;
+      } catch (ConditionalCheckFailedException taken) {
+        if (attempt == MAX_CLIENT_ID_ATTEMPTS) {
+          throw new AlreadyExistsException(
+              String.format(
+                  "No free client id for principal '%s' after %s attempts", principalName, attempt),
+              taken);
+        }
+      }
+    }
+  }
+
+  @Override
+  public @Nullable PolarisPrincipalSecrets storePrincipalSecrets(
+      @NonNull PolarisCallContext callCtx,
+      long principalId,
+      @NonNull String resolvedClientId,
+      String customClientSecret) {
+    PolarisPrincipalSecrets secrets =
+        new PolarisPrincipalSecrets(principalId, resolvedClientId, customClientSecret);
+    try {
+      putSecretsIfAbsent(secrets);
+    } catch (ConditionalCheckFailedException taken) {
+      throw new AlreadyExistsException(
+          "Principal secrets for clientId '" + resolvedClientId + "' already exist", taken);
+    }
+    return secrets;
+  }
+
+  @Override
+  public @Nullable PolarisPrincipalSecrets rotatePrincipalSecrets(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull String clientId,
+      long principalId,
+      boolean discardPreviousSecret,
+      @NonNull String oldSecretHash) {
+    PolarisPrincipalSecrets secrets = loadPrincipalSecrets(callCtx, clientId);
+    // Like the manager's other lookups, an unknown client id, or one that belongs to another
+    // principal, is "not found".
+    if (secrets == null || secrets.getPrincipalId() != principalId) {
+      return null;
+    }
+
+    secrets.rotateSecrets(oldSecretHash);
+    if (discardPreviousSecret) {
+      secrets.rotateSecrets(secrets.getMainSecretHash());
+    }
+
+    try {
+      client.putItem(b ->
+          b.tableName(tableName)
+              .item(PrincipalSecretsItem.toItem(realmId, secrets))
+              .conditionExpression("#main = :old")
+              .expressionAttributeNames(Map.of("#main", A_MAIN_SECRET_HASH))
+              .expressionAttributeValues(Map.of(":old", AttributeValue.fromS(oldSecretHash))));
+    } catch (ConditionalCheckFailedException e) {
+      throw new RetryOnConcurrencyException(
+          e, "Principal secrets for clientId '%s' concurrently modified", clientId);
+    }
+    return secrets;
+  }
+
+  @Override
+  public void deletePrincipalSecrets(
+      @NonNull PolarisCallContext callCtx, @NonNull String clientId, long principalId) {
+    try {
+      client.deleteItem(b ->
+          b.tableName(tableName)
+              .key(key(secretsPk(realmId, clientId), SK_SECRETS))
+              .conditionExpression("#principalId = :principalId")
+              .expressionAttributeNames(Map.of("#principalId", A_PRINCIPAL_ID))
+              .expressionAttributeValues(Map.of(":principalId", numberValue(principalId))));
+    } catch (ConditionalCheckFailedException absentOrOtherPrincipal) {
+      // Nothing to delete for this principal, which is what the caller wants.
+    }
+  }
+
+  private void putSecretsIfAbsent(PolarisPrincipalSecrets secrets) {
+    client.putItem(b ->
+        b.tableName(tableName)
+            .item(PrincipalSecretsItem.toItem(realmId, secrets))
+            .conditionExpression(KEY_ABSENT)
+            .expressionAttributeNames(Map.of("#pk", PK)));
+  }
+
+  // ---- Storage integrations --------------------------------------------------------------------
+
+  @Override
+  public @Nullable PolarisStorageIntegration createStorageIntegration(
+      @NonNull PolarisCallContext callCtx,
+      long catalogId,
+      long entityId,
+      PolarisStorageConfigurationInfo polarisStorageConfigurationInfo) {
+    // Like JDBC, nothing to allocate: the integration is resolved when credentials are vended.
+    return null;
+  }
+
+  @Override
+  public void persistStorageIntegrationIfNeeded(
+      @NonNull PolarisCallContext callContext,
+      @NonNull PolarisBaseEntity entity,
+      @Nullable PolarisStorageIntegration storageIntegration) {}
 
   // ---- Entity lookups --------------------------------------------------------------------------
 

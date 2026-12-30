@@ -44,6 +44,7 @@ public final class DynamoDbLayout {
   // ---- Sort-key / item-type markers ------------------------------------------------------------
   public static final String SK_ENTITY = "ENTITY";
   public static final String SK_NAME = "NAME";
+  public static final String SK_SECRETS = "SECRETS";
   public static final String SK_CHILD_PREFIX = "CHILD#";
   // A grant is stored twice. The two items can share a partition (an entity that is a securable in
   // one grant and a grantee in another), so each side has its own sort-key prefix; otherwise a
@@ -87,6 +88,13 @@ public final class DynamoDbLayout {
   // ---- Name-sentinel attributes ----------------------------------------------------------------
   public static final String A_ID = "id";
 
+  // ---- Principal-secrets attributes ------------------------------------------------------------
+  public static final String A_CLIENT_ID = "clientId";
+  public static final String A_PRINCIPAL_ID = "principalId";
+  public static final String A_MAIN_SECRET_HASH = "mainSecretHash";
+  public static final String A_SECONDARY_SECRET_HASH = "secondarySecretHash";
+  public static final String A_SECRET_SALT = "secretSalt";
+
   // ---- Grant-record attributes -----------------------------------------------------------------
   public static final String A_SECURABLE_CATALOG_ID = "securableCatalogId";
   public static final String A_SECURABLE_ID = "securableId";
@@ -121,6 +129,16 @@ public final class DynamoDbLayout {
         + typeCode
         + SEP
         + name;
+  }
+
+  /**
+   * Principal-secrets partition key: the realm id length-prefixed, then the client id. Both are
+   * free-form and may contain the separator, so the length keeps the key unambiguous, as in {@link
+   * #sentinelPk}. The {@code SECRETS} sort key keeps this item apart from any other item that
+   * happens to share the partition key.
+   */
+  public static String secretsPk(String realmId, String clientId) {
+    return realmId.length() + SEP + realmId + SEP + clientId;
   }
 
   /**
