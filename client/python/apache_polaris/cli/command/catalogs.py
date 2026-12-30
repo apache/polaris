@@ -61,6 +61,7 @@ from apache_polaris.cli.command.utils import (
     get_catalog_api_client,
     format_timestamp,
     paginate,
+    handle_api_exception,
 )
 from apache_polaris.sdk.catalog import IcebergCatalogAPI
 from apache_polaris.sdk.catalog.api.policy_api import PolicyAPI
@@ -640,7 +641,7 @@ class CatalogsCommand(Command):
     ) -> Tuple[int, int, int]:
         catalog_name = cast(str, self.catalog_name)
 
-        def count_entities(func: Callable, ns_str: str) -> int:
+        def count_entities(func: Callable, ns_str: str, label: str) -> int:
             try:
                 total = 0
                 for resp in paginate(
@@ -652,9 +653,8 @@ class CatalogsCommand(Command):
                     total += len(resp.identifiers or [])
                 return total
             except Exception as e:
-                print(
-                    f"Warning: Could not list entity for namespace {ns_str}: {e}",
-                )
+                namespace = ns_str.replace(UNIT_SEPARATOR, ".")
+                handle_api_exception(f"{label} in {namespace}", e)
                 return 0
 
         def recursive(parent: Optional[str] = None) -> Tuple[int, int, int]:
@@ -668,8 +668,12 @@ class CatalogsCommand(Command):
                 for ns in resp.namespaces or []:
                     total_ns += 1
                     ns_str = UNIT_SEPARATOR.join(ns)
-                    total_tables += count_entities(catalog_api.list_tables, ns_str)
-                    total_views += count_entities(catalog_api.list_views, ns_str)
+                    total_tables += count_entities(
+                        catalog_api.list_tables, ns_str, "Tables"
+                    )
+                    total_views += count_entities(
+                        catalog_api.list_views, ns_str, "Views"
+                    )
                     ns_cnt, tables_cnt, views_cnt = recursive(ns_str)
                     total_ns += ns_cnt
                     total_tables += tables_cnt

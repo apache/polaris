@@ -91,6 +91,7 @@ import org.apache.iceberg.view.ViewRepresentation;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
+import org.apache.polaris.core.exceptions.CommitConflictException;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -163,20 +164,35 @@ public class CatalogHandlerUtils {
     }
   }
 
-  private <T> Pair<List<T>, String> paginate(
+  @VisibleForTesting
+  <T> Pair<List<T>, String> paginate(
       List<T> list, @Nullable String pageToken, @Nullable Integer pageSize) {
     if (pageToken == null) {
       return Pair.of(list, null);
     }
+    if (pageSize != null) {
+      Preconditions.checkArgument(pageSize >= 0, "Invalid page size");
+    }
 
-    int pageStart = INITIAL_PAGE_TOKEN.equals(pageToken) ? 0 : Integer.parseInt(pageToken);
-    if (pageStart >= list.size()) {
+    int pageStart;
+    if (INITIAL_PAGE_TOKEN.equals(pageToken)) {
+      pageStart = 0;
+    } else {
+      try {
+        pageStart = Integer.parseInt(pageToken);
+      } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("Invalid page token", e);
+      }
+      Preconditions.checkArgument(pageStart >= 0, "Invalid page token");
+    }
+
+    if (pageStart >= list.size() || (pageSize != null && pageSize == 0)) {
       return Pair.of(Collections.emptyList(), null);
     }
 
-    // if pageSize is null, return the rest of the list
-    pageSize = pageSize == null ? list.size() : pageSize;
-    int end = Math.min(pageStart + pageSize, list.size());
+    // Use long arithmetic so pageStart + pageSize cannot overflow int.
+    long requestedEnd = pageSize == null ? list.size() : (long) pageStart + pageSize;
+    int end = (int) Math.min(requestedEnd, (long) list.size());
     List<T> subList = list.subList(pageStart, end);
     String nextPageToken = end >= list.size() ? null : String.valueOf(end);
 
@@ -401,7 +417,10 @@ public class CatalogHandlerUtils {
               COMMIT_MAX_RETRY_WAIT_MS_DEFAULT,
               COMMIT_TOTAL_RETRY_TIME_MS_DEFAULT,
               2.0 /* exponential */)
-          .onlyRetryOn(CommitFailedException.class)
+          // CommitConflictException: the final compare-and-set lost to a concurrent commit.
+          // validateNoLocationOverlap also throws it when sibling entities cannot be resolved,
+          // which only happens when a commit changes the location; that is retried too.
+          .onlyRetryOn(CommitFailedException.class, CommitConflictException.class)
           .run(taskOps -> {
             TableMetadata base = isRetry.get() ? taskOps.refresh() : taskOps.current();
             isRetry.set(true);
@@ -759,7 +778,10 @@ public class CatalogHandlerUtils {
               COMMIT_MAX_RETRY_WAIT_MS_DEFAULT,
               COMMIT_TOTAL_RETRY_TIME_MS_DEFAULT,
               2.0 /* exponential */)
-          .onlyRetryOn(CommitFailedException.class)
+          // CommitConflictException: the final compare-and-set lost to a concurrent commit.
+          // validateNoLocationOverlap also throws it when sibling entities cannot be resolved,
+          // which only happens when a commit changes the location; that is retried too.
+          .onlyRetryOn(CommitFailedException.class, CommitConflictException.class)
           .run(taskOps -> {
             ViewMetadata base = isRetry.get() ? taskOps.refresh() : taskOps.current();
             isRetry.set(true);

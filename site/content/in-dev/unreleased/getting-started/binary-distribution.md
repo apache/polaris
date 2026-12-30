@@ -134,6 +134,13 @@ the wheel declares. The wheel does not contain those dependencies: the installer
 SBOM therefore lists them without a version, and records each declared requirement, such as
 `urllib3<3.0.0,>=1.25.3`, in the property `python:requires-dist`.
 
+The binary distribution SBOMs link to the
+[Polaris assessments of CVEs in dependencies](/community/dependency-cves/) in OpenVEX format,
+`https://polaris.apache.org/community/dependency-cves/polaris.openvex.json`, with an external
+reference of type `exploitability-statement`. The link only makes the assessments discoverable: each
+assessment only applies to the Polaris releases listed for it. The Spark client bundles and the
+Python client have not been assessed, and their SBOMs do not link to the assessments.
+
 ### Limitations
 
 - The SBOMs do not claim to be complete: the composition of each document is marked as `unknown`.

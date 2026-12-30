@@ -184,6 +184,7 @@ jobs:
         with: &setup-java-vars
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
       - name: Setup test environment
         uses: $/.github/actions/setup-test-env
       - name: Prepare Gradle build cache
@@ -494,7 +495,7 @@ jobs:
           exit-code: '0'
       - name: Upload SARIF to GitHub Code Scanning
         if: ${{ startsWith(github.ref, 'refs/heads/') }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-results.sarif
           category: trivy-image
@@ -536,15 +537,27 @@ jobs:
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: 'v4.3.3'
+          checksum-policy: required
       - name: Set up chart-testing
         run: |
           CT_VERSION=3.14.0
           ARCH=$(uname -m)
           case "$ARCH" in
-            x86_64|amd64) ARCH=amd64 ;;
-            aarch64|arm64) ARCH=arm64 ;;
+            x86_64|amd64)
+              ARCH=amd64
+              SHA256=d16f0583616885423826241164ce1f6589c6fe5332fa74f374ebd2bd3cb3fe1f
+              ;;
+            aarch64|arm64)
+              ARCH=arm64
+              SHA256=7b035bbbd0768fba33983e81c15445e33e9c8281d329100852a342ecfd0b16b7
+              ;;
+            *)
+              echo "Unsupported architecture: $ARCH" >&2
+              exit 1
+              ;;
           esac
           curl -fsSL --retry 3 --retry-all-errors -o ct.tar.gz "https://github.com/helm/chart-testing/releases/download/v${CT_VERSION}/chart-testing_${CT_VERSION}_linux_${ARCH}.tar.gz"
+          echo "${SHA256}  ct.tar.gz" | sha256sum -c -
           sudo tar -xzf ct.tar.gz -C /usr/local/bin ct
           mkdir -p .ct
           tar -xzf ct.tar.gz --strip-components=1 -C .ct etc
@@ -592,9 +605,12 @@ jobs:
           name: polaris-image
       - name: Load image into Minikube
         run: |
-          zstd -d -c polaris-image.tar.zst | minikube image load -
+          # Tag in the runner's Docker daemon: 'minikube image tag' has no effect with the containerd runtime.
+          zstd -d -c polaris-image.tar.zst | docker load
           APP_VERSION=$(grep '^appVersion:' helm/polaris/Chart.yaml | awk '{print $2}')
-          minikube image tag apache/polaris:latest apache/polaris:${APP_VERSION}
+          docker tag apache/polaris:latest apache/polaris:${APP_VERSION}
+          minikube image load apache/polaris:latest
+          minikube image load apache/polaris:${APP_VERSION}
           echo "Available images:"
           minikube image ls
       - name: Install fixtures
@@ -753,8 +769,6 @@ jobs:
         run: zstd -d -c polaris-image.tar.zst | docker load
       - name: Regression Test
         env:
-          AWS_ACCESS_KEY_ID: ${{secrets.AWS_ACCESS_KEY_ID}} # zizmor: ignore[secrets-outside-env]
-          AWS_SECRET_ACCESS_KEY: ${{secrets.AWS_SECRET_ACCESS_KEY}} # zizmor: ignore[secrets-outside-env]
           S3_TEST_BACKEND: ${{ matrix.s3-backend }}
         run: docker compose --profile ${{ matrix.s3-backend }} -f regtests/docker-compose.yml up --build --exit-code-from regtest
 
@@ -791,7 +805,6 @@ jobs:
         run: |
           ./gradlew \
             :publishToMavenLocal \
-            :polaris-core:publishToMavenLocal \
             :polaris-spark-3.5_2.12:publishToMavenLocal \
             :polaris-spark-3.5_2.12:createPolarisSparkJar
       - name: Spark Plugin Regression Test
@@ -847,10 +860,12 @@ jobs:
         uses: $/.github/actions/setup-test-env
       - name: Install docker-compose
         run: |
-          sudo curl --fail-with-body -SL \
-            https://github.com/docker/compose/releases/download/v2.29.2/docker-compose-linux-x86_64 \
-            -o /usr/local/bin/docker-compose
-          sudo chmod 755 /usr/local/bin/docker-compose
+          DOCKER_COMPOSE_VERSION=2.29.2
+          SHA256=d037bd4937bf18fba67cff4366e084ee125a3e15c25657ee1aeceff8db3672b4
+          curl -fsSL --retry 3 --retry-all-errors -o docker-compose "https://github.com/docker/compose/releases/download/v${DOCKER_COMPOSE_VERSION}/docker-compose-linux-x86_64"
+          echo "${SHA256}  docker-compose" | sha256sum -c -
+          sudo install -m 755 docker-compose /usr/local/bin/docker-compose
+          rm docker-compose
           sudo ln -s /usr/local/bin/docker-compose /usr/bin/docker-compose
       - name: Verify release-doc link policy
         run: site/bin/check-release-doc-links.sh
@@ -870,6 +885,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15'

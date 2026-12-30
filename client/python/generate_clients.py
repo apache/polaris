@@ -53,6 +53,7 @@ EXCLUDE_PATHS = [
     Path("docker-compose.yml"),
     Path("README.md"),
     Path("generate_clients.py"),
+    Path("generate_sbom.py"),
     Path("hatch_build.py"),
     Path("templates"),
     Path("spec"),

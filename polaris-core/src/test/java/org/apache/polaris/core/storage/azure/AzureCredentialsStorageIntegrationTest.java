@@ -29,6 +29,7 @@ import static org.apache.polaris.core.storage.azure.AzureCredentialsStorageInteg
 import com.azure.core.credential.AccessToken;
 import com.azure.core.credential.TokenCredential;
 import com.azure.core.credential.TokenRequestContext;
+import com.azure.core.exception.ClientAuthenticationException;
 import com.azure.identity.DefaultAzureCredential;
 import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.BlobContainerClientBuilder;
@@ -49,6 +50,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -66,6 +68,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedConstruction;
@@ -467,6 +470,111 @@ public class AzureCredentialsStorageIntegrationTest {
     }
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "wasbs,blob,false,blob-container",
+    "wasbs,blob,true,adls-directory",
+    "abfss,dfs,false,adls-filesystem",
+    "abfss,dfs,true,adls-directory"
+  })
+  void sasKindFollowsEndpointAndHierarchicalFlag(
+      String scheme, String endpoint, boolean hierarchical, String expectedSas) {
+    String location = scheme + "://container@account." + endpoint + ".core.windows.net/path";
+    TokenCredential credential = credentialWithToken("access-token");
+    AzureStorageConfigurationInfo storageConfig =
+        AzureStorageConfigurationInfo.builder()
+            .addAllowedLocation(location)
+            .tenantId("tenant-id")
+            .hierarchical(hierarchical)
+            .build();
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            storageConfig,
+            false,
+            Set.of(location),
+            Set.of(),
+            credential,
+            realmConfigWithDuration(3600));
+
+    BlobServiceClient blobServiceClient = Mockito.mock(BlobServiceClient.class);
+    Mockito.when(blobServiceClient.getUserDelegationKey(Mockito.any(), Mockito.any()))
+        .thenReturn(Mockito.mock(UserDelegationKey.class));
+    BlobContainerClient blobContainerClient = Mockito.mock(BlobContainerClient.class);
+    Mockito.when(
+            blobContainerClient.generateUserDelegationSas(
+                Mockito.any(BlobServiceSasSignatureValues.class), Mockito.any()))
+        .thenReturn("blob-container");
+
+    DataLakeServiceClient dataLakeServiceClient = Mockito.mock(DataLakeServiceClient.class);
+    Mockito.when(dataLakeServiceClient.getUserDelegationKey(Mockito.any(), Mockito.any()))
+        .thenReturn(Mockito.mock(com.azure.storage.file.datalake.models.UserDelegationKey.class));
+    DataLakeDirectoryClient directoryClient = Mockito.mock(DataLakeDirectoryClient.class);
+    Mockito.when(
+            directoryClient.generateUserDelegationSas(
+                Mockito.any(DataLakeServiceSasSignatureValues.class), Mockito.any()))
+        .thenReturn("adls-directory");
+    DataLakeFileSystemClient fileSystemClient = Mockito.mock(DataLakeFileSystemClient.class);
+    Mockito.when(
+            fileSystemClient.generateUserDelegationSas(
+                Mockito.any(DataLakeServiceSasSignatureValues.class), Mockito.any()))
+        .thenReturn("adls-filesystem");
+
+    List<DataLakePathClientBuilder> pathBuilders = new ArrayList<>();
+    try (MockedConstruction<BlobServiceClientBuilder> ignored1 =
+            Mockito.mockConstruction(
+                BlobServiceClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(blobServiceClient));
+        MockedConstruction<BlobContainerClientBuilder> ignored2 =
+            Mockito.mockConstruction(
+                BlobContainerClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(blobContainerClient));
+        MockedConstruction<DataLakeServiceClientBuilder> ignored3 =
+            Mockito.mockConstruction(
+                DataLakeServiceClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(dataLakeServiceClient));
+        MockedConstruction<DataLakePathClientBuilder> ignored4 =
+            Mockito.mockConstruction(
+                DataLakePathClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) -> {
+                  pathBuilders.add(builder);
+                  Mockito.when(builder.buildDirectoryClient()).thenReturn(directoryClient);
+                });
+        MockedConstruction<DataLakeFileSystemClientBuilder> ignored5 =
+            Mockito.mockConstruction(
+                DataLakeFileSystemClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(fileSystemClient))) {
+      StorageAccessConfig accessConfig = AzureCredentialsStorageIntegration.compute(key);
+
+      Assertions.assertThat(
+              accessConfig
+                  .credentials()
+                  .get(StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName()))
+          .isEqualTo(expectedSas);
+      Assertions.assertThat(accessConfig.credentials())
+          .containsKey(
+              StorageAccessProperty.AZURE_SAS_TOKEN_ACCOUNT_HOST.getPropertyName()
+                  + ".account."
+                  + endpoint
+                  + ".core.windows.net");
+      if (expectedSas.equals("adls-directory")) {
+        Assertions.assertThat(pathBuilders).hasSize(1);
+        Mockito.verify(pathBuilders.get(0)).pathName("path");
+      } else {
+        Assertions.assertThat(pathBuilders).isEmpty();
+      }
+    }
+  }
+
   private static VendedCredentials vendCredentials(int configuredDurationSeconds) {
     return vendCredentials(configuredDurationSeconds, false, false);
   }
@@ -535,6 +643,57 @@ public class AzureCredentialsStorageIntegrationTest {
           BlobSasPermission.parse(sasValuesCaptor.getValue().getPermissions()),
           accessConfig);
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "AADSTS7000215: Invalid client secret provided for app 'app-team-a'",
+        // Retriable, so it fails once the retries are exhausted.
+        "AADSTS50078: 503 Service Unavailable for app 'app-team-a'"
+      })
+  void tokenFetchFailureKeepsTheEntraMessageOutOfTheError(String entraMessage) {
+    // azure-identity reports a failed sign-in like this, without an HTTP response.
+    ClientAuthenticationException failure = new ClientAuthenticationException(entraMessage, null);
+    TokenCredential credential = Mockito.mock(TokenCredential.class);
+    Mockito.when(credential.getToken(Mockito.any(TokenRequestContext.class)))
+        .thenReturn(Mono.error(failure));
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            namedConfig("team-a"),
+            false,
+            Set.of(NAMED_LOCATION),
+            Set.of(),
+            credential,
+            realmConfigWithDuration(3600));
+
+    Assertions.assertThatThrownBy(key::load)
+        .hasMessage("Failed to fetch Azure access token")
+        .hasMessageNotContaining("tenant-id")
+        .hasRootCause(failure);
+  }
+
+  @Test
+  void emptyTokenResponseFailsWithoutNamingTheTenant() {
+    TokenCredential credential = Mockito.mock(TokenCredential.class);
+    Mockito.when(credential.getToken(Mockito.any(TokenRequestContext.class)))
+        .thenReturn(Mono.empty());
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            namedConfig("team-a"),
+            false,
+            Set.of(NAMED_LOCATION),
+            Set.of(),
+            credential,
+            realmConfigWithDuration(3600));
+
+    Assertions.assertThatThrownBy(key::load)
+        .isExactlyInstanceOf(RuntimeException.class)
+        .hasMessage("Failed to fetch Azure access token")
+        .hasMessageNotContaining("tenant-id")
+        .hasNoCause();
   }
 
   private static RealmConfig realmConfigWithDuration(int durationSeconds) {

@@ -22,6 +22,9 @@ import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_CA
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_ENTITY_VERSION;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_GRANT_RECORDS_VERSION;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_ID;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_NAME;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_PARENT_ID;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.A_REALM_ID;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.PK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK_ENTITY;
@@ -54,6 +57,7 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -90,6 +94,7 @@ import software.amazon.awssdk.services.dynamodb.model.Get;
 import software.amazon.awssdk.services.dynamodb.model.ItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.Put;
 import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
+import software.amazon.awssdk.services.dynamodb.model.ScanRequest;
 import software.amazon.awssdk.services.dynamodb.model.TransactGetItem;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItem;
 import software.amazon.awssdk.services.dynamodb.model.TransactionCanceledException;
@@ -165,15 +170,16 @@ public class DynamoDbBasePersistence implements BasePersistence {
   /** Upper bound on attempts of a snapshot read cancelled by concurrent writes. */
   private static final int MAX_TRANSACT_GET_ATTEMPTS = 5;
 
-  /** First wait before retrying a cancelled snapshot read; doubles on each attempt, capped. */
-  private static final long TRANSACT_GET_BASE_BACKOFF_MILLIS = 20;
+  /** Upper bound on attempts of a delete cancelled by concurrent writes. */
+  private static final int MAX_DELETE_ATTEMPTS = 5;
 
-  private static final long TRANSACT_GET_MAX_BACKOFF_MILLIS = 1_000;
+  /** Upper bound of the first wait before a retry; doubles on each attempt, capped. */
+  private static final long BASE_BACKOFF_MILLIS = 20;
 
-  /** Re-reads a delete may do when a concurrent update changes the entity's versions. */
-  private static final int MAX_DELETE_ATTEMPTS = 3;
+  private static final long MAX_BACKOFF_MILLIS = 1_000;
 
   private static final String VERSIONS_MATCH = "#ev = :ev AND #grv = :grv";
+  private static final String NAME_AND_PARENT_MATCH = "#name = :name AND #parentId = :parentId";
   private static final String KEY_ABSENT = "attribute_not_exists(#pk)";
   private static final String SENTINEL_ABSENT_OR_OWNED = "attribute_not_exists(#pk) OR #id = :id";
 
@@ -181,11 +187,25 @@ public class DynamoDbBasePersistence implements BasePersistence {
   private final String tableName;
   private final String realmId;
   private final IdGenerator idGenerator = new IdGenerator();
+  private final Sleeper sleeper;
+
+  /** Waits between retries, like {@link Thread#sleep(long)}. */
+  @FunctionalInterface
+  interface Sleeper {
+    void sleep(long millis) throws InterruptedException;
+  }
 
   public DynamoDbBasePersistence(DynamoDbClient client, String tableName, String realmId) {
+    this(client, tableName, realmId, Thread::sleep);
+  }
+
+  /** Lets tests replace the waits between retries. */
+  DynamoDbBasePersistence(
+      DynamoDbClient client, String tableName, String realmId, Sleeper sleeper) {
     this.client = client;
     this.tableName = tableName;
     this.realmId = realmId;
+    this.sleeper = sleeper;
   }
 
   // ---- Ids -------------------------------------------------------------------------------------
@@ -299,7 +319,8 @@ public class DynamoDbBasePersistence implements BasePersistence {
   public void deleteEntity(@NonNull PolarisCallContext callCtx, @NonNull PolarisBaseEntity entity) {
     // Delete by the stored state, not the caller's copy: a concurrent rename may have moved the
     // sentinel, and deleting the caller's (old) name could remove a sentinel another entity now
-    // owns. Like JDBC, a concurrent update does not fail the delete: re-read and try again.
+    // owns. Only a rename or re-parent changes the keys to delete, so like JDBC, a concurrent
+    // update of anything else does not fail the delete.
     for (int attempt = 1; ; attempt++) {
       PolarisBaseEntity current = readEntity(entity.getId());
       if (current == null) {
@@ -308,7 +329,7 @@ public class DynamoDbBasePersistence implements BasePersistence {
       try {
         client.transactWriteItems(b ->
             b.transactItems(
-                deleteIfVersionsMatch(current),
+                deleteIfNameAndParentMatch(current),
                 deleteSentinelIfOwned(current),
                 deleteChild(current)));
         return;
@@ -317,8 +338,16 @@ public class DynamoDbBasePersistence implements BasePersistence {
           throw e;
         }
         if (attempt == MAX_DELETE_ATTEMPTS) {
-          throw concurrentModification(e, current);
+          throw new RetryOnConcurrencyException(
+              e,
+              "Delete of an entity kept conflicting with concurrent writes after %s attempts"
+                  + " (catalogId=%s, id=%s, type=%s)",
+              attempt,
+              current.getCatalogId(),
+              current.getId(),
+              current.getType());
         }
+        backOff(attempt);
       }
     }
   }
@@ -593,13 +622,7 @@ public class DynamoDbBasePersistence implements BasePersistence {
     // authorization reads can never see half a grant. Every field is part of the key, so re-writing
     // the same grant is a no-op overwrite, matching the single-backend "existing record is a
     // no-op".
-    List<TransactWriteItem> items =
-        grantItems(grantRec).stream()
-            .map(item ->
-                TransactWriteItem.builder()
-                    .put(Put.builder().tableName(tableName).item(item).build())
-                    .build())
-            .toList();
+    List<TransactWriteItem> items = grantPuts(grantRec);
     try {
       client.transactWriteItems(b -> b.transactItems(items));
     } catch (TransactionCanceledException e) {
@@ -622,13 +645,7 @@ public class DynamoDbBasePersistence implements BasePersistence {
       @NonNull PolarisCallContext callCtx, @NonNull PolarisGrantRecord grantRec) {
     // Remove both the securable-side item and the grantee-side mirror in one transaction. Deleting
     // an absent item is a no-op, so a repeated delete is idempotent.
-    List<TransactWriteItem> items =
-        grantKeys(grantRec).stream()
-            .map(keyItem ->
-                TransactWriteItem.builder()
-                    .delete(Delete.builder().tableName(tableName).key(keyItem).build())
-                    .build())
-            .toList();
+    List<TransactWriteItem> items = grantDeletes(grantRec);
     try {
       client.transactWriteItems(b -> b.transactItems(items));
     } catch (TransactionCanceledException e) {
@@ -639,6 +656,76 @@ public class DynamoDbBasePersistence implements BasePersistence {
       throw new RetryOnConcurrencyException(
           e, "Delete of a grant record conflicted with a concurrent write");
     }
+  }
+
+  /** Writes both grant items and updates the entities in one transaction. */
+  @Override
+  public void writeToGrantRecords(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull PolarisGrantRecord grantRec,
+      @NonNull List<PolarisBaseEntity> entities,
+      @NonNull List<PolarisBaseEntity> originalEntities) {
+    writeGrantRecordChange(grantPuts(grantRec), entities, originalEntities);
+  }
+
+  /** Deletes both grant items and updates the entities in one transaction. */
+  @Override
+  public void deleteFromGrantRecords(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull PolarisGrantRecord grantRec,
+      @NonNull List<PolarisBaseEntity> entities,
+      @NonNull List<PolarisBaseEntity> originalEntities) {
+    writeGrantRecordChange(grantDeletes(grantRec), entities, originalEntities);
+  }
+
+  /**
+   * Applies the grant item changes and the compare-and-set entity updates in one {@code
+   * TransactWriteItems}, so either all of them land or none does.
+   */
+  private void writeGrantRecordChange(
+      List<TransactWriteItem> grantChanges,
+      List<PolarisBaseEntity> entities,
+      List<PolarisBaseEntity> originalEntities) {
+    List<TransactWriteItem> items = new ArrayList<>(grantChanges);
+    for (int i = 0; i < entities.size(); i++) {
+      items.add(
+          putIfVersionsMatch(EntityItem.toItem(realmId, entities.get(i)), originalEntities.get(i)));
+    }
+    try {
+      client.transactWriteItems(b -> b.transactItems(items));
+    } catch (TransactionCanceledException e) {
+      if (!onlyConflicts(e)) {
+        throw e;
+      }
+      // Name the entity whose compare-and-set failed, like the single update does.
+      for (int i = 0; i < entities.size(); i++) {
+        if (conditionFailedAt(e, grantChanges.size() + i)) {
+          throw concurrentModification(e, originalEntities.get(i));
+        }
+      }
+      throw new RetryOnConcurrencyException(
+          e, "Change of a grant record conflicted with a concurrent write");
+    }
+  }
+
+  /** Unconditional puts of a grant's two items. */
+  private List<TransactWriteItem> grantPuts(PolarisGrantRecord grantRec) {
+    return grantItems(grantRec).stream()
+        .map(item ->
+            TransactWriteItem.builder()
+                .put(Put.builder().tableName(tableName).item(item).build())
+                .build())
+        .toList();
+  }
+
+  /** Unconditional deletes of a grant's two items. */
+  private List<TransactWriteItem> grantDeletes(PolarisGrantRecord grantRec) {
+    return grantKeys(grantRec).stream()
+        .map(keyItem ->
+            TransactWriteItem.builder()
+                .delete(Delete.builder().tableName(tableName).key(keyItem).build())
+                .build())
+        .toList();
   }
 
   @Override
@@ -660,13 +747,41 @@ public class DynamoDbBasePersistence implements BasePersistence {
     }
     List<Map<String, AttributeValue>> all = new ArrayList<>(keys);
     for (int i = 0; i < all.size(); i += MAX_BATCH_WRITE_ITEMS) {
-      batchDeleteGrants(all.subList(i, Math.min(i + MAX_BATCH_WRITE_ITEMS, all.size())));
+      batchDelete(all.subList(i, Math.min(i + MAX_BATCH_WRITE_ITEMS, all.size())));
     }
   }
 
   @Override
   public void deleteAll(@NonNull PolarisCallContext callCtx) {
-    throw notYetImplemented("deleteAll");
+    // Realm teardown: delete every item of this realm, as the JDBC backend does with
+    // DELETE ... WHERE realm_id = ?. The realm is only a key prefix with no partition of its own,
+    // so this scans the base table for items whose realmId attribute matches and deletes them in
+    // chunks. The scan is strongly consistent so an item written just before teardown is still
+    // seen, and reads only the keys it needs to delete. It is O(table): the filter is applied after
+    // the read, which is acceptable for an infrequent teardown. Best-effort and not atomic -- a
+    // realm can hold far more than one transaction's action cap -- the same contract as
+    // deleteAllEntityGrantRecords. Only this realm's items match, so other realms in the shared
+    // table are untouched.
+    ScanRequest request =
+        ScanRequest.builder()
+            .tableName(tableName)
+            .consistentRead(true)
+            .filterExpression("#realm = :realm")
+            .projectionExpression("#pk, #sk")
+            .expressionAttributeNames(Map.of("#realm", A_REALM_ID, "#pk", PK, "#sk", SK))
+            .expressionAttributeValues(Map.of(":realm", AttributeValue.fromS(realmId)))
+            .build();
+    List<Map<String, AttributeValue>> batch = new ArrayList<>(MAX_BATCH_WRITE_ITEMS);
+    for (Map<String, AttributeValue> item : client.scanPaginator(request).items()) {
+      batch.add(key(item.get(PK).s(), item.get(SK).s()));
+      if (batch.size() == MAX_BATCH_WRITE_ITEMS) {
+        batchDelete(batch);
+        batch.clear();
+      }
+    }
+    if (!batch.isEmpty()) {
+      batchDelete(batch);
+    }
   }
 
   @Override
@@ -1045,12 +1160,13 @@ public class DynamoDbBasePersistence implements BasePersistence {
     }
   }
 
-  private static void backOff(int attempt) {
-    long millis =
-        Math.min(
-            TRANSACT_GET_MAX_BACKOFF_MILLIS, TRANSACT_GET_BASE_BACKOFF_MILLIS << (attempt - 1));
+  /** Waits a random time, so that competing requests do not retry in lockstep. */
+  private void backOff(int attempt) {
+    // Limit the shift so that it cannot overflow; the delay is capped long before that.
+    int shift = Math.min(attempt - 1, 10);
+    long maxMillis = Math.min(MAX_BACKOFF_MILLIS, BASE_BACKOFF_MILLIS << shift);
     try {
-      Thread.sleep(millis);
+      sleeper.sleep(ThreadLocalRandom.current().nextLong(maxMillis / 2, maxMillis + 1));
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted while backing off a DynamoDB retry", e);
@@ -1126,15 +1242,18 @@ public class DynamoDbBasePersistence implements BasePersistence {
         .build();
   }
 
-  private TransactWriteItem deleteIfVersionsMatch(PolarisBaseEntity expected) {
+  private TransactWriteItem deleteIfNameAndParentMatch(PolarisBaseEntity expected) {
     return TransactWriteItem.builder()
         .delete(
             Delete.builder()
                 .tableName(tableName)
                 .key(key(entityPk(realmId, expected.getId()), SK_ENTITY))
-                .conditionExpression(VERSIONS_MATCH)
-                .expressionAttributeNames(versionNames())
-                .expressionAttributeValues(versionValues(expected))
+                .conditionExpression(NAME_AND_PARENT_MATCH)
+                .expressionAttributeNames(Map.of("#name", A_NAME, "#parentId", A_PARENT_ID))
+                .expressionAttributeValues(
+                    Map.of(
+                        ":name", AttributeValue.fromS(expected.getName()),
+                        ":parentId", numberValue(expected.getParentId())))
                 .build())
         .build();
   }
@@ -1231,12 +1350,13 @@ public class DynamoDbBasePersistence implements BasePersistence {
   }
 
   /**
-   * Deletes up to {@value #MAX_BATCH_WRITE_ITEMS} grant keys with one {@code BatchWriteItem},
+   * Deletes up to {@value #MAX_BATCH_WRITE_ITEMS} keys with one {@code BatchWriteItem},
    * re-submitting any {@code UnprocessedItems} with backoff. A hard failure after {@value
-   * #MAX_BATCH_WRITE_ATTEMPTS} attempts throws, as the JDBC backend does on a failed grant delete;
-   * the entity is already gone, so a partial delete leaves only ignorable orphans.
+   * #MAX_BATCH_WRITE_ATTEMPTS} attempts throws. For grant cleanup the owning entity is already
+   * gone, so a leftover grant is an ignorable orphan. For realm teardown a partial failure leaves
+   * live realm data that reads still return, so the caller re-runs {@code deleteAll} to finish.
    */
-  private void batchDeleteGrants(List<Map<String, AttributeValue>> keys) {
+  private void batchDelete(List<Map<String, AttributeValue>> keys) {
     List<WriteRequest> writes =
         keys.stream()
             .map(k ->
@@ -1261,7 +1381,7 @@ public class DynamoDbBasePersistence implements BasePersistence {
     throw new RuntimeException(
         "Failed to delete "
             + unprocessed
-            + " grant key(s) after "
+            + " key(s) after "
             + MAX_BATCH_WRITE_ATTEMPTS
             + " attempts");
   }

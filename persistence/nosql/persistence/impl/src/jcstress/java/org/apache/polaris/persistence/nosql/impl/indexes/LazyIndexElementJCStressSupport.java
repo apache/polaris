@@ -46,17 +46,19 @@ final class LazyIndexElementJCStressSupport {
   }
 
   static IndexSpi<ObjRef> singleElementIndex(IndexKey key, ObjRef value) {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     index.add(indexElement(key, value));
-    return deserializeStoreIndex(index.serialize(), OBJ_REF_SERIALIZER, IndexAccess.MUTABLE);
+    return deserializeStoreIndex(
+        index.serialize(), OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
   }
 
   static IndexSpi<ObjRef> iteratorIndex() {
-    var index = newStoreIndex(OBJ_REF_SERIALIZER);
+    var index = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     index.add(indexElement(ITERATOR_KEY_1, value()));
     index.add(indexElement(ITERATOR_KEY_2, null));
     index.add(indexElement(ITERATOR_KEY_3, value()));
-    return deserializeStoreIndex(index.serialize(), OBJ_REF_SERIALIZER, IndexAccess.MUTABLE);
+    return deserializeStoreIndex(
+        index.serialize(), OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION));
   }
 
   static int count(Index<ObjRef> index) {

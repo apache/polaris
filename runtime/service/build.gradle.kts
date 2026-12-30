@@ -170,6 +170,8 @@ dependencies {
 
   testImplementation("io.opentelemetry:opentelemetry-sdk-testing")
 
+  testImplementation(project(":polaris-async-api"))
+
   testImplementation("io.rest-assured:rest-assured")
 
   testImplementation(platform(libs.testcontainers.bom))

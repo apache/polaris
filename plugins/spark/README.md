@@ -85,13 +85,13 @@ bin/spark-shell \
 --conf spark.sql.catalog.<catalog-name>.header.X-Iceberg-Access-Delegation=vended-credentials \
 --conf spark.sql.catalog.<catalog-name>=org.apache.polaris.spark.SparkCatalog \
 --conf spark.sql.catalog.<catalog-name>.uri=http://localhost:8181/api/catalog \
---conf spark.sql.catalog.<catalog-name>.credential="root:secret" \
+--conf spark.sql.catalog.<catalog-name>.credential="root:s3cr3t" \
 --conf spark.sql.catalog.<catalog-name>.scope='PRINCIPAL_ROLE:ALL' \
 --conf spark.sql.catalog.<catalog-name>.token-refresh-enabled=true \
 --conf spark.sql.sources.useV1SourceList=''
 ```
 
-The Polaris version is defined in the `versions.txt` file located in the root directory of the Polaris project.
+The Polaris version is defined in the `version.txt` file located in the root directory of the Polaris project.
 Assume the following values:
 - `spark_version`: 3.5
 - `scala_version`: 2.12
@@ -109,7 +109,7 @@ bin/spark-shell \
 --conf spark.sql.catalog.polaris.header.X-Iceberg-Access-Delegation=vended-credentials \
 --conf spark.sql.catalog.polaris=org.apache.polaris.spark.SparkCatalog \
 --conf spark.sql.catalog.polaris.uri=http://localhost:8181/api/catalog \
---conf spark.sql.catalog.polaris.credential="root:secret" \
+--conf spark.sql.catalog.polaris.credential="root:s3cr3t" \
 --conf spark.sql.catalog.polaris.scope='PRINCIPAL_ROLE:ALL' \
 --conf spark.sql.catalog.polaris.token-refresh-enabled=true \
 --conf spark.sql.sources.useV1SourceList=''
@@ -135,7 +135,7 @@ bin/spark-shell \
 --conf spark.sql.catalog.<catalog-name>.header.X-Iceberg-Access-Delegation=vended-credentials \
 --conf spark.sql.catalog.<catalog-name>=org.apache.polaris.spark.SparkCatalog \
 --conf spark.sql.catalog.<catalog-name>.uri=http://localhost:8181/api/catalog \
---conf spark.sql.catalog.<catalog-name>.credential="root:secret" \
+--conf spark.sql.catalog.<catalog-name>.credential="root:s3cr3t" \
 --conf spark.sql.catalog.<catalog-name>.scope='PRINCIPAL_ROLE:ALL' \
 --conf spark.sql.catalog.<catalog-name>.token-refresh-enabled=true \
 --conf spark.sql.sources.useV1SourceList=''

@@ -40,14 +40,6 @@ class CatalogType(Enum):
     EXTERNAL = "external"
 
 
-class PrincipalType(Enum):
-    """
-    Represents a Principal Type within the Polaris API -- currently only `service`
-    """
-
-    SERVICE = "service"
-
-
 class CatalogConnectionType(Enum):
     """
     Represents a ConnectionType for an EXTERNAL catalog -- see ConnectionConfigInfo in the spec
@@ -133,6 +125,7 @@ class Subcommands:
     NAMESPACE = "namespace"
     TABLE = "table"
     VIEW = "view"
+    POLICY = "policy"
     GRANT = "grant"
     REVOKE = "revoke"
     ACCESS = "access"
@@ -303,6 +296,7 @@ class Hints:
     NAMESPACE = "A period-delimited namespace"
     TABLE = "The name of a table"
     VIEW = "The name of a view"
+    POLICY = "The name of a policy"
 
     # Tables/Views Registration Hints
     METADATA_LOCATION = "The absolute location of the Iceberg metadata file"

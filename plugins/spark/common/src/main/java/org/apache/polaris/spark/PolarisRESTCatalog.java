@@ -39,6 +39,7 @@ import org.apache.iceberg.rest.Endpoint;
 import org.apache.iceberg.rest.ErrorHandlers;
 import org.apache.iceberg.rest.HTTPClient;
 import org.apache.iceberg.rest.RESTClient;
+import org.apache.iceberg.rest.RESTUtil;
 import org.apache.iceberg.rest.ResourcePaths;
 import org.apache.iceberg.rest.auth.AuthManager;
 import org.apache.iceberg.rest.auth.AuthManagers;
@@ -46,8 +47,8 @@ import org.apache.iceberg.rest.auth.AuthSession;
 import org.apache.iceberg.rest.responses.ConfigResponse;
 import org.apache.iceberg.util.EnvironmentUtil;
 import org.apache.iceberg.util.PropertyUtil;
-import org.apache.polaris.core.rest.GenericTableEndpoints;
-import org.apache.polaris.core.rest.PolarisResourcePaths;
+import org.apache.polaris.spark.rest.GenericTableEndpoints;
+import org.apache.polaris.spark.rest.PolarisResourcePaths;
 import org.apache.polaris.spark.rest.CreateGenericTableRESTRequest;
 import org.apache.polaris.spark.rest.CreateGenericTableRequest;
 import org.apache.polaris.spark.rest.GenericTable;
@@ -76,7 +77,12 @@ public class PolarisRESTCatalog implements PolarisCatalog, Closeable {
       GenericTableEndpoints.GENERIC_TABLE_ENDPOINTS;
 
   public PolarisRESTCatalog() {
-    this(config -> HTTPClient.builder(config).uri(config.get(CatalogProperties.URI)).build());
+    this(
+        config ->
+            HTTPClient.builder(config)
+                .uri(config.get(CatalogProperties.URI))
+                .withHeaders(RESTUtil.configHeaders(config))
+                .build());
   }
 
   public PolarisRESTCatalog(Function<Map<String, String>, RESTClient> clientBuilder) {

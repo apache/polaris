@@ -86,6 +86,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Setup test environment
         uses: $/.github/actions/setup-test-env

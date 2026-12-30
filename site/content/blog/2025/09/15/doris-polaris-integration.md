@@ -254,7 +254,7 @@ With the environment ready, we'll now deploy the Polaris service and configure t
 2. Create Catalog (Pointing to S3 Storage)
 
    ```bash
-   ./polaris catalogs create \
+   polaris catalogs create \
      --storage-type s3 \
      --default-base-location s3://polaris-doris-test/polaris1 \
      --role-arn arn:aws:iam::<account_id>:role/polaris-doris-demo \
@@ -273,7 +273,7 @@ With the environment ready, we'll now deploy the Polaris service and configure t
 3. Create Namespace
 
 	```bash
-	./polaris namespaces create --catalog doris_catalog doris_demo
+	polaris namespaces create --catalog doris_catalog doris_demo
 	```
 	
 	This creates a namespace (database) named `doris_demo` under `doris_catalog`.
@@ -286,17 +286,17 @@ To allow Doris to access as a `non-root` user, we need to create a new user and 
 
    ```bash
    # Create a Principal Role for aggregating permissions
-   ./polaris principal-roles create doris_pr_role
+   polaris principal-roles create doris_pr_role
 
    # Create a Catalog Role under doris_catalog
-   ./polaris catalog-roles create --catalog doris_catalog doris_catalog_role
+   polaris catalog-roles create --catalog doris_catalog doris_catalog_role
    ```
 
 2. Grant Permissions to Catalog Role
 
    ```bash
    # Grant doris_catalog_role permission to manage content within the Catalog
-   ./polaris privileges catalog grant \
+   polaris privileges catalog grant \
        --catalog doris_catalog \
        --catalog-role doris_catalog_role \
        CATALOG_MANAGE_CONTENT
@@ -306,7 +306,7 @@ To allow Doris to access as a `non-root` user, we need to create a new user and 
 
    ```bash
    # Assign doris_catalog_role to doris_pr_role
-   ./polaris catalog-roles grant \
+   polaris catalog-roles grant \
      --catalog doris_catalog \
      --principal-role doris_pr_role \
      doris_catalog_role
@@ -316,12 +316,12 @@ To allow Doris to access as a `non-root` user, we need to create a new user and 
 
    ```bash
    # Create a new user (Principal) named doris_user
-   ./polaris principals create doris_user
+   polaris principals create doris_user
    # Example output: {"clientId": "6e155b128dc06c13", "clientSecret": "ce9fbb4cc91c43ff2955f2c6545239d7"}
    # Please note down this new client_id and client_secret pair, as Doris will use them for connection.
 
    # Bind doris_user to doris_pr_role
-   ./polaris principal-roles grant \
+   polaris principal-roles grant \
      doris_pr_role \
      --principal doris_user
    ```

@@ -128,6 +128,17 @@ component in `metadata.component` has none. Scanners such as Trivy do not read n
 A component that belongs to another component than the root, such as a JAR of `polaris-server`,
 has the reference of that component in the property `distribution:contained-in`.
 
+## VEX link
+
+The binary distribution SBOMs link to the OpenVEX document of the separately maintained Polaris
+assessments of CVEs in dependencies, at
+`https://polaris.apache.org/community/dependency-cves/polaris.openvex.json`, using a BOM-level
+`exploitability-statement` external reference. Generation writes only the URL; it does not fetch or
+embed assessments, or pin the mutable document's hash. The OpenVEX document is linked rather than
+the CycloneDX one, because scanners that apply CycloneDX VEX to an SBOM, such as Trivy, require it to
+refer to the SBOM by BOM-Link, and the assessments refer to the assessed artifacts by package URL.
+The Spark bundle SBOMs do not link to the assessments, because they do not cover the Spark bundles.
+
 ## License checks
 
 The SBOMs are informational. License policy is enforced by the Licensee checks and the

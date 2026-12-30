@@ -120,8 +120,29 @@ public interface OpaAuthorizationConfig {
   /** HTTP client configuration for OPA communication. */
   @PolarisImmutable
   interface HttpConfig {
+    /**
+     * Timeout applied to each HTTP phase (connect, pool lease, response) that does not set its own
+     * timeout. Each phase is bounded independently, not the request as a whole.
+     */
     @WithDefault("PT2S")
     Duration timeout();
+
+    /**
+     * Timeout for establishing the connection to the OPA server. Falls back to {@code timeout} when
+     * not set.
+     */
+    Optional<Duration> connectTimeout();
+
+    /**
+     * Timeout for leasing a connection from the pool. Falls back to {@code timeout} when not set.
+     */
+    Optional<Duration> connectionRequestTimeout();
+
+    /**
+     * Timeout for reading the response from the OPA server. Falls back to {@code timeout} when not
+     * set.
+     */
+    Optional<Duration> responseTimeout();
 
     @WithDefault("true")
     boolean verifySsl();

@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.service.admin;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
@@ -26,6 +27,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import jakarta.ws.rs.core.Response;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +35,7 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.exceptions.ForbiddenException;
+import org.apache.iceberg.rest.responses.ErrorResponse;
 import org.apache.polaris.core.admin.model.AddGrantRequest;
 import org.apache.polaris.core.admin.model.AuthenticationParameters;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
@@ -60,16 +63,20 @@ import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.identity.provider.ServiceIdentityProvider;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
+import org.apache.polaris.core.persistence.dao.entity.BaseResult;
+import org.apache.polaris.core.persistence.dao.entity.PrivilegeResult;
 import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactory;
 import org.apache.polaris.core.secrets.UserSecretsManager;
 import org.apache.polaris.core.storage.aws.S3CredentialVendingMechanism;
 import org.apache.polaris.service.config.ReservedProperties;
 import org.apache.polaris.service.storage.S3CredentialVendingMechanisms;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 
@@ -165,6 +172,31 @@ public class PolarisServiceImplTest {
     verify(realmConfig, never())
         .getConfig(FeatureConfiguration.SUPPORTED_S3_CREDENTIAL_VENDING_MECHANISMS);
     verify(metaStoreManager, never()).createCatalog(any(), any(), any());
+  }
+
+  /**
+   * A grant change that failed because of a concurrent modification is reported as a conflict, so
+   * that clients can retry it; other failures remain bad requests.
+   */
+  @ParameterizedTest
+  @CsvSource({"TARGET_ENTITY_CONCURRENTLY_MODIFIED, 409", "GRANT_NOT_FOUND, 400"})
+  void failedGrantChangeResponseStatus(BaseResult.ReturnStatus returnStatus, int httpStatus) {
+    PolarisAdminService mockAdminService = Mockito.mock(PolarisAdminService.class);
+    when(mockAdminService.revokePrincipalRole("principal", "principalRole"))
+        .thenReturn(new PrivilegeResult(returnStatus, null));
+    PolarisServiceImpl service =
+        new PolarisServiceImpl(
+            realmConfig, reservedProperties, mockAdminService, serviceIdentityProvider);
+
+    Response response = service.revokePrincipalRole("principal", "principalRole", null, null);
+
+    assertThat(response.getStatus()).isEqualTo(httpStatus);
+    assertThat(response.getEntity())
+        .asInstanceOf(InstanceOfAssertFactories.type(ErrorResponse.class))
+        .satisfies(error -> {
+          assertThat(error.code()).isEqualTo(httpStatus);
+          assertThat(error.type()).isEqualTo(returnStatus.toString());
+        });
   }
 
   @ParameterizedTest(name = "{0}")

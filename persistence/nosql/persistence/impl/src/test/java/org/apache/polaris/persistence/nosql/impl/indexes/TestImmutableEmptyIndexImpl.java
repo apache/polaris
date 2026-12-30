@@ -50,7 +50,8 @@ public class TestImmutableEmptyIndexImpl {
     soft.assertThat(index.estimatedSerializedSize()).isEqualTo(2);
     soft.assertThat(index.serialize()).isEqualTo(ByteBuffer.wrap(new byte[] {(byte) 1, (byte) 0}));
     soft.assertThat(
-            deserializeStoreIndex(index.serialize(), OBJ_REF_SERIALIZER, IndexAccess.MUTABLE)
+            deserializeStoreIndex(
+                    index.serialize(), OBJ_REF_SERIALIZER, IndexAccess.forWrite(IndexImpl.VERSION))
                 .asKeyList())
         .isEqualTo(index.asKeyList());
     soft.assertThat(index.asKeyList()).isEmpty();
@@ -76,7 +77,7 @@ public class TestImmutableEmptyIndexImpl {
   @Test
   public void serialization() {
     var index = IndexesInternal.<ObjRef>emptyImmutableIndex();
-    var mutable = newStoreIndex(OBJ_REF_SERIALIZER);
+    var mutable = newStoreIndex(OBJ_REF_SERIALIZER, IndexImpl.VERSION);
     soft.assertThat(index.serialize()).isEqualTo(mutable.serialize());
   }
 }

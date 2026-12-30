@@ -402,6 +402,15 @@ The maximum weight for the entity cache. Weights approximate the size in bytes o
 
 ---
 
+##### `polaris.features."GCS_HNS_PARENT_FOLDER_CREATION_ENABLED"`
+
+Enables support for GCS buckets with hierarchical namespace (HNS). When true, vended GCS write credentials also cover the folders/ prefix of each write location, and before vending them Polaris creates the missing parent folders of each write location, using the identity it downscopes from, within a total time limit of 10 seconds. Polaris does not detect HNS, so this applies to every GCS bucket in the realm; buckets without HNS reject the folder requests, and a failure never blocks vending. The folders/ clauses count against Google's 2,048-character limit on access boundary conditions. When false (the default), vended credentials have no folders/ clause, and writes that create folders on HNS buckets fail. This flag is in beta: it is expected to be replaced by a per-catalog setting in the GCS storage configuration and removed in a future release.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+
+---
+
 ##### `polaris.features."GCS_PRINCIPAL_ATTRIBUTION_ENABLED"`
 
 Enables GCS principal attribution via Workload Identity Federation. When true, credential vending chains a catalog-signed JWT through an STS token exchange and service-account impersonation so the Polaris principal appears in GCS Data Access audit logs (serviceAccountDelegationInfo.principalSubject). Requires GCS_PRINCIPAL_ATTRIBUTION_WIF_AUDIENCE, GCS_PRINCIPAL_ATTRIBUTION_TOKEN_ISSUER, and GCS_PRINCIPAL_ATTRIBUTION_SIGNING_KEY_FILE to also be set; a missing required value is a fatal configuration error. Also requires a gcpServiceAccount on the catalog StorageConfiguration. Default: false (attribution disabled).
@@ -589,7 +598,7 @@ Ordered list of fields to include in the session name during credential vending.
 
 ##### `polaris.features."SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL"`
 
-A comma-separated list of fields to include as session tags in AWS STS AssumeRole requests for credential vending. These tags appear in CloudTrail events, enabling correlation between catalog operations and S3 data access. An empty list (default) disables session tags entirely. Requires the IAM role trust policy to allow sts:TagSession action. Supported fields: realm, catalog, namespace, table, principal, roles, trace_id Note: each additional field may contribute to AWS STS packed policy size (max 2048 characters). Fields with long values (e.g. deeply nested namespaces) can cause STS policy size limit errors. Choose only the fields needed for your CloudTrail correlation requirements. WARNING: Including 'trace_id' effectively eliminates credential cache reuse because every request has a unique trace ID. This may significantly increase latency and STS API costs.
+A comma-separated list of fields to include as session tags in AWS STS AssumeRole requests for credential vending. These tags appear in CloudTrail events, enabling correlation between catalog operations and S3 data access. An empty list (default) disables session tags entirely. Requires the IAM role trust policy to allow sts:TagSession action. Supported fields: realm, catalog, namespace, table, principal, roles, trace_id Note: each additional field may contribute to AWS STS packed policy size (max 2048 characters). Fields with long values (e.g. deeply nested namespaces) can cause STS policy size limit errors. Choose only the fields needed for your CloudTrail correlation requirements. Tag values are sanitized to the STS charset and truncated to 256 characters, so they can differ from the corresponding entity names. The roles tag is a colon-separated list of activated principal role names. WARNING: Including 'trace_id' effectively eliminates credential cache reuse because every request has a unique trace ID. This may significantly increase latency and STS API costs.
 
 - **Type:** `List<String>`
 - **Default:** `[]`

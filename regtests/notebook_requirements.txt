@@ -17,5 +17,5 @@
 # under the License.
 #
 
-jupyterlab==4.6.7
+jupyterlab==4.7.0
 ipykernel==7.4.0

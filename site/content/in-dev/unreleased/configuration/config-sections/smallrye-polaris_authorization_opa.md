@@ -39,7 +39,10 @@ Multiple OPA connections ("tenants") can be configured. The unnamed tenant is co
 | `polaris.authorization.opa.auth.bearer.file-based.jwt-expiration-buffer` |  | `duration` | Buffer time before JWT expiration to refresh the token. Only used when jwtExpirationRefresh is true and the token is a valid JWT. Defaults to 1 minute if not specified. |
 | `polaris.authorization.opa.auth.bearer.file-based.initial-token-wait` |  | `duration` | How long to wait for the first token load before failing a request. Defaults to 5 seconds. |
 | `polaris.authorization.opa.auth.bearer.file-based.refresh-retry-interval` |  | `duration` | How long to wait before retrying after a failed token refresh. Defaults to 1 second. |
-| `polaris.authorization.opa.http.timeout` | `PT2S` | `duration` |  |
+| `polaris.authorization.opa.http.timeout` | `PT2S` | `duration` | Timeout applied to each HTTP phase (connect, pool lease, response) that does not set its own timeout. Each phase is bounded independently, not the request as a whole. |
+| `polaris.authorization.opa.http.connect-timeout` |  | `duration` | Timeout for establishing the connection to the OPA server. Falls back to `timeout` when not set. |
+| `polaris.authorization.opa.http.connection-request-timeout` |  | `duration` | Timeout for leasing a connection from the pool. Falls back to `timeout` when not set. |
+| `polaris.authorization.opa.http.response-timeout` |  | `duration` | Timeout for reading the response from the OPA server. Falls back to `timeout` when not set. |
 | `polaris.authorization.opa.http.verify-ssl` | `true` | `boolean` |  |
 | `polaris.authorization.opa.http.trust-store-path` |  | `path` |  |
 | `polaris.authorization.opa.http.trust-store-password` |  | `string` |  |
@@ -53,7 +56,10 @@ Multiple OPA connections ("tenants") can be configured. The unnamed tenant is co
 | `polaris.authorization.opa.`_`<tenant-key>`_`.auth.bearer.file-based.jwt-expiration-buffer` |  | `duration` | Buffer time before JWT expiration to refresh the token. Only used when jwtExpirationRefresh is true and the token is a valid JWT. Defaults to 1 minute if not specified. |
 | `polaris.authorization.opa.`_`<tenant-key>`_`.auth.bearer.file-based.initial-token-wait` |  | `duration` | How long to wait for the first token load before failing a request. Defaults to 5 seconds. |
 | `polaris.authorization.opa.`_`<tenant-key>`_`.auth.bearer.file-based.refresh-retry-interval` |  | `duration` | How long to wait before retrying after a failed token refresh. Defaults to 1 second. |
-| `polaris.authorization.opa.`_`<tenant-key>`_`.http.timeout` | `PT2S` | `duration` |  |
+| `polaris.authorization.opa.`_`<tenant-key>`_`.http.timeout` | `PT2S` | `duration` | Timeout applied to each HTTP phase (connect, pool lease, response) that does not set its own timeout. Each phase is bounded independently, not the request as a whole. |
+| `polaris.authorization.opa.`_`<tenant-key>`_`.http.connect-timeout` |  | `duration` | Timeout for establishing the connection to the OPA server. Falls back to `timeout` when not set. |
+| `polaris.authorization.opa.`_`<tenant-key>`_`.http.connection-request-timeout` |  | `duration` | Timeout for leasing a connection from the pool. Falls back to `timeout` when not set. |
+| `polaris.authorization.opa.`_`<tenant-key>`_`.http.response-timeout` |  | `duration` | Timeout for reading the response from the OPA server. Falls back to `timeout` when not set. |
 | `polaris.authorization.opa.`_`<tenant-key>`_`.http.verify-ssl` | `true` | `boolean` |  |
 | `polaris.authorization.opa.`_`<tenant-key>`_`.http.trust-store-path` |  | `path` |  |
 | `polaris.authorization.opa.`_`<tenant-key>`_`.http.trust-store-password` |  | `string` |  |

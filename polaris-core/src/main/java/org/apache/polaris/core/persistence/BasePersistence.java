@@ -132,9 +132,9 @@ public interface BasePersistence extends PolicyMappingPersistence {
       @Nullable List<PolarisBaseEntity> originalEntities);
 
   /**
-   * Write the specified grantRecord to the grant_records table. If there is a conflict (existing
-   * record with the same PK), this is a no-op, because currently all fields of the grantRecord are
-   * part of the PK. If additional non-PK attributes are added this might change.
+   * Write the specified grantRecord. If there is a conflict (existing record with the same PK),
+   * this is a no-op, because currently all fields of the grantRecord are part of the PK. If
+   * additional non-PK attributes are added this might change.
    *
    * @param callCtx call context
    * @param grantRec entity record to write; no update occurs if identical to an already-persisted
@@ -142,6 +142,37 @@ public interface BasePersistence extends PolicyMappingPersistence {
    */
   void writeToGrantRecords(
       @NonNull PolarisCallContext callCtx, @NonNull PolarisGrantRecord grantRec);
+
+  /**
+   * Write the specified grantRecord, and update the specified entities, typically to increment the
+   * grant records version of the grantee and the securable.
+   *
+   * <p>Implementations should apply all changes atomically: if any entity update fails, none of the
+   * changes, including the grant record, should be persisted. If the grant record already exists,
+   * implementations may skip the entity updates.
+   *
+   * <p>The default implementation is not atomic: it writes the grant record, then updates each
+   * entity separately.
+   *
+   * @param callCtx call context
+   * @param grantRec entity record to write; no update occurs if identical to an already-persisted
+   *     grantRecord
+   * @param entities entities to update, with distinct ids
+   * @param originalEntities original states of the entities to use for compare-and-swap purposes;
+   *     must contain exactly as many elements as {@code entities}, where each item corresponds to
+   *     the element of {@code entities} at the same index
+   * @throws RetryOnConcurrencyException if an entity was concurrently modified
+   */
+  default void writeToGrantRecords(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull PolarisGrantRecord grantRec,
+      @NonNull List<PolarisBaseEntity> entities,
+      @NonNull List<PolarisBaseEntity> originalEntities) {
+    writeToGrantRecords(callCtx, grantRec);
+    for (int i = 0; i < entities.size(); i++) {
+      writeEntity(callCtx, entities.get(i), false, originalEntities.get(i));
+    }
+  }
 
   /**
    * Write all events to the events table. This is an append-only operation.
@@ -159,13 +190,41 @@ public interface BasePersistence extends PolicyMappingPersistence {
   void deleteEntity(@NonNull PolarisCallContext callCtx, @NonNull PolarisBaseEntity entity);
 
   /**
-   * Delete the specified grantRecord to the grant_records table.
+   * Delete the specified grantRecord.
    *
    * @param callCtx call context
    * @param grantRec entity record to delete.
    */
   void deleteFromGrantRecords(
       @NonNull PolarisCallContext callCtx, @NonNull PolarisGrantRecord grantRec);
+
+  /**
+   * Delete the specified grantRecord, and update the specified entities, typically to increment the
+   * grant records version of the grantee and the securable.
+   *
+   * <p>Implementations should apply all changes atomically: if any entity update fails its
+   * compare-and-swap check, none of the changes, including the grant record deletion, should be
+   * persisted. The default implementation is not atomic: it deletes the grant record, then updates
+   * each entity separately.
+   *
+   * @param callCtx call context
+   * @param grantRec entity record to delete
+   * @param entities entities to update, with distinct ids
+   * @param originalEntities original states of the entities to use for compare-and-swap purposes;
+   *     must contain exactly as many elements as {@code entities}, where each item corresponds to
+   *     the element of {@code entities} at the same index
+   * @throws RetryOnConcurrencyException if an entity was concurrently modified
+   */
+  default void deleteFromGrantRecords(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull PolarisGrantRecord grantRec,
+      @NonNull List<PolarisBaseEntity> entities,
+      @NonNull List<PolarisBaseEntity> originalEntities) {
+    deleteFromGrantRecords(callCtx, grantRec);
+    for (int i = 0; i < entities.size(); i++) {
+      writeEntity(callCtx, entities.get(i), false, originalEntities.get(i));
+    }
+  }
 
   /**
    * Delete the all grant records in the grant_records table for the specified entity. This method
@@ -337,7 +396,7 @@ public interface BasePersistence extends PolicyMappingPersistence {
       @NonNull PolarisCallContext callCtx, long catalogId, long entityId);
 
   /**
-   * Lookup the specified grant record from the grant_records table. Return NULL if not found
+   * Lookup the specified grant record. Return NULL if not found
    *
    * @param callCtx call context
    * @param securableCatalogId catalog id of the securable entity, NULL_ID if the entity is

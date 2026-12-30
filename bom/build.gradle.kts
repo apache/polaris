@@ -71,7 +71,6 @@ dependencies {
 
     api(project(":polaris-persistence-nosql-api"))
     api(project(":polaris-persistence-nosql-impl"))
-    api(project(":polaris-persistence-nosql-benchmark"))
     api(project(":polaris-persistence-nosql-metastore"))
     api(project(":polaris-persistence-nosql-metastore-maintenance"))
     api(project(":polaris-persistence-nosql-metastore-types"))
@@ -148,13 +147,7 @@ tasks.register<VerifyBomDependenciesTask>("verifyBomDependencies") {
   projectCoordinatesByPath.set(
     provider { rootProject.allprojects.associate { it.path to "${it.group}:${it.name}" } },
   )
-  excludedProjectPaths.set(
-    setOf(
-      ":polaris-bom",
-      ":polaris-config-docs-site",
-      ":polaris-distribution",
-    ),
-  )
+  excludedProjectPaths.set(unpublishedProjectPaths + project.path)
 }
 
 tasks.named("check") { dependsOn("verifyBomDependencies") }

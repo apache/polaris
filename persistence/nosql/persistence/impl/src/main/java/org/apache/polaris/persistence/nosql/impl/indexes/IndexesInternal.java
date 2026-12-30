@@ -43,24 +43,55 @@ final class IndexesInternal {
     return new ImmutableEmptyIndexImpl<>();
   }
 
-  static <V> IndexSpi<V> newStoreIndex(IndexValueSerializer<V> serializer) {
-    return new IndexImpl<>(serializer);
+  static <V> IndexSpi<V> newStoreIndex(IndexValueSerializer<V> serializer, int writeVersion) {
+    return switch (writeVersion) {
+      case V2IndexFormat.VERSION -> new MutableV2IndexImpl<>(V2IndexWriter.empty(serializer));
+      case IndexImpl.VERSION -> new IndexImpl<>(serializer);
+      default ->
+          throw new IllegalArgumentException("Unsupported index format version: " + writeVersion);
+    };
+  }
+
+  /** Returns the format version of the given serialized index. */
+  static int serializedIndexVersion(ByteBuffer serialized) {
+    return serialized.get(serialized.position());
   }
 
   /**
    * Describes how index views are constructed: either read-only, or for modification. Read-only
    * views are cheaper to construct and to query, but reject all modifications.
+   *
+   * <p>Modifiable views of version 1 indexes are converted to version 2 if {@code writeVersion} is
+   * 2. Version 2 indexes are never converted to version 1. {@code writeVersion} has no effect on
+   * read-only views.
    */
-  record IndexAccess(boolean mutable) {
-    static final IndexAccess READ_ONLY = new IndexAccess(false);
-    static final IndexAccess MUTABLE = new IndexAccess(true);
+  record IndexAccess(boolean mutable, int writeVersion) {
+    static final IndexAccess READ_ONLY = new IndexAccess(false, IndexImpl.VERSION);
+
+    IndexAccess {
+      checkArgument(
+          writeVersion == V2IndexFormat.VERSION || writeVersion == IndexImpl.VERSION,
+          "Unsupported index format version %s",
+          writeVersion);
+    }
+
+    static IndexAccess forWrite(int writeVersion) {
+      return new IndexAccess(true, writeVersion);
+    }
   }
 
   static <V> IndexSpi<V> deserializeStoreIndex(
       ByteBuffer serialized, IndexValueSerializer<V> ser, IndexAccess access) {
-    return access.mutable()
-        ? IndexImpl.deserializeStoreIndex(serialized.slice(), ser)
-        : new ReadOnlyIndexImpl<>(serialized, ser);
+    if (serializedIndexVersion(serialized) == V2IndexFormat.VERSION) {
+      var index = new ReadOnlyV2IndexImpl<>(serialized, ser);
+      return access.mutable() ? new MutableV2IndexImpl<>(index) : index;
+    }
+    if (!access.mutable()) {
+      return new ReadOnlyIndexImpl<>(serialized, ser);
+    }
+    return access.writeVersion() == V2IndexFormat.VERSION
+        ? MutableV2IndexImpl.fromVersion1(serialized, ser)
+        : IndexImpl.deserializeStoreIndex(serialized.slice(), ser);
   }
 
   /**

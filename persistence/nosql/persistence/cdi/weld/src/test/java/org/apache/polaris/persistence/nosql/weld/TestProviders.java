@@ -19,8 +19,11 @@
 package org.apache.polaris.persistence.nosql.weld;
 
 import static org.apache.polaris.persistence.nosql.api.Realms.SYSTEM_REALM_ID;
+import static org.apache.polaris.persistence.nosql.api.index.IndexKey.INDEX_KEY_SERIALIZER;
+import static org.apache.polaris.persistence.nosql.api.index.IndexKey.key;
 
 import org.apache.polaris.persistence.nosql.api.Persistence;
+import org.apache.polaris.persistence.nosql.api.PersistenceParams;
 import org.apache.polaris.persistence.nosql.api.RealmPersistenceFactory;
 import org.apache.polaris.persistence.nosql.api.SystemPersistence;
 import org.apache.polaris.persistence.nosql.api.backend.Backend;
@@ -40,6 +43,31 @@ public class TestProviders {
   @InjectSoftAssertions SoftAssertions soft;
 
   @WeldSetup WeldInitiator weld = WeldInitiator.performDefaultDiscovery();
+
+  @Test
+  public void preferredIndexWriteVersion() {
+    MutablePersistenceParams.setCurrent(
+        PersistenceParams.BuildablePersistenceParams.builder()
+            .preferredIndexWriteVersion(2)
+            .build());
+    try {
+      var realm =
+          weld.select(RealmPersistenceFactory.class).get().newBuilder().realmId("realm").build();
+      var system = weld.select(Persistence.class, new SystemPersistence.Literal()).get();
+      soft.assertThat(realm.params().preferredIndexWriteVersion()).isEqualTo(2);
+      soft.assertThat(system.params().preferredIndexWriteVersion()).isEqualTo(2);
+
+      var index = realm.buildWriteIndex(null, INDEX_KEY_SERIALIZER);
+      index.put(key("name"), key("value"));
+      var container = index.toIndexed("idx-", (name, obj) -> soft.fail("Unexpected spill"));
+      soft.assertThat(container.embedded().get(container.embedded().position()))
+          .isEqualTo((byte) 2);
+      soft.assertThat(realm.buildReadIndex(container, INDEX_KEY_SERIALIZER).get(key("name")))
+          .isEqualTo(key("value"));
+    } finally {
+      MutablePersistenceParams.reset();
+    }
+  }
 
   @Test
   public void checkProviders() {

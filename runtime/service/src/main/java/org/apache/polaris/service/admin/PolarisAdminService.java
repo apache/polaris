@@ -305,7 +305,7 @@ public class PolarisAdminService {
         resolutionManifest.getResolvedTopLevelEntity(topLevelEntityName, entityType);
 
     PolarisEntity entity = topLevelEntityWrapper.getResolvedLeafEntity().getEntity();
-    if (isSelfEntity(entity) && isSelfOperation(op)) {
+    if (isSelfEntity(entity) && isSelfOperation(op) && hasFullPrincipalRoleScope()) {
       LOGGER
           .atDebug()
           .addKeyValue(StructuredLogKeys.PRINCIPAL_NAME, topLevelEntityName)
@@ -348,6 +348,18 @@ public class PolarisAdminService {
    */
   private static boolean isSelfOperation(PolarisAuthorizableOperation op) {
     return op.equals(PolarisAuthorizableOperation.ROTATE_CREDENTIALS);
+  }
+
+  /**
+   * Returns true if the caller authenticated with the {@code PRINCIPAL_ROLE:ALL} pseudo-role. Only
+   * such callers may rotate their own credentials without an authorizer check; a caller with a
+   * narrowed principal-role scope is authorized like any other caller.
+   */
+  private boolean hasFullPrincipalRoleScope() {
+    return polarisPrincipal
+        .getAttributes()
+        .getOptional(PolarisPrincipalAttributes.PRINCIPAL_ROLE_ALL_ATTRIBUTE_KEY)
+        .orElse(false);
   }
 
   private PolarisResolutionManifest authorizeBasicCatalogRoleOperationOrThrow(
@@ -585,7 +597,10 @@ public class PolarisAdminService {
     if (status.getStatus() == ResolverStatus.StatusEnum.ENTITY_COULD_NOT_BE_RESOLVED) {
       throw new NotFoundException("Catalog not found: %s", catalogName);
     } else if (status.getStatus() == ResolverStatus.StatusEnum.PATH_COULD_NOT_BE_FULLY_RESOLVED) {
-      if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.TABLE_LIKE) {
+      if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.NAMESPACE) {
+        throw noSuchNamespaceException(
+            Namespace.of(status.getFailedToResolvePath().entityNames().toArray(new String[0])));
+      } else if (status.getFailedToResolvePath().lastEntityType() == PolarisEntityType.TABLE_LIKE) {
         throw notFoundExceptionForTableLikeEntity(identifier, subTypes);
       } else {
         throw new NotFoundException("CatalogRole not found: %s.%s", catalogName, catalogRoleName);
@@ -951,7 +966,6 @@ public class PolarisAdminService {
         authorizeBasicTopLevelEntityOperationOrThrow(op, name, PolarisEntityType.CATALOG);
 
     CatalogEntity entity = getCatalogByName(resolutionManifest, name);
-    // TODO: Handle return value in case of concurrent modification
     boolean cleanup = realmConfig.getConfig(FeatureConfiguration.CLEANUP_ON_CATALOG_DROP);
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
@@ -1188,7 +1202,6 @@ public class PolarisAdminService {
         authorizeBasicTopLevelEntityOperationOrThrow(op, name, PolarisEntityType.PRINCIPAL);
 
     PrincipalEntity entity = getPrincipalByName(resolutionManifest, name);
-    // TODO: Handle return value in case of concurrent modification
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
             getCurrentPolarisContext(), null, entity, Map.of(), false);
@@ -1407,9 +1420,11 @@ public class PolarisAdminService {
    * dropped instead of being kept as the secondary secret, and the marker is cleared.
    *
    * <p>A principal may rotate its own credentials without any privilege, provided that it is
-   * authenticated with a credential issued with its current secrets. Rotating the credentials of
-   * another principal is authorized as {@link PolarisAuthorizableOperation#ROTATE_CREDENTIALS};
-   * with the default authorizer, it requires the {@link
+   * authenticated with a credential issued with its current secrets and with full principal-role
+   * scope ({@code PRINCIPAL_ROLE:ALL}). A token with a narrowed {@code PRINCIPAL_ROLE:...} scope
+   * does not take that shortcut and is authorized as {@link
+   * PolarisAuthorizableOperation#ROTATE_CREDENTIALS}. Rotating the credentials of another principal
+   * is authorized the same way; with the default authorizer, it requires the {@link
    * PolarisPrivilege#PRINCIPAL_ROTATE_CREDENTIALS} privilege on the target principal.
    *
    * @see #resetCredentials(String, ResetPrincipalRequest)
@@ -1494,7 +1509,6 @@ public class PolarisAdminService {
         authorizeBasicTopLevelEntityOperationOrThrow(op, name, PolarisEntityType.PRINCIPAL_ROLE);
 
     PrincipalRoleEntity entity = getPrincipalRoleByName(resolutionManifest, name);
-    // TODO: Handle return value in case of concurrent modification
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
             getCurrentPolarisContext(), null, entity, Map.of(), false);
@@ -1603,7 +1617,6 @@ public class PolarisAdminService {
     if (resolvedCatalogRoleEntity == null) {
       throw new NotFoundException("CatalogRole %s not found in catalog %s", name, catalogName);
     }
-    // TODO: Handle return value in case of concurrent modification
     DropEntityResult dropEntityResult =
         metaStoreManager.dropEntityIfExists(
             getCurrentPolarisContext(),

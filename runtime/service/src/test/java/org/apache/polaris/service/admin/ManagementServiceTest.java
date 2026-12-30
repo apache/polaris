@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import jakarta.ws.rs.core.Response;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -525,6 +526,70 @@ public class ManagementServiceTest {
                     catalogName, update, services.realmContext(), services.securityContext()))
         .isInstanceOf(BadRequestException.class)
         .hasMessageContaining("currentEntityVersion");
+  }
+
+  @Test
+  public void testCreateCatalogWithNullPropertyValue() {
+    Catalog catalog =
+        PolarisCatalog.builder()
+            .setType(Catalog.TypeEnum.INTERNAL)
+            .setName("mycatalog")
+            .setProperties(
+                CatalogProperties.builder("s3://bucket/path/to/data")
+                    .addProperty("table-default.write.format.default", null)
+                    .build())
+            .setStorageConfigInfo(s3StorageConfig().build())
+            .build();
+    assertThatThrownBy(() -> create(services, catalog))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Catalog property 'table-default.write.format.default' must not be null");
+  }
+
+  @Test
+  public void testUpdateCatalogWithNullPropertyValue() {
+    String catalogName = "mycatalog";
+    createS3Catalog(services, catalogName, s3StorageConfig().build());
+
+    Map<String, String> properties = new HashMap<>();
+    properties.put("default-base-location", "s3://bucket/path/to/data");
+    properties.put("table-default.write.format.default", null);
+    UpdateCatalogRequest update =
+        UpdateCatalogRequest.builder()
+            .setCurrentEntityVersion(currentEntityVersion(services, catalogName))
+            .setProperties(properties)
+            .build();
+    assertThatThrownBy(() -> updateCatalog(services, catalogName, update))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Catalog property 'table-default.write.format.default' must not be null");
+    assertThat(fetch(services, catalogName).getProperties().toMap())
+        .isEqualTo(Map.of("default-base-location", "s3://bucket/path/to/data"));
+  }
+
+  @Test
+  public void testCreateCatalogWithNullConnectionPropertyValue() {
+    Catalog catalog =
+        ExternalCatalog.builder()
+            .setType(Catalog.TypeEnum.EXTERNAL)
+            .setName("mycatalog")
+            .setProperties(new CatalogProperties("s3://bucket/path/to/data"))
+            .setStorageConfigInfo(s3StorageConfig().build())
+            .setConnectionConfigInfo(
+                IcebergRestConnectionConfigInfo.builder(
+                        ConnectionConfigInfo.ConnectionTypeEnum.ICEBERG_REST)
+                    .setUri("https://example.com/api/catalog")
+                    .setProperties(Collections.singletonMap("header.x-goog-user-project", null))
+                    .setAuthenticationParameters(
+                        OAuthClientCredentialsParameters.builder(
+                                AuthenticationParameters.AuthenticationTypeEnum.OAUTH)
+                            .setClientId("my-client-id")
+                            .setClientSecret("my-client-secret")
+                            .setScopes(List.of("PRINCIPAL_ROLE:ALL"))
+                            .build())
+                    .build())
+            .build();
+    assertThatThrownBy(() -> create(services, catalog))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Connection property 'header.x-goog-user-project' must not be null");
   }
 
   @ParameterizedTest

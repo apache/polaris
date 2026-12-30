@@ -17,7 +17,26 @@
 import org.gradle.api.Project
 import org.gradle.process.JavaForkOptions
 
-val noSourceCheckProjects = listOf(":polaris-spark-3.5_2.13")
+/**
+ * Whether the project is published to Maven repositories, see
+ * `gradle/projects.attributes.properties`.
+ */
+val Project.isPublished: Boolean
+  get() = extensions.extraProperties["polaris.published"] as Boolean
+
+/** Paths of all projects that are not published, see `gradle/projects.attributes.properties`. */
+val Project.unpublishedProjectPaths: Set<String>
+  get() =
+    (extensions.extraProperties["polaris.unpublishedProjects"] as Set<*>)
+      .map { it as String }
+      .toSet()
+
+/**
+ * Whether source checks (Checkstyle, Spotless) are enabled for the project, see
+ * `gradle/projects.attributes.properties`.
+ */
+val Project.isSourceChecksEnabled: Boolean
+  get() = extensions.extraProperties["polaris.sourceChecks"] as Boolean
 
 /**
  * Extract the scala version from polaris spark project, and points the build directory to a sub-dir

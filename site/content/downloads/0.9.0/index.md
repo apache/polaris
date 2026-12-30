@@ -23,7 +23,6 @@ release_version: "0.9.0"
 release_date: 2025-03-11
 weight: -900
 hide_summary: true
-exclude_search: true
 type: downloads
 menus:
   main:

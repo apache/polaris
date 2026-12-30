@@ -148,7 +148,7 @@ export CLIENT_SECRET=root_secret
 
 2. Create catalog
 ```bash
-./polaris 
+polaris 
   --client-id ${CLIENT_ID} \
   --client-secret ${CLIENT_SECRET} \
   catalogs create \
@@ -165,21 +165,21 @@ These credentials will be provided to engines reading data from the catalog once
 
 Use below commands to create principal, principal role and catalog role
 ```bash
-./polaris \
+polaris \
   --client-id ${CLIENT_ID} \
   --client-secret ${CLIENT_SECRET} \
   principals \
   create \
   jack
 
-./polaris \
+polaris \
   --client-id ${CLIENT_ID} \
   --client-secret ${CLIENT_SECRET} \
   principal-roles \
   create \
   test_user_role
 
-./polaris \
+polaris \
   --client-id ${CLIENT_ID} \
   --client-secret ${CLIENT_SECRET} \
   catalog-roles \
@@ -193,7 +193,7 @@ When the **principals create** commands successfully, it will return the credent
 Use below command to grant privileges
 
 ```bash
-./polaris \
+polaris \
   --client-id ${CLIENT_ID} \
   --client-secret ${CLIENT_SECRET} \
   principal-roles \
@@ -201,7 +201,7 @@ Use below command to grant privileges
   --principal jack \
   test_user_role
 
-./polaris \
+polaris \
   --client-id ${CLIENT_ID} \
   --client-secret ${CLIENT_SECRET} \
   catalog-roles \
@@ -210,7 +210,7 @@ Use below command to grant privileges
   --principal-role test_user_role \
   test_catalog_role
   
-  ./polaris \
+  polaris \
   --client-id ${CLIENT_ID} \
   --client-secret ${CLIENT_SECRET} \
   privileges \

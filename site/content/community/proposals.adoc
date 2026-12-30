@@ -19,7 +19,7 @@
 #
 linkTitle: Proposals & Roadmap
 title: 'Apache Polaris Proposals & Roadmap'
-weight: 200
+weight: 30
 type: docs
 ---
 

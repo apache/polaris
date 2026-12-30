@@ -22,7 +22,6 @@ from typing import List, Optional
 from apache_polaris.cli.constants import (
     StorageType,
     CatalogType,
-    PrincipalType,
     EntityType,
     Hints,
     Commands,
@@ -388,13 +387,6 @@ class OptionTree:
                 Option(
                     Subcommands.LIST,
                     hint="List catalogs",
-                    args=[
-                        Argument(
-                            Arguments.PRINCIPAL_ROLE,
-                            str,
-                            "List only catalogs reachable by this principal role",
-                        )
-                    ],
                 ),
                 Option(
                     Subcommands.UPDATE,
@@ -470,14 +462,6 @@ class OptionTree:
                     hint="Create a new principal",
                     args=[
                         Argument(
-                            Arguments.TYPE,
-                            str,
-                            "The type of principal [SERVICE]",
-                            lower=True,
-                            choices=[pt.value for pt in PrincipalType],
-                            default=PrincipalType.SERVICE.value,
-                        ),
-                        Argument(
                             Arguments.PROPERTY,
                             str,
                             Hints.PROPERTY,
@@ -499,7 +483,17 @@ class OptionTree:
                     input_name=Arguments.PRINCIPAL,
                     input_metavar="PRINCIPAL_NAME",
                 ),
-                Option(Subcommands.LIST, hint="List principals"),
+                Option(
+                    Subcommands.LIST,
+                    hint="List principals",
+                    args=[
+                        Argument(
+                            Arguments.PRINCIPAL_ROLE,
+                            str,
+                            "Show only principals assigned to this principal role",
+                        )
+                    ],
+                ),
                 Option(
                     Subcommands.ROTATE_CREDENTIALS,
                     hint="Rotate credentials for a principal",
@@ -596,9 +590,14 @@ class OptionTree:
                     hint="List principal roles",
                     args=[
                         Argument(
+                            Arguments.CATALOG,
+                            str,
+                            "Catalog name (required when using --catalog-role)",
+                        ),
+                        Argument(
                             Arguments.CATALOG_ROLE,
                             str,
-                            "Show only principal roles assigned to this catalog role",
+                            "Show only principal roles assigned to this catalog role (requires --catalog)",
                         ),
                         Argument(
                             Arguments.PRINCIPAL,
@@ -936,6 +935,47 @@ class OptionTree:
                                     Hints.NAMESPACE,
                                 ),
                                 Argument(Arguments.VIEW, str, Hints.VIEW),
+                                Argument(
+                                    Arguments.CASCADE,
+                                    bool,
+                                    "Cascade the revocation to dependent privileges",
+                                ),
+                            ]
+                            + OptionTree._CATALOG_ROLE_AND_CATALOG,
+                            input_name=Arguments.PRIVILEGE,
+                            input_metavar="PRIVILEGE_NAME",
+                        ),
+                    ],
+                ),
+                Option(
+                    Subcommands.POLICY,
+                    hint="Manage policy-level privileges",
+                    children=[
+                        Option(
+                            Actions.GRANT,
+                            hint="Grant a policy-level privilege",
+                            args=[
+                                Argument(
+                                    Arguments.NAMESPACE,
+                                    str,
+                                    Hints.NAMESPACE,
+                                ),
+                                Argument(Arguments.POLICY, str, Hints.POLICY),
+                            ]
+                            + OptionTree._CATALOG_ROLE_AND_CATALOG,
+                            input_name=Arguments.PRIVILEGE,
+                            input_metavar="PRIVILEGE_NAME",
+                        ),
+                        Option(
+                            Actions.REVOKE,
+                            hint="Revoke a policy-level privilege",
+                            args=[
+                                Argument(
+                                    Arguments.NAMESPACE,
+                                    str,
+                                    Hints.NAMESPACE,
+                                ),
+                                Argument(Arguments.POLICY, str, Hints.POLICY),
                                 Argument(
                                     Arguments.CASCADE,
                                     bool,

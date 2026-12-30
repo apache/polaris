@@ -27,7 +27,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.apache.iceberg.catalog.Namespace;
+import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.exceptions.ForbiddenException;
+import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.ResetPrincipalRequest;
 import org.apache.polaris.core.admin.model.UpdateCatalogRequest;
@@ -50,6 +53,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DynamicNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 
 @QuarkusTest
@@ -91,6 +96,23 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
       attributes.put(
           PolarisPrincipalAttributes.CREDENTIALS_VERSION_ATTRIBUTE_KEY, credentialsVersion);
     }
+    return PolarisAdminServiceTestSupport.newAdminService(
+        callContext,
+        resolutionManifestFactory,
+        metaStoreManager,
+        userSecretsManager,
+        serviceIdentityProvider,
+        PolarisPrincipal.of(principalEntity.getName(), attributes.build(), Set.of()),
+        polarisAuthorizer,
+        reservedProperties);
+  }
+
+  private PolarisAdminService newNarrowedScopeTestAdminService(String credentialsVersion) {
+    ImmutableAttributeMap.Builder attributes =
+        ImmutableAttributeMap.builder()
+            .put(PolarisPrincipalAttributes.PRINCIPAL_ENTITY_ATTRIBUTE_KEY, principalEntity)
+            .put(PolarisPrincipalAttributes.PRINCIPAL_ROLE_ALL_ATTRIBUTE_KEY, false)
+            .put(PolarisPrincipalAttributes.CREDENTIALS_VERSION_ATTRIBUTE_KEY, credentialsVersion);
     return PolarisAdminServiceTestSupport.newAdminService(
         callContext,
         resolutionManifestFactory,
@@ -971,6 +993,31 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
   }
 
   /**
+   * A token with a narrowed principal-role scope does not take the self-rotation shortcut and is
+   * authorized through the authorizer, so without PRINCIPAL_ROTATE_CREDENTIALS it is refused even
+   * when the credentials version is current.
+   */
+  @Test
+  void testRotateOwnCredentialsWithNarrowedScopeIsForbidden() {
+    String clientId = principalEntity.getClientId();
+    PolarisPrincipalSecrets secretsBefore =
+        metaStoreManager.loadPrincipalSecrets(polarisContext, clientId).getPrincipalSecrets();
+
+    assertThatThrownBy(() ->
+            newNarrowedScopeTestAdminService(secretsBefore.getCredentialsVersion())
+                .rotateCredentials(PRINCIPAL_NAME))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("is not authorized");
+
+    String secretHashAfter =
+        metaStoreManager
+            .loadPrincipalSecrets(polarisContext, clientId)
+            .getPrincipalSecrets()
+            .getMainSecretHash();
+    assertThat(secretHashAfter).isEqualTo(secretsBefore.getMainSecretHash());
+  }
+
+  /**
    * A credential that carries no credentials version must not be able to rotate the principal's own
    * credentials. This covers tokens issued before credentials versions were tracked, and
    * credentials not issued by Polaris, such as tokens from an external identity provider with the
@@ -1055,5 +1102,35 @@ public class PolarisAdminServiceAuthzTest extends PolarisAuthzTestBase {
             .getPrincipalSecrets()
             .getMainSecretHash();
     assertThat(secretHashAfter).isNotEqualTo(secretHashBefore);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"missing", "ns1.missing"})
+  void testGrantOnTableLikeInMissingNamespaceReportsMissingNamespace(String namespace) {
+    PolarisAdminService service = newRootAdminService();
+    Namespace missing = Namespace.of(namespace.split("\\."));
+    TableIdentifier table = TableIdentifier.of(missing, "tbl");
+    String message = "Namespace does not exist: " + missing;
+
+    assertThatThrownBy(() ->
+            service.grantPrivilegeOnTableToRole(
+                CATALOG_NAME, CATALOG_ROLE2, table, PolarisPrivilege.TABLE_READ_DATA))
+        .isInstanceOf(NoSuchNamespaceException.class)
+        .hasMessage(message);
+    assertThatThrownBy(() ->
+            service.revokePrivilegeOnTableFromRole(
+                CATALOG_NAME, CATALOG_ROLE2, table, PolarisPrivilege.TABLE_READ_DATA))
+        .isInstanceOf(NoSuchNamespaceException.class)
+        .hasMessage(message);
+    assertThatThrownBy(() ->
+            service.grantPrivilegeOnViewToRole(
+                CATALOG_NAME, CATALOG_ROLE2, table, PolarisPrivilege.VIEW_READ_PROPERTIES))
+        .isInstanceOf(NoSuchNamespaceException.class)
+        .hasMessage(message);
+    assertThatThrownBy(() ->
+            service.revokePrivilegeOnViewFromRole(
+                CATALOG_NAME, CATALOG_ROLE2, table, PolarisPrivilege.VIEW_READ_PROPERTIES))
+        .isInstanceOf(NoSuchNamespaceException.class)
+        .hasMessage(message);
   }
 }

@@ -57,7 +57,7 @@ Start all services from the repo's root directory:
 
 ```shell
 export S3_ENDPOINT=http://rustfs:9000
-docker compose -f site/content/guides/rustfs/docker-compose.yml -f site/content/guides/trino/docker-compose.yml up
+docker compose -f site/content/guides/s3-compatible/docker-compose.yml -f site/content/guides/trino/docker-compose.yml up
 ```
 
 Wait until the `trino` service is healthy before proceeding. You can check by watching for the log line `HTTP server started` in the Trino container output.

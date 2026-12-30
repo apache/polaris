@@ -52,9 +52,7 @@ class PrincipalsCommand(Command):
     """
 
     principals_subcommand: str
-    type: Optional[str] = None
     principal_name: Optional[str] = None
-    client_id: Optional[str] = None
     principal_role: Optional[str] = None
     properties: Optional[Dict[str, StrictStr]] = field(default_factory=dict)
     set_properties: Optional[Dict[str, StrictStr]] = field(default_factory=dict)
@@ -127,9 +125,7 @@ class PrincipalsCommand(Command):
         if self.principals_subcommand == Subcommands.CREATE:
             request = CreatePrincipalRequest(
                 principal=Principal(
-                    type=self.type.upper() if self.type else None,
                     name=principal_name,
-                    client_id=self.client_id,
                     properties=self.properties,
                 )
             )

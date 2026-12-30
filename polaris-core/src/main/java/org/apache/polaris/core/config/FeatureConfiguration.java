@@ -128,7 +128,7 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
    *   <li>{@code namespace} - The namespace being accessed (dot-separated)
    *   <li>{@code table} - The table name being accessed
    *   <li>{@code principal} - The principal name requesting credentials
-   *   <li>{@code roles} - Comma-separated list of activated principal roles
+   *   <li>{@code roles} - Colon-separated list of activated principal roles
    *   <li>{@code trace_id} - OpenTelemetry trace ID (WARNING: disables credential caching)
    * </ul>
    */
@@ -159,6 +159,9 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                   + "Note: each additional field may contribute to AWS STS packed policy size (max 2048 characters).\n"
                   + "Fields with long values (e.g. deeply nested namespaces) can cause STS policy size limit errors.\n"
                   + "Choose only the fields needed for your CloudTrail correlation requirements.\n"
+                  + "Tag values are sanitized to the STS charset and truncated to 256 characters, so they can\n"
+                  + "differ from the corresponding entity names. The roles tag is a colon-separated list of\n"
+                  + "activated principal role names.\n"
                   + "\n"
                   + "WARNING: Including 'trace_id' effectively eliminates credential cache reuse because every\n"
                   + "request has a unique trace ID. This may significantly increase latency and STS API costs.")
@@ -236,6 +239,24 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
                       + "(e.g. table, namespace) are included, since credentials are keyed partly on session name.")
               .defaultValue(List.<String>of())
               .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Boolean> GCS_HNS_PARENT_FOLDER_CREATION_ENABLED =
+      PolarisConfiguration.<Boolean>builder()
+          .key("GCS_HNS_PARENT_FOLDER_CREATION_ENABLED")
+          .description(
+              "Enables support for GCS buckets with hierarchical namespace (HNS). When true, vended\n"
+                  + "GCS write credentials also cover the folders/ prefix of each write location, and before\n"
+                  + "vending them Polaris creates the missing parent folders of each write location, using\n"
+                  + "the identity it downscopes from, within a total time limit of 10 seconds. Polaris does\n"
+                  + "not detect HNS, so this applies to every GCS bucket in the realm; buckets without HNS\n"
+                  + "reject the folder requests, and a failure never blocks vending. The folders/ clauses\n"
+                  + "count against Google's 2,048-character limit on access boundary conditions. When\n"
+                  + "false (the default), vended credentials have no folders/ clause, and writes that\n"
+                  + "create folders on HNS buckets fail. This flag is in beta: it is expected to\n"
+                  + "be replaced by a per-catalog setting in the GCS storage configuration and\n"
+                  + "removed in a future release.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
 
   public static final FeatureConfiguration<Boolean> GCS_PRINCIPAL_ATTRIBUTION_ENABLED =
       PolarisConfiguration.<Boolean>builder()

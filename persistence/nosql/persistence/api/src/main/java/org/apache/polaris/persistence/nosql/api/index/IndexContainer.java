@@ -81,11 +81,13 @@ public interface IndexContainer<V> {
   ByteBuffer embedded();
 
   /**
-   * DO NOT ACCESS DIRECTLY, these are pointers to the composite reference index stripes, an
-   * "embedded" version of {@code IndexSegmentsObj}. Index container objects that require to
-   * "externalize" index elements to a reference index, which requires up to {@link
-   * PersistenceParams#maxIndexStripes()} will be kept here and not create another indirection via a
-   * {@code IndexSegmentsObj}.
+   * DO NOT ACCESS DIRECTLY, these are pointers to the stripes of the reference index, ordered by
+   * their first and last keys.
+   *
+   * <p>Elements are spilled out from the {@link #embedded() embedded index} into the stripes when
+   * the embedded index becomes too big, see {@link PersistenceParams#maxEmbeddedIndexSize()}.
+   * Stripes that exceed {@link PersistenceParams#maxIndexStripeSize()} are split, empty stripes are
+   * removed.
    *
    * @see #embedded()
    */

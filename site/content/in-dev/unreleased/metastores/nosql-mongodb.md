@@ -22,10 +22,6 @@ type: docs
 weight: 200
 ---
 
-{{< alert note >}}
-The MongoDB backend is currently in **beta**.
-{{< /alert >}}
-
 This implementation uses MongoDB as the persistence backend and leverages the Quarkus MongoDB extension for connection management. Configuration can be done through environment variables or JVM -D flags at startup.
 
 ## Basic Configuration
@@ -81,6 +77,19 @@ quarkus.mongodb.server-selection-timeout=30S
 quarkus.mongodb.write-concern.safe=true
 quarkus.mongodb.read-preference=primaryPreferred
 ```
+
+Polaris retries a failed commit until
+[`polaris.persistence.retry.timeout`]({{% relref "../configuration/configuration-reference.md" %}}#polarispersistence)
+has passed since its first attempt. Set it to at least twice the longer of `read-timeout` and
+`server-selection-timeout`, so that a commit can still be retried after a MongoDB operation timed
+out:
+
+```properties
+polaris.persistence.retry.timeout=PT60S
+```
+
+A commit request can take longer than the retry timeout. Keep the request timeouts of proxies, load
+balancers and clients in front of Polaris well above it, so that clients receive the commit result.
 
 For TLS/SSL connections, add `tls=true` to the connection string:
 

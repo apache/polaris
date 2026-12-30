@@ -121,7 +121,9 @@ final class ReadOnlyIndexImpl<V> extends AbstractReadOnlyIndex<V> {
 
   private static int entryCount(ByteBuffer serialized) {
     var scan = serialized.duplicate();
-    checkArgument(scan.get() == 1, "Unsupported serialized representation of KeyIndexSegment");
+    checkArgument(
+        scan.get() == IndexImpl.VERSION,
+        "Unsupported serialized representation of KeyIndexSegment");
     var count = readVarInt(scan);
     checkArgument(count >= 0 && count <= scan.remaining(), "Invalid entry count");
     return count;

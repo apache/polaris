@@ -293,13 +293,8 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
   @Override
   public void writeToGrantRecords(
       @NonNull PolarisCallContext callCtx, @NonNull PolarisGrantRecord grantRec) {
-    ModelGrantRecord modelGrantRecord = ModelGrantRecord.fromGrantRecord(grantRec);
     try {
-      List<Object> values =
-          modelGrantRecord.toMap(datasourceOperations.getDatabaseType()).values().stream().toList();
-      datasourceOperations.executeUpdate(
-          QueryGenerator.generateInsertQuery(
-              ModelGrantRecord.ALL_COLUMNS, ModelGrantRecord.TABLE_NAME, values, realmId));
+      datasourceOperations.executeUpdate(grantRecordInsertQuery(grantRec));
     } catch (SQLException e) {
       if (datasourceOperations.isUniquenessConstraintViolation(e)) {
         LOGGER.debug("Grant record already exists; treating as no-op: {}", grantRec);
@@ -391,18 +386,94 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
   @Override
   public void deleteFromGrantRecords(
       @NonNull PolarisCallContext callCtx, @NonNull PolarisGrantRecord grantRec) {
-    ModelGrantRecord modelGrantRecord = ModelGrantRecord.fromGrantRecord(grantRec);
     try {
-      Map<String, Object> whereClause =
-          modelGrantRecord.toMap(datasourceOperations.getDatabaseType());
-      whereClause.put("realm_id", realmId);
-      datasourceOperations.executeUpdate(
-          QueryGenerator.generateDeleteQuery(
-              ModelGrantRecord.ALL_COLUMNS, ModelGrantRecord.TABLE_NAME, whereClause));
+      datasourceOperations.executeUpdate(grantRecordDeleteQuery(grantRec));
     } catch (SQLException e) {
       throw new RuntimeException(
           String.format("Failed to delete from grant records due to %s", e.getMessage()), e);
     }
+  }
+
+  /**
+   * Writes the grant record and updates the entities in one transaction. If the grant record
+   * already exists, nothing is changed.
+   */
+  @Override
+  public void writeToGrantRecords(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull PolarisGrantRecord grantRec,
+      @NonNull List<PolarisBaseEntity> entities,
+      @NonNull List<PolarisBaseEntity> originalEntities) {
+    try {
+      datasourceOperations.runWithinTransaction(connection -> {
+        try {
+          datasourceOperations.execute(connection, grantRecordInsertQuery(grantRec));
+        } catch (SQLException e) {
+          if (datasourceOperations.isUniquenessConstraintViolation(e)) {
+            LOGGER.debug("Grant record already exists; treating as no-op: {}", grantRec);
+            return false; // roll back
+          }
+          throw e;
+        }
+        updateEntities(callCtx, connection, entities, originalEntities);
+        return true;
+      });
+    } catch (SQLException e) {
+      throw wrapEntityWriteFailure(e, "Failed to write to grant records");
+    }
+  }
+
+  /** Deletes the grant record and updates the entities in one transaction. */
+  @Override
+  public void deleteFromGrantRecords(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull PolarisGrantRecord grantRec,
+      @NonNull List<PolarisBaseEntity> entities,
+      @NonNull List<PolarisBaseEntity> originalEntities) {
+    try {
+      datasourceOperations.runWithinTransaction(connection -> {
+        datasourceOperations.execute(connection, grantRecordDeleteQuery(grantRec));
+        updateEntities(callCtx, connection, entities, originalEntities);
+        return true;
+      });
+    } catch (SQLException e) {
+      throw wrapEntityWriteFailure(e, "Failed to delete from grant records");
+    }
+  }
+
+  private void updateEntities(
+      PolarisCallContext callCtx,
+      Connection connection,
+      List<PolarisBaseEntity> entities,
+      List<PolarisBaseEntity> originalEntities)
+      throws SQLException {
+    for (int i = 0; i < entities.size(); i++) {
+      persistEntity(
+          callCtx,
+          entities.get(i),
+          originalEntities.get(i),
+          connection,
+          datasourceOperations::execute);
+    }
+  }
+
+  private QueryGenerator.PreparedQuery grantRecordInsertQuery(PolarisGrantRecord grantRec) {
+    List<Object> values =
+        ModelGrantRecord.fromGrantRecord(grantRec)
+            .toMap(datasourceOperations.getDatabaseType())
+            .values()
+            .stream()
+            .toList();
+    return QueryGenerator.generateInsertQuery(
+        ModelGrantRecord.ALL_COLUMNS, ModelGrantRecord.TABLE_NAME, values, realmId);
+  }
+
+  private QueryGenerator.PreparedQuery grantRecordDeleteQuery(PolarisGrantRecord grantRec) {
+    Map<String, Object> whereClause =
+        ModelGrantRecord.fromGrantRecord(grantRec).toMap(datasourceOperations.getDatabaseType());
+    whereClause.put("realm_id", realmId);
+    return QueryGenerator.generateDeleteQuery(
+        ModelGrantRecord.ALL_COLUMNS, ModelGrantRecord.TABLE_NAME, whereClause);
   }
 
   @Override

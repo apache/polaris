@@ -261,6 +261,7 @@ License: https://www.apache.org/licenses/LICENSE-2.0
 
 This product includes code from Google Docsy.
 
+* site/assets/json/offline-search-index.json
 * site/layouts/community/list.html
 * site/layouts/docs/baseof.html
 * site/layouts/partials/community_links.html
@@ -273,6 +274,15 @@ License: https://www.apache.org/licenses/LICENSE-2.0
 
 --------------------------------------------------------------------------------
 
+This product includes code from Hugo.
+
+* site/layouts/sitemap.xml
+
+Home page: https://gohugo.io/
+License: https://www.apache.org/licenses/LICENSE-2.0
+
+--------------------------------------------------------------------------------
+
 This product includes code from Project Nessie.
 
 * .github/actions/ci-incr-build-cache-prepare/action.yml
@@ -280,9 +290,12 @@ This product includes code from Project Nessie.
 * .github/actions/setup-test-env/action.yml
 * build-logic/src/main/kotlin/copiedcode/CopiedCodeCheckerPlugin.kt
 * build-logic/src/main/kotlin/copiedcode/CopiedCodeCheckerExtension.kt
+* build-logic/src/main/kotlin/licenses/GenerateShadowLicenseInventory.kt
+* build-logic/src/test/kotlin/licenses/GenerateShadowLicenseInventoryTest.kt
 * build-logic/src/main/kotlin/publishing/PublishingHelperPlugin.kt
 * build-logic/src/main/kotlin/Utilities.kt
 * build-logic/src/main/kotlin/polaris-shadow-jar.gradle.kts
+* build-logic/src/main/kotlin/polaris-spark-license-checks.gradle.kts
 * build-logic/src/main/kotlin/polaris-runtime.gradle.kts
 * gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/DistributionSbom.kt
 * gradle/license-check-plugin/src/main/kotlin/org/apache/polaris/gradle/sbom/FinalizeDistributionSbom.kt

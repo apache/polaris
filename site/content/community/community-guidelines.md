@@ -19,7 +19,7 @@
 #
 linkTitle: Community Guidelines
 type: docs
-weight: 500
+weight: 60
 ---
 
 # Community Guidelines

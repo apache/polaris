@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.service.admin;
 
+import com.google.common.base.Preconditions;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.MediaType;
@@ -117,13 +118,18 @@ public class PolarisServiceImpl
 
   private static Response toResponse(BaseResult result, Response.Status successStatus) {
     if (!result.isSuccess()) {
+      // a concurrent modification is transient: report it as a conflict, so clients can retry
+      Response.Status errorStatus =
+          result.getReturnStatus() == BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED
+              ? Response.Status.CONFLICT
+              : Response.Status.BAD_REQUEST;
       ErrorResponse icebergErrorResponse =
           ErrorResponse.builder()
-              .responseCode(Response.Status.BAD_REQUEST.getStatusCode())
+              .responseCode(errorStatus.getStatusCode())
               .withType(result.getReturnStatus().toString())
               .withMessage("Operation failed: " + result.getReturnStatus().toString())
               .build();
-      return Response.status(Response.Status.BAD_REQUEST)
+      return Response.status(errorStatus)
           .type(MediaType.APPLICATION_JSON_TYPE)
           .entity(icebergErrorResponse)
           .build();
@@ -172,6 +178,7 @@ public class PolarisServiceImpl
 
   private void validateCatalogProperties(Map<String, String> catalogProperties) {
     if (catalogProperties != null) {
+      requireNonNullValues("Catalog", catalogProperties);
       if (!realmConfig.getConfig(
               FeatureConfiguration.ALLOW_SETTING_SUB_CATALOG_RBAC_FOR_FEDERATED_CATALOGS)
           && catalogProperties.containsKey(
@@ -197,6 +204,17 @@ public class PolarisServiceImpl
     if (!supportedConnectionTypes.contains(connectionType)) {
       throw new IllegalArgumentException("Unsupported connection type: " + connectionType);
     }
+    requireNonNullValues("Connection", connectionConfigInfo.getProperties());
+  }
+
+  /**
+   * The spec declares property values as strings, but a JSON {@code null} is deserialized as a null
+   * map value. Stored as is, it makes later requests to the catalog fail when the properties are
+   * copied into maps that do not accept null values.
+   */
+  private static void requireNonNullValues(String kind, Map<String, String> properties) {
+    properties.forEach((key, value) ->
+        Preconditions.checkArgument(value != null, "%s property '%s' must not be null", kind, key));
   }
 
   private void validateAuthenticationParameters(AuthenticationParameters authenticationParameters) {

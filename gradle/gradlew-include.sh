@@ -46,14 +46,16 @@ if [ -e "${GRADLE_WRAPPER_JAR}" ]; then
     rm -f "${GRADLE_WRAPPER_JAR}" "${GRADLE_WRAPPER_SHA256}"
   fi
 fi
+# Retry on all errors, because GitHub also responds with status codes that `--retry` alone does not
+# retry. `--retry-all-errors` requires curl 7.71 or later.
 if [ ! -e "${GRADLE_WRAPPER_SHA256}" ]; then
-  curl --location --output "${GRADLE_WRAPPER_SHA256}" https://services.gradle.org/distributions/gradle-${GRADLE_DIST_VERSION}-wrapper.jar.sha256 || exit 1
+  curl -fsSL --retry 5 --retry-all-errors -o "${GRADLE_WRAPPER_SHA256}" https://services.gradle.org/distributions/gradle-${GRADLE_DIST_VERSION}-wrapper.jar.sha256 || exit 1
 fi
 if [ ! -e "${GRADLE_WRAPPER_JAR}" ]; then
   # The Gradle version extracted from the `distributionUrl` property does not contain ".0" patch
   # versions. Need to append a ".0" in that case to download the wrapper jar.
   GRADLE_VERSION="$(echo "$GRADLE_DIST_VERSION" | sed 's/^\([0-9]*[.][0-9]*\)$/\1.0/')"
-  curl --location --output "${GRADLE_WRAPPER_JAR}" https://raw.githubusercontent.com/gradle/gradle/v${GRADLE_VERSION}/gradle/wrapper/gradle-wrapper.jar || exit 1
+  curl -fsSL --retry 5 --retry-all-errors -o "${GRADLE_WRAPPER_JAR}" https://raw.githubusercontent.com/gradle/gradle/v${GRADLE_VERSION}/gradle/wrapper/gradle-wrapper.jar || exit 1
   JAR_CHECKSUM="$(${SHASUM} "${GRADLE_WRAPPER_JAR}" | cut -d\  -f1)"
   EXPECTED="$(cat "${GRADLE_WRAPPER_SHA256}")"
   if [ "${JAR_CHECKSUM}" != "${EXPECTED}" ]; then

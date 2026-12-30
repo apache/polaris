@@ -23,6 +23,7 @@ import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.PK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.SK;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.childPk;
 import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.childSk;
+import static org.apache.polaris.persistence.atomic.dynamodb.DynamoDbLayout.putRealmId;
 import static org.apache.polaris.persistence.atomic.dynamodb.models.EntityItem.num;
 import static org.apache.polaris.persistence.atomic.dynamodb.models.EntityItem.numberAttr;
 import static org.apache.polaris.persistence.atomic.dynamodb.models.EntityItem.stringAttr;
@@ -52,6 +53,7 @@ public final class ChildItem {
     item.put(PK, stringAttr(childPk(realmId, catalogId, parentId, typeCode, subTypeCode)));
     item.put(SK, stringAttr(childSk(entityId)));
     item.put(A_ID, numberAttr(entityId));
+    putRealmId(item, realmId);
     return Map.copyOf(item);
   }
 

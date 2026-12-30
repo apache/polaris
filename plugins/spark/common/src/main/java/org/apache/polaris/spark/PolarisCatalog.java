@@ -18,13 +18,14 @@
  */
 package org.apache.polaris.spark;
 
+import java.io.Closeable;
 import java.util.List;
 import java.util.Map;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.polaris.spark.rest.GenericTable;
 
-public interface PolarisCatalog {
+public interface PolarisCatalog extends Closeable {
   List<TableIdentifier> listGenericTables(Namespace ns);
 
   GenericTable loadGenericTable(TableIdentifier identifier);

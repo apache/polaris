@@ -19,6 +19,7 @@
 
 package publishing
 
+import isPublished
 import org.gradle.api.DefaultTask
 import org.gradle.api.Project
 import org.gradle.api.file.DirectoryProperty
@@ -86,9 +87,11 @@ fun addAdditionalJarContent(project: Project): Unit = project.run {
     // Letting jars depend on the pom.xml (Gradle's `GenerateMavenPom` task, annotated with
     // `@UntrackedTask`) breaks up-to-date checks for all jars and dependent project
     // dependencies, leading to unnecessarily long build times.
+    // Unpublished projects have no Maven publication and therefore no pom.xml.
     if (
-      providers.gradleProperty("release").isPresent ||
-        providers.gradleProperty("jarWithGitInfo").isPresent
+      project.isPublished &&
+        (providers.gradleProperty("release").isPresent ||
+          providers.gradleProperty("jarWithGitInfo").isPresent)
     ) {
       val pomPath = "META-INF/maven/${project.group}/${project.name}/pom.xml"
       val generatePomFileTask = tasks.named<GenerateMavenPom>("generatePomFileForMavenPublication")

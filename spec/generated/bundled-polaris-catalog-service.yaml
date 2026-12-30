@@ -1450,6 +1450,220 @@ paths:
           $ref: '#/components/responses/ServiceUnavailableResponse'
         5XX:
           $ref: '#/components/responses/ServerErrorResponse'
+  /v1/{prefix}/namespaces/{namespace}/tables/{table}/plan:
+    parameters:
+      - $ref: '#/components/parameters/prefix'
+      - $ref: '#/components/parameters/namespace'
+      - $ref: '#/components/parameters/table'
+      - $ref: '#/components/parameters/data-access'
+    post:
+      tags:
+        - Catalog API
+      summary: Submit a scan for planning
+      description: |
+        Submits a scan for server-side planning.
+
+        Point-in-time scans are planned by passing snapshot-id to identify the table snapshot to scan. Incremental scans are planned by passing both start-snapshot-id and end-snapshot-id. Requests that include both point in time config properties and incremental config properties are invalid. If the request does not include either incremental or point-in-time config properties, scan planning should produce a point-in-time scan of the latest snapshot in the table's main branch.
+
+        Responses must include a valid status listed below. A "cancelled" status is considered invalid for this endpoint.
+        - When "completed" the planning operation has produced plan tasks and
+          file scan tasks that must be returned in the response (not fetched
+          later by calling fetchPlanningResult)
+
+        - When "submitted" the response must include a plan-id used to poll
+          fetchPlanningResult to fetch the planning result when it is ready
+
+        - When "failed" the response must be a valid error response
+        The response for a "completed" planning operation includes two types of tasks (file scan tasks and plan tasks) and both may be included in the response. Tasks must not be included for any other response status.
+
+        Responses that include a plan-id indicate that the service is holding state or performing work for the client.
+
+        - Clients should use the plan-id to fetch results from
+          fetchPlanningResult when the response status is "submitted"
+
+        - Clients should inform the service if planning results are no longer
+          needed by calling cancelPlanning. Cancellation is not necessary after
+          fetchScanTasks has been used to fetch scan tasks for each plan task.
+      operationId: planTableScan
+      parameters:
+        - $ref: '#/components/parameters/idempotency-key'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanTableScanRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/PlanTableScanResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          description: Not Found - NoSuchTableException, the table does not exist - NoSuchNamespaceException, the namespace does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                TableDoesNotExist:
+                  $ref: '#/components/examples/NoSuchTableError'
+                NamespaceDoesNotExist:
+                  $ref: '#/components/examples/NoSuchNamespaceError'
+        '406':
+          $ref: '#/components/responses/UnsupportedOperationResponse'
+        '419':
+          $ref: '#/components/responses/AuthenticationTimeoutResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
+  /v1/{prefix}/namespaces/{namespace}/tables/{table}/plan/{plan-id}:
+    parameters:
+      - $ref: '#/components/parameters/prefix'
+      - $ref: '#/components/parameters/namespace'
+      - $ref: '#/components/parameters/table'
+      - $ref: '#/components/parameters/plan-id'
+      - $ref: '#/components/parameters/data-access'
+    get:
+      tags:
+        - Catalog API
+      summary: Fetches the result of scan planning for a plan-id
+      operationId: fetchPlanningResult
+      description: |
+        Fetches the result of scan planning for a plan-id.
+
+        Responses must include a valid status
+        - When "completed" the planning operation has produced plan-tasks and
+          file-scan-tasks that must be returned in the response
+
+        - When "submitted" the planning operation has not completed; the client
+          should wait to call this endpoint again to fetch a completed response
+
+        - When "failed" the response must be a valid error response
+        - When "cancelled" the plan-id is invalid and should be discarded
+
+        The response for a "completed" planning operation includes two types of tasks (file scan tasks and plan tasks) and both may be included in the response. Tasks must not be included for any other response status.
+      responses:
+        '200':
+          $ref: '#/components/responses/FetchPlanningResultResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          description: Not Found - NoSuchPlanIdException, the plan-id does not exist - NoSuchTableException, the table does not exist - NoSuchNamespaceException, the namespace does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                PlanIdDoesNotExist:
+                  $ref: '#/components/examples/NoSuchPlanIdError'
+                TableDoesNotExist:
+                  $ref: '#/components/examples/NoSuchTableError'
+                NamespaceDoesNotExist:
+                  $ref: '#/components/examples/NoSuchNamespaceError'
+        '419':
+          $ref: '#/components/responses/AuthenticationTimeoutResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
+    delete:
+      tags:
+        - Catalog API
+      summary: Cancels scan planning for a plan-id
+      operationId: cancelPlanning
+      parameters:
+        - $ref: '#/components/parameters/idempotency-key'
+      description: |
+        Cancels scan planning for a plan-id.
+
+        This notifies the service that it can release resources held for the scan. Clients should cancel scans that are no longer needed, either while the plan-id returns a "submitted" status or while there are remaining plan tasks that have not been fetched.
+
+        Cancellation is not necessary when
+        - Scan tasks for each plan task have been fetched using fetchScanTasks
+        - A plan-id has produced a "failed" or "cancelled" status from
+          planTableScan or fetchPlanningResult
+      responses:
+        '204':
+          description: Success, no content
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          description: Not Found - NoSuchPlanIdException, the plan-id does not exist - NoSuchTableException, the table does not exist - NoSuchNamespaceException, the namespace does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                PlanIdDoesNotExist:
+                  $ref: '#/components/examples/NoSuchPlanIdError'
+                TableDoesNotExist:
+                  $ref: '#/components/examples/NoSuchTableError'
+                NamespaceDoesNotExist:
+                  $ref: '#/components/examples/NoSuchNamespaceError'
+        '419':
+          $ref: '#/components/responses/AuthenticationTimeoutResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
+  /v1/{prefix}/namespaces/{namespace}/tables/{table}/tasks:
+    parameters:
+      - $ref: '#/components/parameters/prefix'
+      - $ref: '#/components/parameters/namespace'
+      - $ref: '#/components/parameters/table'
+    post:
+      tags:
+        - Catalog API
+      summary: Fetches result tasks for a plan task
+      operationId: fetchScanTasks
+      parameters:
+        - $ref: '#/components/parameters/idempotency-key'
+      description: Fetches result tasks for a plan task.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FetchScanTasksRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/FetchScanTasksResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          description: Not Found - NoSuchPlanTaskException, the plan-task does not exist - NoSuchTableException, the table does not exist - NoSuchNamespaceException, the namespace does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                PlanTaskDoesNotExist:
+                  $ref: '#/components/examples/NoSuchPlanTaskError'
+                TableDoesNotExist:
+                  $ref: '#/components/examples/NoSuchTableError'
+                NamespaceDoesNotExist:
+                  $ref: '#/components/examples/NoSuchNamespaceError'
+        '419':
+          $ref: '#/components/responses/AuthenticationTimeoutResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
   /v1/{prefix}/namespaces/{namespace}/tables/{table}/notifications:
     parameters:
       - $ref: '#/components/parameters/prefix'
@@ -1647,6 +1861,220 @@ paths:
                 $ref: '#/components/schemas/IcebergErrorResponse'
               examples:
                 TableToDeleteDoesNotExist:
+                  $ref: '#/components/examples/NoSuchTableError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
+  /polaris/v1/{prefix}/namespaces/{namespace}/directories:
+    parameters:
+      - $ref: '#/components/parameters/prefix'
+      - $ref: '#/components/parameters/namespace'
+    get:
+      tags:
+        - Directory API
+      summary: List all directory identifiers underneath a given namespace
+      description: |
+        **Beta:** The Directories API is under active development and may change in a
+        backward-incompatible way.
+
+        Return the directory identifiers under this namespace. The identifiers are those of the directories
+        (for example `product-images`), not of their `__inventory` tables.
+
+        The response may be paginated, even if the request has neither `pageToken` nor `pageSize`: clients
+        must check for `next-page-token` in the response and, when present, send it as `pageToken` to get
+        the next page.
+      operationId: listDirectories
+      parameters:
+        - $ref: '#/components/parameters/PolarisPageToken'
+        - $ref: '#/components/parameters/PolarisPageSize'
+      responses:
+        '200':
+          $ref: '#/components/responses/ListDirectoriesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          description: Not Found - The namespace specified does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                NamespaceNotFound:
+                  $ref: '#/components/examples/NoSuchNamespaceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
+    post:
+      tags:
+        - Directory API
+      summary: Create a directory under the given namespace
+      description: |
+        **Beta:** The Directories API is under active development and may change in a
+        backward-incompatible way.
+
+        Create a directory under the given namespace, and return the created directory information as a response.
+
+        Polaris also creates the directory inventory table, empty, in the same namespace, and returns its
+        identifier in `inventory-table`. Creating a directory doesn't scan the `base-location`: the inventory
+        table is populated by the external scanning services.
+      operationId: createDirectory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDirectoryRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/CreateDirectoryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          description: Not Found - The namespace specified does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                NamespaceNotFound:
+                  $ref: '#/components/examples/NoSuchNamespaceError'
+        '409':
+          description: |
+            Conflict - The directory name, or its `<name>__inventory` table name, is already used by a table, view, generic table or directory in the namespace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                TableAlreadyExists:
+                  $ref: '#/components/examples/TableAlreadyExistsError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
+  /polaris/v1/{prefix}/namespaces/{namespace}/directories/{directory}:
+    parameters:
+      - $ref: '#/components/parameters/prefix'
+      - $ref: '#/components/parameters/namespace'
+      - $ref: '#/components/parameters/directory'
+    get:
+      tags:
+        - Directory API
+      summary: Load a directory under the given namespace from the catalog
+      operationId: loadDirectory
+      description: |
+        **Beta:** The Directories API is under active development and may change in a
+        backward-incompatible way.
+
+        Load a directory from the catalog under the given namespace.
+
+        The response contains the directory configuration and, when the directory inventory table exists,
+        its identifier.
+      responses:
+        '200':
+          $ref: '#/components/responses/LoadDirectoryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          description: Not Found - NoSuchTableError, directory to load does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                DirectoryToLoadDoesNotExist:
+                  $ref: '#/components/examples/NoSuchTableError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
+    post:
+      tags:
+        - Directory API
+      summary: Update a directory under the given namespace
+      operationId: updateDirectory
+      description: |
+        **Beta:** The Directories API is under active development and may change in a
+        backward-incompatible way.
+
+        Update the mutable configuration of a directory (`scanner-config` and `properties`).
+        Only the fields present in the request are changed, and a provided field replaces the existing value.
+        To clear a field, send it as an empty object (`{}`): an empty `scanner-config` removes the scanner
+        configuration (so all the objects are included), and an empty `properties` removes all the properties.
+        A `null` field is handled as an omitted field.
+        The `name` and `base-location` cannot be changed. The directory inventory table and its
+        history are preserved. The new scanner configuration applies from the next scan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateDirectoryRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/LoadDirectoryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          description: Not Found - NoSuchTableError, directory to update does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                DirectoryToUpdateDoesNotExist:
+                  $ref: '#/components/examples/NoSuchTableError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableResponse'
+        5XX:
+          $ref: '#/components/responses/ServerErrorResponse'
+    delete:
+      tags:
+        - Directory API
+      summary: Drop a directory under the given namespace from the catalog
+      operationId: dropDirectory
+      description: |
+        **Beta:** The Directories API is under active development and may change in a
+        backward-incompatible way.
+
+        Remove a directory under the given namespace from the catalog, together with its inventory table.
+        The inventory table is dropped without purging its data and metadata files. The objects under the
+        directory `base-location` are never deleted.
+      responses:
+        '204':
+          description: Success, no content
+        '400':
+          $ref: '#/components/responses/BadRequestErrorResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedResponse'
+        '403':
+          $ref: '#/components/responses/ForbiddenResponse'
+        '404':
+          description: Not Found - NoSuchTableError, directory to drop does not exist
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IcebergErrorResponse'
+              examples:
+                DirectoryToDeleteDoesNotExist:
                   $ref: '#/components/examples/NoSuchTableError'
         '503':
           $ref: '#/components/responses/ServiceUnavailableResponse'
@@ -4956,6 +5384,408 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ViewUpdate'
+    FieldName:
+      description: |-
+        A full field name (including parent field names), such as those passed in APIs like Java `Schema#findField(String name)`.
+        The nested field name follows these rules - Nested struct fields are named by concatenating field names at each struct level using dot (`.`) delimiter, e.g. employer.contact_info.address.zip_code - Nested fields in a map key are named using the keyword `key`, e.g. employee_address_map.key.first_name - Nested fields in a map value are named using the keyword `value`, e.g. employee_address_map.value.zip_code - Nested fields in a list are named using the keyword `element`, e.g. employees.element.first_name
+      type: string
+    PlanTableScanRequest:
+      type: object
+      properties:
+        snapshot-id:
+          description: Identifier for the snapshot to scan in a point-in-time scan
+          type: integer
+          format: int64
+        select:
+          description: List of selected schema fields
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldName'
+        filter:
+          description: Predicate used to filter the table data
+          $ref: '#/components/schemas/Predicate'
+        min-rows-requested:
+          description: The minimum number of rows requested for the scan. This is used as a hint to the server to not have to return more rows than necessary. It is not required for the server to return that many rows since the scan may not produce that many rows. The server can also return more rows than requested.
+          type: integer
+          format: int64
+        case-sensitive:
+          description: Enables case sensitive field matching for filter and select
+          type: boolean
+          default: true
+        use-snapshot-schema:
+          description: |-
+            Whether to use the schema at the time the snapshot was written.
+            When time travelling, the snapshot schema should be used (true). When scanning a branch, the table schema should be used (false).
+          type: boolean
+          default: false
+        start-snapshot-id:
+          description: Starting snapshot ID for an incremental scan (exclusive)
+          type: integer
+          format: int64
+        end-snapshot-id:
+          description: |-
+            Ending snapshot ID for an incremental scan (inclusive).
+            Required when start-snapshot-id is specified.
+          type: integer
+          format: int64
+        stats-fields:
+          description: List of fields for which the service should send column stats.
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldName'
+    ContentFile:
+      discriminator:
+        propertyName: content
+        mapping:
+          data: '#/components/schemas/DataFile'
+          position-deletes: '#/components/schemas/PositionDeleteFile'
+          equality-deletes: '#/components/schemas/EqualityDeleteFile'
+      type: object
+      required:
+        - spec-id
+        - partition
+        - content
+        - file-path
+        - file-format
+        - file-size-in-bytes
+        - record-count
+      properties:
+        content:
+          type: string
+        file-path:
+          type: string
+        file-format:
+          $ref: '#/components/schemas/FileFormat'
+        spec-id:
+          type: integer
+        partition:
+          type: array
+          items:
+            $ref: '#/components/schemas/PrimitiveTypeValue'
+          description: A list of partition field values ordered based on the fields of the partition spec specified by the `spec-id`
+          examples:
+            - - 1
+              - bar
+        file-size-in-bytes:
+          type: integer
+          format: int64
+          description: Total file size in bytes
+        record-count:
+          type: integer
+          format: int64
+          description: Number of records in the file
+        key-metadata:
+          allOf:
+            - $ref: '#/components/schemas/BinaryTypeValue'
+          description: Encryption key metadata blob
+        split-offsets:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: List of splittable offsets
+        sort-order-id:
+          type: integer
+        content-stats:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/FieldStatistics'
+          description: Container struct for per-field metrics structs
+    CountMap:
+      type: object
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntegerTypeValue'
+          description: List of integer column ids for each corresponding value
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/LongTypeValue'
+          description: List of Long values, matched to 'keys' by index
+      examples:
+        - keys:
+            - 1
+            - 2
+          values:
+            - 100
+            - 200
+    ValueMap:
+      type: object
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntegerTypeValue'
+          description: List of integer column ids for each corresponding value
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/PrimitiveTypeValue'
+          description: List of primitive type values, matched to 'keys' by index
+      examples:
+        - keys:
+            - 1
+            - 2
+          values:
+            - 100
+            - test
+    DataFile:
+      allOf:
+        - $ref: '#/components/schemas/ContentFile'
+      type: object
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          const: data
+        first-row-id:
+          type: integer
+          format: int64
+          description: The first row ID assigned to the first row in the data file
+        column-sizes:
+          allOf:
+            - $ref: '#/components/schemas/CountMap'
+          description: Map of column id to total count, including null and NaN
+        value-counts:
+          allOf:
+            - $ref: '#/components/schemas/CountMap'
+          description: Map of column id to null value count
+        null-value-counts:
+          allOf:
+            - $ref: '#/components/schemas/CountMap'
+          description: Map of column id to null value count
+        nan-value-counts:
+          allOf:
+            - $ref: '#/components/schemas/CountMap'
+          description: Map of column id to number of NaN values in the column
+        lower-bounds:
+          allOf:
+            - $ref: '#/components/schemas/ValueMap'
+          description: Map of column id to lower bound primitive type values
+        upper-bounds:
+          allOf:
+            - $ref: '#/components/schemas/ValueMap'
+          description: Map of column id to upper bound primitive type values
+    PositionDeleteFile:
+      allOf:
+        - $ref: '#/components/schemas/ContentFile'
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          const: position-deletes
+        content-offset:
+          type: integer
+          format: int64
+          description: Offset within the delete file of delete content
+        content-size-in-bytes:
+          type: integer
+          format: int64
+          description: Length, in bytes, of the delete content; required if content-offset is present
+    EqualityDeleteFile:
+      allOf:
+        - $ref: '#/components/schemas/ContentFile'
+      required:
+        - content
+      properties:
+        content:
+          type: string
+          const: equality-deletes
+        equality-ids:
+          type: array
+          items:
+            type: integer
+          description: List of equality field IDs
+    FileFormat:
+      type: string
+      enum:
+        - avro
+        - orc
+        - parquet
+        - puffin
+    FieldStatistics:
+      type: object
+      properties:
+        total-bytes:
+          type: integer
+          format: int64
+          description: Estimated uncompressed bytes in memory of non-null values. The estimate depends on the in-memory representation
+      examples:
+        - total-bytes: 8
+    DeleteFile:
+      discriminator:
+        propertyName: content
+        mapping:
+          position-deletes: '#/components/schemas/PositionDeleteFile'
+          equality-deletes: '#/components/schemas/EqualityDeleteFile'
+      oneOf:
+        - $ref: '#/components/schemas/PositionDeleteFile'
+        - $ref: '#/components/schemas/EqualityDeleteFile'
+    FileScanTask:
+      type: object
+      required:
+        - data-file
+      properties:
+        data-file:
+          $ref: '#/components/schemas/DataFile'
+        delete-file-references:
+          description: A list of indices in the delete files array (0-based)
+          type: array
+          items:
+            type: integer
+        residual-filter:
+          description: |-
+            An optional filter to be applied to rows in this file scan task.
+            If the residual is not present, the client must produce the residual or use the original filter.
+          allOf:
+            - $ref: '#/components/schemas/Predicate'
+    PlanTask:
+      description: An opaque string provided by the REST server that represents a unit of work to produce file scan tasks for scan planning. This allows clients to fetch tasks across multiple requests to accommodate large result sets.
+      type: string
+    ScanTasks:
+      type: object
+      description: |
+        Scan and planning tasks for server-side scan planning
+
+        - `plan-tasks` contains opaque units of planning work
+        - `file-scan-tasks` contains a partial or complete list of table scan tasks
+        - `delete-files` contains delete files referenced by file scan tasks
+
+        Each plan task must be passed to the fetchScanTasks endpoint to fetch the file scan tasks for the plan task.
+
+        The list of delete files must contain all delete files referenced by the file scan tasks.
+      properties:
+        delete-files:
+          description: Delete files referenced by file scan tasks
+          type: array
+          items:
+            $ref: '#/components/schemas/DeleteFile'
+        file-scan-tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileScanTask'
+        plan-tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanTask'
+    PlanStatus:
+      description: Status of a server-side planning operation
+      type: string
+      enum:
+        - completed
+        - submitted
+        - cancelled
+        - failed
+    CompletedPlanningResult:
+      type: object
+      description: Completed server-side planning result
+      allOf:
+        - $ref: '#/components/schemas/ScanTasks'
+        - type: object
+          required:
+            - status
+          properties:
+            status:
+              $ref: '#/components/schemas/PlanStatus'
+              const: completed
+            storage-credentials:
+              type: array
+              description: |-
+                Storage credentials for accessing the files returned in the scan result.
+                If the server returns storage credentials as part of the completed scan planning response, the expectation is for the client to use these credentials to read the files returned in the FileScanTasks as part of the scan result.
+              items:
+                $ref: '#/components/schemas/StorageCredential'
+    CompletedPlanningWithIDResult:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/CompletedPlanningResult'
+        - type: object
+          required:
+            - plan-id
+          properties:
+            plan-id:
+              description: ID used to track a planning request
+              type: string
+    AsyncPlanningResult:
+      type: object
+      required:
+        - status
+        - plan-id
+      properties:
+        status:
+          $ref: '#/components/schemas/PlanStatus'
+          const: submitted
+        plan-id:
+          description: ID used to track a planning request
+          type: string
+    EmptyPlanningResult:
+      type: object
+      description: Empty server-side planning result
+      required:
+        - status
+      properties:
+        status:
+          $ref: '#/components/schemas/PlanStatus'
+          enum:
+            - submitted
+            - cancelled
+    FailedPlanningResult:
+      type: object
+      description: Failed server-side planning result
+      allOf:
+        - $ref: '#/components/schemas/IcebergErrorResponse'
+        - type: object
+          required:
+            - status
+          properties:
+            status:
+              $ref: '#/components/schemas/PlanStatus'
+              const: failed
+    PlanTableScanResult:
+      type: object
+      description: Result of server-side scan planning for planTableScan
+      discriminator:
+        propertyName: status
+        mapping:
+          completed: '#/components/schemas/CompletedPlanningWithIDResult'
+          submitted: '#/components/schemas/AsyncPlanningResult'
+          cancelled: '#/components/schemas/EmptyPlanningResult'
+          failed: '#/components/schemas/FailedPlanningResult'
+      oneOf:
+        - $ref: '#/components/schemas/CompletedPlanningWithIDResult'
+        - $ref: '#/components/schemas/FailedPlanningResult'
+        - $ref: '#/components/schemas/AsyncPlanningResult'
+        - $ref: '#/components/schemas/EmptyPlanningResult'
+    FetchPlanningResult:
+      type: object
+      description: Result of server-side scan planning for fetchPlanningResult
+      discriminator:
+        propertyName: status
+        mapping:
+          completed: '#/components/schemas/CompletedPlanningResult'
+          submitted: '#/components/schemas/EmptyPlanningResult'
+          cancelled: '#/components/schemas/EmptyPlanningResult'
+          failed: '#/components/schemas/FailedPlanningResult'
+      oneOf:
+        - $ref: '#/components/schemas/CompletedPlanningResult'
+        - $ref: '#/components/schemas/FailedPlanningResult'
+        - $ref: '#/components/schemas/EmptyPlanningResult'
+    FetchScanTasksRequest:
+      type: object
+      required:
+        - plan-task
+      properties:
+        plan-task:
+          $ref: '#/components/schemas/PlanTask'
+    FetchScanTasksResult:
+      type: object
+      description: Response schema for fetchScanTasks
+      allOf:
+        - $ref: '#/components/schemas/ScanTasks'
     NotificationType:
       type: string
       enum:
@@ -5104,6 +5934,139 @@ components:
             settings for storage access, such as the client region for S3.
           items:
             $ref: '#/components/schemas/StorageAccessConfig'
+    PolarisPageToken:
+      description: |
+        An opaque token that continues a list operation. Clients must not interpret it.
+
+        - Any response of an operation that uses these definitions may be paginated. A client must
+          always check for a page token in the response and, when one is present, send it unchanged
+          as the `pageToken` query parameter to get the next page. The server omits the page token
+          from the last page. A client must treat a missing, `null`, or empty page token as the end
+          of the results.
+        - A client does not need to send `pageToken` or `pageSize` to start paginating. The server
+          may paginate a response to a request that has neither.
+        - A server that does not paginate returns all results in one response, with no page token.
+      type: string
+    ListDirectoriesResponse:
+      type: object
+      properties:
+        next-page-token:
+          $ref: '#/components/schemas/PolarisPageToken'
+        identifiers:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/TableIdentifier'
+    DirectoryFilter:
+      type: object
+      description: |
+        Controls which objects are included in the directory table during a scan. If no filter is set, all objects found under the directory base-location are included. A pattern must match the whole object URI, as `java.util.regex.Matcher.matches()` does. Polaris rejects invalid patterns with a 400 error when the directory is created or updated.
+      properties:
+        include:
+          type: array
+          items:
+            type: string
+          description: A list of regular expressions (`java.util.regex` syntax) matched against the object URI. An object is included if it matches at least one pattern, or if `include` is omitted or empty.
+        exclude:
+          type: array
+          items:
+            type: string
+          description: A list of regular expressions (`java.util.regex` syntax) matched against the object URI. An object matching any pattern is excluded, even if it also matches an include pattern.
+    DirectoryScannerConfig:
+      type: object
+      description: |
+        Configuration used by the external scanning services to populate the directory inventory table. Polaris stores it and returns it when the directory is loaded, but does not act on it.
+      properties:
+        filter:
+          $ref: '#/components/schemas/DirectoryFilter'
+    CreateDirectoryRequest:
+      type: object
+      required:
+        - name
+        - base-location
+      properties:
+        name:
+          type: string
+          description: The name of the directory. It is used in REST endpoint paths and is used, followed by the `__inventory` suffix, as the name of the corresponding Iceberg table.
+        base-location:
+          type: string
+          description: The external object store location to use as a root for scanning objects (e.g. s3://bucket/path/). This is where the scanned objects live, not the location of the Iceberg inventory table, which is assigned by Polaris. It is validated like a table location, so it must be within the catalog's allowed locations and, unless the catalog allows unstructured table locations, within the namespace location. Unless the catalog allows overlapping table locations, it must not overlap the location of another table, view, namespace or directory in the namespace. The base location is handled as a folder, so `s3://bucket/path` covers the objects under `s3://bucket/path/`, not the objects under `s3://bucket/path-other/`. When the catalog allows overlapping or unstructured table locations, the inventory table location can be under the base location. The scanning services then skip the inventory table files, so they are not added to the inventory table.
+        scanner-config:
+          $ref: '#/components/schemas/DirectoryScannerConfig'
+        properties:
+          type: object
+          additionalProperties:
+            type: string
+    Directory:
+      type: object
+      description: |
+        Directory information.
+
+        - `name` (REQUIRED): name of the directory
+
+        - `base-location` (REQUIRED): root location of the directory on the object store
+
+        - `scanner-config` (OPTIONAL): configuration for the scanning services, such as the include and exclude
+        patterns for object filtering
+
+        - `properties` (OPTIONAL): current properties of the directory
+
+        - `inventory-table` (OPTIONAL): identifier of the directory inventory table, assigned by Polaris. It is
+        absent if the inventory table does not exist, for example if it was dropped through the Iceberg REST API.
+
+        The inventory table is an Iceberg table with one row per object matched by the last scan, and the
+        following schema:
+
+        | Field Id | Field Name | Type | Required | Description |
+        |----------|------------|------|----------|-------------|
+        | 1 | `file_uri` | `string` | Yes | The fully qualified URI of the object. |
+        | 2 | `content_type` | `string` | No | The MIME content type (RFC 2045) of the object. |
+        | 3 | `size` | `long` | No | The size of the object in bytes. |
+        | 4 | `checksum_algorithm` | `string` | No | The algorithm of `checksum` (for example `SHA-256`), set per object. |
+        | 5 | `checksum` | `string` | No | The object checksum computed with `checksum_algorithm`. |
+        | 6 | `last_modified` | `timestamptz` | Yes | The last modification time reported by the object store. |
+        | 7 | `metadata` | `map<string, string>` | No | Additional labels and tags from the object store. |
+
+        The fields of this schema are not renamed or removed, and new fields are only added as optional fields,
+        so existing clients can keep reading the inventory table.
+      required:
+        - name
+        - base-location
+      properties:
+        name:
+          type: string
+        base-location:
+          type: string
+        scanner-config:
+          $ref: '#/components/schemas/DirectoryScannerConfig'
+        properties:
+          type: object
+          additionalProperties:
+            type: string
+        inventory-table:
+          $ref: '#/components/schemas/TableIdentifier'
+    LoadDirectoryResponse:
+      description: Result used when a directory is successfully loaded.
+      type: object
+      required:
+        - directory
+      properties:
+        directory:
+          $ref: '#/components/schemas/Directory'
+    UpdateDirectoryRequest:
+      type: object
+      description: |
+        Fields to update on a directory. Omitted or `null` fields are left unchanged, and a provided field replaces the existing value. Send a field as an empty object (`{}`) to clear it.
+      properties:
+        scanner-config:
+          $ref: '#/components/schemas/DirectoryScannerConfig'
+        properties:
+          type:
+            - object
+            - 'null'
+          description: If omitted or null, the directory properties remain unchanged. Otherwise this map replaces the current directory properties, so an empty map clears them.
+          additionalProperties:
+            type: string
     PolicyType:
       description: The type of a policy
       type:
@@ -5668,6 +6631,24 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/LoadViewResult'
+    PlanTableScanResponse:
+      description: Result of submitting a table scan to plan
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PlanTableScanResult'
+    FetchPlanningResultResponse:
+      description: Result of fetching a submitted scan planning operation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/FetchPlanningResult'
+    FetchScanTasksResponse:
+      description: Result of retrieving additional plan tasks and file scan tasks.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/FetchScanTasksResult'
     ListGenericTablesResponse:
       description: List of generic table identifiers.
       content:
@@ -5686,6 +6667,24 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/LoadGenericTableResponse'
+    ListDirectoriesResponse:
+      description: List of directory identifiers.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ListDirectoriesResponse'
+    CreateDirectoryResponse:
+      description: Directory result if successfully created a directory.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoadDirectoryResponse'
+    LoadDirectoryResponse:
+      description: Directory result if successfully loaded a directory.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoadDirectoryResponse'
     ListPoliciesResponse:
       description: a list of policy identifiers
       content:
@@ -5891,6 +6890,20 @@ components:
             - accounting
             - tax
           name: owed-view
+    NoSuchPlanIdError:
+      summary: The plan id does not exist
+      value:
+        error:
+          message: The plan id does not exist
+          type: NoSuchPlanIdException
+          code: 404
+    NoSuchPlanTaskError:
+      summary: The plan task does not exist
+      value:
+        error:
+          message: The plan task does not exist
+          type: NoSuchPlanTaskException
+          code: 404
     ListPoliciesNonEmptyExample:
       summary: A non-empty list of policy identifiers
       value:
@@ -6103,6 +7116,13 @@ components:
       schema:
         type: string
       example: sales
+    plan-id:
+      name: plan-id
+      in: path
+      description: ID used to track a planning request
+      required: true
+      schema:
+        type: string
     polaris-generic-table-data-access:
       name: Polaris-Generic-Table-Access-Delegation
       in: header
@@ -6124,6 +7144,31 @@ components:
       schema:
         type: string
       example: sales
+    PolarisPageToken:
+      name: pageToken
+      in: query
+      required: false
+      description: |
+        The page token from the previous response of the same list operation, sent unchanged. Omit it, or send it empty, to get the first page. With a page token, the client sends the same path and query parameters as in the previous request, except `pageSize`, which it may change. The server returns `400 Bad Request` for a page token it cannot use, and may do so when the other parameters differ from the previous request.
+      schema:
+        type: string
+    PolarisPageSize:
+      name: pageSize
+      in: query
+      required: false
+      description: |
+        The largest number of results the client wants in one page. A server that paginates returns at most this many results in a page. It may return fewer, even none, in a page that is not the last; a client that gets a page with no results and a page token requests the next page with that token. Without `pageSize`, the server chooses the page size.
+      schema:
+        type: integer
+        minimum: 1
+    directory:
+      name: directory
+      in: path
+      description: A directory name
+      required: true
+      schema:
+        type: string
+      example: product-images
     policy-type:
       name: policyType
       in: query

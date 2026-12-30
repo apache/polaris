@@ -25,10 +25,10 @@ weight: 200
 
 Polaris can be deployed via a docker image or as a standalone process. Before starting, be sure that you've satisfied the relevant prerequisites detailed in the previous page.
 
-## Common Setup
-Before running Polaris, ensure you have completed the following setup steps:
+## Building the Docker image
+The Docker setup below runs a Polaris image that you build from the Polaris repository, so it requires a
+clone of the repository (see the [prerequisites]({{% ref "../install-dependencies#git" %}})). Build the image:
 
-1. **Build Polaris**
 ```shell
 cd ~/polaris
 ./gradlew \
@@ -38,7 +38,8 @@ cd ~/polaris
   :polaris-admin:quarkusAppPartsBuild --rerun \
   -Dquarkus.container-image.build=true
 ```
-- **For standalone**: Omit the `-Dquarkus.container-image.tag` and `-Dquarkus.container-image.build` options if you do not need to build a Docker image.
+
+The standalone process described [below](#running-polaris-as-a-standalone-process) does not need a build or a clone of the repository.
 
 ## Running Polaris with Docker
 
@@ -69,15 +70,15 @@ The Docker image pre-configures a sample catalog called `quickstart_catalog` tha
 
 ## Running Polaris as a Standalone Process
 
-You can also start Polaris through Gradle (packaged within the Polaris repository):
-
-Run the following command to start Polaris server:
+You can also run Polaris as a standalone process, using the pre-built binary distribution. Follow the
+[Binary Distribution]({{% ref "../binary-distribution" %}}) guide to download and extract the distribution,
+then run the following command from the extracted directory to start the Polaris server:
 
 ```shell
-./gradlew run
+bin/server
 ```
 
-You should see output for some time as Polaris builds and starts up. Eventually, you won’t see any more logs and should see messages that resemble the following:
+You should see output for some time as Polaris starts up. Eventually, you won’t see any more logs and should see messages that resemble the following:
 
 ```
 INFO  [io.quarkus] [,] [,,,] (main) Apache Polaris Server <version> on JVM (powered by Quarkus <version>) started in 1.911s. Listening on: http://0.0.0.0:8181. Management interface listening on http://0.0.0.0:8182.
@@ -87,10 +88,44 @@ INFO  [io.quarkus] [,] [,,,] (main) Installed features: [...]
 
 At this point, Polaris is running.
 
-When using a Gradle-launched Polaris instance in this tutorial, we'll launch an instance of Polaris that stores entities only in-memory. This means that any entities that you define will be destroyed when Polaris is shut down.
+By default, the standalone Polaris server stores entities only in-memory. This means that any entities that you define will be destroyed when Polaris is shut down.
 For more information on how to configure Polaris for production usage, see the [docs]({{% relref "../../configuration/configuring-polaris-for-production" %}}).
 
-When Polaris is run using the `./gradlew run` command, the root principal credentials are `root` and `s3cr3t` for the `CLIENT_ID` and `CLIENT_SECRET`, respectively.
+When Polaris starts with the in-memory metastore, it bootstraps the `POLARIS` realm and prints the generated root principal credentials to the standard output, in a line that resembles the following:
+
+```
+realm: POLARIS root principal credentials: <CLIENT_ID>:<CLIENT_SECRET>
+```
+
+Use these values for the `CLIENT_ID` and `CLIENT_SECRET` in the rest of this tutorial. To choose the root credentials yourself, for example `root` and `s3cr3t`, set the `POLARIS_BOOTSTRAP_CREDENTIALS` environment variable when starting the server:
+
+```shell
+POLARIS_BOOTSTRAP_CREDENTIALS=POLARIS,root,s3cr3t bin/server
+```
+
+The tutorials that follow create catalogs on the local file system, for example
+`file:///var/tmp/quickstart_catalog/`. The binary distribution rejects such catalogs by default, because
+it only allows the `S3`, `GCS` and `AZURE` storage types. To use them, add the following properties to
+`server/config/application.properties` in the extracted distribution (see
+[Configuring Polaris]({{% ref "../../configuration/configuring-polaris" %}})), then restart the server:
+
+```properties
+polaris.features."ALLOW_INSECURE_STORAGE_TYPES"=true
+polaris.features."SUPPORTED_CATALOG_STORAGE_TYPES"=["FILE","S3","GCS","AZURE"]
+polaris.readiness.ignore-severe-issues=true
+polaris.features."DROP_WITH_PURGE_ENABLED"=true
+```
+
+{{< alert warning >}}
+These settings are meant for local testing only. They allow insecure storage types and let Polaris
+start even if severe security risks are detected.
+{{< /alert >}}
+
+{{< alert note >}}
+If you are working from a clone of the Polaris repository, you can instead start Polaris with
+`./gradlew run`. That command already enables the settings above and sets the root principal
+credentials to `root` and `s3cr3t` for the `CLIENT_ID` and `CLIENT_SECRET`, respectively.
+{{< /alert >}}
 
 ### Installing Apache Spark and Trino Locally for Testing
 

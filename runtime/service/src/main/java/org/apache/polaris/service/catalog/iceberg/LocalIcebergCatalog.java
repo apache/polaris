@@ -53,6 +53,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.iceberg.BaseTable;
 import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.LocationProviders;
@@ -1437,7 +1438,8 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         tableIdentifier,
         dataLocations,
         resolvedStorageEntity.getRawFullPath(),
-        resolvedStorageEntity.getRawLeafEntity());
+        resolvedStorageEntity.getRawLeafEntity(),
+        PolarisEntitySubType.ICEBERG_TABLE);
   }
 
   /**
@@ -1506,19 +1508,39 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       String tableLocation, Map<String, String> tableProperties, TableMetadata metadata) {
     Set<String> locations =
         new HashSet<>(StorageUtil.getLocationsUsedByTable(tableLocation, tableProperties));
-    locations.addAll(getDirectMetadataFileReferences(metadata));
+    locations.addAll(getDirectMetadataFileDirectories(metadata));
     return locations;
   }
 
-  private Set<String> getDirectMetadataFileReferences(TableMetadata metadata) {
+  /**
+   * Returns the directories that contain the manifest lists, statistics files and partition
+   * statistics files referenced directly by {@code metadata}.
+   *
+   * <p>Tables with long snapshot histories reference many such files, but usually in only a few
+   * directories. Validating each directory once, instead of every file, keeps the cost of this
+   * check proportional to the number of distinct directories rather than to the snapshot history. A
+   * directory is a prefix of every file in it, so a directory that passes the location checks means
+   * its files pass them too: this never accepts a file that would have been rejected. A reference
+   * that has no parent directory is kept as is.
+   */
+  private Set<String> getDirectMetadataFileDirectories(TableMetadata metadata) {
     Set<String> locations = new HashSet<>();
-    metadata.snapshots().stream().map(Snapshot::manifestListLocation).forEach(locations::add);
-    metadata.statisticsFiles().stream().map(StatisticsFile::path).forEach(locations::add);
-    metadata.partitionStatisticsFiles().stream()
-        .map(PartitionStatisticsFile::path)
+    Stream.of(
+            metadata.snapshots().stream().map(Snapshot::manifestListLocation),
+            metadata.statisticsFiles().stream().map(StatisticsFile::path),
+            metadata.partitionStatisticsFiles().stream().map(PartitionStatisticsFile::path))
+        .flatMap(Function.identity())
+        .filter(path -> path != null)
+        .map(LocalIcebergCatalog::containingDirectory)
         .forEach(locations::add);
-    locations.remove(null);
     return locations;
+  }
+
+  private static String containingDirectory(String fileLocation) {
+    return StorageLocation.of(fileLocation)
+        .parent()
+        .map(StorageLocation::toString)
+        .orElse(fileLocation);
   }
 
   private void validateTableMetadataLocations(
@@ -1534,7 +1556,11 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         getLocationsUsedByTableAndDirectMetadataReferences(metadata),
         resolvedStorageEntity);
     validateNoLocationsOverlap(
-        identifier, tableLocations, resolvedNamespace, resolvedStorageEntity.getRawLeafEntity());
+        identifier,
+        tableLocations,
+        resolvedNamespace,
+        resolvedStorageEntity.getRawLeafEntity(),
+        PolarisEntitySubType.ICEBERG_TABLE);
     // checks throwing BadRequestException (must come after)
     validateMetadataFileInTableDir(identifier, metadata);
   }
@@ -1547,8 +1573,9 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       TableIdentifier identifier,
       Set<String> locations,
       List<PolarisEntity> resolvedNamespace,
-      PolarisEntity entity) {
-    validateNoLocationsOverlap(identifier, locations, resolvedNamespace, entity, null);
+      PolarisEntity entity,
+      PolarisEntitySubType subType) {
+    validateNoLocationsOverlap(identifier, locations, resolvedNamespace, entity, subType, null);
   }
 
   /**
@@ -1557,6 +1584,10 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
    * transaction is rejected as a bad request instead. If the overlap check is ever made atomic, the
    * transaction may run it like any other commit.
    *
+   * @param entity the table-like being validated, or its parent namespace or catalog if it does not
+   *     exist yet
+   * @param subType the subtype of the table-like being validated; it cannot be taken from {@code
+   *     entity}, because it could be the parent entity, in case the target entity is being created.
    * @param searchRoot if not null, only the entities located at or below this location are
    *     considered by the optimized sibling check
    */
@@ -1565,14 +1596,14 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       Set<String> locations,
       List<PolarisEntity> resolvedNamespace,
       PolarisEntity entity,
+      PolarisEntitySubType subType,
       @Nullable StorageLocation searchRoot) {
     boolean validateViewOverlap =
         realmConfig.getConfig(FeatureConfiguration.VALIDATE_VIEW_LOCATION_OVERLAP);
 
     if (realmConfig.getConfig(FeatureConfiguration.ALLOW_TABLE_LOCATION_OVERLAP, catalogEntity)) {
       LOGGER.debug("Skipping location overlap validation for identifier '{}'", identifier);
-    } else if (validateViewOverlap
-        || entity.getSubType().equals(PolarisEntitySubType.ICEBERG_TABLE)) {
+    } else if (subType != PolarisEntitySubType.ICEBERG_VIEW || validateViewOverlap) {
       // overlap validation needs listing, which the TransactionWorkspaceMetaStoreManager can't do
       if (getMetaStoreManager() instanceof TransactionWorkspaceMetaStoreManager) {
         throw new BadRequestException(
@@ -1625,7 +1656,12 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         if (storageLocation.isSameLocation(tableBaseLocation)) {
           continue;
         }
-        validateNoLocationsOverlap(identifier, Set.of(location), resolvedNamespace, leafEntity);
+        validateNoLocationsOverlap(
+            identifier,
+            Set.of(location),
+            resolvedNamespace,
+            leafEntity,
+            PolarisEntitySubType.ICEBERG_TABLE);
       } catch (ForbiddenException e) {
         LOGGER
             .atError()
@@ -2129,7 +2165,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       Set<String> locationsToValidate =
           tableLocationsChanged
               ? getLocationsUsedByTableAndDirectMetadataReferences(metadata)
-              : getDirectMetadataFileReferences(metadata);
+              : getDirectMetadataFileDirectories(metadata);
       locationsToValidate.add(nextMetadataFileLocation(metadata));
 
       List<PolarisEntity> resolvedNamespace =
@@ -2148,7 +2184,8 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
             tableIdentifier,
             requestedLocations,
             resolvedNamespace,
-            resolvedStorageEntity.getRawLeafEntity());
+            resolvedStorageEntity.getRawLeafEntity(),
+            PolarisEntitySubType.ICEBERG_TABLE);
         // and that the metadata file points to a location within the table's directory structure
         validateMetadataFileInTableDir(
             tableIdentifier, metadata.location(), nextMetadataFileLocation(metadata));
@@ -2638,7 +2675,8 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
             identifier,
             requestedLocations,
             resolvedNamespace,
-            resolvedStorageEntity.getRawLeafEntity());
+            resolvedStorageEntity.getRawLeafEntity(),
+            PolarisEntitySubType.ICEBERG_VIEW);
       } else {
         // Preserve unchanged legacy layouts, including on the first commit that records their
         // locations. Intentionally skip structured and overlap checks for these existing paths,
@@ -3057,9 +3095,10 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         // Surface as 503 so clients can retry. We avoid 409 because the rename endpoint reserves
         // 409 for "target already exists" (handled by the ENTITY_ALREADY_EXISTS case above).
         case BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED:
-          // TODO: make the value of 'Retry-After' header configurable
+          // Polaris cannot tell when the concurrent writer finishes, so send 0 and let clients back
+          // off with their own exponential delay instead of all retrying after a fixed interval.
           throw new PolarisServiceUnavailableException(
-              3,
+              0,
               "Cannot rename %s to %s because it was concurrently modified; please retry",
               from,
               to);
@@ -3161,7 +3200,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     }
     for (StorageLocation searchRoot : searchRoots) {
       validateNoLocationsOverlap(
-          to, locations, resolvedNewParent.getRawFullPath(), entity, searchRoot);
+          to, locations, resolvedNewParent.getRawFullPath(), entity, subType, searchRoot);
     }
   }
 
@@ -3310,6 +3349,10 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       switch (res.getReturnStatus()) {
         case BaseResult.ReturnStatus.CATALOG_PATH_CANNOT_BE_RESOLVED:
           throw new NotFoundException("Parent path does not exist for %s", identifier);
+
+        // The entity was concurrently dropped.
+        case BaseResult.ReturnStatus.ENTITY_NOT_FOUND:
+          throw notFoundExceptionForTableLikeEntity(identifier, entity.getSubType());
 
         case BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED:
           throw new CommitConflictException(

@@ -57,6 +57,7 @@ import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.NamespaceEntity;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
+import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
@@ -72,6 +73,7 @@ import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
 import org.apache.polaris.core.persistence.dao.entity.CreateCatalogResult;
 import org.apache.polaris.core.persistence.dao.entity.CreatePrincipalResult;
+import org.apache.polaris.core.persistence.dao.entity.DropEntityResult;
 import org.apache.polaris.core.persistence.dao.entity.EntityResult;
 import org.apache.polaris.core.persistence.dao.entity.LoadGrantsResult;
 import org.apache.polaris.core.persistence.dao.entity.LoadPolicyMappingsResult;
@@ -908,6 +910,276 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
         .singleElement()
         .satisfies(
             record -> assertThat(record.getParametersAsMap()).containsExactlyEntriesOf(parameters));
+  }
+
+  @Test
+  void dropPolicyChecksMappingsAttachedAfterTheSessionReadThem() {
+    var catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStore.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.CATALOG,
+            PolarisEntitySubType.NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            "dropPolicyCatalog");
+    catalog = metaStore.createCatalog(callContext, catalog, List.of()).getCatalog();
+    var namespace =
+        createEntity(
+                List.of(catalog),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                "ns",
+                Map.of())
+            .getEntity();
+    var table =
+        createEntity(
+                List.of(catalog, namespace),
+                PolarisEntityType.TABLE_LIKE,
+                PolarisEntitySubType.ICEBERG_TABLE,
+                "tbl",
+                Map.of())
+            .getEntity();
+    var policy =
+        PolicyEntity.of(
+            createEntity(
+                    List.of(catalog, namespace),
+                    PolarisEntityType.POLICY,
+                    PolarisEntitySubType.NULL_SUBTYPE,
+                    "policy",
+                    Map.of(
+                        "policy-type-code",
+                        Integer.toString(PredefinedPolicyTypes.DATA_COMPACTION.getCode())))
+                .getEntity());
+
+    // Another session (request) reads the policy mappings before the policy gets attached.
+    var otherSession =
+        new PolarisCallContext(
+            realmContext,
+            metaStoreManagerFactory.getOrCreateSession(realmContext),
+            configurationSource);
+    assertThat(metaStore.loadPoliciesOnEntity(otherSession, table).getPolicyMappingRecords())
+        .isEmpty();
+
+    assertThat(
+            metaStore
+                .attachPolicyToEntity(
+                    callContext,
+                    List.of(catalog, namespace),
+                    table,
+                    List.of(catalog, namespace),
+                    policy,
+                    Map.of())
+                .isSuccess())
+        .isTrue();
+
+    assertThat(
+            metaStore.dropEntityIfExists(
+                otherSession, List.of(catalog, namespace), policy, null, false))
+        .extracting(BaseResult::getReturnStatus)
+        .isEqualTo(BaseResult.ReturnStatus.POLICY_HAS_MAPPINGS);
+  }
+
+  @Test
+  void dropCatalogChecksNamespacesCreatedAfterTheSessionReadThem() {
+    var catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStore.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.CATALOG,
+            PolarisEntitySubType.NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            "dropCatalogCatalog");
+    catalog = metaStore.createCatalog(callContext, catalog, List.of()).getCatalog();
+
+    // Another session (request) reads the catalog content before the namespace gets created.
+    var otherSession =
+        new PolarisCallContext(
+            realmContext,
+            metaStoreManagerFactory.getOrCreateSession(realmContext),
+            configurationSource);
+    assertThat(
+            metaStore
+                .listFullEntities(
+                    otherSession,
+                    List.<PolarisEntityCore>of(catalog),
+                    PolarisEntityType.NAMESPACE,
+                    PolarisEntitySubType.ANY_SUBTYPE,
+                    PageToken.readEverything())
+                .items())
+        .isEmpty();
+
+    assertThat(
+            createEntity(
+                List.of(catalog),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                "ns",
+                Map.of()))
+        .extracting(EntityResult::isSuccess, BOOLEAN)
+        .isTrue();
+
+    assertThat(metaStore.dropEntityIfExists(otherSession, null, catalog, Map.of(), false))
+        .extracting(BaseResult::getReturnStatus)
+        .isEqualTo(BaseResult.ReturnStatus.NAMESPACE_NOT_EMPTY);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"rename", "move", "recreate"})
+  void dropDoesNotApplyToTableNoLongerAtTheNameTheCallerRead(String change) {
+    var catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStore.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.CATALOG,
+            PolarisEntitySubType.NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            "dropTableCatalog");
+    catalog = metaStore.createCatalog(callContext, catalog, List.of()).getCatalog();
+    var ns1 =
+        createEntity(
+                List.of(catalog),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                "ns1",
+                Map.of())
+            .getEntity();
+    var ns2 =
+        createEntity(
+                List.of(catalog),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                "ns2",
+                Map.of())
+            .getEntity();
+    var table =
+        createEntity(
+                List.of(catalog, ns1),
+                PolarisEntityType.TABLE_LIKE,
+                PolarisEntitySubType.ICEBERG_TABLE,
+                "tbl",
+                Map.of())
+            .getEntity();
+    var tablePath = List.<PolarisEntityCore>of(catalog, ns1);
+
+    // The table that exists after the change, which the drop must leave alone.
+    var otherTable =
+        switch (change) {
+          case "rename" ->
+              metaStore
+                  .renameEntity(
+                      callContext,
+                      tablePath,
+                      table,
+                      tablePath,
+                      new PolarisEntity.Builder(PolarisEntity.of(table)).setName("renamed").build())
+                  .getEntity();
+          case "move" ->
+              metaStore
+                  .renameEntity(
+                      callContext,
+                      tablePath,
+                      table,
+                      List.of(catalog, ns2),
+                      new PolarisEntity.Builder(PolarisEntity.of(table))
+                          .setParentId(ns2.getId())
+                          .build())
+                  .getEntity();
+          case "recreate" -> {
+            assertThat(metaStore.dropEntityIfExists(callContext, tablePath, table, null, false))
+                .extracting(BaseResult::isSuccess, BOOLEAN)
+                .isTrue();
+            yield createEntity(
+                    List.of(catalog, ns1),
+                    PolarisEntityType.TABLE_LIKE,
+                    PolarisEntitySubType.ICEBERG_TABLE,
+                    "tbl",
+                    Map.of())
+                .getEntity();
+          }
+          default -> throw new IllegalArgumentException(change);
+        };
+    assertThat(otherTable).isNotNull();
+
+    // Drop the table as the caller read it, before the change.
+    soft.assertThat(metaStore.dropEntityIfExists(callContext, tablePath, table, Map.of(), true))
+        .extracting(BaseResult::getReturnStatus, DropEntityResult::getCleanupTaskId)
+        .containsExactly(BaseResult.ReturnStatus.ENTITY_NOT_FOUND, null);
+    soft.assertThat(
+            metaStore
+                .loadEntity(
+                    callContext,
+                    otherTable.getCatalogId(),
+                    otherTable.getId(),
+                    PolarisEntityType.TABLE_LIKE)
+                .getEntity())
+        .extracting(PolarisBaseEntity::getEntityVersion)
+        .isEqualTo(otherTable.getEntityVersion());
+  }
+
+  @Test
+  void grantChecksGranteeDroppedAfterTheSessionReadIt() {
+    var catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStore.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.CATALOG,
+            PolarisEntitySubType.NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            "grantDroppedGranteeCatalog");
+    catalog = metaStore.createCatalog(callContext, catalog, List.of()).getCatalog();
+    var catalogAdminRole =
+        metaStore
+            .readEntityByName(
+                callContext,
+                List.of(catalog),
+                PolarisEntityType.CATALOG_ROLE,
+                PolarisEntitySubType.ANY_SUBTYPE,
+                PolarisEntityConstants.getNameOfCatalogAdminRole())
+            .getEntity();
+    var principalRole =
+        metaStore
+            .createEntityIfNotExists(
+                callContext,
+                null,
+                new PolarisBaseEntity(
+                    PolarisEntityConstants.getNullId(),
+                    metaStore.generateNewEntityId(callContext).getId(),
+                    PolarisEntityType.PRINCIPAL_ROLE,
+                    PolarisEntitySubType.NULL_SUBTYPE,
+                    PolarisEntityConstants.getRootEntityId(),
+                    "grantDroppedGranteePrincipalRole"))
+            .getEntity();
+
+    // Another session (request) reads the principal role and the catalog role before the principal
+    // role gets dropped.
+    var otherSession =
+        new PolarisCallContext(
+            realmContext,
+            metaStoreManagerFactory.getOrCreateSession(realmContext),
+            configurationSource);
+    assertThat(
+            metaStore.loadEntity(
+                otherSession, 0L, principalRole.getId(), PolarisEntityType.PRINCIPAL_ROLE))
+        .extracting(EntityResult::isSuccess, BOOLEAN)
+        .isTrue();
+    assertThat(
+            metaStore.loadEntity(
+                otherSession,
+                catalog.getId(),
+                catalogAdminRole.getId(),
+                PolarisEntityType.CATALOG_ROLE))
+        .extracting(EntityResult::isSuccess, BOOLEAN)
+        .isTrue();
+
+    assertThat(
+            metaStore.dropEntityIfExists(callContext, null, principalRole, null, false).isSuccess())
+        .isTrue();
+
+    assertThat(
+            metaStore
+                .grantUsageOnRoleToGrantee(otherSession, catalog, catalogAdminRole, principalRole)
+                .getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.ENTITY_CANNOT_BE_RESOLVED);
   }
 
   @Test

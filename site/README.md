@@ -72,6 +72,22 @@ Run
 site/bin/create-static-site.sh
 ```
 
+## Dependency CVE assessments (VEX)
+
+Each page in `content/community/dependency-cves/` is the assessment of one or more CVEs in a
+dependency, for the Polaris releases listed in its `versions`. The site build generates the CycloneDX
+and OpenVEX documents from these pages. Their version and timestamps live in `data/vex.yaml`.
+The VEX documents also identify the container images of each assessed release by digest: when an
+assessment lists a release for the first time, add the digests of its images to
+`data/vex_images.yaml`.
+
+After adding, changing or removing an assessment, or changing the image digests or the VEX
+templates, run
+```bash
+site/bin/update-vex-metadata.sh
+```
+and commit `data/vex.yaml`. The site build fails while it is out of date.
+
 ## Versioned docs
 
 (See [`/releases/` page](content/releases/_index.adoc) as well.)
@@ -132,20 +148,20 @@ in the main source tree:
     1. The file `release_index.md` would be copied as `_index.md` into the new release's
        versioned docs folder, the `/in-dev/unreleased/_index.md` would not end in the release's versioned docs folder.
 3. The front-matter of the release's `_index.md` would be rewritten.
-4. The new release is added to `params.active_releases` in `hugo.yaml`
-5. When publishing a new release for the most recent major/minor version:
-    1. The new release's `_index.md` would be generated with `exclude_search: false`
-    2. The front-matter of the previous release's `_index.md` would be updated,
-       `exclude_search: false` changed to `exclude_search: true`.
-6. When publishing a new release for an older major/minor version:
-    1. The new release's `_index.md` would be generated with `exclude_search: true`
-7. Update the "latest" redirect to point to the new release:
+4. The new release is added to `params.active_releases` in `hugo.yaml`.
+   The first entry in `params.active_releases` is the latest release. Only the docs and the downloads page of the
+   latest release are included in the site search and the sitemap, and indexed by search engines. The docs and
+   downloads pages of older releases and the unreleased docs are excluded automatically, no front-matter changes
+   are needed.
+   Keep the list in semver descending order: a patch release for an older major/minor version must not become the
+   first entry, otherwise the actual latest release is no longer searchable.
+5. Update the "latest" redirect to point to the new release:
     1. Edit `/releases/latest/index.md` in the `versioned-docs` branch (i.e., `site/content/releases/latest/index.md` if using the Git worktree)
     2. Update the `redirect_to` parameter in the front matter to point to the new release (e.g., change `redirect_to: '/releases/1.3.0/'` to `redirect_to: '/releases/1.4.0/'`)
     3. Edit `site/static/.htaccess` in the `main` branch and update the version in the `RewriteRule` for `releases/latest/` (e.g., change `/releases/1.3.0/$1` to `/releases/1.4.0/$1`). This rule handles deep links like `/releases/latest/getting-started/`.
-8. Changes to the site added and committed to Git
-9. Changes pushed to GitHub - both the `main` and the `versioned-docs` folder
-10. The last step triggers the job to publish the web site
+6. Changes to the site added and committed to Git
+7. Changes pushed to GitHub - both the `main` and the `versioned-docs` folder
+8. The last step triggers the job to publish the web site
 
 ## Website Publishing (Production)
 

@@ -448,6 +448,38 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   }
 
   @Test
+  public void testGetSubscopedCredsEcsInlinePolicy() {
+    StsClient stsClient = Mockito.mock(StsClient.class);
+    String roleARN = "urn:ecs:iam::namespace:role/s3assumeRole";
+    Mockito.when(stsClient.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
+        .thenAnswer(invocation -> {
+          AssumeRoleRequest request = invocation.getArgument(0);
+          assertThat(request.roleArn()).isEqualTo(roleARN);
+          assertThat(IamPolicy.fromJson(request.policy()).statements())
+              .hasSize(4)
+              .flatExtracting(IamStatement::resources)
+              .containsOnly(
+                  IamResource.create("arn:aws:s3:::bucket"),
+                  IamResource.create("arn:aws:s3:::bucket/path/to/warehouse/namespace/table/*"));
+          return ASSUME_ROLE_RESPONSE;
+        });
+    String warehouseDir = "s3://bucket/path/to/warehouse";
+    AwsStorageConfigurationInfo config =
+        AwsStorageConfigurationInfo.builder()
+            .addAllowedLocation(warehouseDir)
+            .roleARN(roleARN)
+            .build();
+    new AwsCredentialsStorageIntegration(stsClient, config, EMPTY_REALM_CONFIG)
+        .getStorageAccessConfig(
+            toGrants(
+                Set.of(warehouseDir + "/namespace/table"),
+                Set.of(warehouseDir + "/namespace/table"),
+                Set.of(warehouseDir + "/namespace/table")),
+            Optional.empty(),
+            CredentialVendingContext.empty());
+  }
+
+  @Test
   public void testGetSubscopedCredsInlinePolicyEscapesIamSpecialCharacters() {
     StsClient stsClient = Mockito.mock(StsClient.class);
     String roleARN = "arn:aws:iam::012345678901:role/jdoe";
@@ -1414,7 +1446,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin,reader"))
+            .activatedRoles(List.of("admin", "reader"))
             .build();
 
     AwsStorageConfigurationInfo config =
@@ -1444,9 +1476,10 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     Assertions.assertThat(capturedRequest.tags())
         .anyMatch(
             tag -> tag.key().equals("polaris:principal") && tag.value().equals("test-principal"));
-    // Roles are sorted alphabetically and joined with comma
+    // Roles are sorted alphabetically and joined with colon (comma is not allowed in STS tag
+    // values)
     Assertions.assertThat(capturedRequest.tags())
-        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin,reader"));
+        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin:reader"));
     // Verify trace_id is NOT included when not present in context
     Assertions.assertThat(capturedRequest.tags())
         .noneMatch(tag -> tag.key().equals("polaris:trace_id"));
@@ -1485,7 +1518,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin,reader"))
+            .activatedRoles(List.of("admin", "reader"))
             .traceId(Optional.of("abc123def456"))
             .build();
 
@@ -1517,7 +1550,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         .anyMatch(
             tag -> tag.key().equals("polaris:principal") && tag.value().equals("test-principal"));
     Assertions.assertThat(capturedRequest.tags())
-        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin,reader"));
+        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin:reader"));
     // Verify trace_id IS included when INCLUDE_TRACE_ID_IN_SESSION_TAGS is true
     Assertions.assertThat(capturedRequest.tags())
         .anyMatch(
@@ -1753,7 +1786,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .catalogName(Optional.of("test-catalog"))
             .namespace(Optional.of("db.schema"))
             .tableName(Optional.of("my_table"))
-            .activatedRoles(Optional.of("admin"))
+            .activatedRoles(List.of("admin"))
             .build();
 
     AssumeRoleRequest capturedRequest =
@@ -1783,6 +1816,29 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
 
     Assertions.assertThat(capturedRequest.tags())
         .noneMatch(tag -> tag.key().equals("polaris:realm"));
+  }
+
+  @Test
+  public void testSessionTagValuesOnlyUseCharactersAllowedBySts() {
+    // A principal with more than one activated principal role
+    CredentialVendingContext context =
+        CredentialVendingContext.builder()
+            .principalName(Optional.of("test-principal"))
+            .catalogName(Optional.of("test-catalog"))
+            .namespace(Optional.of("db.schema"))
+            .tableName(Optional.of("my_table"))
+            .activatedRoles(List.of("admin", "reader"))
+            .build();
+
+    AssumeRoleRequest capturedRequest =
+        invokeGetSubscopedCredsAndCaptureRequest(SESSION_TAGS_ENABLED_CONFIG, context);
+
+    // STS rejects AssumeRole when a tag value does not match this pattern (tagValueType)
+    Assertions.assertThat(capturedRequest.tags())
+        .hasSize(5)
+        .allSatisfy(tag -> assertThat(tag.value()).matches("[\\p{L}\\p{Z}\\p{N}_.:/=+\\-@]*"));
+    Assertions.assertThat(capturedRequest.tags())
+        .anyMatch(tag -> tag.key().equals("polaris:roles") && tag.value().equals("admin:reader"));
   }
 
   @Test
