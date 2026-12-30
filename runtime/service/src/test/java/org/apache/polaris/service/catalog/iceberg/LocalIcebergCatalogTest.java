@@ -25,20 +25,29 @@ import static org.apache.polaris.core.config.FeatureConfiguration.DEFAULT_LOCATI
 import static org.apache.polaris.core.config.FeatureConfiguration.DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED;
 import static org.apache.polaris.core.config.FeatureConfiguration.OPTIMIZED_SIBLING_CHECK;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.AttributeMap;
+import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.CallContext;
 import org.apache.polaris.core.entity.CatalogEntity;
+import org.apache.polaris.core.entity.PolarisEntity;
+import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.persistence.PolarisResolvedPathWrapper;
 import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifestCatalogView;
+import org.apache.polaris.core.persistence.resolver.ResolvedPathKey;
 import org.apache.polaris.core.persistence.resolver.ResolverFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -103,5 +112,43 @@ class LocalIcebergCatalogTest {
             URLEncoder.encode(namespace, StandardCharsets.UTF_8),
             URLEncoder.encode(table, StandardCharsets.UTF_8));
     assertThat(location).endsWith(expectedSuffix);
+  }
+
+  @Test
+  void testNamespaceLocationRequiresCatalogBaseLocation() {
+    PolarisEntity entity =
+        new PolarisEntity.Builder()
+            .setType(PolarisEntityType.CATALOG)
+            .setName("no_location")
+            .build();
+
+    assertDefaultLocationFails(entity, "Catalog no_location has no default base location");
+  }
+
+  @Test
+  void testNamespaceLocationRequiresBaseLocationOrName() {
+    PolarisEntity entity =
+        new PolarisEntity.Builder().setType(PolarisEntityType.NAMESPACE).setId(42).build();
+
+    assertDefaultLocationFails(entity, "Entity with id 42 has neither a base location nor a name");
+  }
+
+  private void assertDefaultLocationFails(PolarisEntity parent, String message) {
+    for (FeatureConfiguration<Boolean> config :
+        List.of(
+            DEFAULT_LOCATION_OBJECT_STORAGE_PREFIX_ENABLED,
+            ALLOW_UNSTRUCTURED_TABLE_LOCATION,
+            ALLOW_TABLE_LOCATION_OVERLAP,
+            OPTIMIZED_SIBLING_CHECK)) {
+      when(realmConfig.getConfig(config, catalogEntity)).thenReturn(false);
+    }
+    PolarisResolvedPathWrapper parentPath = mock(PolarisResolvedPathWrapper.class);
+    when(parentPath.getRawFullPath()).thenReturn(List.of(parent));
+    when(resolvedEntityView.getResolvedPath(ResolvedPathKey.ofNamespace(Namespace.of("ns"))))
+        .thenReturn(parentPath);
+
+    assertThatThrownBy(() -> catalog.defaultWarehouseLocation(TableIdentifier.of("ns", "t")))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage(message);
   }
 }

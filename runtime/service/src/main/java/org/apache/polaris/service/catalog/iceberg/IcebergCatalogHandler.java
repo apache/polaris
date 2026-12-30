@@ -222,7 +222,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
   private CatalogEntity getResolvedCatalogEntity() {
     CatalogEntity catalogEntity = resolutionManifest.getResolvedCatalogEntity();
-    diagnostics().checkNotNull(catalogEntity, "No catalog available");
+    Preconditions.checkNotNull(catalogEntity, "No catalog available");
     return catalogEntity;
   }
 
