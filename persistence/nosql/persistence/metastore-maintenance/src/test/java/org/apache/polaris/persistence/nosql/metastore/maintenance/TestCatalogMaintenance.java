@@ -448,9 +448,23 @@ public class TestCatalogMaintenance {
     assertThat(countPolicyMappingsForPolicy(persistence, policy.getCatalogId(), policy.getId()))
         .isEqualTo(2L * tables.size());
 
+    var mappingsBeforeDrop =
+        persistence
+            .fetchReferenceHead(POLICY_MAPPINGS_REF_NAME, PolicyMappingsObj.class)
+            .orElseThrow();
+
     assertThat(manager.dropEntityIfExists(callCtx, List.of(catalog, namespace), policy, null, true))
         .extracting(BaseResult::isSuccess)
         .isEqualTo(true);
+
+    // The drop and the removal of the mappings are separate commits. Restore the mappings, as if
+    // the server had stopped between the two.
+    persistence
+        .createCommitter(POLICY_MAPPINGS_REF_NAME, PolicyMappingsObj.class, String.class)
+        .commitRuntimeException((state, refObjSupplier) ->
+            state.commitResult(
+                "", PolicyMappingsObj.builder().from(mappingsBeforeDrop), refObjSupplier.get()));
+    callCtx = newCallContext();
 
     LoadPolicyMappingsResult staleMappings =
         manager.loadPoliciesOnEntity(callCtx, tables.getFirst());

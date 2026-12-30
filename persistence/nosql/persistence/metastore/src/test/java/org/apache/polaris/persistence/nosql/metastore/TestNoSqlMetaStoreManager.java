@@ -1645,4 +1645,67 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
   }
 
   private record FetchCounts(int fetch, int bulkFetches, int fetchReference) {}
+
+  @Test
+  void policyDroppedWithDetachAllDoesNotBlockItsReplacement() {
+    var catalog =
+        metaStore
+            .createCatalog(
+                callContext,
+                new PolarisBaseEntity(
+                    PolarisEntityConstants.getNullId(),
+                    metaStore.generateNewEntityId(callContext).getId(),
+                    PolarisEntityType.CATALOG,
+                    PolarisEntitySubType.NULL_SUBTYPE,
+                    PolarisEntityConstants.getRootEntityId(),
+                    "replacePolicyCatalog"),
+                List.of())
+            .getCatalog();
+    var namespace =
+        createEntity(
+                List.of(catalog),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                "ns",
+                Map.of())
+            .getEntity();
+    var policies = new ArrayList<PolicyEntity>();
+    for (var name : List.of("old", "new")) {
+      policies.add(
+          PolicyEntity.of(
+              createEntity(
+                      List.of(catalog, namespace),
+                      PolarisEntityType.POLICY,
+                      PolarisEntitySubType.NULL_SUBTYPE,
+                      name,
+                      Map.of(
+                          "policy-type-code",
+                          Integer.toString(PredefinedPolicyTypes.DATA_COMPACTION.getCode())))
+                  .getEntity()));
+    }
+    List<PolarisEntityCore> root = List.of(catalog);
+    List<PolarisEntityCore> path = List.of(catalog, namespace);
+    assertThat(
+            metaStore
+                .attachPolicyToEntity(callContext, root, namespace, path, policies.get(0), Map.of())
+                .isSuccess())
+        .isTrue();
+    assertThat(
+            metaStore
+                .dropEntityIfExists(callContext, path, policies.get(0), Map.of(), true)
+                .isSuccess())
+        .isTrue();
+
+    // A new request, with its own session.
+    var nextRequest =
+        new PolarisCallContext(
+            realmContext,
+            metaStoreManagerFactory.getOrCreateSession(realmContext),
+            configurationSource);
+    assertThat(
+            metaStore
+                .attachPolicyToEntity(nextRequest, root, namespace, path, policies.get(1), Map.of())
+                .getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.SUCCESS);
+  }
 }
