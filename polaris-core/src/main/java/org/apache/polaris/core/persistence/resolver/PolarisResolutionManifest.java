@@ -189,11 +189,7 @@ public class PolarisResolutionManifest implements PolarisResolutionManifestCatal
   public PolarisResolvedPathWrapper getPassthroughResolvedPath(ResolvedPathKey key) {
     ResolverPath requestedPath = passthroughPaths.get(key);
     diagnostics.check(
-        requestedPath != null,
-        "invalid_path_key_for_passthrough_resolved_path",
-        "key={} passthroughPaths={}",
-        key,
-        passthroughPaths);
+        requestedPath != null, "invalid_path_key_for_passthrough_resolved_path", "key={}", key);
 
     // Run a single-use Resolver for this path.
     Resolver passthroughResolver = resolverFactory.createResolver(principal, catalogName);
@@ -312,11 +308,7 @@ public class PolarisResolutionManifest implements PolarisResolutionManifestCatal
 
   public PolarisEntitySubType getLeafSubType(ResolvedPathKey key) {
     diagnostics.check(
-        pathLookup.containsKey(key),
-        "never_registered_key_for_resolved_path",
-        "key={} pathLookup={}",
-        key,
-        pathLookup);
+        pathLookup.containsKey(key), "never_registered_key_for_resolved_path", "key={}", key);
     int index = pathLookup.get(key);
     if (!isResolveAllSucceeded()) {
       return PolarisEntitySubType.NULL_SUBTYPE;
@@ -332,11 +324,7 @@ public class PolarisResolutionManifest implements PolarisResolutionManifestCatal
   public PolarisResolvedPathWrapper getResolvedPath(
       ResolvedPathKey key, boolean prependRootContainer) {
     diagnostics.check(
-        pathLookup.containsKey(key),
-        "never_registered_key_for_resolved_path",
-        "key={} pathLookup={}",
-        key,
-        pathLookup);
+        pathLookup.containsKey(key), "never_registered_key_for_resolved_path", "key={}", key);
     int index = pathLookup.get(key);
     if (!isResolveAllSucceeded()) {
       return null;
@@ -387,10 +375,9 @@ public class PolarisResolutionManifest implements PolarisResolutionManifestCatal
     diagnostics.check(
         addedTopLevelNames.containsEntry(entityName, entityType),
         "never_registered_top_level_name_and_type_for_resolved_entity",
-        "entityName={} entityType={} addedTopLevelNames={}",
+        "entityName={} entityType={}",
         entityName,
-        entityType,
-        addedTopLevelNames);
+        entityType);
 
     if (!isResolveAllSucceeded()) {
       return null;
