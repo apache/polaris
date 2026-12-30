@@ -39,7 +39,14 @@ COPY --chown=spark client /home/spark/client
 COPY --chown=spark spec /home/spark/spec
 COPY --chown=spark regtests/requirements.txt /tmp
 COPY --chown=spark regtests/notebook_requirements.txt /tmp
-COPY --chown=spark plugins/spark/v4.0/spark/build/2.13/libs/*bundle.jar /opt/spark/jars/
+
+# The Polaris Spark client and the Iceberg Spark runtime must be in the same directory, so that the client finds the
+# Iceberg classes. The pattern only matches the main jar, whose version ends with a digit or with SNAPSHOT, but not the
+# jars with a classifier, like the sources and javadoc jars.
+COPY --chown=spark plugins/spark/v4.0/spark/build/2.13/libs/polaris-spark-4.0_2.13-*[0-9T].jar /opt/spark/jars/
+# Must be the Iceberg version that the Polaris Spark client is built against, see gradle/libs.versions.toml
+ARG ICEBERG_VERSION=1.12.0
+ADD --chown=spark https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-spark-runtime-4.0_2.13/${ICEBERG_VERSION}/iceberg-spark-runtime-4.0_2.13-${ICEBERG_VERSION}.jar /opt/spark/jars/
 
 RUN python3 -m venv /home/spark/venv && \
     . /home/spark/venv/bin/activate && \
