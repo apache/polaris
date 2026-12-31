@@ -946,7 +946,7 @@ paths:
         404:
           description: "The catalog or the storage configuration does not exist"
     post:
-      operationId: createStorageMapping
+      operationId: assignStorageConfiguration
       description: |
         **Beta:** The storage mapping API is under active development and may change in a
         backward-incompatible way.
@@ -962,7 +962,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateStorageMappingRequest"
+              $ref: "#/components/schemas/AssignStorageConfigurationRequest"
       responses:
         204:
           description: "Success, no content"
@@ -1857,7 +1857,7 @@ components:
       type: object
       description: |
         A named storage configuration of a catalog. Namespaces and table-like objects can use it
-        instead of the catalog's own `storageConfigInfo` (see createStorageMapping).
+        instead of the catalog's own `storageConfigInfo` (see assignStorageConfiguration).
 
         The catalog's own `storageConfigInfo` is also shown as a storage configuration, under the
         reserved name `_catalog`. It is read-only here and is changed with updateCatalog.
@@ -1919,7 +1919,7 @@ components:
 
     StorageMapping:
       type: object
-      description: The storage configuration of a namespace or table-like object (see createStorageMapping).
+      description: The storage configuration of a namespace or table-like object (see assignStorageConfiguration).
       properties:
         target:
           $ref: "#/components/schemas/StorageMappingTarget"
@@ -1943,7 +1943,7 @@ components:
       required:
         - storageMappings
 
-    CreateStorageMappingRequest:
+    AssignStorageConfigurationRequest:
       type: object
       description: Request to assign a storage configuration to a namespace or table-like object
       properties:

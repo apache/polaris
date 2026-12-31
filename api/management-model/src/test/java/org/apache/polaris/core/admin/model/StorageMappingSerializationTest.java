@@ -62,20 +62,21 @@ public class StorageMappingSerializationTest {
   }
 
   @Test
-  public void testCreateRequestJsonFormat() {
+  public void testAssignRequestJsonFormat() {
     StorageMappingTarget target =
         new StorageMappingTarget(StorageMappingTarget.TypeEnum.NAMESPACE, List.of("eu", "gdpr"));
-    CreateStorageMappingRequest create = new CreateStorageMappingRequest(target, "gdpr-vault");
+    AssignStorageConfigurationRequest assign =
+        new AssignStorageConfigurationRequest(target, "gdpr-vault");
 
-    String createJson = mapper.writeValueAsString(create);
+    String assignJson = mapper.writeValueAsString(assign);
 
-    assertThat(createJson)
+    assertThat(assignJson)
         .isEqualTo(
             "{\"target\":{\"type\":\"namespace\",\"path\":[\"eu\",\"gdpr\"]},"
                 + "\"storageConfigurationName\":\"gdpr-vault\"}");
-    assertThat(mapper.readValue(createJson, CreateStorageMappingRequest.class))
+    assertThat(mapper.readValue(assignJson, AssignStorageConfigurationRequest.class))
         .usingRecursiveComparison()
-        .isEqualTo(create);
+        .isEqualTo(assign);
   }
 
   @Test
@@ -123,7 +124,7 @@ public class StorageMappingSerializationTest {
   @ParameterizedTest(name = "without {0}")
   @MethodSource("missingRequiredFieldTestCases")
   public void testMissingRequiredFieldIsRejected(String missingField, String json) {
-    assertThatThrownBy(() -> mapper.readValue(json, CreateStorageMappingRequest.class))
+    assertThatThrownBy(() -> mapper.readValue(json, AssignStorageConfigurationRequest.class))
         .isInstanceOf(MismatchedInputException.class)
         .hasMessageContaining(missingField);
   }
