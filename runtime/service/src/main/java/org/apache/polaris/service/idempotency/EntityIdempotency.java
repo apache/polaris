@@ -19,12 +19,7 @@
 package org.apache.polaris.service.idempotency;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.smile.databind.SmileMapper;
 import com.google.common.annotations.VisibleForTesting;
-import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -38,6 +33,10 @@ import java.util.UUID;
 import org.apache.polaris.core.exceptions.PolarisServiceUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.smile.SmileMapper;
 
 /**
  * Helper for the entity-property idempotency model (single-transaction / "embedded key" approach).
@@ -183,8 +182,10 @@ public final class EntityIdempotency {
     // recordKey overwrites it.
     try {
       byte[] smile = Base64.getUrlDecoder().decode(raw.substring(FORMAT_SMILE_V1.length()));
-      return SMILE_MAPPER.readValue(smile, new TypeReference<List<KeyEntry>>() {});
-    } catch (IllegalArgumentException | IOException e) {
+      List<KeyEntry> decoded =
+          SMILE_MAPPER.readValue(smile, new TypeReference<List<KeyEntry>>() {});
+      return decoded != null ? decoded : List.of();
+    } catch (IllegalArgumentException | JacksonException e) {
       // Server-written data, so a decode failure means corruption or a tampered property; surface
       // it. Only WARN (not ERROR) because it self-heals: the operation proceeds as if no keys were
       // recorded and the next write overwrites the property with a valid window.
@@ -200,7 +201,7 @@ public final class EntityIdempotency {
     try {
       byte[] smile = SMILE_MAPPER.writeValueAsBytes(window);
       return FORMAT_SMILE_V1 + Base64.getUrlEncoder().withoutPadding().encodeToString(smile);
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       throw new RuntimeException("Failed to encode idempotency key window", e);
     }
   }
