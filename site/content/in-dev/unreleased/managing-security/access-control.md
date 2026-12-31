@@ -248,6 +248,12 @@ The existing role-grants listing returns grants with their model, namespace, or 
 
 ### Lineage privileges
 
+{{< alert note >}}
+Lineage support is experimental. These privileges can be granted, but Polaris does not enforce them
+yet: the OpenLineage ingest endpoints accept events from any authenticated principal when
+`ENABLE_OPENLINEAGE_INGEST` is set to true, and there is no API to query lineage.
+{{< /alert >}}
+
 | Privilege | Target | Description |
 | --------- | ------ | ----------- |
 | TABLE_READ_LINEAGE | Catalog, namespace, table | Enables querying the lineage graph for a table. |

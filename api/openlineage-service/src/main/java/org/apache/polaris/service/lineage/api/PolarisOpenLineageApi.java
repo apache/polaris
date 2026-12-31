@@ -37,6 +37,8 @@ import org.eclipse.microprofile.faulttolerance.Timeout;
 /**
  * JAX-RS resource for the OpenLineage ingest endpoint.
  *
+ * <p>This API is experimental and may change in a backward-incompatible way.
+ *
  * <p>Implements the <a
  * href="https://github.com/OpenLineage/OpenLineage/blob/main/spec/OpenLineage.yml">OpenLineage HTTP
  * API spec</a>. Mounted at {@code /api/openlineage/v1}, following Polaris's {@code
