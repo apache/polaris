@@ -19,9 +19,8 @@
 package org.apache.polaris.service.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -59,6 +58,7 @@ import org.apache.polaris.core.collection.ImmutableAttributeMap;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.context.CallContext;
+import org.apache.polaris.core.entity.AsyncTaskType;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.PrincipalEntity;
@@ -270,29 +270,34 @@ class TableCleanupRelocatedTableTest {
 
     ArgumentCaptor<Long> taskId = ArgumentCaptor.forClass(Long.class);
     verify(taskExecutor).addTaskHandlerContext(taskId.capture(), any());
-    TaskEntity task =
-        TaskEntity.of(
-            metaStoreManager
-                .loadEntity(
-                    callContext.getPolarisCallContext(),
-                    0L,
-                    taskId.getValue(),
-                    PolarisEntityType.TASK)
-                .getEntity());
+    TaskEntity task = loadTask(taskId.getValue());
     Set<String> locations = TaskUtils.storageLocations(task.getInternalPropertiesAsMap());
     assertThat(locations).containsExactly(location + "/");
     TaskFileIOSupplier fileIOSupplier = Mockito.mock(TaskFileIOSupplier.class);
     when(fileIOSupplier.apply(any(), any())).thenAnswer(i -> new ScopedFileIO(locations));
     TaskExecutor childTasks = Mockito.mock(TaskExecutor.class);
 
-    Throwable failure =
-        catchThrowable(() ->
-            new TableCleanupTaskHandler(childTasks, clock, metaStoreManagerFactory, fileIOSupplier)
-                .handleTask(task, callContext));
+    TableCleanupTaskHandler handler =
+        new TableCleanupTaskHandler(childTasks, clock, metaStoreManagerFactory, fileIOSupplier);
+    assertThatCode(() -> handler.handleTask(task, callContext)).doesNotThrowAnyException();
 
-    assertThat(failure).as("failure of the purge task").isNull();
-    verify(childTasks, times(expectedChildTasks)).addTaskHandlerContext(anyLong(), any());
+    ArgumentCaptor<Long> childTaskIds = ArgumentCaptor.forClass(Long.class);
+    verify(childTasks, times(expectedChildTasks))
+        .addTaskHandlerContext(childTaskIds.capture(), any());
+    assertThat(childTaskIds.getAllValues())
+        .map(this::loadTask)
+        .filteredOn(child -> child.getTaskType() == AsyncTaskType.MANIFEST_FILE_CLEANUP)
+        .map(child -> child.readData(ManifestFileCleanupTaskHandler.ManifestCleanupTask.class))
+        .map(child -> TaskUtils.decodeManifestFileData(child.manifestFileData()).path())
+        .allSatisfy(manifest -> assertThat(manifest).startsWith(location + "/"));
     assertThat(new InMemoryFileIO().fileExists(metadataFile)).isFalse();
+  }
+
+  private TaskEntity loadTask(long id) {
+    return TaskEntity.of(
+        metaStoreManager
+            .loadEntity(callContext.getPolarisCallContext(), 0L, id, PolarisEntityType.TASK)
+            .getEntity());
   }
 
   private static void appendDataFile(Table table) {

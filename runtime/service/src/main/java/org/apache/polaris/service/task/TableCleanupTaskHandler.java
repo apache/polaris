@@ -263,6 +263,14 @@ public class TableCleanupTaskHandler implements TaskHandler {
     // Snapshots of v1 tables may embed their manifests instead of having a manifest list.
     if (manifestList != null
         && !isUnderTableLocation(tableLocations, tableEntity.getTableIdentifier(), manifestList)) {
+      LOGGER
+          .atWarn()
+          .addKeyValue(StructuredLogKeys.TABLE_IDENTIFIER, tableEntity.getTableIdentifier())
+          .addKeyValue(StructuredLogKeys.METADATA_LOCATION, tableEntity.getMetadataLocation())
+          .log(
+              "Manifest list {} of snapshot {} is outside of the table locations; skipping its manifests",
+              manifestList,
+              snapshot.snapshotId());
       return List.of();
     }
     try {

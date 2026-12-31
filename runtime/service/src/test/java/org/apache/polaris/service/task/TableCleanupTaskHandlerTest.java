@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.iceberg.ManifestFile;
 import org.apache.iceberg.PartitionStatisticsFile;
 import org.apache.iceberg.Snapshot;
+import org.apache.iceberg.SnapshotParser;
 import org.apache.iceberg.StatisticsFile;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.Namespace;
@@ -805,6 +806,53 @@ class TableCleanupTaskHandlerTest {
             ManifestFileCleanupTaskHandler.ManifestCleanupTask.buildFrom(
                 tableIdentifier, manifestFile2));
     assertThat(fileIO.fileExists(metadataFile)).isFalse();
+  }
+
+  @Test
+  public void testTableCleanupSkipsEmbeddedManifestOutsideTableLocation() throws IOException {
+    // Use a separate realm, because the tasks queued here would be seen by the other tests.
+    RealmContext separateRealm = () -> "embedded-manifests";
+    QuarkusMock.installMockForType(separateRealm, RealmContext.class);
+    FileIO fileIO = new InMemoryFileIO();
+    Mockito.when(taskFileIOSupplier.apply(Mockito.any(), Mockito.any())).thenReturn(fileIO);
+    TaskExecutor taskExecutor = Mockito.mock();
+    TableCleanupTaskHandler handler =
+        new TableCleanupTaskHandler(
+            taskExecutor, clock, metaStoreManagerFactory, taskFileIOSupplier);
+    TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
+    String manifest = TASK_LOCATION + "manifest.avro";
+    String outsideManifest = "file:///old/manifest.avro";
+    TaskTestUtils.manifestFile(fileIO, manifest, 100L, "dataFile1.parquet");
+    TaskTestUtils.manifestFile(fileIO, outsideManifest, 100L, "dataFile2.parquet");
+    // Snapshots of v1 tables may embed their manifests instead of having a manifest list.
+    Snapshot snapshot =
+        SnapshotParser.fromJson(
+            """
+            {"snapshot-id": 100, "timestamp-ms": 1, "manifests": ["%s", "%s"]}
+            """
+                .formatted(manifest, outsideManifest));
+    assertThat(snapshot.manifestListLocation()).isNull();
+    String metadataFile = "v1-" + UUID.randomUUID() + ".metadata.json";
+    TaskTestUtils.writeTableMetadata(fileIO, metadataFile, snapshot);
+
+    TaskEntity task =
+        addTaskLocation(
+            new TaskEntity.Builder()
+                .setName("cleanup_" + tableIdentifier)
+                .withTaskType(AsyncTaskType.ENTITY_CLEANUP_SCHEDULER)
+                .withData(
+                    new IcebergTableLikeEntity.Builder(
+                            PolarisEntitySubType.ICEBERG_TABLE, tableIdentifier, metadataFile)
+                        .setName("table1")
+                        .setCatalogId(1)
+                        .setCreateTimestamp(100)
+                        .build())
+                .build());
+
+    assertThatCode(() -> handler.handleTask(task, callContext)).doesNotThrowAnyException();
+    assertThat(takeQueuedManifestCleanups(taskExecutor))
+        .map(queued -> TaskUtils.decodeManifestFileData(queued.manifestFileData()).path())
+        .containsExactly(manifest);
   }
 
   /** Returns the manifest cleanup tasks queued on {@code taskExecutor} since the last call. */
