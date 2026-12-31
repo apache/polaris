@@ -64,6 +64,10 @@ public class IcebergCatalogHandlerFactory {
   @Inject IdempotencyRequestContext idempotencyRequestContext;
 
   @Inject
+  @Identifier("new-session")
+  ResolutionManifestFactory newSessionResolutionManifestFactory;
+
+  @Inject
   @Identifier("event-attribute-map")
   MutableAttributeMap eventAttributeMap;
 
@@ -76,6 +80,7 @@ public class IcebergCatalogHandlerFactory {
         .prefixParser(prefixParser)
         .resolverFactory(resolverFactory)
         .resolutionManifestFactory(resolutionManifestFactory)
+        .newSessionResolutionManifestFactory(newSessionResolutionManifestFactory)
         .metaStoreManager(metaStoreManager)
         .credentialManager(credentialManager)
         .localCatalogFactory(localCatalogFactory)

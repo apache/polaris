@@ -196,6 +196,36 @@ public class ServiceProducers {
     return new ResolutionManifestFactoryImpl(diagnostics, realmContext, resolverFactory);
   }
 
+  /**
+   * Creates resolution manifests that read the current state of the metastore, also after the
+   * request has already read from it. Every resolver gets its own persistence session, because the
+   * request's session may keep what it has read, and no entity cache.
+   */
+  @Produces
+  @RequestScoped
+  @Identifier("new-session")
+  public ResolutionManifestFactory newSessionResolutionManifestFactory(
+      PolarisDiagnostics diagnostics,
+      RealmContext realmContext,
+      RealmConfigurationSource configurationSource,
+      MetaStoreManagerFactory metaStoreManagerFactory,
+      PolarisMetaStoreManager polarisMetaStoreManager) {
+    return new ResolutionManifestFactoryImpl(
+        diagnostics,
+        realmContext,
+        (principal, referenceCatalogName) ->
+            new Resolver(
+                diagnostics,
+                new PolarisCallContext(
+                    realmContext,
+                    metaStoreManagerFactory.getOrCreateSession(realmContext),
+                    configurationSource),
+                polarisMetaStoreManager,
+                principal,
+                null,
+                referenceCatalogName));
+  }
+
   // Polaris service beans - selected from @Identifier-annotated beans
 
   @Produces

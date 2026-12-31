@@ -24,6 +24,7 @@ import static org.apache.polaris.service.catalog.common.ExceptionUtils.entityNam
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.noSuchNamespaceException;
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.notFoundExceptionForTableLikeEntity;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
@@ -481,25 +482,36 @@ public abstract class CatalogHandler {
   }
 
   protected void authorizeCollectionOfTableLikeOperationOrThrow(
+      PolarisAuthorizableOperation op, PolarisEntitySubType subType, List<TableIdentifier> ids) {
+    authorizeCollectionOfTableLikeOperationOrThrow(op, subType, ids, false);
+  }
+
+  /**
+   * Authorizes {@code op} on those of the given table-likes that exist and returns their
+   * identifiers. Unlike {@link #authorizeCollectionOfTableLikeOperationOrThrow}, a missing
+   * table-like is not an error.
+   */
+  protected List<TableIdentifier> authorizeExistingTableLikesOrThrow(
+      PolarisAuthorizableOperation op, PolarisEntitySubType subType, List<TableIdentifier> ids) {
+    return authorizeCollectionOfTableLikeOperationOrThrow(op, subType, ids, true);
+  }
+
+  private List<TableIdentifier> authorizeCollectionOfTableLikeOperationOrThrow(
       PolarisAuthorizableOperation op,
-      final PolarisEntitySubType subType,
-      List<TableIdentifier> ids) {
+      PolarisEntitySubType subType,
+      List<TableIdentifier> ids,
+      boolean skipMissing) {
     resolutionManifest = newResolutionManifest();
     ids.forEach(identifier ->
         resolutionManifest.addPassthroughPath(
             new ResolverPath(
                 PolarisCatalogHelpers.tableIdentifierToList(identifier),
-                PolarisEntityType.TABLE_LIKE)));
+                PolarisEntityType.TABLE_LIKE,
+                skipMissing /* optional */)));
 
-    AuthorizationRequest authorizationRequest =
-        new AuthorizationRequest(
-            polarisPrincipal(),
-            ids.stream()
-                .map(identifier -> PolarisSecurableMapper.tableLike(catalogName(), identifier))
-                .<AuthorizationIntent>map(target -> new SingleTargetAuthorizationIntent(op, target))
-                .toList());
     AuthorizationState authorizationState = new AuthorizationState(resolutionManifest);
-    authorizer().resolveAuthorizationInputs(authorizationState, authorizationRequest);
+    authorizer()
+        .resolveAuthorizationInputs(authorizationState, tableLikesAuthorizationRequest(op, ids));
     ResolverStatus status = resolutionManifest.getPrimaryResolverStatusOrThrow();
 
     // If one of the paths failed to resolve, throw exception based on the one that
@@ -511,15 +523,34 @@ public abstract class CatalogHandler {
       throw notFoundExceptionForTableLikeEntity(identifier, subType);
     }
 
+    List<TableIdentifier> existing = new ArrayList<>();
     for (TableIdentifier identifier : ids) {
       if (resolutionManifest.getResolvedPath(ResolvedPathKey.ofTableLike(identifier), subType, true)
-          == null) {
+          != null) {
+        existing.add(identifier);
+      } else if (!skipMissing) {
         throw notFoundExceptionForTableLikeEntity(identifier, subType);
       }
     }
-    authorizer().authorize(authorizationState, authorizationRequest).throwIfDenied();
+    if (existing.isEmpty() && skipMissing) {
+      return existing;
+    }
+    authorizer()
+        .authorize(authorizationState, tableLikesAuthorizationRequest(op, existing))
+        .throwIfDenied();
 
     initializeCatalog();
+    return existing;
+  }
+
+  private AuthorizationRequest tableLikesAuthorizationRequest(
+      PolarisAuthorizableOperation op, List<TableIdentifier> ids) {
+    return new AuthorizationRequest(
+        polarisPrincipal(),
+        ids.stream()
+            .map(identifier -> PolarisSecurableMapper.tableLike(catalogName(), identifier))
+            .<AuthorizationIntent>map(target -> new SingleTargetAuthorizationIntent(op, target))
+            .toList());
   }
 
   protected void authorizeRenameTableLikeOperationOrThrow(

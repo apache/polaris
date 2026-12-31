@@ -32,17 +32,21 @@ import com.google.common.collect.Maps;
 import io.smallrye.common.annotation.Identifier;
 import jakarta.enterprise.inject.Instance;
 import java.io.Closeable;
+import java.io.IOException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -123,6 +127,8 @@ import org.apache.polaris.core.persistence.dao.entity.EntityWithPath;
 import org.apache.polaris.core.persistence.pagination.PageToken;
 import org.apache.polaris.core.persistence.pagination.PageTokenUtil;
 import org.apache.polaris.core.persistence.resolver.PolarisResolutionManifest;
+import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactory;
+import org.apache.polaris.core.persistence.resolver.Resolvable;
 import org.apache.polaris.core.persistence.resolver.ResolvedPathKey;
 import org.apache.polaris.core.persistence.resolver.ResolverFactory;
 import org.apache.polaris.core.persistence.resolver.ResolverPath;
@@ -200,6 +206,9 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   protected abstract AccessDelegationModeResolver accessDelegationModeResolver();
 
   protected abstract IdempotencyRequestContext idempotencyRequestContext();
+
+  /** Creates manifests that don't share the persistence session of this request. */
+  protected abstract ResolutionManifestFactory newSessionResolutionManifestFactory();
 
   // Catalog instance will be initialized after authorizing resolver successfully resolves
   // the catalog entity.
@@ -1499,12 +1508,37 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     // and have some kind of per-item conditional privilege requirement if we want to make it
     // so that only the stageCreate updates need TABLE_CREATE whereas everything else only
     // needs TABLE_WRITE_PROPERTIES.
-    authorizeCollectionOfTableLikeOperationOrThrow(
-        op,
-        PolarisEntitySubType.ICEBERG_TABLE,
+    List<TableIdentifier> tableIdentifiers =
         commitTransactionRequest.tableChanges().stream()
             .map(UpdateTableRequest::identifier)
-            .toList());
+            .toList();
+    UUID idempotencyKey =
+        idempotencyRequestContext().isActive()
+            ? requireNonNull(idempotencyRequestContext().pendingKey())
+            : null;
+    // One time for all lookups of the key, so that it cannot expire between two of them.
+    Instant requestTime = clock().instant();
+    try {
+      authorizeCollectionOfTableLikeOperationOrThrow(
+          op, PolarisEntitySubType.ICEBERG_TABLE, tableIdentifiers);
+    } catch (NoSuchTableException e) {
+      // A retry may name a table that was dropped or renamed after the first request committed. The
+      // key is then still recorded on the other tables of the transaction.
+      if (idempotencyKey != null) {
+        List<TableIdentifier> existing =
+            authorizeExistingTableLikesOrThrow(
+                op,
+                PolarisEntitySubType.ICEBERG_TABLE,
+                tableIdentifiers.stream().distinct().toList());
+        // A static facade is never changed by a transaction, but registering a table stores a key.
+        if (!existing.isEmpty()
+            && !getResolvedCatalogEntity().isStaticFacade()
+            && replayTransactionIfKeyLive(existing, idempotencyKey, requestTime)) {
+          return;
+        }
+      }
+      throw e;
+    }
     CatalogEntity catalog = getResolvedCatalogEntity();
     if (catalog.isStaticFacade()) {
       throw new BadRequestException("Cannot update table on static-facade external catalogs.");
@@ -1515,17 +1549,6 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
           "Unsupported operation: commitTransaction with baseCatalog type: %s",
           baseCatalog.getClass().getName());
     }
-
-    // Swap in TransactionWorkspaceMetaStoreManager for all mutations made by this baseCatalog to
-    // only go into an in-memory collection that we can commit as a single atomic unit after all
-    // validations.
-    TransactionWorkspaceMetaStoreManager transactionMetaStoreManager =
-        new TransactionWorkspaceMetaStoreManager(diagnostics(), metaStoreManager());
-
-    List<MetadataFileCleanup> pendingCleanups = new ArrayList<>();
-
-    ((LocalIcebergCatalog) baseCatalog)
-        .setMetaStoreManager(transactionMetaStoreManager, pendingCleanups::add);
 
     // Group all changes by table identifier to handle them atomically.
     // This prevents conflicts when multiple changes target the same table entity.
@@ -1539,6 +1562,26 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       changesByTable.computeIfAbsent(change.identifier(), k -> new ArrayList<>()).add(change);
     }
 
+    // Idempotency replay: a commit stamps the key onto every table it changes, all or none of them.
+    // This finds a transaction that was committed before this request was authorized, without
+    // reading anything again.
+    if (idempotencyKey != null
+        && hasLiveKey(resolutionManifest, changesByTable.keySet(), idempotencyKey, requestTime)) {
+      recordReplayedTables(baseCatalog, changesByTable.keySet());
+      return;
+    }
+
+    // Swap in TransactionWorkspaceMetaStoreManager for all mutations made by this baseCatalog to
+    // only go into an in-memory collection that we can commit as a single atomic unit after all
+    // validations.
+    TransactionWorkspaceMetaStoreManager transactionMetaStoreManager =
+        new TransactionWorkspaceMetaStoreManager(diagnostics(), metaStoreManager());
+
+    List<MetadataFileCleanup> pendingCleanups = new ArrayList<>();
+
+    ((LocalIcebergCatalog) baseCatalog)
+        .setMetaStoreManager(transactionMetaStoreManager, pendingCleanups::add);
+
     // Process each table's changes in order.
     // Note: All UpdateTableRequests for a given table are coalesced into a single metadata
     // update and a single tableOps.commit(), which results in one Polaris entity update per
@@ -1551,10 +1594,25 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     Map<TableIdentifier, FileIO> tableFileIOs = new HashMap<>();
     boolean persistenceAttempted = false;
     try {
-      changesByTable.forEach((tableIdentifier, changes) -> {
+      for (Map.Entry<TableIdentifier, List<UpdateTableRequest>> entry : changesByTable.entrySet()) {
+        TableIdentifier tableIdentifier = entry.getKey();
+        List<UpdateTableRequest> changes = entry.getValue();
         Table table = baseCatalog.loadTable(tableIdentifier);
         if (!(table instanceof BaseTable baseTable)) {
           throw new IllegalStateException("Cannot wrap catalog that does not produce BaseTable");
+        }
+
+        // Look the key up again after loading the table: a request with the same key that commits
+        // before the load is found here, and one that commits later makes this commit fail.
+        if (idempotencyKey != null
+            && hasLiveKey(
+                passthroughResolveTableEntityForIdempotency(tableIdentifier),
+                idempotencyKey,
+                requestTime)) {
+          cleanupWrittenMetadataFiles(
+              writtenMetadataFiles(transactionMetaStoreManager.getPendingUpdates(), tableFileIOs));
+          recordReplayedTables(baseCatalog, changesByTable.keySet());
+          return;
         }
 
         TableOperations tableOps = baseTable.operations();
@@ -1599,7 +1657,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
         }
 
         tableMetadataByIdentifier.put(tableIdentifier, currentMetadata);
-      });
+      }
 
       List<EntityWithPath> pendingUpdates = transactionMetaStoreManager.getPendingUpdates();
       persistenceAttempted = true;
@@ -1621,6 +1679,13 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       if (!persistenceAttempted || LocalIcebergCatalog.shouldCleanupMetadataOnCommitFailure(e)) {
         cleanupWrittenMetadataFiles(
             writtenMetadataFiles(transactionMetaStoreManager.getPendingUpdates(), tableFileIOs));
+        // This request has changed nothing, so a live key means that an overlapping request with
+        // the same key has committed, and that may be the reason for any kind of failure. If the
+        // lookup fails itself, its error is returned, because the outcome is then not known.
+        if (idempotencyKey != null
+            && replayTransactionIfKeyLive(changesByTable.keySet(), idempotencyKey, requestTime)) {
+          return;
+        }
       }
       throw e;
     }
@@ -1632,6 +1697,84 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       cleanup.deleteRemovedMetadataFiles();
     }
 
+    eventAttributeMap().put(EventAttributes.TABLE_METADATAS, tableMetadataByIdentifier);
+  }
+
+  /**
+   * Returns whether {@code idempotencyKey} is live on any of the given tables, which means that the
+   * transaction has already been committed, and if so records the tables for the events. Tables
+   * that the transaction left unchanged, or that were recreated since, don't carry the key.
+   *
+   * <p>Reads through a new persistence session: the one of this request may still show the state
+   * from before an overlapping request committed.
+   */
+  private boolean replayTransactionIfKeyLive(
+      Collection<TableIdentifier> tableIdentifiers, UUID idempotencyKey, Instant requestTime) {
+    PolarisResolutionManifest currentState = resolveTablesInNewSession(tableIdentifiers);
+    if (!hasLiveKey(currentState, tableIdentifiers, idempotencyKey, requestTime)) {
+      return false;
+    }
+    try (LocalIcebergCatalog currentCatalog =
+        (LocalIcebergCatalog) localCatalogFactory().createCatalog(currentState)) {
+      recordReplayedTables(currentCatalog, tableIdentifiers);
+    } catch (IOException e) {
+      LOGGER.warn("Failed to close the catalog used to replay a transaction", e);
+    }
+    return true;
+  }
+
+  private static boolean hasLiveKey(
+      PolarisResolutionManifest manifest,
+      Collection<TableIdentifier> tableIdentifiers,
+      UUID idempotencyKey,
+      Instant now) {
+    return tableIdentifiers.stream()
+        .map(identifier ->
+            manifest.getResolvedPath(
+                ResolvedPathKey.ofTableLike(identifier), PolarisEntitySubType.ICEBERG_TABLE))
+        .filter(Objects::nonNull)
+        .anyMatch(path ->
+            hasLiveKey(IcebergTableLikeEntity.of(path.getRawLeafEntity()), idempotencyKey, now));
+  }
+
+  private static boolean hasLiveKey(
+      @Nullable IcebergTableLikeEntity entity, UUID idempotencyKey, Instant now) {
+    return entity != null
+        && EntityIdempotency.hasLiveKey(entity.getInternalPropertiesAsMap(), idempotencyKey, now);
+  }
+
+  private PolarisResolutionManifest resolveTablesInNewSession(
+      Collection<TableIdentifier> tableIdentifiers) {
+    PolarisResolutionManifest manifest =
+        newSessionResolutionManifestFactory()
+            .createResolutionManifest(polarisPrincipal(), catalogName());
+    tableIdentifiers.forEach(identifier ->
+        manifest.addPassthroughPath(
+            new ResolverPath(
+                PolarisCatalogHelpers.tableIdentifierToList(identifier),
+                PolarisEntityType.TABLE_LIKE,
+                true /* optional */)));
+    manifest.resolveSelections(Set.of(Resolvable.REFERENCE_CATALOG, Resolvable.REQUESTED_PATHS));
+    return manifest;
+  }
+
+  /**
+   * Records the current metadata of the tables of a replayed transaction for the events. The
+   * transaction is committed, so a table that cannot be loaded, for example because it was dropped
+   * in the meantime, is left out instead of failing the request.
+   */
+  private void recordReplayedTables(Catalog catalog, Collection<TableIdentifier> tableIdentifiers) {
+    Map<TableIdentifier, TableMetadata> tableMetadataByIdentifier = new LinkedHashMap<>();
+    for (TableIdentifier identifier : tableIdentifiers) {
+      try {
+        tableMetadataByIdentifier.put(
+            identifier, catalogHandlerUtils().loadTable(catalog, identifier).tableMetadata());
+      } catch (NoSuchTableException e) {
+        LOGGER.debug("Table {} of a replayed transaction no longer exists", identifier);
+      } catch (RuntimeException e) {
+        LOGGER.warn("Failed to load table {} of a replayed transaction", identifier, e);
+      }
+    }
     eventAttributeMap().put(EventAttributes.TABLE_METADATAS, tableMetadataByIdentifier);
   }
 

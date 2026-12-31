@@ -116,6 +116,7 @@ import org.apache.polaris.service.catalog.io.StorageAccessConfigProvider;
 import org.apache.polaris.service.catalog.policy.PolicyConfigEndpoints;
 import org.apache.polaris.service.catalog.spi.CatalogConfigEndpointContributor;
 import org.apache.polaris.service.config.ReservedProperties;
+import org.apache.polaris.service.config.ServiceProducers;
 import org.apache.polaris.service.context.catalog.PolarisLocalCatalogFactory;
 import org.apache.polaris.service.credentials.DefaultPolarisCredentialManager;
 import org.apache.polaris.service.credentials.connection.SigV4ConnectionCredentialVendor;
@@ -194,7 +195,7 @@ public record TestServices(
   }
 
   public static class Builder {
-    private final Clock clock = Clock.systemUTC();
+    private Clock clock = Clock.systemUTC();
     private final PolarisDiagnostics diagnostics = new PolarisDefaultDiagServiceImpl();
     private RealmContext realmContext = TEST_REALM;
     private Map<String, Object> config = Map.of();
@@ -205,6 +206,7 @@ public record TestServices(
     private UnaryOperator<PolarisMetaStoreManager> metaStoreManagerDecorator =
         UnaryOperator.identity();
     private PolarisAuthorizer authorizer;
+    private MetaStoreManagerFactory metaStoreManagerFactory;
     private final PolarisEventMetadataFactory eventMetadataFactory =
         new PolarisEventMetadataFactory() {
           @Override
@@ -236,6 +238,11 @@ public record TestServices(
 
     public Builder realmContext(RealmContext realmContext) {
       this.realmContext = realmContext;
+      return this;
+    }
+
+    public Builder clock(Clock clock) {
+      this.clock = clock;
       return this;
     }
 
@@ -272,6 +279,16 @@ public record TestServices(
 
     public Builder metaStoreManagerDecorator(UnaryOperator<PolarisMetaStoreManager> decorator) {
       this.metaStoreManagerDecorator = decorator;
+      return this;
+    }
+
+    /**
+     * Uses the given persistence instead of a new in-memory one. Services built with the same
+     * factory and realm share their data, but each has its own persistence session, like separate
+     * requests.
+     */
+    public Builder metaStoreManagerFactory(MetaStoreManagerFactory metaStoreManagerFactory) {
+      this.metaStoreManagerFactory = metaStoreManagerFactory;
       return this;
     }
 
@@ -334,9 +351,11 @@ public record TestServices(
               () -> GoogleCredentials.create(new AccessToken(GCP_ACCESS_TOKEN, new Date())),
               storageCredentialCache,
               realmConfig);
-      InMemoryPolarisMetaStoreManagerFactory metaStoreManagerFactory =
-          new InMemoryPolarisMetaStoreManagerFactory(
-              clock, diagnostics, storageIntegrationProvider, RootCredentialsSet.EMPTY);
+      MetaStoreManagerFactory metaStoreManagerFactory =
+          this.metaStoreManagerFactory != null
+              ? this.metaStoreManagerFactory
+              : new InMemoryPolarisMetaStoreManagerFactory(
+                  clock, diagnostics, storageIntegrationProvider, RootCredentialsSet.EMPTY);
 
       UserSecretsManagerFactory userSecretsManagerFactory =
           new UnsafeInMemorySecretsManagerFactory();
@@ -360,7 +379,12 @@ public record TestServices(
                   .setCredentialRotationRequiredState()
                   .build());
 
-      PrincipalEntity principalEntity = createdPrincipal.getPrincipal();
+      PrincipalEntity principalEntity =
+          createdPrincipal.isSuccess()
+              ? createdPrincipal.getPrincipal()
+              : metaStoreManager
+                  .findPrincipalByName(callContext.getPolarisCallContext(), "test-principal")
+                  .orElseThrow();
       PolarisPrincipal principal =
           PolarisPrincipal.of(
               principalEntity.getName(),
@@ -406,6 +430,15 @@ public record TestServices(
 
       ResolutionManifestFactory resolutionManifestFactory =
           new ResolutionManifestFactoryImpl(diagnostics, realmContext, resolverFactory);
+
+      ResolutionManifestFactory newSessionResolutionManifestFactory =
+          new ServiceProducers()
+              .newSessionResolutionManifestFactory(
+                  diagnostics,
+                  realmContext,
+                  configurationSource,
+                  metaStoreManagerFactory,
+                  metaStoreManager);
 
       UserSecretsManager userSecretsManager =
           userSecretsManagerFactory.getOrCreateUserSecretsManager(realmContext);
@@ -528,6 +561,7 @@ public record TestServices(
                         .prefixParser(new DefaultCatalogPrefixParser())
                         .resolverFactory(resolverFactory)
                         .resolutionManifestFactory(resolutionManifestFactory)
+                        .newSessionResolutionManifestFactory(newSessionResolutionManifestFactory)
                         .metaStoreManager(metaStoreManager)
                         .credentialManager(credentialManager)
                         .localCatalogFactory(localCatalogFactory)
