@@ -44,6 +44,13 @@ public interface CommitRetryable<REF_OBJ extends BaseCommitObj, RESULT> {
    * each call during the attempt. A direct read could already contain the change of that earlier
    * attempt.
    *
+   * <p>In that case, the committer also calls the implementation again if it does not return a new
+   * reference object, or throws an exception. It returns such an answer only once the earlier
+   * update can no longer be applied.
+   *
+   * <p>A new reference object must have a higher {@linkplain BaseCommitObj#seq() sequence number}
+   * than the current one, as set by {@link CommitterState#commitResult}.
+   *
    * <p>Writes must be triggered via the various {@code write*()} functions on {@link
    * CommitterState}, preferable via {@link CommitterState#writeOrReplace(Object, Obj, Class)}. The
    * {@link String} keys are used as symbolic identifiers, implementations are responsible for

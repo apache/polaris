@@ -27,6 +27,7 @@ import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.OBJ_REF_SERIAL
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
 import static org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStateObj.CATALOG_STATE_REF_NAME_PATTERN;
 import static org.apache.polaris.persistence.nosql.coretypes.realm.PolicyMapping.POLICY_MAPPING_SERIALIZER;
+import static org.apache.polaris.persistence.nosql.coretypes.realm.PolicyMappingsObj.POLICY_MAPPINGS_REF_NAME;
 import static org.apache.polaris.persistence.nosql.metastore.mutation.PolicyMutation.MAX_POLICY_MAPPING_INDEX_VALUE_SIZE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -47,8 +48,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.polaris.core.PolarisCallContext;
@@ -94,6 +97,7 @@ import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResul
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.index.UpdatableIndex;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
+import org.apache.polaris.persistence.nosql.api.ref.Reference;
 import org.apache.polaris.persistence.nosql.authz.api.Privileges;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogRoleObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStateObj;
@@ -695,6 +699,47 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
     soft.assertThat(revoked.getReturnStatus()).isEqualTo(BaseResult.ReturnStatus.SUCCESS);
   }
 
+  /**
+   * The policy is dropped while the outcome of its attachment is unknown, and the attachment is
+   * applied after the retry has checked the policy. It must not be reported as failed.
+   */
+  @Test
+  public void attachmentAppliedAfterPolicyWasDroppedIsNotReportedAsFailed() {
+    var catalog = createCatalogForLostReply();
+    var table = createTableForLostReply(catalog, "table");
+    var policy =
+        PolicyEntity.of(
+            createEntity(
+                    List.of(catalog),
+                    PolarisEntityType.POLICY,
+                    NULL_SUBTYPE,
+                    "policy",
+                    Map.of(
+                        "policy-type-code",
+                        Integer.toString(PredefinedPolicyTypes.DATA_COMPACTION.getCode())))
+                .getEntity());
+    var path = List.<PolarisEntityCore>of(catalog);
+
+    var attached =
+        metaStore.attachPolicyToEntity(
+            delayingNextUpdate(
+                POLICY_MAPPINGS_REF_NAME,
+                () ->
+                    assertThat(
+                            metaStore
+                                .dropEntityIfExists(
+                                    callContext, List.of(catalog), policy, Map.of(), false)
+                                .getReturnStatus())
+                        .isEqualTo(BaseResult.ReturnStatus.SUCCESS)),
+            path,
+            table,
+            path,
+            policy,
+            Map.of());
+
+    soft.assertThat(attached.getReturnStatus()).isEqualTo(BaseResult.ReturnStatus.SUCCESS);
+  }
+
   private PolarisBaseEntity createCatalogForLostReply() {
     var catalogId = createCatalogForCommit("lostReplyCatalog");
     return metaStore.loadEntity(callContext, 0L, catalogId, CATALOG).getEntity();
@@ -735,6 +780,47 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
    */
   private PolarisCallContext losingNextReply() {
     var lost = new AtomicBoolean();
+    return newCallContext((method, args, invocation) -> {
+      var result = invocation.call();
+      if (method.equals("updateReference") && lost.compareAndSet(false, true)) {
+        assertThat(result).isEqualTo(true);
+        throw new UnknownOperationResultException("simulated lost reply", null);
+      }
+      return result;
+    });
+  }
+
+  /**
+   * Returns a call context whose first update of the given reference fails with an unknown outcome.
+   * Then it runs {@code afterFailure}. The database applies the update only after the first retry
+   * has read the reference.
+   */
+  private PolarisCallContext delayingNextUpdate(String refName, Runnable afterFailure) {
+    var delayed = new AtomicReference<Callable<Object>>();
+    var reads = new AtomicInteger();
+    return newCallContext((method, args, invocation) -> {
+      if (method.equals("updateReference")
+          && ((Reference) args[1]).name().equals(refName)
+          && delayed.compareAndSet(null, invocation)) {
+        afterFailure.run();
+        throw new UnknownOperationResultException("simulated lost reply", null);
+      }
+      if (method.equals("fetchReference")
+          && args[1].equals(refName)
+          && delayed.get() != null
+          && reads.incrementAndGet() == 2) {
+        assertThat(delayed.get().call()).isEqualTo(true);
+      }
+      return invocation.call();
+    });
+  }
+
+  @FunctionalInterface
+  private interface BackendCall {
+    Object run(String method, Object[] args, Callable<Object> invocation) throws Throwable;
+  }
+
+  private PolarisCallContext newCallContext(BackendCall backendCall) {
     return newCallContext(
         realmPersistenceFactory
             .newBuilder()
@@ -746,14 +832,8 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
                         new Class<?>[] {Backend.class},
                         (proxy, method, args) -> {
                           try {
-                            var result = method.invoke(backend, args);
-                            if (method.getName().equals("updateReference")
-                                && lost.compareAndSet(false, true)) {
-                              assertThat(result).isEqualTo(true);
-                              throw new UnknownOperationResultException(
-                                  "simulated lost reply", null);
-                            }
-                            return result;
+                            return backendCall.run(
+                                method.getName(), args, () -> method.invoke(backend, args));
                           } catch (InvocationTargetException e) {
                             throw e.getCause();
                           }

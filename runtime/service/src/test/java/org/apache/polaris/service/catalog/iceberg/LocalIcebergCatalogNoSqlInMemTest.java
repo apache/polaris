@@ -18,6 +18,8 @@
  */
 package org.apache.polaris.service.catalog.iceberg;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
 import io.quarkus.test.junit.mockito.InjectSpy;
@@ -28,7 +30,6 @@ import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
 import org.apache.polaris.persistence.nosql.api.backend.Backend;
 import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
 import org.apache.polaris.service.Profiles;
-import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -62,7 +63,7 @@ public class LocalIcebergCatalogNoSqlInMemTest extends AbstractLocalIcebergCatal
             invocation -> {
               var result = invocation.callRealMethod();
               if (lost.compareAndSet(false, true)) {
-                Assertions.assertThat(result).isEqualTo(true);
+                assertThat(result).isEqualTo(true);
                 throw new UnknownOperationResultException("simulated lost reply", null);
               }
               return result;
@@ -72,13 +73,12 @@ public class LocalIcebergCatalogNoSqlInMemTest extends AbstractLocalIcebergCatal
 
     try {
       catalog().loadTable(TABLE).updateProperties().set("lost-reply", "test").commit();
-      Assertions.assertThat(lost).isTrue();
+      assertThat(lost).isTrue();
     } finally {
       // Never lose the reply of an update by the cleanup after the test
       lost.set(true);
     }
 
-    Assertions.assertThat(catalog().loadTable(TABLE).properties())
-        .containsEntry("lost-reply", "test");
+    assertThat(catalog().loadTable(TABLE).properties()).containsEntry("lost-reply", "test");
   }
 }

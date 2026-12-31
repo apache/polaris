@@ -19,6 +19,7 @@
 package org.apache.polaris.persistence.nosql.impl.commits;
 
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -35,12 +36,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.PersistenceParams;
 import org.apache.polaris.persistence.nosql.api.backend.Backend;
 import org.apache.polaris.persistence.nosql.api.commit.CommitException;
+import org.apache.polaris.persistence.nosql.api.commit.CommitRetryable;
+import org.apache.polaris.persistence.nosql.api.commit.CommitterState;
 import org.apache.polaris.persistence.nosql.api.commit.RetryConfig;
 import org.apache.polaris.persistence.nosql.api.commit.RetryTimeoutException;
 import org.apache.polaris.persistence.nosql.api.exceptions.ReferenceNotFoundException;
@@ -882,9 +886,13 @@ public abstract class BaseTestCommitterImpl {
     soft.assertThat(persistence.fetch(objRef(existing), AnotherTestObj.class)).isEqualTo(existing);
   }
 
-  /** An unsuccessful attempt to go back to an older commit must not delete that commit. */
-  @Test
-  public void fetchedCommitIsNotDeleted(TestInfo testInfo) throws Exception {
+  /**
+   * A reference must not go back to an older commit, or to one that has not a higher sequence
+   * number. After a lost reply, the history could not tell whether such an update was applied.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void newReferenceObjectMustHaveHigherSeq(boolean olderCommit, TestInfo testInfo) {
     var referenceName = createReference(testInfo, true);
     var older = persistence.fetchReferenceHead(referenceName, CommitTestObj.class).orElseThrow();
     commitOther(referenceName, false);
@@ -892,23 +900,28 @@ public abstract class BaseTestCommitterImpl {
         new ScriptedPersistence(
             persistence,
             update -> {
-              commitOther(referenceName, false);
-              return update.get();
+              throw lostReply();
             });
 
-    var attempts = new AtomicInteger();
-    var result =
-        new CommitterImpl<>(scripted, referenceName, CommitTestObj.class, CommitTestObj.class)
-            .commit((state, refObjSupplier) -> {
-              var refObj = refObjSupplier.get();
-              return attempts.incrementAndGet() == 1
-                  ? Optional.ofNullable(
-                      state.persistence().fetch(objRef(older), CommitTestObj.class))
-                  : refObj;
-            });
+    soft.assertThatIllegalStateException()
+        .isThrownBy(() ->
+            new CommitterImpl<>(scripted, referenceName, CommitTestObj.class, CommitTestObj.class)
+                .commit((state, refObjSupplier) -> {
+                  var refObj = refObjSupplier.get().orElseThrow();
+                  return Optional.ofNullable(
+                      olderCommit
+                          ? state.persistence().fetch(objRef(older), CommitTestObj.class)
+                          : CommitTestObj.builder()
+                              .from(refObj)
+                              .id(persistence.generateId())
+                              .tail(new long[] {refObj.id()})
+                              .build());
+                }))
+        .withMessageContaining("must return an object with a higher sequence number");
 
-    soft.assertThat(attempts).hasValue(2);
-    soft.assertThat(result).isPresent();
+    soft.assertThat(scripted.updates).hasValue(0);
+    soft.assertThat(scripted.deleted).isEmpty();
+    assertHead(referenceName, 2L, "other");
     soft.assertThat(persistence.fetch(objRef(older), CommitTestObj.class)).isEqualTo(older);
   }
 
@@ -1003,18 +1016,14 @@ public abstract class BaseTestCommitterImpl {
   }
 
   /** The commit fails with a {@link CommitException} after an attempt that persisted objects. */
-  @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  public void commitExceptionCleansUpEarlierAttempts(boolean lostReply, TestInfo testInfo) {
+  @Test
+  public void commitExceptionCleansUpEarlierAttempts(TestInfo testInfo) {
     var referenceName = createReference(testInfo, true);
     var cleanupFailure = new RuntimeException("simulated cleanup failure");
     var scripted =
         new ScriptedPersistence(
             persistence,
             update -> {
-              if (lostReply) {
-                throw lostReply();
-              }
               commitOther(referenceName, false);
               return update.get();
             }) {
@@ -1043,19 +1052,226 @@ public abstract class BaseTestCommitterImpl {
                 }))
         .isInstanceOf(CommitException.class)
         .hasMessage("failed commit")
-        .satisfies(e ->
-            soft.assertThat(e.getSuppressed())
-                .isEqualTo(lostReply ? new Throwable[0] : new Throwable[] {cleanupFailure}));
+        .satisfies(e -> soft.assertThat(e.getSuppressed()).containsExactly(cleanupFailure));
 
-    var fetched = persistence.fetchMany(Obj.class, persisted.toArray(new ObjRef[0]));
-    if (lostReply) {
-      // The reference update can still be applied
-      soft.assertThat(scripted.deleted).isEmpty();
-      soft.assertThat(fetched).hasSize(2).doesNotContainNull();
-    } else {
-      soft.assertThat(scripted.deleted).containsExactlyInAnyOrderElementsOf(persisted);
-      soft.assertThat(fetched).hasSize(2).containsOnlyNulls();
+    soft.assertThat(scripted.deleted).containsExactlyInAnyOrderElementsOf(persisted);
+    soft.assertThat(persistence.fetchMany(Obj.class, persisted.toArray(new ObjRef[0])))
+        .hasSize(2)
+        .containsOnlyNulls();
+  }
+
+  /** What a {@link CommitRetryable} can answer instead of a new reference object. */
+  enum Answer {
+    NO_COMMIT,
+    NO_CHANGE,
+    COMMIT_EXCEPTION,
+    RUNTIME_EXCEPTION;
+
+    Optional<CommitTestObj> give(
+        CommitterState<CommitTestObj, CommitTestObj> state, Optional<CommitTestObj> refObj) {
+      return switch (this) {
+        case NO_COMMIT -> state.noCommit(refObj.orElseThrow());
+        case NO_CHANGE -> refObj;
+        case COMMIT_EXCEPTION -> throw new CommitException(name()) {};
+        case RUNTIME_EXCEPTION -> throw new RuntimeException(name());
+      };
     }
+
+    boolean isException() {
+      return this == COMMIT_EXCEPTION || this == RUNTIME_EXCEPTION;
+    }
+  }
+
+  /** The first attempt commits a new object, all later attempts give the answer. */
+  private class CommitOnceThenAnswer implements CommitRetryable<CommitTestObj, CommitTestObj> {
+    final CommitTestObj result =
+        CommitTestObj.builder().id(persistence.generateId()).seq(0).tail(new long[0]).build();
+    final List<ObjRef> written = new ArrayList<>();
+    final Answer answer;
+    final IntConsumer beforeAnswer;
+    int attempts;
+
+    CommitOnceThenAnswer(Answer answer, IntConsumer beforeAnswer) {
+      this.answer = answer;
+      this.beforeAnswer = beforeAnswer;
+    }
+
+    @Override
+    public Optional<CommitTestObj> attempt(
+        CommitterState<CommitTestObj, CommitTestObj> state,
+        Supplier<Optional<CommitTestObj>> refObjSupplier) {
+      var refObj = refObjSupplier.get();
+      if (++attempts > 1) {
+        beforeAnswer.accept(attempts);
+        return answer.give(state, refObj);
+      }
+      var child = AnotherTestObj.builder().id(persistence.generateId()).text("child").build();
+      state.writeOrReplace("child", child);
+      var head = state.commitResult(result, CommitTestObj.builder().text("attempt-1"), refObj);
+      written.add(objRef(child));
+      written.add(objRef(head.orElseThrow()));
+      return head;
+    }
+  }
+
+  /**
+   * The retry decides not to commit, although the reference update of the first attempt can still
+   * be applied. The commit must not report that nothing was committed.
+   */
+  @ParameterizedTest
+  @EnumSource
+  public void answerOfRetryDoesNotHideUpdateAppliedLate(Answer answer, TestInfo testInfo)
+      throws Exception {
+    var referenceName = createReference(testInfo, true);
+    var delayedUpdate = new AtomicReference<Supplier<Optional<Reference>>>();
+    var scripted =
+        new ScriptedPersistence(
+            persistence,
+            update -> {
+              delayedUpdate.set(update);
+              throw lostReply();
+            });
+
+    var retryable =
+        new CommitOnceThenAnswer(
+            answer, attempt -> soft.assertThat(delayedUpdate.get().get()).isPresent());
+    var result =
+        new CommitterImpl<>(scripted, referenceName, CommitTestObj.class, CommitTestObj.class)
+            .commit(retryable);
+
+    soft.assertThat(result).containsSame(retryable.result);
+    soft.assertThat(retryable.attempts).isEqualTo(2);
+    soft.assertThat(scripted.deleted).isEmpty();
+    assertHead(referenceName, 2L, "attempt-1");
+  }
+
+  /**
+   * Like {@link #answerOfRetryDoesNotHideUpdateAppliedLate}, but the retries run out before the
+   * update is applied. The commit fails with a timeout and must keep the objects.
+   */
+  @ParameterizedTest
+  @EnumSource
+  public void answerOfRetryIsNotReturnedIfUpdateCanStillBeApplied(
+      Answer answer, TestInfo testInfo) {
+    var referenceName = createReference(testInfo, true);
+    var delayedUpdate = new AtomicReference<Supplier<Optional<Reference>>>();
+    var scripted =
+        new ScriptedPersistence(
+            persistence,
+            update -> {
+              delayedUpdate.set(update);
+              throw lostReply();
+            }) {
+          @Override
+          public PersistenceParams params() {
+            return ONE_RETRY_PARAMS;
+          }
+        };
+
+    var retryable = new CommitOnceThenAnswer(answer, attempt -> {});
+    soft.assertThatThrownBy(() ->
+            new CommitterImpl<>(scripted, referenceName, CommitTestObj.class, CommitTestObj.class)
+                .commit(retryable))
+        .isInstanceOf(RetryTimeoutException.class);
+
+    soft.assertThat(retryable.attempts).isEqualTo(2);
+    soft.assertThat(scripted.deleted).isEmpty();
+    assertHead(referenceName, 1L, "other");
+
+    soft.assertThat(delayedUpdate.get().get()).isPresent();
+    assertHead(referenceName, 2L, "attempt-1");
+    soft.assertThat(persistence.fetchMany(Obj.class, retryable.written.toArray(new ObjRef[0])))
+        .hasSize(2)
+        .doesNotContainNull();
+  }
+
+  /** Another commit took the place of the first attempt, so the next answer is final. */
+  @ParameterizedTest
+  @EnumSource
+  public void answerOfRetryIsReturnedIfUpdateCanNoLongerBeApplied(
+      Answer answer, TestInfo testInfo) {
+    var referenceName = createReference(testInfo, true);
+    var scripted =
+        new ScriptedPersistence(
+            persistence,
+            update -> {
+              throw lostReply();
+            });
+
+    var result = new AtomicReference<Optional<CommitTestObj>>();
+    var retryable =
+        new CommitOnceThenAnswer(
+            answer,
+            attempt -> {
+              if (attempt == 2) {
+                commitOther(referenceName, false);
+              }
+            });
+    var failure =
+        catchThrowable(() ->
+            result.set(
+                new CommitterImpl<>(
+                        scripted, referenceName, CommitTestObj.class, CommitTestObj.class)
+                    .commit(retryable)));
+
+    if (answer.isException()) {
+      soft.assertThat(failure).isInstanceOf(RuntimeException.class).hasMessage(answer.name());
+    } else {
+      soft.assertThat(failure).isNull();
+      soft.assertThat(result.get())
+          .isEqualTo(persistence.fetchReferenceHead(referenceName, CommitTestObj.class));
+    }
+    soft.assertThat(retryable.attempts).isEqualTo(3);
+    soft.assertThat(scripted.deleted).containsExactlyInAnyOrderElementsOf(retryable.written);
+    assertHead(referenceName, 2L, "other");
+  }
+
+  /**
+   * Two attempts with a lost reply return the same reference object. The object that the second one
+   * replaced must be kept, because the reference object may refer to it.
+   */
+  @Test
+  public void lostRepliesOfSameReferenceObjectKeepObjectsOfBothAttempts(TestInfo testInfo) {
+    var referenceName = createReference(testInfo, true);
+    var delayedUpdate = new AtomicReference<Supplier<Optional<Reference>>>();
+    var scripted =
+        new ScriptedPersistence(
+            persistence,
+            update -> {
+              delayedUpdate.set(update);
+              throw lostReply();
+            },
+            update -> {
+              throw lostReply();
+            }) {
+          @Override
+          public PersistenceParams params() {
+            return ONE_RETRY_PARAMS;
+          }
+        };
+
+    var children = new ArrayList<ObjRef>();
+    var head = new AtomicReference<Optional<CommitTestObj>>();
+    soft.assertThatThrownBy(() ->
+            new CommitterImpl<>(scripted, referenceName, CommitTestObj.class, String.class)
+                .commit((state, refObjSupplier) -> {
+                  var refObj = refObjSupplier.get();
+                  var child =
+                      AnotherTestObj.builder().id(persistence.generateId()).text("child").build();
+                  state.writeOrReplace("child", child);
+                  children.add(objRef(child));
+                  var newHead =
+                      state.commitResult("result", CommitTestObj.builder().text("result"), refObj);
+                  head.compareAndSet(null, newHead);
+                  return head.get();
+                }))
+        .isInstanceOf(RetryTimeoutException.class);
+
+    soft.assertThat(scripted.deleted).isEmpty();
+    soft.assertThat(delayedUpdate.get().get()).isPresent();
+    soft.assertThat(children).hasSize(2);
+    soft.assertThat(persistence.fetchMany(Obj.class, children.toArray(new ObjRef[0])))
+        .doesNotContainNull();
   }
 
   /**
@@ -1555,7 +1771,8 @@ public abstract class BaseTestCommitterImpl {
 
   /**
    * The reference update fails with an exception that does not tell whether it was applied. The new
-   * head and its objects must be kept, but not the head of the earlier attempt that was refused.
+   * head and its objects must be kept, but not the head of the earlier attempt that was refused,
+   * nor the object that only this head refers to.
    */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
@@ -1616,6 +1833,8 @@ public abstract class BaseTestCommitterImpl {
     soft.assertThat(persistence.fetch(newPointers.getLast(), CommitTestObj.class)).isNotNull();
     soft.assertThat(persistence.fetch(objRef(reused.withNumParts(1)), AnotherTestObj.class))
         .isEqualTo(reused.withNumParts(1));
+    // Only the refused head of the first attempt can refer to this object
+    soft.assertThat(persistence.fetch(objRef(replaced.getFirst()), AnotherTestObj.class)).isNull();
     var written = replaced.getLast().withNumParts(1);
     soft.assertThat(persistence.fetch(objRef(written), AnotherTestObj.class)).isEqualTo(written);
   }

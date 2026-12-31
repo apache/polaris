@@ -38,6 +38,7 @@ import org.apache.polaris.persistence.nosql.api.commit.CommitRetryable;
 import org.apache.polaris.persistence.nosql.api.commit.CommitterState;
 import org.apache.polaris.persistence.nosql.api.commit.FairRetriesType;
 import org.apache.polaris.persistence.nosql.api.commit.RetryTimeoutException;
+import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
 import org.apache.polaris.persistence.nosql.api.obj.BaseCommitObj;
 import org.apache.polaris.persistence.nosql.api.obj.Obj;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
@@ -180,6 +181,35 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     }
   }
 
+  /**
+   * The state of one {@code commit()} call, shared by all its attempts.
+   *
+   * <p>Objects to write:
+   *
+   * <ul>
+   *   <li>{@link #objs}: the current object of each key.
+   *   <li>{@link #idsUsed}: the IDs of all objects passed to a {@code write*()} function. Each can
+   *       be used only once, except for an object that was replaced before it was persisted.
+   *   <li>{@link #forAttempt}: objects that no attempt has tried to persist yet.
+   *   <li>{@link #previousAttemptWrites}: objects whose write had an unknown outcome. The next
+   *       attempt writes them again, unless it replaces them.
+   * </ul>
+   *
+   * <p>Objects to delete at the end, see {@link #idsToDelete()}. An object in one of the last three
+   * is never deleted:
+   *
+   * <ul>
+   *   <li>{@link #allPersistedIds}: objects that are, or may be, persisted, without the heads.
+   *   <li>{@link #deleteIds}: replaced objects and the heads of unsuccessful attempts. When the
+   *       commit ends without publishing its latest objects, also {@link #allPersistedIds}.
+   *   <li>{@link #fetchedIds}: objects of other commits. They must not be written either.
+   *   <li>{@link #publishedIds}: the head of the successful attempt and the objects that it may
+   *       refer to.
+   *   <li>{@link #unknownAttempts}: attempts whose reference update may have been, or may still be,
+   *       applied, by commit ID, each with the objects that its head may refer to. While there is
+   *       one, the commit must not report that nothing was committed.
+   * </ul>
+   */
   static final class CommitterStateImpl<REF_OBJ extends BaseCommitObj, RESULT>
       implements CommitterState<REF_OBJ, RESULT> {
     final Persistence persistence;
@@ -188,17 +218,10 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
     final Map<ObjRef, Obj> previousAttemptWrites = new LinkedHashMap<>();
     final Set<ObjRef> allPersistedIds = new HashSet<>();
     final Set<ObjRef> idsUsed = new HashSet<>();
-
-    /** Objects of other commits, must neither be written nor deleted. */
     final Set<ObjRef> fetchedIds = new HashSet<>();
-
-    /** The head of the successful attempt and the objects that it may refer to. */
     final Set<ObjRef> publishedIds = new HashSet<>();
-
     final Set<ObjRef> deleteIds = new HashSet<>();
     final Map<Object, Obj> objs = new HashMap<>();
-
-    /** Attempts whose reference update may have been, or may still be, applied, by commit ID. */
     final Map<Long, UnknownAttempt<RESULT>> unknownAttempts = new HashMap<>();
 
     boolean noCommit;
@@ -232,6 +255,11 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
       var ids = new HashSet<>(allPersistedIds);
       ids.removeAll(deleteIds);
       ids.add(head);
+      // An earlier attempt may have published the same head, before its objects were replaced.
+      var sameHead = unknownAttempts.get(head.id());
+      if (sameHead != null) {
+        ids.addAll(sameHead.objIds());
+      }
       return ids;
     }
 
@@ -541,8 +569,11 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
           state.attemptApplied(applied.objIds());
           return Optional.of(applied.result());
         }
-        // The parent of these attempts is no longer the head and never will be again, so their
-        // reference updates cannot be applied anymore.
+        // The parent of these attempts is no longer the head, so their reference updates cannot be
+        // applied anymore. This relies on a reference never going back to an older commit. The
+        // committer is the only production code that updates reference pointers, and it refuses a
+        // new head without a higher 'seq'. Only a direct call of
+        // Persistence.updateReferencePointer(), as in tests, could go back.
         var headSeq = head.get().seq();
         state
             .unknownAttempts
@@ -562,8 +593,20 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
 
     // Objects of an earlier attempt that failed before it persisted them
     var pendingIds = Set.copyOf(state.forAttempt.keySet());
-    var attemptResult = commitRetryable.attempt(state, retryableRefObjSupplier);
+    // As long as the reference update of an earlier attempt can still be applied, neither "no
+    // change" nor a failure is final. The caller would take it as "not committed". Retry, until
+    // that update was applied, another commit has taken its place, or the retries run out.
+    var mayStillBeApplied = !state.unknownAttempts.isEmpty();
+    Optional<REF_OBJ> attemptResult;
+    try {
+      attemptResult = commitRetryable.attempt(state, retryableRefObjSupplier);
+    } catch (RuntimeException e) {
+      throw mayStillBeApplied ? earlierAttemptMayStillBeApplied(state, e) : e;
+    }
     if (state.noCommit) {
+      if (mayStillBeApplied) {
+        throw earlierAttemptMayStillBeApplied(state, null);
+      }
       LOGGER.debug("Commit-retryable instructs to not commit");
       state.deleteIds.addAll(state.allPersistedIds);
       return Optional.of(noResultSentinel());
@@ -595,12 +638,24 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
           resultObj.equals(refObj.orElseThrow()),
           "CommitRetryable.attempt() must not modify the returned object when using the same ID");
 
+      var commitResult = resultOf(state, resultObj);
+      if (mayStillBeApplied) {
+        throw earlierAttemptMayStillBeApplied(state, null);
+      }
+
       LOGGER.debug("Commit yields no change, not committing");
 
-      var commitResult = resultOf(state, resultObj);
       state.deleteIds.addAll(state.allPersistedIds);
       return Optional.of(commitResult);
     }
+
+    // Without this, the history does not tell whether an attempt was applied.
+    refObj.ifPresent(current ->
+        checkState(
+            resultObj.seq() > current.seq(),
+            "CommitRetryable.attempt() must return an object with a higher sequence number than the current one, but %s is not higher than %s",
+            resultObj.seq(),
+            current.seq()));
 
     // Fail before persisting anything, a missing result is a bug in the calling code.
     checkHasResult(state);
@@ -666,6 +721,14 @@ class CommitterImpl<REF_OBJ extends BaseCommitObj, RESULT>
       LOGGER.debug("Successfully committed change from {} to {}", reference, newRef);
       return commitResult;
     });
+  }
+
+  private UnknownOperationResultException earlierAttemptMayStillBeApplied(
+      CommitterStateImpl<REF_OBJ, RESULT> state, @Nullable RuntimeException cause) {
+    return new UnknownOperationResultException(
+        "The retry of a commit to reference '%s' did not commit, but earlier attempts can still be applied: %s"
+            .formatted(refName, state.unknownAttempts.values()),
+        cause);
   }
 
   private void checkHasResult(CommitterStateImpl<REF_OBJ, RESULT> state) {

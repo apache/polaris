@@ -52,6 +52,10 @@ public interface SupportsCatalogChangeCommit {
    * been committed. If the retry finds that they were, this method returns the result of that
    * attempt without invoking the callback again.
    *
+   * <p>The callback must use the catalog state builder and the indexes that it receives. It must
+   * not fetch the catalog's reference via {@code state.persistence()}, because that could already
+   * return the change of such an earlier attempt.
+   *
    * <p>The callback is responsible for keeping the name, id, change and location indexes consistent
    * with each other. None of the conflict or location-overlap checks of the built-in entity
    * mutations are applied.
