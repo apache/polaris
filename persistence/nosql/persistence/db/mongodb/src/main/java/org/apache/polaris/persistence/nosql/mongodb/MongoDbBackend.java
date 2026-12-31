@@ -382,10 +382,16 @@ final class MongoDbBackend implements Backend {
       return false;
     }
 
-    // The update was not applied. If this read fails, the outcome of the update is still known, so
-    // the failure must not be reported as an unknown outcome.
-    if (findReference(realmId, updatedRef.name()) == null) {
-      throw new ReferenceNotFoundException(updatedRef.name());
+    // The update was not applied. If this read fails for a transient reason, report the rejected
+    // update. The next commit attempt reads the reference again and notices if it is missing.
+    try {
+      if (findReference(realmId, updatedRef.name()) == null) {
+        throw new ReferenceNotFoundException(updatedRef.name());
+      }
+    } catch (MongoException e) {
+      if (!(unhandledException(e) instanceof UnknownOperationResultException)) {
+        throw e;
+      }
     }
     return false;
   }
@@ -426,15 +432,17 @@ final class MongoDbBackend implements Backend {
     var r = Maps.<PersistId, FetchedObj>newHashMapWithExpectedSize(ids.size());
 
     if (!list.isEmpty()) {
+      var docs = new ArrayList<Document>(list.size());
       // The query is sent when its result is read, so this can fail as well.
       try {
         for (var doc : objs().find(in(ID_PROPERTY_NAME, list))) {
-          var obj = docToFetched(doc);
-          var id = docToPersistId(doc);
-          r.put(id, obj);
+          docs.add(doc);
         }
       } catch (RuntimeException e) {
         throw unhandledException(e);
+      }
+      for (var doc : docs) {
+        r.put(docToPersistId(doc), docToFetched(doc));
       }
     }
 

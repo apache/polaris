@@ -247,7 +247,7 @@ class DynamoDbBackendTest {
         .thenReturn(BatchGetItemResponse.builder().unprocessedKeys(unprocessed).build());
 
     assertThatThrownBy(() -> backend.batchGetItemWithRetry(requestItems, new HashMap<>()))
-        .isExactlyInstanceOf(RuntimeException.class)
+        .isInstanceOf(UnknownOperationResultException.class)
         .hasMessageContaining("unprocessed keys");
 
     verify(client, times(DynamoDbBackend.MAX_BATCH_GET_STALLED_ROUNDS))

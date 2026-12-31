@@ -18,12 +18,16 @@
  */
 package org.apache.polaris.persistence.nosql.dynamodb;
 
+import static org.apache.polaris.persistence.nosql.dynamodb.DynamoDbBackend.MAX_BATCH_GET_STALLED_ROUNDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -35,6 +39,7 @@ import org.apache.polaris.persistence.nosql.testextension.BackendSpec;
 import org.apache.polaris.persistence.nosql.testextension.PersistenceTestExtension;
 import org.apache.polaris.persistence.nosql.testextension.PolarisPersistence;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -42,6 +47,7 @@ import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.BatchGetItemRequest;
+import software.amazon.awssdk.services.dynamodb.model.BatchGetItemResponse;
 import software.amazon.awssdk.services.dynamodb.model.BatchWriteItemRequest;
 import software.amazon.awssdk.services.dynamodb.model.DynamoDbException;
 import software.amazon.awssdk.services.dynamodb.model.ProvisionedThroughputExceededException;
@@ -108,6 +114,31 @@ public class TestDynamoDbCommitRetry {
 
     assertThat(attempts).hasValue(1);
     assertThat(headSeq()).isEqualTo(1L);
+  }
+
+  /** The first batch read gives up, because DynamoDB returns all keys as unprocessed. */
+  @Test
+  void commitIsRetriedAfterUnprocessedKeys() throws Exception {
+    var client = ((DynamoDbBackend) backend).client;
+    var throttling = mock(DynamoDbClient.class, delegatesTo(client));
+    var calls = new AtomicInteger();
+    doAnswer(
+            invocation -> {
+              BatchGetItemRequest request = invocation.getArgument(0);
+              return calls.incrementAndGet() <= MAX_BATCH_GET_STALLED_ROUNDS
+                  ? BatchGetItemResponse.builder().unprocessedKeys(request.requestItems()).build()
+                  : client.batchGetItem(request);
+            })
+        .when(throttling)
+        .batchGetItem(any(BatchGetItemRequest.class));
+    var failing =
+        spy(new DynamoDbBackend(new DynamoDbBackendConfig(false, throttling, Optional.empty())));
+    doNothing().when(failing).sleepBeforeBatchGetRetry(anyInt());
+
+    var attempts = commit(failing, referenceName);
+
+    assertThat(attempts).isEqualTo(2);
+    assertThat(headSeq()).isEqualTo(2L);
   }
 
   /** The first batch read, or the first batch write, fails. */

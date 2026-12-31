@@ -37,6 +37,7 @@ import com.mongodb.ServerAddress;
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
+import com.mongodb.client.MongoCursor;
 import com.mongodb.client.result.UpdateResult;
 import java.net.SocketTimeoutException;
 import java.util.Optional;
@@ -54,6 +55,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class MongoDbBackendReadTest {
+  private static final Reference REFERENCE =
+      Reference.builder()
+          .name("ref")
+          .createdAtMicros(1L)
+          .previousPointers(new long[0])
+          .pointer(Optional.empty())
+          .build();
 
   /** The driver sends the query when its result is read, not when it is created. */
   @ParameterizedTest
@@ -93,22 +101,42 @@ class MongoDbBackendReadTest {
   }
 
   /** The failed read does not make the outcome of the update unknown: it was not applied. */
+  @ParameterizedTest
+  @MethodSource("transientReadExceptions")
+  void updateReferenceIsRejectedIfFollowingReadFailsForTransientReason(RuntimeException exception) {
+    var backend = backendWithRejectedUpdate(exception);
+
+    assertThat(backend.updateReference("realm", REFERENCE, Optional.empty())).isFalse();
+  }
+
+  @ParameterizedTest
+  @MethodSource("permanentReadExceptions")
+  void updateReferenceKeepsPermanentFailureOfReadAfterRejectedUpdate(RuntimeException exception) {
+    var backend = backendWithRejectedUpdate(exception);
+
+    assertThatThrownBy(() -> backend.updateReference("realm", REFERENCE, Optional.empty()))
+        .isSameAs(exception);
+  }
+
+  /** Corrupt data must not cause a retry. */
   @Test
-  void updateReferenceKeepsFailureOfReadAfterRejectedUpdate() {
-    var exception = new MongoTimeoutException("no server available");
-    var backend = backendWithFailingReads(exception);
+  void fetchKeepsDecodingFailure() {
+    MongoCursor<Document> cursor = mock();
+    when(cursor.hasNext()).thenReturn(true, false);
+    when(cursor.next()).thenReturn(new Document());
+    FindIterable<Document> find = mock();
+    when(find.iterator()).thenReturn(cursor);
+    var backend = backendWithFind(find);
+
+    assertThatThrownBy(() -> backend.fetch("realm", Set.of(PersistId.persistId(1L, 0))))
+        .isExactlyInstanceOf(NullPointerException.class);
+  }
+
+  private static MongoDbBackend backendWithRejectedUpdate(RuntimeException readFailure) {
+    var backend = backendWithFailingReads(readFailure);
     when(backend.refs().updateOne(any(Bson.class), anyList()))
         .thenReturn(UpdateResult.acknowledged(0, 0L, null));
-
-    var ref =
-        Reference.builder()
-            .name("ref")
-            .createdAtMicros(1L)
-            .previousPointers(new long[0])
-            .pointer(Optional.empty())
-            .build();
-    assertThatThrownBy(() -> backend.updateReference("realm", ref, Optional.empty()))
-        .isSameAs(exception);
+    return backend;
   }
 
   private static Stream<ThrowingCallable> readsWithFailure(RuntimeException exception) {
@@ -118,12 +146,15 @@ class MongoDbBackendReadTest {
         () -> backend.fetch("realm", Set.of(PersistId.persistId(1L, 0))));
   }
 
-  @SuppressWarnings("unchecked")
   private static MongoDbBackend backendWithFailingReads(RuntimeException exception) {
-    FindIterable<Document> find = mock(FindIterable.class);
+    FindIterable<Document> find = mock();
     when(find.first()).thenThrow(exception);
     when(find.iterator()).thenThrow(exception);
-    MongoCollection<Document> collection = mock(MongoCollection.class);
+    return backendWithFind(find);
+  }
+
+  private static MongoDbBackend backendWithFind(FindIterable<Document> find) {
+    MongoCollection<Document> collection = mock();
     when(collection.find(any(Bson.class))).thenReturn(find);
 
     var backend =

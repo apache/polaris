@@ -397,12 +397,13 @@ public class DynamoDbBackend implements Backend {
         continue;
       }
       if (++stalledRounds == MAX_BATCH_GET_STALLED_ROUNDS) {
-        throw new RuntimeException(
+        throw new UnknownOperationResultException(
             "DynamoDB batchGetItem made no progress on "
                 + remainingKeys
                 + " unprocessed keys after "
                 + MAX_BATCH_GET_STALLED_ROUNDS
-                + " rounds");
+                + " rounds",
+            null);
       }
       LOGGER.debug(
           "DynamoDB batchGetItem made no progress on {} unprocessed keys ({}/{}), backing off",

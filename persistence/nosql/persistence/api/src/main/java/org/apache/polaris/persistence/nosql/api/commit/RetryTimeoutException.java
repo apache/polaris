@@ -19,10 +19,16 @@
 package org.apache.polaris.persistence.nosql.api.commit;
 
 import java.time.Duration;
+import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Thrown to indicate that a retryable ({@linkplain Committer#commit(CommitRetryable) commit})
  * attempt eventually failed due to a timeout.
+ *
+ * <p>The {@linkplain #getCause() cause} is the last {@link UnknownOperationResultException} of all
+ * attempts, also if later attempts failed for another reason, such as a concurrent commit. There is
+ * no cause if no attempt failed with that exception.
  */
 public final class RetryTimeoutException extends Exception {
 
@@ -30,7 +36,11 @@ public final class RetryTimeoutException extends Exception {
   private final long timeNanos;
 
   public RetryTimeoutException(int retry, long timeNanos) {
-    super("Retry timeout after " + Duration.ofNanos(timeNanos) + ", " + retry + " retries");
+    this(retry, timeNanos, null);
+  }
+
+  public RetryTimeoutException(int retry, long timeNanos, @Nullable Throwable cause) {
+    super("Retry timeout after " + Duration.ofNanos(timeNanos) + ", " + retry + " retries", cause);
     this.retry = retry;
     this.timeNanos = timeNanos;
   }

@@ -19,10 +19,17 @@
 package org.apache.polaris.persistence.nosql.api.exceptions;
 
 import org.apache.polaris.persistence.nosql.api.Persistence;
+import org.apache.polaris.persistence.nosql.api.commit.Committer;
 
 /**
  * Thrown by {@link Persistence} implementations when the result of a database operation is unknown,
- * for example, due to a timeout.
+ * for example, because of a timeout, throttling, or a failover.
+ *
+ * <p>If the operation writes objects or updates a reference, the change may or may not have been
+ * applied, and may still be applied later. A failed read changes nothing, only its result is
+ * missing.
+ *
+ * <p>{@linkplain Committer Commits} are retried after this exception.
  */
 public class UnknownOperationResultException extends PersistenceException {
   public UnknownOperationResultException(Throwable cause) {
