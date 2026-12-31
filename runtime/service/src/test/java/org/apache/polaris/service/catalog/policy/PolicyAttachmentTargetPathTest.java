@@ -41,19 +41,23 @@ public class PolicyAttachmentTargetPathTest {
   private static final String MAPPINGS =
       "/api/catalog/polaris/v1/nonexistent_catalog/namespaces/ns/policies/p/mappings";
 
+  private static String token;
+
   private static Response send(String method, String target) {
-    String token =
-        given()
-            .contentType(ContentType.URLENC)
-            .formParam("grant_type", "client_credentials")
-            .formParam("scope", "PRINCIPAL_ROLE:ALL")
-            .formParam("client_id", "test-admin")
-            .formParam("client_secret", "test-secret")
-            .post("/api/catalog/v1/oauth/tokens")
-            .then()
-            .statusCode(200)
-            .extract()
-            .path("access_token");
+    if (token == null) {
+      token =
+          given()
+              .contentType(ContentType.URLENC)
+              .formParam("grant_type", "client_credentials")
+              .formParam("scope", "PRINCIPAL_ROLE:ALL")
+              .formParam("client_id", "test-admin")
+              .formParam("client_secret", "test-secret")
+              .post("/api/catalog/v1/oauth/tokens")
+              .then()
+              .statusCode(200)
+              .extract()
+              .path("access_token");
+    }
     return given()
         .header("Authorization", "Bearer " + token)
         .contentType(ContentType.JSON)
