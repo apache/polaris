@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -702,6 +703,18 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
         entityFilter,
         Function.identity(),
         pageToken);
+  }
+
+  @Override
+  public boolean visitCatalogEntities(
+      @NonNull PolarisCallContext callCtx,
+      long catalogId,
+      @NonNull PolarisEntityType entityType,
+      @NonNull PolarisEntitySubType entitySubType,
+      @NonNull Consumer<PolarisBaseEntity> visitor) {
+    return callCtx
+        .getMetaStore()
+        .visitCatalogEntities(callCtx, catalogId, entityType, entitySubType, visitor);
   }
 
   /** {@inheritDoc} */

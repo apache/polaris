@@ -47,10 +47,10 @@ A generic table is an entity that defines the following fields:
     an existing table or namespace location covered by the overlap check. Equal locations and
     parent/child locations are conflicts; the ordinary containment by a table's own parent
     namespace is allowed. The rule applies to Generic and Iceberg tables in either creation order.
-  - Generic Table locations are stored in internal properties and are outside the location index.
-    When the optimized index finds no conflict, validation can walk the catalog's namespaces to
-    check Generic Table locations. This can add metastore reads for table, view, and namespace
-    operations.
+  - Polaris stores Generic Table locations in internal properties, outside the location index.
+    With `OPTIMIZED_SIBLING_CHECK` enabled, Polaris checks these locations separately when the
+    index finds no conflict. The relational JDBC backend reads Generic Tables across the catalog
+    in one query. The NoSQL backend walks the catalog's namespaces.
   - A location is not assigned automatically when this field is omitted.
 - **properties** (optional): Properties for the generic table passed on creation.
   - Currently, there is no reserved property key defined.

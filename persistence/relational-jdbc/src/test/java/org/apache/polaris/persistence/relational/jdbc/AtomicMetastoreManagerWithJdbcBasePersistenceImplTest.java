@@ -23,6 +23,7 @@ import static org.apache.polaris.core.persistence.PrincipalSecretsGenerator.RAND
 import java.io.IOException;
 import java.io.InputStream;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -163,6 +164,135 @@ public abstract class AtomicMetastoreManagerWithJdbcBasePersistenceImplTest
             metaStoreManager.hasOverlappingSiblings(
                 callContext, renamedNamespace, Set.of(catalog.getId()), null))
         .isEqualTo(new LocationOverlapResult.NoOverlap());
+  }
+
+  @Test
+  void testVisitCatalogEntitiesFiltersByCatalogTypeAndSubtype() {
+    var metaStoreManager = polarisTestMetaStoreManager.polarisMetaStoreManager();
+    var callContext = polarisTestMetaStoreManager.polarisCallContext();
+    var catalog = createCatalog(metaStoreManager, callContext, "catalog_entity_visit");
+    var otherCatalog = createCatalog(metaStoreManager, callContext, "other_catalog_entity_visit");
+    var firstNamespace = createNamespace(metaStoreManager, callContext, catalog, "first");
+    var secondNamespace = createNamespace(metaStoreManager, callContext, catalog, "second");
+    var otherNamespace = createNamespace(metaStoreManager, callContext, otherCatalog, "other");
+    var firstGeneric =
+        createTableLike(
+            metaStoreManager,
+            callContext,
+            catalog,
+            firstNamespace,
+            PolarisEntitySubType.GENERIC_TABLE,
+            "generic");
+    var secondGeneric =
+        createTableLike(
+            metaStoreManager,
+            callContext,
+            catalog,
+            secondNamespace,
+            PolarisEntitySubType.GENERIC_TABLE,
+            "generic");
+    var iceberg =
+        createTableLike(
+            metaStoreManager,
+            callContext,
+            catalog,
+            firstNamespace,
+            PolarisEntitySubType.ICEBERG_TABLE,
+            "iceberg");
+    createTableLike(
+        metaStoreManager,
+        callContext,
+        otherCatalog,
+        otherNamespace,
+        PolarisEntitySubType.GENERIC_TABLE,
+        "generic");
+
+    var visitorFailure = new IllegalArgumentException("Invalid stored location");
+    Assertions.assertThatThrownBy(() ->
+            metaStoreManager.visitCatalogEntities(
+                callContext,
+                catalog.getId(),
+                PolarisEntityType.TABLE_LIKE,
+                PolarisEntitySubType.GENERIC_TABLE,
+                entity -> {
+                  throw visitorFailure;
+                }))
+        .isSameAs(visitorFailure);
+
+    List<PolarisBaseEntity> visited = new ArrayList<>();
+    Assertions.assertThat(
+            metaStoreManager.visitCatalogEntities(
+                callContext,
+                catalog.getId(),
+                PolarisEntityType.TABLE_LIKE,
+                PolarisEntitySubType.GENERIC_TABLE,
+                visited::add))
+        .isTrue();
+    Assertions.assertThat(visited)
+        .extracting(PolarisBaseEntity::getId)
+        .containsExactlyInAnyOrder(firstGeneric.getId(), secondGeneric.getId());
+
+    visited.clear();
+    Assertions.assertThat(
+            metaStoreManager.visitCatalogEntities(
+                callContext,
+                catalog.getId(),
+                PolarisEntityType.TABLE_LIKE,
+                PolarisEntitySubType.ANY_SUBTYPE,
+                visited::add))
+        .isTrue();
+    Assertions.assertThat(visited)
+        .extracting(PolarisBaseEntity::getId)
+        .containsExactlyInAnyOrder(firstGeneric.getId(), secondGeneric.getId(), iceberg.getId());
+
+    visited.clear();
+    Assertions.assertThat(
+            metaStoreManager.visitCatalogEntities(
+                callContext,
+                catalog.getId(),
+                PolarisEntityType.NAMESPACE,
+                PolarisEntitySubType.ANY_SUBTYPE,
+                visited::add))
+        .isTrue();
+    Assertions.assertThat(visited)
+        .extracting(PolarisBaseEntity::getId)
+        .containsExactlyInAnyOrder(firstNamespace.getId(), secondNamespace.getId());
+  }
+
+  private static PolarisBaseEntity createCatalog(
+      PolarisMetaStoreManager metaStoreManager, PolarisCallContext callContext, String name) {
+    var catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStoreManager.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.CATALOG,
+            PolarisEntitySubType.NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            name);
+    var result = metaStoreManager.createCatalog(callContext, catalog, List.of());
+    Assertions.assertThat(result.isSuccess()).isTrue();
+    return result.getCatalog();
+  }
+
+  private static PolarisBaseEntity createTableLike(
+      PolarisMetaStoreManager metaStoreManager,
+      PolarisCallContext callContext,
+      PolarisBaseEntity catalog,
+      PolarisBaseEntity namespace,
+      PolarisEntitySubType subType,
+      String name) {
+    var table =
+        new PolarisBaseEntity(
+            catalog.getId(),
+            metaStoreManager.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.TABLE_LIKE,
+            subType,
+            namespace.getId(),
+            name);
+    var result =
+        metaStoreManager.createEntityIfNotExists(callContext, List.of(catalog, namespace), table);
+    Assertions.assertThat(result.isSuccess()).isTrue();
+    return result.getEntity();
   }
 
   @Test

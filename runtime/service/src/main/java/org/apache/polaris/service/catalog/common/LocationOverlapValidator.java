@@ -28,6 +28,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
@@ -268,6 +269,29 @@ public final class LocationOverlapValidator {
 
     // Generic Table base locations live in internal properties and are not indexed, even for new
     // tables.
+    Consumer<PolarisBaseEntity> validate =
+        table -> {
+          if (table.getId() == entityId) {
+            return;
+          }
+          String location = GenericTableEntity.of(table).getBaseLocation();
+          if (location == null || location.isEmpty()) {
+            return;
+          }
+          StorageLocation existing = StorageLocation.of(location);
+          if (searchRoot == null || existing.isChildOf(searchRoot)) {
+            checkOverlap(target, existing);
+          }
+        };
+    if (metaStoreManager.visitCatalogEntities(
+        callCtx,
+        catalog.getId(),
+        PolarisEntityType.TABLE_LIKE,
+        PolarisEntitySubType.GENERIC_TABLE,
+        validate)) {
+      return;
+    }
+
     Deque<List<PolarisEntityCore>> pending = new ArrayDeque<>();
     pending.add(List.of(PolarisEntity.toCore(catalog)));
     while (!pending.isEmpty()) {
@@ -275,17 +299,7 @@ public final class LocationOverlapValidator {
       for (PolarisBaseEntity table :
           metaStoreManager.listFullEntitiesAll(
               callCtx, path, PolarisEntityType.TABLE_LIKE, PolarisEntitySubType.GENERIC_TABLE)) {
-        if (table.getId() == entityId) {
-          continue;
-        }
-        String location = GenericTableEntity.of(table).getBaseLocation();
-        if (location == null || location.isEmpty()) {
-          continue;
-        }
-        StorageLocation existing = StorageLocation.of(location);
-        if (searchRoot == null || existing.isChildOf(searchRoot)) {
-          checkOverlap(target, existing);
-        }
+        validate.accept(table);
       }
 
       // A table may live outside its logical namespace's storage location. Only the namespace
