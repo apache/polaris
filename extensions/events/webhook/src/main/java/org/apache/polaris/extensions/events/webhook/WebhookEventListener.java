@@ -48,7 +48,8 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 
 /**
- * Delivers Polaris events to an HTTP(S) endpoint as JSON POSTs, optionally signed with HMAC-SHA256.
+ * Delivers Polaris events to an HTTP(S) endpoint as CloudEvents JSON POSTs ({@code
+ * application/cloudevents+json}), optionally signed with HMAC-SHA256.
  *
  * <p>The JSON body is the shared {@link CloudEventsEventJsonMapper} envelope. Event time is the
  * CloudEvents {@code time} field from {@code PolarisEventMetadata.timestamp()}.

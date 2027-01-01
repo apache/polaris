@@ -23,7 +23,6 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
-import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.eclipse.microprofile.rest.client.annotation.RegisterClientHeaders;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
@@ -31,14 +30,17 @@ import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
 /**
  * Declarative REST client for the webhook endpoint. The URL, timeouts, and redirect policy come
  * from {@code quarkus.rest-client.polaris-webhook.*}. A {@code null} signature omits {@code
- * Polaris-Signature-256}.
+ * Polaris-Signature-256}. Structured-mode CloudEvents use {@link #CLOUD_EVENTS_JSON}.
  */
 @RegisterRestClient(configKey = "polaris-webhook")
 @RegisterClientHeaders(WebhookCustomHeadersFactory.class)
 @Path("")
 public interface WebhookHttpClient {
+  /** CloudEvents structured-mode JSON HTTP content type. */
+  String CLOUD_EVENTS_JSON = "application/cloudevents+json";
+
   @POST
-  @Consumes(MediaType.APPLICATION_JSON)
+  @Consumes(CLOUD_EVENTS_JSON)
   void post(
       @HeaderParam(WebhookEventListener.EVENT_TYPE_HEADER) String eventType,
       @HeaderParam(WebhookEventListener.SIGNATURE_HEADER) String signature,
