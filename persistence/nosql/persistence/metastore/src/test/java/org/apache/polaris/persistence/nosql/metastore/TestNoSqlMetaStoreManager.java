@@ -26,7 +26,9 @@ import static org.apache.polaris.persistence.nosql.api.index.IndexKey.key;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.OBJ_REF_SERIALIZER;
 import static org.apache.polaris.persistence.nosql.api.obj.ObjRef.objRef;
 import static org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStateObj.CATALOG_STATE_REF_NAME_PATTERN;
+import static org.apache.polaris.persistence.nosql.coretypes.mapping.EntityObjMappings.referenceName;
 import static org.apache.polaris.persistence.nosql.coretypes.realm.PolicyMapping.POLICY_MAPPING_SERIALIZER;
+import static org.apache.polaris.persistence.nosql.coretypes.realm.RealmGrantsObj.REALM_GRANTS_REF_NAME;
 import static org.apache.polaris.persistence.nosql.metastore.mutation.PolicyMutation.MAX_POLICY_MAPPING_INDEX_VALUE_SIZE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -38,6 +40,7 @@ import static org.assertj.core.api.InstanceOfAssertFactories.BOOLEAN;
 import io.smallrye.common.annotation.Identifier;
 import jakarta.inject.Inject;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -47,7 +50,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.polaris.core.PolarisCallContext;
@@ -62,6 +67,7 @@ import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.entity.PolarisGrantRecord;
 import org.apache.polaris.core.entity.PolarisPrivilege;
 import org.apache.polaris.core.entity.PrincipalEntity;
 import org.apache.polaris.core.persistence.BasePolarisMetaStoreManagerTest;
@@ -86,11 +92,14 @@ import org.apache.polaris.core.storage.StorageLocation;
 import org.apache.polaris.ids.api.MonotonicClock;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.RealmPersistenceFactory;
+import org.apache.polaris.persistence.nosql.api.commit.CommitRetryable;
+import org.apache.polaris.persistence.nosql.api.commit.Committer;
 import org.apache.polaris.persistence.nosql.api.commit.CommitterState;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.index.UpdatableIndex;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.apache.polaris.persistence.nosql.authz.api.Privileges;
+import org.apache.polaris.persistence.nosql.coretypes.acl.GrantTriplet;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogRoleObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogStateObj;
 import org.apache.polaris.persistence.nosql.coretypes.catalog.CatalogsObj;
@@ -98,6 +107,7 @@ import org.apache.polaris.persistence.nosql.coretypes.changes.Change;
 import org.apache.polaris.persistence.nosql.coretypes.changes.ChangeAdd;
 import org.apache.polaris.persistence.nosql.coretypes.principals.PrincipalsObj;
 import org.apache.polaris.persistence.nosql.coretypes.realm.PolicyMapping;
+import org.apache.polaris.persistence.nosql.coretypes.realm.RealmGrantsObj;
 import org.apache.polaris.persistence.nosql.metastore.committers.CatalogChangeCommitterWrapper;
 import org.apache.polaris.persistence.nosql.metastore.committers.ChangeResult;
 import org.apache.polaris.persistence.nosql.metastore.committers.SupportsCatalogChangeCommit;
@@ -115,6 +125,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @SuppressWarnings("CdiInjectionPointsInspection")
@@ -1182,6 +1193,309 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
         .isEqualTo(BaseResult.ReturnStatus.ENTITY_CANNOT_BE_RESOLVED);
   }
 
+  /**
+   * Another node creates a catalog with the same name after the catalog commit of this node's
+   * {@code createCatalog} decided to create the catalog, and before it swapped the reference. This
+   * node's create then reports that the catalog already exists, so it must not leave the catalog
+   * admin role or its grants behind.
+   */
+  @Test
+  void createCatalogThatLosesTheNameToAnotherNodeLeavesNoRoleOrGrants() {
+    var name = "createCatalogNameRaceCatalog";
+    var winner = newCatalogEntity(name);
+    var loser = newCatalogEntity(name);
+
+    assertThat(createCatalogWhileAnotherNodeCreates(loser, winner).getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.ENTITY_ALREADY_EXISTS);
+
+    var session = newSession();
+    soft.assertThat(adminRole(session, loser))
+        .describedAs("catalog admin role of the catalog that was not created")
+        .isNull();
+    soft.assertThat(serviceAdminGrantCatalogIds(session))
+        .describedAs("catalog ids of the service admin's grants")
+        .contains(winner.getId())
+        .doesNotContain(loser.getId());
+  }
+
+  /**
+   * Another node creates another catalog while the catalog commit of this node's {@code
+   * createCatalog} runs, so that commit runs its callback again. The create completes with its
+   * admin role and grants.
+   */
+  @Test
+  void createCatalogWhoseCommitRunsAgainCreatesTheAdminRoleAndGrants() {
+    var catalog = newCatalogEntity("createCatalogRunsAgainCatalog");
+    var other = newCatalogEntity("createCatalogRunsAgainOtherCatalog");
+
+    var result = createCatalogWhileAnotherNodeCreates(catalog, other);
+
+    assertThat(result.isSuccess()).isTrue();
+    var session = newSession();
+    soft.assertThat(adminRole(session, catalog))
+        .extracting(PolarisBaseEntity::getId)
+        .isEqualTo(result.getCatalogAdminRole().getId());
+    soft.assertThat(grantsOnCatalog(session, catalog))
+        .containsExactlyInAnyOrder(
+            PolarisPrivilege.CATALOG_MANAGE_ACCESS, PolarisPrivilege.CATALOG_MANAGE_METADATA);
+    soft.assertThat(serviceAdminGrantCatalogIds(session)).contains(catalog.getId(), other.getId());
+  }
+
+  /**
+   * {@code createCatalog} writes the catalog admin role only after the catalog commit: another node
+   * that creates a catalog with the same name at that point finds the name taken, and this node's
+   * create completes.
+   */
+  @Test
+  void createCatalogCommitsTheCatalogBeforeItsAdminRole() {
+    var name = "createCatalogOrderCatalog";
+    var catalog = newCatalogEntity(name);
+    var other = newCatalogEntity(name);
+
+    var otherNode = nodeContext(withoutLocalCommitLock(readPersistence()));
+    var otherResult = new AtomicReference<CreateCatalogResult>();
+    var thisNode =
+        nodeContext(
+            beforeCreatingCommitter(
+                readPersistence(),
+                referenceName(PolarisEntityType.CATALOG_ROLE, catalog.getId()),
+                () -> {
+                  if (otherResult.get() == null) {
+                    otherResult.set(metaStore.createCatalog(otherNode, other, List.of()));
+                  }
+                }));
+
+    var result = metaStore.createCatalog(thisNode, catalog, List.of());
+
+    assertThat(otherResult.get())
+        .describedAs("create of the same name on another node")
+        .extracting(BaseResult::getReturnStatus)
+        .isEqualTo(BaseResult.ReturnStatus.ENTITY_ALREADY_EXISTS);
+    assertThat(result.isSuccess()).isTrue();
+    var session = newSession();
+    soft.assertThat(adminRole(session, catalog)).isNotNull();
+    soft.assertThat(serviceAdminGrantCatalogIds(session))
+        .contains(catalog.getId())
+        .doesNotContain(other.getId());
+  }
+
+  enum CatalogCreateWrite {
+    ADMIN_ROLE,
+    GRANTS;
+
+    String refName(long catalogId) {
+      return switch (this) {
+        case ADMIN_ROLE -> referenceName(PolarisEntityType.CATALOG_ROLE, catalogId);
+        case GRANTS -> REALM_GRANTS_REF_NAME;
+      };
+    }
+  }
+
+  /**
+   * Writing the catalog admin role or its grants fails after the catalog commit. The catalog then
+   * exists without them, and a call with the same catalog id, a retry of the same create, writes
+   * them.
+   */
+  @ParameterizedTest
+  @EnumSource(CatalogCreateWrite.class)
+  void createCatalogRetryCompletesCatalogWhoseRoleOrGrantsFailed(CatalogCreateWrite failingWrite) {
+    var catalog = newCatalogEntity("createCatalogFailing" + failingWrite);
+    var failure = new RuntimeException("write failed");
+    var node =
+        nodeContext(
+            failingFirstCommitter(
+                readPersistence(), failingWrite.refName(catalog.getId()), failure));
+
+    assertThatThrownBy(() -> metaStore.createCatalog(node, catalog, List.of())).isSameAs(failure);
+
+    var session = newSession();
+    assertThat(
+            metaStore
+                .readEntityByName(session, null, CATALOG, NULL_SUBTYPE, catalog.getName())
+                .isSuccess())
+        .describedAs("catalog exists")
+        .isTrue();
+    soft.assertThat(adminRole(session, catalog) != null)
+        .describedAs("catalog admin role exists")
+        .isEqualTo(failingWrite == CatalogCreateWrite.GRANTS);
+    soft.assertThat(grantsOnCatalog(session, catalog)).isEmpty();
+    soft.assertThat(serviceAdminGrantCatalogIds(session)).doesNotContain(catalog.getId());
+
+    var retried = metaStore.createCatalog(newSession(), catalog, List.of());
+
+    assertThat(retried.isSuccess()).isTrue();
+    var afterRetry = newSession();
+    soft.assertThat(retried.getCatalog().getId()).isEqualTo(catalog.getId());
+    soft.assertThat(adminRole(afterRetry, catalog))
+        .extracting(PolarisBaseEntity::getId)
+        .isEqualTo(retried.getCatalogAdminRole().getId());
+    soft.assertThat(grantsOnCatalog(afterRetry, catalog))
+        .containsExactlyInAnyOrder(
+            PolarisPrivilege.CATALOG_MANAGE_ACCESS, PolarisPrivilege.CATALOG_MANAGE_METADATA);
+    soft.assertThat(serviceAdminGrantCatalogIds(afterRetry)).contains(catalog.getId());
+  }
+
+  /** A call with the id of an existing catalog returns that catalog and its admin role. */
+  @Test
+  void createCatalogWithTheIdOfAnExistingCatalogReturnsIt() {
+    var catalog = newCatalogEntity("createCatalogSameIdCatalog");
+    var created = metaStore.createCatalog(newSession(), catalog, List.of());
+    assertThat(created.isSuccess()).isTrue();
+
+    var again = metaStore.createCatalog(newSession(), catalog, List.of());
+
+    assertThat(again.isSuccess()).isTrue();
+    soft.assertThat(again.getCatalog().getId()).isEqualTo(catalog.getId());
+    soft.assertThat(again.getCatalogAdminRole().getId())
+        .isEqualTo(created.getCatalogAdminRole().getId());
+  }
+
+  /**
+   * The catalog is dropped after the catalog commit of {@code createCatalog} and before its grants
+   * commit. The create then writes no grants and reports that an entity could not be resolved.
+   */
+  @Test
+  void createCatalogWhoseCatalogIsDroppedBeforeItsGrantsWritesNoGrants() {
+    var catalog = newCatalogEntity("createCatalogDroppedCatalog");
+    var otherNode = nodeContext(readPersistence());
+    var dropped = new AtomicBoolean();
+    var thisNode =
+        nodeContext(
+            beforeCreatingCommitter(
+                readPersistence(),
+                REALM_GRANTS_REF_NAME,
+                () -> {
+                  if (dropped.compareAndSet(false, true)) {
+                    var created =
+                        metaStore
+                            .readEntityByName(
+                                otherNode, null, CATALOG, NULL_SUBTYPE, catalog.getName())
+                            .getEntity();
+                    assertThat(
+                            metaStore
+                                .dropEntityIfExists(otherNode, null, created, null, false)
+                                .isSuccess())
+                        .describedAs("drop of the catalog on another node")
+                        .isTrue();
+                  }
+                }));
+
+    var result = metaStore.createCatalog(thisNode, catalog, List.of());
+
+    assertThat(dropped).isTrue();
+    assertThat(result.getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.ENTITY_CANNOT_BE_RESOLVED);
+    soft.assertThat(grantAclsOfCatalog(catalog.getId()))
+        .describedAs("grant ACLs of the catalog and its entities")
+        .isEmpty();
+    soft.assertThat(serviceAdminGrantCatalogIds(newSession()))
+        .describedAs("catalog ids of the service admin's grants")
+        .doesNotContain(catalog.getId());
+  }
+
+  private PolarisBaseEntity newCatalogEntity(String name) {
+    return new PolarisBaseEntity(
+        PolarisEntityConstants.getNullId(),
+        metaStore.generateNewEntityId(callContext).getId(),
+        CATALOG,
+        NULL_SUBTYPE,
+        PolarisEntityConstants.getRootEntityId(),
+        name);
+  }
+
+  /** Returns a call context with a new metastore session, which has not read anything yet. */
+  private PolarisCallContext newSession() {
+    return new PolarisCallContext(
+        realmContext,
+        metaStoreManagerFactory.getOrCreateSession(realmContext),
+        configurationSource);
+  }
+
+  /** Returns a call context whose metastore uses the given persistence. */
+  private PolarisCallContext nodeContext(Persistence persistence) {
+    return new PolarisCallContext(
+        realmContext, new NoSqlMetaStore(persistence, privileges), configurationSource);
+  }
+
+  /**
+   * Creates {@code catalog} on this node. After the first callback run of its catalog commit, and
+   * before that commit swaps the reference, another node creates {@code otherCatalog}.
+   */
+  private CreateCatalogResult createCatalogWhileAnotherNodeCreates(
+      PolarisBaseEntity catalog, PolarisBaseEntity otherCatalog) {
+    var otherNode = nodeContext(withoutLocalCommitLock(readPersistence()));
+    var callbackRuns = new AtomicInteger();
+    var thisNode =
+        nodeContext(
+            afterEachCallbackRun(
+                readPersistence(),
+                referenceName(CATALOG, 0L),
+                () -> {
+                  if (callbackRuns.incrementAndGet() == 1) {
+                    assertThat(
+                            metaStore.createCatalog(otherNode, otherCatalog, List.of()).isSuccess())
+                        .isTrue();
+                  }
+                }));
+
+    var result = metaStore.createCatalog(thisNode, catalog, List.of());
+
+    // The other node's commit made this node's swap fail, so the callback ran again.
+    assertThat(callbackRuns).hasValue(2);
+    return result;
+  }
+
+  private PolarisBaseEntity adminRole(PolarisCallContext session, PolarisBaseEntity catalog) {
+    return metaStore
+        .readEntityByName(
+            session,
+            List.of(catalog),
+            PolarisEntityType.CATALOG_ROLE,
+            PolarisEntitySubType.ANY_SUBTYPE,
+            PolarisEntityConstants.getNameOfCatalogAdminRole())
+        .getEntity();
+  }
+
+  private List<PolarisPrivilege> grantsOnCatalog(
+      PolarisCallContext session, PolarisBaseEntity catalog) {
+    return metaStore.loadGrantsOnSecurable(session, catalog).getGrantRecords().stream()
+        .map(grant -> PolarisPrivilege.fromCode(grant.getPrivilegeCode()))
+        .toList();
+  }
+
+  /** Returns the names of the grant ACLs of the catalog and of the entities in it. */
+  private List<String> grantAclsOfCatalog(long catalogId) {
+    var persistence = readPersistence();
+    var aclNames = new ArrayList<String>();
+    persistence
+        .fetchReferenceHead(REALM_GRANTS_REF_NAME, RealmGrantsObj.class)
+        .map(grants -> grants.acls().indexForRead(persistence, OBJ_REF_SERIALIZER))
+        .ifPresent(acls ->
+            acls.forEach(acl -> {
+              var aclName = acl.key().toString();
+              var anchor = GrantTriplet.fromRoleName(aclName);
+              if (anchor.id() == catalogId || anchor.catalogId() == catalogId) {
+                aclNames.add(aclName);
+              }
+            }));
+    return aclNames;
+  }
+
+  private List<Long> serviceAdminGrantCatalogIds(PolarisCallContext session) {
+    var serviceAdmin =
+        metaStore
+            .readEntityByName(
+                session,
+                null,
+                PolarisEntityType.PRINCIPAL_ROLE,
+                NULL_SUBTYPE,
+                PolarisEntityConstants.getNameOfPrincipalServiceAdminRole())
+            .getEntity();
+    return metaStore.loadGrantsToGrantee(session, serviceAdmin).getGrantRecords().stream()
+        .map(PolarisGrantRecord::getSecurableCatalogId)
+        .toList();
+  }
+
   @Test
   void attachPolicyRejectsParametersExceedingSerializedSizeLimit() {
     var catalog =
@@ -1645,4 +1959,109 @@ public class TestNoSqlMetaStoreManager extends BasePolarisMetaStoreManagerTest {
   }
 
   private record FetchCounts(int fetch, int bulkFetches, int fetchReference) {}
+
+  /**
+   * Returns a persistence whose committers ignore {@code synchronizingLocally()}, so their commits
+   * do not wait for this JVM's local commit lock, like commits from another Polaris node.
+   */
+  private static Persistence withoutLocalCommitLock(Persistence delegate) {
+    return (Persistence)
+        Proxy.newProxyInstance(
+            Persistence.class.getClassLoader(),
+            new Class<?>[] {Persistence.class},
+            (proxy, method, args) -> {
+              var result = invokeOn(delegate, method, args);
+              if (!method.getName().equals("createCommitter")) {
+                return result;
+              }
+              return Proxy.newProxyInstance(
+                  Committer.class.getClassLoader(),
+                  new Class<?>[] {Committer.class},
+                  (committerProxy, committerMethod, committerArgs) ->
+                      committerMethod.getName().equals("synchronizingLocally")
+                          ? committerProxy
+                          : invokeOn(result, committerMethod, committerArgs));
+            });
+  }
+
+  /**
+   * Returns a persistence whose committers for {@code refName} run {@code action} after each run of
+   * the commit callback, before the committer swaps the reference.
+   */
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private static Persistence afterEachCallbackRun(
+      Persistence delegate, String refName, Runnable action) {
+    return (Persistence)
+        Proxy.newProxyInstance(
+            Persistence.class.getClassLoader(),
+            new Class<?>[] {Persistence.class},
+            (proxy, method, args) -> {
+              var result = invokeOn(delegate, method, args);
+              if (!method.getName().equals("createCommitter") || !refName.equals(args[0])) {
+                return result;
+              }
+              return Proxy.newProxyInstance(
+                  Committer.class.getClassLoader(),
+                  new Class<?>[] {Committer.class},
+                  (committerProxy, committerMethod, committerArgs) -> {
+                    if (committerMethod.getName().startsWith("commit")) {
+                      var callback = (CommitRetryable) committerArgs[0];
+                      committerArgs[0] =
+                          (CommitRetryable)
+                              (state, refObjSupplier) -> {
+                                var newHead = callback.attempt(state, refObjSupplier);
+                                action.run();
+                                return newHead;
+                              };
+                    }
+                    var r = invokeOn(result, committerMethod, committerArgs);
+                    // keep the proxy for fluent calls like synchronizingLocally()
+                    return r == result ? committerProxy : r;
+                  });
+            });
+  }
+
+  /** Returns a persistence that runs {@code action} before it creates a committer for a ref. */
+  private static Persistence beforeCreatingCommitter(
+      Persistence delegate, String refName, Runnable action) {
+    return (Persistence)
+        Proxy.newProxyInstance(
+            Persistence.class.getClassLoader(),
+            new Class<?>[] {Persistence.class},
+            (proxy, method, args) -> {
+              if (method.getName().equals("createCommitter") && refName.equals(args[0])) {
+                action.run();
+              }
+              return invokeOn(delegate, method, args);
+            });
+  }
+
+  /**
+   * Returns a persistence that throws {@code failure} instead of creating the first committer for
+   * {@code refName}, so that the first commit to that ref fails.
+   */
+  private static Persistence failingFirstCommitter(
+      Persistence delegate, String refName, RuntimeException failure) {
+    var failed = new AtomicBoolean();
+    return (Persistence)
+        Proxy.newProxyInstance(
+            Persistence.class.getClassLoader(),
+            new Class<?>[] {Persistence.class},
+            (proxy, method, args) -> {
+              if (method.getName().equals("createCommitter")
+                  && refName.equals(args[0])
+                  && failed.compareAndSet(false, true)) {
+                throw failure;
+              }
+              return invokeOn(delegate, method, args);
+            });
+  }
+
+  private static Object invokeOn(Object target, Method method, Object[] args) throws Throwable {
+    try {
+      return method.invoke(target, args);
+    } catch (InvocationTargetException e) {
+      throw e.getCause();
+    }
+  }
 }
