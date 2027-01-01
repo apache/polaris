@@ -29,7 +29,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.polaris.core.PolarisCallContext;
-import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
@@ -92,7 +91,6 @@ public class DefaultAuthenticator implements Authenticator {
 
   @Inject PolarisMetaStoreManager metaStoreManager;
   @Inject CallContext callContext;
-  @Inject PolarisDiagnostics diagnostics;
 
   @Override
   public PolarisPrincipal authenticate(SecurityIdentity identity) {
@@ -306,11 +304,6 @@ public class DefaultAuthenticator implements Authenticator {
           principal.getName(),
           principal.getId());
     }
-    diagnostics.check(
-        principalGrantResults.isSuccess(),
-        "Failed to resolve principal roles for principal name={} id={}",
-        principal.getName(),
-        principal.getId());
     if (!principalGrantResults.isSuccess()) {
       LOGGER.warn(
           "Failed to resolve principal roles for principal name={} id={}",
