@@ -143,6 +143,10 @@ testing {
     }
     register<JvmTestSuite>("intTest") {
       dependencies {
+        implementation(project(":polaris-idgen-api"))
+        implementation(platform(libs.awssdk.bom))
+        implementation("software.amazon.awssdk:dynamodb")
+
         compileOnly(platform(libs.jackson3.bom))
         compileOnly("com.fasterxml.jackson.core:jackson-annotations")
         runtimeOnly(platform(libs.testcontainers.bom))

@@ -30,6 +30,7 @@ import org.apache.polaris.persistence.nosql.api.commit.CommitException;
 import org.apache.polaris.persistence.nosql.api.commit.RetryConfig;
 import org.apache.polaris.persistence.nosql.api.commit.RetryTimeoutException;
 import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
+import org.jspecify.annotations.Nullable;
 
 final class RetryLoopImpl<RESULT> implements RetryLoop<RESULT> {
 
@@ -71,6 +72,9 @@ final class RetryLoopImpl<RESULT> implements RetryLoop<RESULT> {
     var timeoutAt = timeLoopStarted + maxTime;
     var timeAttemptStarted = timeLoopStarted;
     var prio = -1; // -1 means not acquired
+    // The cause of a timeout. Later attempts without an exception do not reset it: they can be lost
+    // races, but also an unsuccessful wait for the local lock, which look the same here.
+    UnknownOperationResultException lastFailure = null;
     try {
       for (var attempt = 0; true; attempt++, timeAttemptStarted = currentNanos()) {
         prio = fairRetries.beforeAttempt(attempt, prio);
@@ -78,7 +82,7 @@ final class RetryLoopImpl<RESULT> implements RetryLoop<RESULT> {
         // Enforce the deadline for all commits, including backoff that rounds past it.
         if (nanosRemaining <= 0) {
           reportEnd(TIMEOUT, timeLoopStarted);
-          throw new RetryTimeoutException(attempt, currentNanos() - timeLoopStarted);
+          throw new RetryTimeoutException(attempt, currentNanos() - timeLoopStarted, lastFailure);
         }
         try {
           var r = retryable.attempt(nanosRemaining);
@@ -86,10 +90,10 @@ final class RetryLoopImpl<RESULT> implements RetryLoop<RESULT> {
             reportEnd(SUCCESS, timeLoopStarted);
             return r.get();
           }
-          retryOrFail(timeLoopStarted, timeAttemptStarted, attempt);
         } catch (UnknownOperationResultException e) {
-          retryOrFail(timeLoopStarted, timeAttemptStarted, attempt);
+          lastFailure = e;
         }
+        retryOrFail(timeLoopStarted, timeAttemptStarted, attempt, lastFailure);
       }
     } catch (CommitException e) {
       reportEnd(CONFLICT, timeLoopStarted);
@@ -111,13 +115,17 @@ final class RetryLoopImpl<RESULT> implements RetryLoop<RESULT> {
     }
   }
 
-  private void retryOrFail(long timeLoopStarted, long timeAttemptStarted, int attempt)
+  private void retryOrFail(
+      long timeLoopStarted,
+      long timeAttemptStarted,
+      int attempt,
+      @Nullable UnknownOperationResultException lastFailure)
       throws RetryTimeoutException {
     if (canRetry(timeLoopStarted, timeAttemptStarted)) {
       return;
     }
     reportEnd(TIMEOUT, timeLoopStarted);
-    throw new RetryTimeoutException(attempt, currentNanos() - timeLoopStarted);
+    throw new RetryTimeoutException(attempt, currentNanos() - timeLoopStarted, lastFailure);
   }
 
   long currentNanos() {

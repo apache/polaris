@@ -94,6 +94,9 @@ testing {
   suites {
     register<JvmTestSuite>("intTest") {
       dependencies {
+        implementation(project(":polaris-idgen-api"))
+        implementation(libs.mongodb.driver.sync)
+
         runtimeOnly(platform(libs.testcontainers.bom))
         runtimeOnly("org.testcontainers:testcontainers-mongodb")
 

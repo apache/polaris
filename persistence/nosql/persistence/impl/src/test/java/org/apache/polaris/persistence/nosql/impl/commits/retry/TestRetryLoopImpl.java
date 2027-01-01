@@ -46,6 +46,7 @@ import org.apache.polaris.persistence.nosql.api.commit.CommitException;
 import org.apache.polaris.persistence.nosql.api.commit.FairRetriesType;
 import org.apache.polaris.persistence.nosql.api.commit.RetryConfig;
 import org.apache.polaris.persistence.nosql.api.commit.RetryTimeoutException;
+import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
 import org.assertj.core.api.SoftAssertions;
 import org.assertj.core.api.junit.jupiter.InjectSoftAssertions;
 import org.assertj.core.api.junit.jupiter.SoftAssertionsExtension;
@@ -196,6 +197,56 @@ public class TestRetryLoopImpl {
         .extracting(RetryTimeoutException::getRetry, RetryTimeoutException::getTimeNanos)
         .containsExactly(3, 0L);
     soft.assertThat(retryCounter).hasValue(1 + retries);
+  }
+
+  /**
+   * Attempts that end in an {@link UnknownOperationResultException} (U) or lose a race or the wait
+   * for the local lock (-). The loop ends after the last one, because no retries are left or, if
+   * the backoff reaches the deadline, before the next one.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "U, 0, false",
+    "UUU, 2, false",
+    "-U, 1, false",
+    "U--, 0, false",
+    "UU-, 1, true",
+    "---, , false",
+    "---, , true",
+  })
+  public void timeoutHasLastUnknownResultAsCause(
+      String attempts, Integer causeAttempt, boolean deadline) {
+    var retries = deadline ? Integer.MAX_VALUE : attempts.length() - 1;
+    var now = new AtomicLong();
+    var clock = mock(MonotonicClock.class);
+    when(clock.nanoTime()).thenAnswer(ignored -> now.get());
+    doAnswer(invocation -> now.addAndGet(MILLISECONDS.toNanos(10))).when(clock).sleepMillis(10);
+    var timeout = deadline ? 10L * attempts.length() : Integer.MAX_VALUE;
+    var loop = new RetryLoopImpl<String>(mockedConfig(retries, timeout, 10, 10, 10), clock);
+    var databaseFailures =
+        attempts.chars().mapToObj(i -> new RuntimeException("database failure")).toList();
+    var attempt = new AtomicInteger();
+
+    var failure =
+        soft.assertThatThrownBy(() ->
+                loop.retryLoop(nanosRemaining -> {
+                  var i = attempt.getAndIncrement();
+                  if (attempts.charAt(i) == 'U') {
+                    throw new UnknownOperationResultException(databaseFailures.get(i));
+                  }
+                  return Optional.empty();
+                }))
+            .isInstanceOf(RetryTimeoutException.class);
+
+    soft.assertThat(attempt).hasValue(attempts.length());
+    if (causeAttempt == null) {
+      failure.hasNoCause();
+    } else {
+      failure
+          .cause()
+          .isInstanceOf(UnknownOperationResultException.class)
+          .hasCause(databaseFailures.get(causeAttempt));
+    }
   }
 
   @Test

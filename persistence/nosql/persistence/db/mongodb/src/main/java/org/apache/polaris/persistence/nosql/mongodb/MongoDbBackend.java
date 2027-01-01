@@ -62,7 +62,6 @@ import com.mongodb.MongoWriteException;
 import com.mongodb.WriteError;
 import com.mongodb.bulk.BulkWriteError;
 import com.mongodb.bulk.BulkWriteResult;
-import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
@@ -383,21 +382,29 @@ final class MongoDbBackend implements Backend {
       return false;
     }
 
-    fetchReference(realmId, updatedRef.name());
+    // The update was not applied. If this read fails for a transient reason, report the rejected
+    // update. The next commit attempt reads the reference again and notices if it is missing.
+    try {
+      if (findReference(realmId, updatedRef.name()) == null) {
+        throw new ReferenceNotFoundException(updatedRef.name());
+      }
+    } catch (MongoException e) {
+      if (!(unhandledException(e) instanceof UnknownOperationResultException)) {
+        throw e;
+      }
+    }
     return false;
   }
 
   @Override
   @NonNull
   public Reference fetchReference(@NonNull String realmId, @NonNull String name) {
-    FindIterable<Document> result;
+    Document doc;
     try {
-      result = refs().find(eq(ID_PROPERTY_NAME, idRefDoc(realmId, name)));
+      doc = findReference(realmId, name);
     } catch (RuntimeException e) {
       throw unhandledException(e);
     }
-
-    var doc = result.first();
     if (doc == null) {
       throw new ReferenceNotFoundException(name);
     }
@@ -413,6 +420,10 @@ final class MongoDbBackend implements Backend {
         .build();
   }
 
+  private Document findReference(String realmId, String name) {
+    return refs().find(eq(ID_PROPERTY_NAME, idRefDoc(realmId, name))).first();
+  }
+
   @Override
   @NonNull
   public Map<PersistId, FetchedObj> fetch(@NonNull String realmId, @NonNull Set<PersistId> ids) {
@@ -421,16 +432,17 @@ final class MongoDbBackend implements Backend {
     var r = Maps.<PersistId, FetchedObj>newHashMapWithExpectedSize(ids.size());
 
     if (!list.isEmpty()) {
-      FindIterable<Document> result;
+      var docs = new ArrayList<Document>(list.size());
+      // The query is sent when its result is read, so this can fail as well.
       try {
-        result = objs().find(in(ID_PROPERTY_NAME, list));
+        for (var doc : objs().find(in(ID_PROPERTY_NAME, list))) {
+          docs.add(doc);
+        }
       } catch (RuntimeException e) {
         throw unhandledException(e);
       }
-      for (var doc : result) {
-        var obj = docToFetched(doc);
-        var id = docToPersistId(doc);
-        r.put(id, obj);
+      for (var doc : docs) {
+        r.put(docToPersistId(doc), docToFetched(doc));
       }
     }
 
