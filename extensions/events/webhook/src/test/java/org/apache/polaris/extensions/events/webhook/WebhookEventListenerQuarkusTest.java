@@ -128,7 +128,7 @@ class WebhookEventListenerQuarkusTest {
         .isEqualTo("sha256=" + WebhookEventListener.sign(request.body(), SECRET));
     assertThat(request.signature()).doesNotContain("forged");
     assertThat(request.authorization()).isEqualTo(AUTHORIZATION);
-    assertThat(request.contentType()).startsWith("application/json");
+    assertThat(request.contentType()).startsWith(WebhookHttpClient.CLOUD_EVENTS_JSON);
     assertThat(
             meterRegistry
                 .find("polaris.event.webhook.deliveries")

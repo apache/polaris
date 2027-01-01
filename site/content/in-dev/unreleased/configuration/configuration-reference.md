@@ -172,7 +172,9 @@ quarkus.rest-client.polaris-webhook.read-timeout=10000
 ```
 
 The webhook listener delivers each (sanitized) event as an HTTP POST with a JSON body shaped after
-the CloudEvents envelope (no CloudEvents SDK required):
+the CloudEvents envelope (no CloudEvents SDK required). The HTTP `Content-Type` is
+`application/cloudevents+json` (CloudEvents structured-mode binding). `datacontenttype` in the body
+stays `application/json` because `data` is a JSON object. `Content-Type` is a reserved header.
 
 ```json
 {
