@@ -185,7 +185,6 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
                 || isStorageProviderRetryableException(Throwables.getRootCause(ex)));
       };
 
-  private final PolarisDiagnostics diagnostics;
   private final LocationOverlapValidator locationOverlapValidator;
   private final CallContext callContext;
   private final RealmConfig realmConfig;
@@ -262,7 +261,6 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
       PolarisEventDispatcher polarisEventDispatcher,
       PolarisEventMetadataFactory eventMetadataFactory,
       IdempotencyRequestContext idempotencyRequestContext) {
-    this.diagnostics = diagnostics;
     this.locationOverlapValidator =
         new LocationOverlapValidator(
             callContext,
@@ -560,7 +558,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         throw noSuchNamespaceException(tableIdentifier.namespace());
       }
       List<PolarisEntity> namespacePath = resolvedNamespace.getRawFullPath();
-      namespaceLocation = resolveLocationForPath(diagnostics, namespacePath);
+      namespaceLocation = resolveLocationForPath(namespacePath);
     }
     return SLASH.join(namespaceLocation, defaultTableLikeName(tableIdentifier));
   }
@@ -820,14 +818,13 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
               ? getResolvedParentNamespace(namespace).getRawFullPath()
               : List.of(resolvedEntityView.getResolvedCatalogEntity());
 
-      String parentLocation = resolveLocationForPath(diagnostics, parentPath);
+      String parentLocation = resolveLocationForPath(parentPath);
 
       return parentLocation + "/" + namespace.level(namespace.length() - 1);
     }
   }
 
-  private static @NonNull String resolveLocationForPath(
-      @NonNull PolarisDiagnostics diagnostics, List<PolarisEntity> parentPath) {
+  private static @NonNull String resolveLocationForPath(List<PolarisEntity> parentPath) {
     // always take the first object. If it has the base-location, stop there
     AtomicBoolean foundBaseLocation = new AtomicBoolean(false);
     return parentPath.reversed().stream()
@@ -839,21 +836,19 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         .toList()
         .reversed()
         .stream()
-        .map(entity -> baseLocation(diagnostics, entity))
+        .map(LocalIcebergCatalog::baseLocation)
         .map(LocalIcebergCatalog::stripLeadingTrailingSlash)
         .collect(Collectors.joining("/"));
   }
 
-  private static @Nullable String baseLocation(
-      @NonNull PolarisDiagnostics diagnostics, PolarisEntity entity) {
+  private static @Nullable String baseLocation(PolarisEntity entity) {
     if (entity.getType().equals(PolarisEntityType.CATALOG)) {
       CatalogEntity catEntity = CatalogEntity.of(entity);
       String catalogDefaultBaseLocation = catEntity.getBaseLocation();
-      diagnostics.checkNotNull(
+      Preconditions.checkNotNull(
           catalogDefaultBaseLocation,
-          "Tried to resolve location with catalog with null default base location",
-          "catalog = {}",
-          catEntity);
+          "Catalog %s has no default base location",
+          catEntity.getName());
       return catalogDefaultBaseLocation;
     } else {
       String baseLocation =
@@ -862,11 +857,8 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         return baseLocation;
       } else {
         String entityName = entity.getName();
-        diagnostics.checkNotNull(
-            entityName,
-            "Tried to resolve location with entity without base location or name",
-            "entity = {}",
-            entity);
+        Preconditions.checkNotNull(
+            entityName, "Entity with id %s has neither a base location nor a name", entity.getId());
         return entityName;
       }
     }
@@ -1043,7 +1035,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     if (properties.contains(PolarisEntityConstants.ENTITY_BASE_LOCATION)
         && storedLocation != null) {
       String derivedLocation =
-          resolveLocationForPath(diagnostics, resolvedEntities.getRawParentPath())
+          resolveLocationForPath(resolvedEntities.getRawParentPath())
               + "/"
               + namespace.level(namespace.length() - 1);
       if (!StorageLocation.of(storedLocation).isSameLocation(StorageLocation.of(derivedLocation))) {
@@ -1726,7 +1718,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         throw new IllegalArgumentException(
             "Cannot create namespace without a parent storage configuration");
       }
-      String parentLocation = resolveLocationForPath(diagnostics, List.of(parent));
+      String parentLocation = resolveLocationForPath(List.of(parent));
       StorageLocation defaultLocation =
           StorageLocation.of(
               StorageLocation.ensureTrailingSlash(
@@ -1748,7 +1740,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
           "Validating namespace {} given parent namespace {}",
           namespace.getName(),
           parentEntity.getName());
-      String parentLocation = resolveLocationForPath(diagnostics, resolvedParent.getRawFullPath());
+      String parentLocation = resolveLocationForPath(resolvedParent.getRawFullPath());
       StorageLocation defaultLocation =
           StorageLocation.of(
               StorageLocation.ensureTrailingSlash(
@@ -3176,7 +3168,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
     // The exception is a previous parent that is a direct child of the destination namespace: it
     // becomes a sibling of the entity, and its location may lie outside the destination location.
     StorageLocation destinationLocation =
-        StorageLocation.of(resolveLocationForPath(diagnostics, resolvedNewParent.getRawFullPath()));
+        StorageLocation.of(resolveLocationForPath(resolvedNewParent.getRawFullPath()));
     List<StorageLocation> searchRoots = new ArrayList<>();
     searchRoots.add(destinationLocation);
     List<PolarisEntity> oldPath = resolvedEntities.getRawFullPath();
@@ -3189,7 +3181,7 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
         // The location is resolved from the path that ends with it.
         List<PolarisEntity> pathToFormerParent = oldPath.subList(0, i + 1);
         StorageLocation formerParentLocation =
-            StorageLocation.of(resolveLocationForPath(diagnostics, pathToFormerParent));
+            StorageLocation.of(resolveLocationForPath(pathToFormerParent));
         // Inside the destination location, it is already covered by the first search root.
         if (!formerParentLocation.isChildOf(destinationLocation)) {
           searchRoots.add(formerParentLocation);

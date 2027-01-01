@@ -19,6 +19,7 @@
 
 package org.apache.polaris.service.context.catalog;
 
+import com.google.common.base.Preconditions;
 import io.quarkus.security.identity.CurrentIdentityAssociation;
 import io.quarkus.security.identity.SecurityIdentity;
 import jakarta.enterprise.context.RequestScoped;
@@ -26,7 +27,6 @@ import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.UnsatisfiedResolutionException;
 import java.security.Principal;
 import java.util.concurrent.atomic.AtomicReference;
-import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 
 @RequestScoped
@@ -36,8 +36,7 @@ public class PolarisPrincipalHolder {
 
   @Produces
   @RequestScoped
-  public PolarisPrincipal get(
-      PolarisDiagnostics diagnostics, CurrentIdentityAssociation currentIdentityAssociation) {
+  public PolarisPrincipal get(CurrentIdentityAssociation currentIdentityAssociation) {
     PolarisPrincipal setPrincipal = polarisPrincipal.get();
 
     if (setPrincipal != null) {
@@ -53,10 +52,9 @@ public class PolarisPrincipalHolder {
 
     Principal userPrincipal = identity.getPrincipal();
 
-    diagnostics.check(
+    Preconditions.checkState(
         userPrincipal instanceof PolarisPrincipal,
-        "unexpected_principal_type",
-        "class={}",
+        "Expected a PolarisPrincipal, but got %s",
         userPrincipal.getClass().getName());
 
     return (PolarisPrincipal) userPrincipal;
