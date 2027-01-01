@@ -75,6 +75,12 @@ public class HiveFederatedCatalogFactory implements FederatedCatalogFactory {
             catalogProperties != null ? catalogProperties : Map.of(),
             connectionConfigInfoDpo.asIcebergCatalogProperties(polarisCredentialManager));
     hiveCatalog.initialize(warehouse, mergedProperties);
+    String allowedDatabases =
+        connectionConfigInfoDpo.getProperties().get(DatabaseAllowlistCatalog.ALLOWED_DATABASES);
+    if (allowedDatabases != null) {
+      return new DatabaseAllowlistCatalog<>(
+          hiveCatalog, DatabaseAllowlistCatalog.parseAllowedDatabases(allowedDatabases));
+    }
     return hiveCatalog;
   }
 
