@@ -97,6 +97,7 @@ import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.LOAD_TAB
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.LOAD_TABLE_WITH_WRITE_DELEGATION;
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.LOAD_VIEW;
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.NAMESPACE_EXISTS;
+import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.PLAN_TABLE_SCAN;
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.QUERY_TABLE_LINEAGE;
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.QUERY_VIEW_LINEAGE;
 import static org.apache.polaris.core.auth.PolarisAuthorizableOperation.REFERENCE_LINEAGE_INPUT_TABLE;
@@ -337,6 +338,7 @@ record RbacOperationSemantics(
     register(LOAD_TABLE, TABLE_READ_PROPERTIES);
     register(LOAD_TABLE_WITH_READ_DELEGATION, TABLE_READ_DATA);
     register(LOAD_TABLE_WITH_WRITE_DELEGATION, TABLE_WRITE_DATA);
+    register(PLAN_TABLE_SCAN, TABLE_READ_DATA);
     register(UPDATE_TABLE, TABLE_WRITE_PROPERTIES);
     register(UPDATE_TABLE_FOR_STAGED_CREATE, TABLE_CREATE);
     register(DROP_TABLE_WITHOUT_PURGE, TABLE_DROP);

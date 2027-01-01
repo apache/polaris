@@ -29,6 +29,14 @@
       "result":  { "isAllowed": true }
     },
     {
+      "request": { "authzOp": "PLAN_TABLE_SCAN", "principal": { "name": "tablereader1" }, "target": "TABLE_LIKE:POLARIS/catalog1/namespace1/table1" },
+      "result":  { "isAllowed": true }
+    },
+    {
+      "request": { "authzOp": "PLAN_TABLE_SCAN", "principal": { "name": "uuidassigner1" }, "target": "TABLE_LIKE:POLARIS/catalog1/namespace1/table1" },
+      "result":  { "isAllowed": false }
+    },
+    {
       "request": { "authzOp": "REPORT_READ_METRICS", "principal": { "name": "admin1" }, "target": "TABLE_LIKE:POLARIS/catalog1/namespace1/table1" },
       "result":  { "isAllowed": true }
     },

@@ -37,6 +37,7 @@ import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.CreateViewRequest;
+import org.apache.iceberg.rest.requests.PlanTableScanRequest;
 import org.apache.iceberg.rest.requests.RegisterTableRequest;
 import org.apache.iceberg.rest.requests.RegisterViewRequest;
 import org.apache.iceberg.rest.requests.RenameTableRequest;
@@ -1106,6 +1107,27 @@ public class IcebergRestCatalogEventServiceDelegator
       SecurityContext securityContext) {
     return delegate.reportMetrics(
         prefix, namespace, table, reportMetricsRequest, realmContext, securityContext);
+  }
+
+  @Override
+  public Response planTableScan(
+      String prefix,
+      String namespace,
+      String table,
+      UUID idempotencyKey,
+      List<String> accessDelegation,
+      PlanTableScanRequest planTableScanRequest,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    return delegate.planTableScan(
+        prefix,
+        namespace,
+        table,
+        idempotencyKey,
+        accessDelegation,
+        planTableScanRequest,
+        realmContext,
+        securityContext);
   }
 
   @Override

@@ -79,6 +79,8 @@ import org.apache.polaris.core.storage.StorageAccessProperty;
 import org.apache.polaris.core.storage.aws.S3CredentialVendingMechanism;
 import org.apache.polaris.core.storage.cache.StorageCredentialCache;
 import org.apache.polaris.core.storage.cache.StorageCredentialCacheConfig;
+import org.apache.polaris.extension.scanplanning.local.LocalScanPlanner;
+import org.apache.polaris.extension.scanplanning.spi.ScanPlanner;
 import org.apache.polaris.service.admin.AwsEndpointCatalogConfigValidator;
 import org.apache.polaris.service.admin.BigLakeCatalogValidator;
 import org.apache.polaris.service.admin.CatalogConfigValidators;
@@ -479,6 +481,10 @@ public record TestServices(
       Mockito.when(federatedCatalogFactory.select(any())).thenReturn(federatedCatalogFactory);
       Mockito.when(federatedCatalogFactory.isUnsatisfied()).thenReturn(true);
 
+      @SuppressWarnings("unchecked")
+      Instance<ScanPlanner> scanPlanners = Mockito.mock(Instance.class);
+      Mockito.when(scanPlanners.get()).thenReturn(new LocalScanPlanner());
+
       MutableAttributeMap eventAttributeMap = new MutableAttributeMap();
 
       Supplier<CatalogConfigHandler> catalogConfigHandlerSupplier =
@@ -535,6 +541,7 @@ public record TestServices(
                         .reservedProperties(reservedProperties)
                         .catalogHandlerUtils(catalogHandlerUtils)
                         .federatedCatalogFactories(federatedCatalogFactory)
+                        .scanPlanners(scanPlanners)
                         .storageAccessConfigProvider(storageAccessConfigProvider)
                         .eventAttributeMap(eventAttributeMap)
                         .metricsReporter(envelope -> {})

@@ -651,6 +651,36 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .defaultValue(false) // beta feature, keep it off by default
           .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Boolean> ENABLE_SERVER_SIDE_SCAN_PLANNING =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ENABLE_SERVER_SIDE_SCAN_PLANNING")
+          .catalogConfig("polaris.config.enable-server-side-scan-planning")
+          .description(
+              "If true, Polaris plans Iceberg table scans for clients that call the REST planTableScan "
+                  + "endpoint. If false, the endpoint returns 406. Callers need TABLE_READ_DATA on the "
+                  + "table; OPA policies must allow the PLAN_TABLE_SCAN action. Planning reads the "
+                  + "table's manifests in the Polaris server, which uses its memory and CPU. Scans fail "
+                  + "with a 403 if they need manifests outside the table's current locations, for "
+                  + "example after the location changed. They fail with a 501 if they are incremental, "
+                  + "or match files that are partitioned by a dropped column, have NaN or infinite "
+                  + "partition values, or were written to a format version 1 table after all its "
+                  + "partition fields were removed. This is a beta feature and may change in a "
+                  + "backward-incompatible way. External catalogs are not supported.")
+          .defaultValue(false) // beta feature, keep it off by default
+          .buildFeatureConfiguration();
+
+  public static final FeatureConfiguration<Integer> SCAN_PLANNING_MAX_FILES =
+      PolarisConfiguration.<Integer>builder()
+          .key("SCAN_PLANNING_MAX_FILES")
+          .description(
+              "The maximum number of data files and delete files in a server-side scan plan. A delete "
+                  + "file counts once for each data file it applies to. The whole plan is kept in "
+                  + "memory and returned in one response. Scans that match more files are rejected "
+                  + "with a 400. Reading the table's manifests is not limited. Applies when "
+                  + "ENABLE_SERVER_SIDE_SCAN_PLANNING is true.")
+          .defaultValue(10_000)
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Boolean> ENABLE_OPENLINEAGE_INGEST =
       PolarisConfiguration.<Boolean>builder()
           .key("ENABLE_OPENLINEAGE_INGEST")

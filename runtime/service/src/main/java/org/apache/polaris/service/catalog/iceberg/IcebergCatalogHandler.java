@@ -21,6 +21,8 @@ package org.apache.polaris.service.catalog.iceberg;
 import static java.util.Objects.requireNonNull;
 import static org.apache.polaris.core.config.FeatureConfiguration.ALLOW_FEDERATED_CATALOGS_CREDENTIAL_VENDING;
 import static org.apache.polaris.core.config.FeatureConfiguration.ENABLE_ENTITY_LEVEL_LIST_FILTERING;
+import static org.apache.polaris.core.config.FeatureConfiguration.ENABLE_SERVER_SIDE_SCAN_PLANNING;
+import static org.apache.polaris.core.config.FeatureConfiguration.SCAN_PLANNING_MAX_FILES;
 import static org.apache.polaris.service.catalog.AccessDelegationMode.VENDED_CREDENTIALS;
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.alreadyExistsExceptionForTableLikeEntity;
 import static org.apache.polaris.service.catalog.common.ExceptionUtils.noSuchNamespaceException;
@@ -31,7 +33,10 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.Maps;
 import io.smallrye.common.annotation.Identifier;
 import jakarta.enterprise.inject.Instance;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.Response;
 import java.io.Closeable;
+import java.io.IOException;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -52,11 +57,16 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.apache.iceberg.BaseMetadataTable;
 import org.apache.iceberg.BaseTable;
+import org.apache.iceberg.ContentFile;
+import org.apache.iceberg.DeleteFile;
+import org.apache.iceberg.FileScanTask;
 import org.apache.iceberg.MetadataTableType;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.PartitionSpec;
 import org.apache.iceberg.RetryableValidationException;
 import org.apache.iceberg.SortOrder;
+import org.apache.iceberg.StaticTableOperations;
+import org.apache.iceberg.StructLike;
 import org.apache.iceberg.Table;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.TableOperations;
@@ -71,13 +81,17 @@ import org.apache.iceberg.exceptions.BadRequestException;
 import org.apache.iceberg.exceptions.CommitFailedException;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
+import org.apache.iceberg.exceptions.RuntimeIOException;
+import org.apache.iceberg.io.CloseableIterable;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.metrics.ScanReport;
+import org.apache.iceberg.rest.PlanStatus;
 import org.apache.iceberg.rest.credentials.ImmutableCredential;
 import org.apache.iceberg.rest.requests.CommitTransactionRequest;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.CreateViewRequest;
+import org.apache.iceberg.rest.requests.PlanTableScanRequest;
 import org.apache.iceberg.rest.requests.RegisterTableRequest;
 import org.apache.iceberg.rest.requests.RegisterViewRequest;
 import org.apache.iceberg.rest.requests.RenameTableRequest;
@@ -91,7 +105,10 @@ import org.apache.iceberg.rest.responses.ListNamespacesResponse;
 import org.apache.iceberg.rest.responses.ListTablesResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.iceberg.rest.responses.LoadViewResponse;
+import org.apache.iceberg.rest.responses.PlanTableScanResponse;
 import org.apache.iceberg.rest.responses.UpdateNamespacePropertiesResponse;
+import org.apache.iceberg.types.Type;
+import org.apache.iceberg.types.Types;
 import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.auth.AuthorizationBatchRequest;
@@ -129,6 +146,7 @@ import org.apache.polaris.core.persistence.resolver.ResolverPath;
 import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageUtil;
+import org.apache.polaris.extension.scanplanning.spi.ScanPlanner;
 import org.apache.polaris.immutables.PolarisImmutable;
 import org.apache.polaris.service.catalog.AccessDelegationMode;
 import org.apache.polaris.service.catalog.AccessDelegationModeResolver;
@@ -188,6 +206,8 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   protected abstract ReservedProperties reservedProperties();
 
   protected abstract CatalogHandlerUtils catalogHandlerUtils();
+
+  protected abstract Instance<ScanPlanner> scanPlanners();
 
   protected abstract StorageAccessConfigProvider storageAccessConfigProvider();
 
@@ -839,6 +859,134 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
         && notificationCatalog.sendNotification(identifier, request);
   }
 
+  /**
+   * Plans a table scan synchronously and returns all the planned files in the response.
+   *
+   * <p>406 means that planning is not available for this deployment or catalog, 501 that Polaris
+   * does not implement the requested kind of scan.
+   */
+  public PlanTableScanResponse planTableScan(
+      TableIdentifier identifier, @Nullable PlanTableScanRequest requestBody) {
+    // The spec doesn't require a request body.
+    PlanTableScanRequest request =
+        requestBody != null ? requestBody : PlanTableScanRequest.builder().build();
+    resolveAndAuthorizeBasicTableLikeOperationOrThrow(
+        PolarisAuthorizableOperation.PLAN_TABLE_SCAN,
+        PolarisEntitySubType.ICEBERG_TABLE,
+        identifier);
+
+    CatalogEntity catalogEntity = getResolvedCatalogEntity();
+    if (catalogEntity.isExternal() || !(baseCatalog instanceof LocalIcebergCatalog localCatalog)) {
+      throw new UnsupportedOperationException(
+          "Server-side scan planning is not supported for external catalogs");
+    }
+    if (!realmConfig().getConfig(ENABLE_SERVER_SIDE_SCAN_PLANNING, catalogEntity)) {
+      throw new UnsupportedOperationException(
+          "Feature not enabled: " + ENABLE_SERVER_SIDE_SCAN_PLANNING.key());
+    }
+    if (scanPlanners().isUnsatisfied()) {
+      throw new UnsupportedOperationException("No scan planner is installed");
+    }
+    if (scanPlanners().isAmbiguous()) {
+      throw new IllegalStateException("More than one scan planner is installed");
+    }
+    if (request.startSnapshotId() != null || request.endSnapshotId() != null) {
+      throw notImplemented("Server-side planning of incremental scans is not implemented");
+    }
+
+    Table table = localCatalog.loadTable(identifier);
+    if (!(table instanceof BaseTable baseTable)) {
+      // metadata tables are loaded on the client side
+      throw notFoundExceptionForTableLikeEntity(identifier, PolarisEntitySubType.ICEBERG_TABLE);
+    }
+    TableMetadata tableMetadata = baseTable.operations().current();
+
+    // Planning reads the table's files on behalf of the caller, so it requires the same location
+    // checks as vending credentials to the caller.
+    PolarisResolvedPathWrapper resolvedStoragePath =
+        CatalogUtils.findResolvedStorageEntity(resolutionManifest, identifier);
+    Set<String> tableLocations = StorageUtil.getLocationsUsedByTable(tableMetadata);
+    validateTableLocations(identifier, tableLocations, resolvedStoragePath);
+    localCatalog.validateNoLocationOverlapForStorageAccess(
+        identifier, tableMetadata.location(), tableLocations, resolvedStoragePath);
+
+    FileIO fileIO =
+        localCatalog.loadFileIOForScanPlanning(identifier, tableLocations, resolvedStoragePath);
+    ScanPlanner.ScanPlan plan =
+        scanPlanners()
+            .get()
+            .planTableScan(
+                new BaseTable(new StaticTableOperations(tableMetadata, fileIO), table.name()),
+                request);
+    return PlanTableScanResponse.builder(plan.specsById())
+        .withPlanStatus(PlanStatus.COMPLETED)
+        // Required by the spec. Polaris keeps no state for the plan, so the ID can't be looked up.
+        .withPlanId(UUID.randomUUID().toString())
+        .withFileScanTasks(collectFileScanTasks(identifier, tableMetadata, plan))
+        .build();
+  }
+
+  private List<FileScanTask> collectFileScanTasks(
+      TableIdentifier identifier, TableMetadata tableMetadata, ScanPlanner.ScanPlan plan) {
+    int maxFiles = realmConfig().getConfig(SCAN_PLANNING_MAX_FILES);
+    List<FileScanTask> tasks = new ArrayList<>();
+    // The response lists a delete file once for each data file it applies to.
+    long files = 0;
+    try (CloseableIterable<FileScanTask> plannedTasks = plan.fileScanTasks()) {
+      for (FileScanTask task : plannedTasks) {
+        tasks.add(task);
+        checkPartitionIsSerializable(task.file(), tableMetadata, plan);
+        for (DeleteFile deleteFile : task.deletes()) {
+          checkPartitionIsSerializable(deleteFile, tableMetadata, plan);
+        }
+        files += 1 + task.deletes().size();
+        if (files > maxFiles) {
+          throw new BadRequestException(
+              "Scan of table %s matches more than %s files, the limit for server-side planning. "
+                  + "Use a more selective filter, or plan the scan on the client.",
+              identifier, maxFiles);
+        }
+      }
+    } catch (IOException e) {
+      throw new RuntimeIOException(e, "Failed to close the scan of table %s", identifier);
+    }
+    return tasks;
+  }
+
+  /** Rejects files that Iceberg fails to write to the response, or to read from it. */
+  private static void checkPartitionIsSerializable(
+      ContentFile<?> file, TableMetadata tableMetadata, ScanPlanner.ScanPlan plan) {
+    PartitionSpec spec = plan.specsById().get(file.specId());
+    StructLike partition = file.partition();
+    // Tables in format version 1 keep removed partition fields, with null values.
+    if (!spec.isPartitioned() && partition.size() > 0) {
+      throw notImplemented(
+          "Server-side planning is not implemented for files with only removed partition fields");
+    }
+    List<Types.NestedField> fields = spec.partitionType().fields();
+    // Clients read the response with the table's specs, even if the scan uses an older schema.
+    List<Types.NestedField> tableFields =
+        tableMetadata.spec(file.specId()).partitionType().fields();
+    for (int i = 0; i < fields.size(); i++) {
+      Object value = partition.get(i, Object.class);
+      if (value != null
+          && (fields.get(i).type().typeId() == Type.TypeID.UNKNOWN
+              || tableFields.get(i).type().typeId() == Type.TypeID.UNKNOWN)) {
+        throw notImplemented(
+            "Server-side planning is not implemented for files partitioned by a dropped column");
+      }
+      if ((value instanceof Double d && !Double.isFinite(d))
+          || (value instanceof Float f && !Float.isFinite(f))) {
+        throw notImplemented(
+            "Server-side planning is not implemented for files with NaN or infinite partition values");
+      }
+    }
+  }
+
+  private static WebApplicationException notImplemented(String message) {
+    return new WebApplicationException(message, Response.Status.NOT_IMPLEMENTED);
+  }
+
   public void reportMetrics(TableIdentifier identifier, ReportMetricsRequest request) {
 
     PolarisAuthorizableOperation op =
@@ -1259,7 +1407,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
       validateTableLocations(tableIdentifier, tableLocations, resolvedStoragePath);
       boolean vendingCredentials = delegationMode == VENDED_CREDENTIALS;
       if (vendingCredentials && baseCatalog instanceof LocalIcebergCatalog localCatalog) {
-        localCatalog.validateNoLocationOverlapForCredentialVending(
+        localCatalog.validateNoLocationOverlapForStorageAccess(
             tableIdentifier, tableMetadata.location(), tableLocations, resolvedStoragePath);
       }
 
@@ -1305,8 +1453,9 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
     try {
       // Delegate to common validation logic. This is called for both native and federated
-      // catalogs before vending credentials to ensure locations are still within the
-      // current catalog's allowedLocations (defense against policy changes after table creation).
+      // catalogs before vending credentials or planning scans to ensure locations are still within
+      // the current catalog's allowedLocations (defense against policy changes after table
+      // creation).
       CatalogUtils.validateLocationsForTableLike(
           realmConfig(), tableIdentifier, tableLocations, resolvedStoragePath.getRawFullPath());
 
@@ -1314,13 +1463,13 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
           .atInfo()
           .addKeyValue(StructuredLogKeys.TABLE_IDENTIFIER, tableIdentifier)
           .addKeyValue(StructuredLogKeys.TABLE_LOCATIONS, tableLocations)
-          .log("Validated table locations for credential vending");
+          .log("Validated table locations for storage access");
     } catch (ForbiddenException e) {
       LOGGER
           .atError()
           .addKeyValue(StructuredLogKeys.TABLE_IDENTIFIER, tableIdentifier)
           .addKeyValue(StructuredLogKeys.TABLE_LOCATIONS, tableLocations)
-          .log("Table locations validation failed for credential vending");
+          .log("Table locations validation failed for storage access");
       throw new ForbiddenException(
           "Table '%s' has locations outside the catalog's current allowed locations: %s",
           tableIdentifier, e.getMessage());
@@ -1944,7 +2093,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     // Primary validation for loadCredentials and delegation happens at call sites.
     validateTableLocations(tableIdentifier, tableLocations, resolvedStoragePath);
     if (baseCatalog instanceof LocalIcebergCatalog localCatalog) {
-      localCatalog.validateNoLocationOverlapForCredentialVending(
+      localCatalog.validateNoLocationOverlapForStorageAccess(
           tableIdentifier, baseLocation, tableLocations, resolvedStoragePath);
     }
 

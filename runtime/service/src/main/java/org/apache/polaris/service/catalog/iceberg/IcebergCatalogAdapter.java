@@ -41,6 +41,7 @@ import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.CreateViewRequest;
 import org.apache.iceberg.rest.requests.ImmutableCreateViewRequest;
+import org.apache.iceberg.rest.requests.PlanTableScanRequest;
 import org.apache.iceberg.rest.requests.RegisterTableRequest;
 import org.apache.iceberg.rest.requests.RegisterViewRequest;
 import org.apache.iceberg.rest.requests.RenameTableRequest;
@@ -756,6 +757,26 @@ public class IcebergCatalogAdapter
           catalog.reportMetrics(tableIdentifier, reportMetricsRequest);
           return Response.status(Response.Status.NO_CONTENT).build();
         });
+  }
+
+  @Override
+  public Response planTableScan(
+      String prefix,
+      String namespace,
+      String table,
+      UUID idempotencyKey,
+      List<String> accessDelegation,
+      PlanTableScanRequest planTableScanRequest,
+      RealmContext realmContext,
+      SecurityContext securityContext) {
+    Namespace ns =
+        NamespaceUtils.splitNamespace(namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR);
+    TableIdentifier tableIdentifier = TableIdentifier.of(ns, table);
+    return withCatalog(
+        securityContext,
+        prefix,
+        catalog ->
+            Response.ok(catalog.planTableScan(tableIdentifier, planTableScanRequest)).build());
   }
 
   @Override
