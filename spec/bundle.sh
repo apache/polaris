@@ -21,9 +21,8 @@
 set -euo pipefail
 
 # redocly drops the leading comment block when it bundles, so the ASF header is taken from the
-# source spec and put back afterwards. See spec/README.md.
-readonly source_spec="spec/polaris-catalog-service.yaml"
-readonly bundle="spec/generated/bundled-polaris-catalog-service.yaml"
+# catalog spec and put back into both bundles afterwards. See spec/README.md.
+readonly header_spec="spec/polaris-catalog-service.yaml"
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -44,22 +43,27 @@ header="$(mktemp)"
 trap 'rm -rf -- "$workdir"; rm -f -- "$header"' EXIT
 cp -R spec "$workdir/"
 python3 spec/normalize-openapi.py "$workdir/spec/iceberg-rest-catalog-open-api.yaml"
-awk '/^#/ || /^[[:space:]]*$/ { print; next } { exit }' "$source_spec" > "$header"
+awk '/^#/ || /^[[:space:]]*$/ { print; next } { exit }' "$header_spec" > "$header"
 
 header_lines="$(wc -l < "$header")"
 if [[ "$header_lines" -ne 19 ]] || ! grep -q "Licensed to the Apache Software Foundation" "$header"; then
-  echo "ERROR: expected the 19 line ASF header at the top of $source_spec, found $header_lines lines." >&2
+  echo "ERROR: expected the 19 line ASF header at the top of $header_spec, found $header_lines lines." >&2
   exit 1
 fi
 
-"${redocly[@]}" bundle "$workdir/spec/polaris-catalog-service.yaml" -o "$bundle"
+for source_spec in spec/polaris-catalog-service.yaml spec/polaris-management-service.yml; do
+  name="$(basename "$source_spec")"
+  bundle="spec/generated/bundled-${name%.*}.yaml"
 
-# Fires only if the bundler ever starts preserving comments; keeps a rerun from stacking headers.
-if [[ "$(head -n "$header_lines" "$bundle")" == "$(cat "$header")" ]]; then
-  echo "$bundle already carries the license header."
-  exit 0
-fi
+  "${redocly[@]}" bundle "$workdir/$source_spec" -o "$bundle"
 
-cat "$header" "$bundle" > "$bundle.tmp"
-mv "$bundle.tmp" "$bundle"
-echo "Regenerated $bundle with the license header restored."
+  # Fires only if the bundler ever starts preserving comments; keeps a rerun from stacking headers.
+  if [[ "$(head -n "$header_lines" "$bundle")" == "$(cat "$header")" ]]; then
+    echo "$bundle already carries the license header."
+    continue
+  fi
+
+  cat "$header" "$bundle" > "$bundle.tmp"
+  mv "$bundle.tmp" "$bundle"
+  echo "Regenerated $bundle with the license header restored."
+done

@@ -25,7 +25,7 @@ enabling seamless multi-engine interoperability across a wide range of platforms
 Apache Spark&trade;, Dremio&reg; OSS, StarRocks, and Trino.
 
 Documentation is available at https://polaris.apache.org. The REST OpenAPI specifications can be browsed online:
-[Polaris Management API](https://editor-next.swagger.io/?url=https://raw.githubusercontent.com/apache/polaris/refs/heads/main/spec/polaris-management-service.yml)
+[Polaris Management API](https://editor-next.swagger.io/?url=https://raw.githubusercontent.com/apache/polaris/refs/heads/main/spec/generated/bundled-polaris-management-service.yaml)
 and [Polaris Catalog API](https://editor-next.swagger.io/?url=https://raw.githubusercontent.com/apache/polaris/refs/heads/main/spec/generated/bundled-polaris-catalog-service.yaml).
 
 For a high-level, auto-generated tour of the codebase's modules and relationships, see the
