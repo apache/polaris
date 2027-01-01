@@ -38,18 +38,25 @@ import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.entity.PolarisEntityCore;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
+import org.apache.polaris.core.entity.PolarisPrincipalSecrets;
+import org.apache.polaris.core.entity.PrincipalEntity;
 import org.apache.polaris.core.persistence.AtomicOperationMetaStoreManager;
 import org.apache.polaris.core.persistence.BasePersistence;
 import org.apache.polaris.core.persistence.BasePolarisMetaStoreManagerTest;
+import org.apache.polaris.core.persistence.IntegrationPersistence;
 import org.apache.polaris.core.persistence.LocationOverlapResult;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
 import org.apache.polaris.core.persistence.PolarisTestMetaStoreManager;
 import org.apache.polaris.core.persistence.dao.entity.BaseResult;
+import org.apache.polaris.core.persistence.dao.entity.CreatePrincipalResult;
 import org.apache.polaris.core.persistence.dao.entity.EntityResult;
+import org.apache.polaris.core.persistence.dao.entity.PrincipalSecretsResult;
 import org.apache.polaris.core.persistence.pagination.PageToken;
 import org.assertj.core.api.Assertions;
 import org.h2.jdbcx.JdbcConnectionPool;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 
@@ -254,6 +261,97 @@ public abstract class AtomicMetastoreManagerWithJdbcBasePersistenceImplTest
                 .getEntity()
                 .getName())
         .isEqualTo("source_namespace");
+  }
+
+  /**
+   * The principal is granted a role, or updated, after its new secret is stored and before the
+   * marker that requires the rotation is removed.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void requiredRotationKeepsConcurrentPrincipalChange(boolean concurrentGrant) {
+    var metaStoreManager = polarisTestMetaStoreManager.polarisMetaStoreManager();
+    var callContext = polarisTestMetaStoreManager.polarisCallContext();
+    CreatePrincipalResult created =
+        metaStoreManager.createPrincipal(
+            callContext,
+            new PrincipalEntity.Builder()
+                .setId(metaStoreManager.generateNewEntityId(callContext).getId())
+                .setName("rotation_race_principal")
+                .setCredentialRotationRequiredState()
+                .setCreateTimestamp(System.currentTimeMillis())
+                .build());
+    PrincipalEntity principal = created.getPrincipal();
+    PolarisPrincipalSecrets initialSecrets = created.getPrincipalSecrets();
+    String clientId = initialSecrets.getPrincipalClientId();
+    PolarisBaseEntity principalRole =
+        metaStoreManager
+            .createEntityIfNotExists(
+                callContext,
+                null,
+                new PolarisBaseEntity(
+                    PolarisEntityConstants.getNullId(),
+                    metaStoreManager.generateNewEntityId(callContext).getId(),
+                    PolarisEntityType.PRINCIPAL_ROLE,
+                    PolarisEntitySubType.NULL_SUBTYPE,
+                    PolarisEntityConstants.getRootEntityId(),
+                    "rotation_race_role"))
+            .getEntity();
+
+    BasePersistence spiedPersistence = Mockito.spy(callContext.getMetaStore());
+    Mockito.doAnswer(
+            invocation -> {
+              Object secrets = invocation.callRealMethod();
+              BaseResult change =
+                  concurrentGrant
+                      ? metaStoreManager.grantUsageOnRoleToGrantee(
+                          callContext, null, principalRole, principal)
+                      : metaStoreManager.updateEntityPropertiesIfNotChanged(
+                          callContext,
+                          null,
+                          new PolarisBaseEntity.Builder(principal)
+                              .propertiesAsMap(Map.of("team", "analytics"))
+                              .build());
+              Assertions.assertThat(change.isSuccess()).isTrue();
+              return secrets;
+            })
+        .when((IntegrationPersistence) spiedPersistence)
+        .rotatePrincipalSecrets(
+            Mockito.any(),
+            Mockito.anyString(),
+            Mockito.anyLong(),
+            Mockito.anyBoolean(),
+            Mockito.anyString());
+
+    PrincipalSecretsResult result =
+        metaStoreManager.rotatePrincipalSecrets(
+            new PolarisCallContext(callContext.getRealmContext(), spiedPersistence),
+            clientId,
+            principal.getId(),
+            initialSecrets.getMainSecretHash());
+
+    Assertions.assertThat(result.isSuccess()).isTrue();
+    PolarisPrincipalSecrets storedSecrets =
+        metaStoreManager.loadPrincipalSecrets(callContext, clientId).getPrincipalSecrets();
+    Assertions.assertThat(
+            storedSecrets.getCredentialsVersionForSecret(
+                result.getPrincipalSecrets().getMainSecret()))
+        .isPresent();
+    Assertions.assertThat(
+            storedSecrets.getCredentialsVersionForSecret(initialSecrets.getMainSecret()))
+        .isEmpty();
+
+    PrincipalEntity reloaded =
+        metaStoreManager.findPrincipalById(callContext, principal.getId()).orElseThrow();
+    Assertions.assertThat(reloaded.getInternalPropertiesAsMap())
+        .containsOnly(Map.entry(PolarisEntityConstants.getClientIdPropertyName(), clientId));
+    if (concurrentGrant) {
+      Assertions.assertThat(
+              metaStoreManager.loadGrantsToGrantee(callContext, principal).getGrantRecords())
+          .anyMatch(grant -> grant.getSecurableId() == principalRole.getId());
+    } else {
+      Assertions.assertThat(reloaded.getPropertiesAsMap()).containsEntry("team", "analytics");
+    }
   }
 
   private static PolarisBaseEntity createNamespace(
