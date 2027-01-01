@@ -517,6 +517,13 @@ public abstract class BasePolarisSparkCatalog
   }
 
   @Override
+  public boolean namespaceExists(String[] namespace) {
+    // Spark's default loads namespace metadata (GET, NAMESPACE_READ_PROPERTIES). Iceberg
+    // SparkCatalog uses HEAD (NAMESPACE_LIST) when the REST catalog advertises it.
+    return this.icebergsSparkCatalog.namespaceExists(namespace);
+  }
+
+  @Override
   public void createNamespace(String[] namespace, Map<String, String> metadata)
       throws NamespaceAlreadyExistsException {
     this.icebergsSparkCatalog.createNamespace(namespace, metadata);

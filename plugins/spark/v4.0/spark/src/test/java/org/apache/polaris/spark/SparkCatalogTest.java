@@ -38,6 +38,7 @@ import org.apache.iceberg.actions.DeleteReachableFiles;
 import org.apache.iceberg.catalog.Catalog;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.spark.SparkUtil;
 import org.apache.iceberg.spark.SparkWriteRequirements;
 import org.apache.iceberg.spark.SparkWriteUtil;
@@ -267,6 +268,21 @@ public class SparkCatalogTest {
 
     Map<String, String> nsMetadata = catalog.loadNamespaceMetadata(namespace);
     assertThat(nsMetadata).contains(Map.entry("key1", "value1"));
+  }
+
+  @Test
+  void testNamespaceExistsDoesNotRequireLoadingNamespaceMetadata() throws Exception {
+    // Polaris authorizes the namespace existence check (HEAD) with NAMESPACE_LIST, but loading the
+    // namespace metadata (GET) needs NAMESPACE_READ_PROPERTIES. Spark calls namespaceExists for
+    // USE, CREATE NAMESPACE IF NOT EXISTS and DROP NAMESPACE IF EXISTS.
+    var icebergCatalog = Mockito.spy(catalog.icebergsSparkCatalog);
+    Mockito.doThrow(new ForbiddenException("Not authorized for op LOAD_NAMESPACE_METADATA"))
+        .when(icebergCatalog)
+        .loadNamespaceMetadata(Mockito.any());
+    catalog.icebergsSparkCatalog = icebergCatalog;
+
+    assertThat(catalog.namespaceExists(defaultNS)).isTrue();
+    assertThat(catalog.namespaceExists(new String[] {"missing_ns"})).isFalse();
   }
 
   @Test
