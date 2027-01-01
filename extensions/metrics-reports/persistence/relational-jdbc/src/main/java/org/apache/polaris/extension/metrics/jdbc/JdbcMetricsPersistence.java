@@ -128,7 +128,7 @@ public class JdbcMetricsPersistence implements MetricsPersistence, MetricsQueryS
                 timestampTo,
                 pageToken,
                 scope);
-        datasourceOperations.executeSelect(query, ModelScanMetricsReport.CONVERTER).stream()
+        datasourceOperations.executeSelect(query, ModelScanMetricsReport::fromResultSet).stream()
             .map(ModelScanMetricsReport::toRecord)
             .forEach(rows::add);
       }
@@ -143,7 +143,7 @@ public class JdbcMetricsPersistence implements MetricsPersistence, MetricsQueryS
                 timestampTo,
                 pageToken,
                 scope);
-        datasourceOperations.executeSelect(query, ModelCommitMetricsReport.CONVERTER).stream()
+        datasourceOperations.executeSelect(query, ModelCommitMetricsReport::fromResultSet).stream()
             .map(ModelCommitMetricsReport::toRecord)
             .forEach(rows::add);
       }

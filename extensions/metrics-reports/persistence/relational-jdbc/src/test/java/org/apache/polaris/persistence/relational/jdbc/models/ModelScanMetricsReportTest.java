@@ -124,7 +124,7 @@ public class ModelScanMetricsReportTest {
         .thenReturn(TEST_DELETE_FILE_SIZE);
     when(mockResultSet.getString(ModelScanMetricsReport.METADATA)).thenReturn(TEST_METADATA);
 
-    ModelScanMetricsReport result = ModelScanMetricsReport.CONVERTER.fromResultSet(mockResultSet);
+    ModelScanMetricsReport result = ModelScanMetricsReport.fromResultSet(mockResultSet);
 
     assertEquals(TEST_REPORT_ID, result.getReportId());
     assertEquals(TEST_REALM_ID, result.getRealmId());
@@ -171,7 +171,7 @@ public class ModelScanMetricsReportTest {
 
   @Test
   public void testConverterFromResultSet() throws SQLException {
-    // Test the CONVERTER constant (used in query methods)
+    // Test the static fromResultSet (used in query methods)
     ResultSet mockResultSet = mock(ResultSet.class);
     when(mockResultSet.getString(ModelScanMetricsReport.REPORT_ID)).thenReturn(TEST_REPORT_ID);
     when(mockResultSet.getString(ModelScanMetricsReport.REALM_ID)).thenReturn(TEST_REALM_ID);
@@ -229,7 +229,7 @@ public class ModelScanMetricsReportTest {
         .thenReturn(TEST_DELETE_FILE_SIZE);
     when(mockResultSet.getString(ModelScanMetricsReport.METADATA)).thenReturn(TEST_METADATA);
 
-    ModelScanMetricsReport result = ModelScanMetricsReport.CONVERTER.fromResultSet(mockResultSet);
+    ModelScanMetricsReport result = ModelScanMetricsReport.fromResultSet(mockResultSet);
 
     assertEquals(TEST_REPORT_ID, result.getReportId());
     assertEquals(TEST_REALM_ID, result.getRealmId());

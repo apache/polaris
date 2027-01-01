@@ -43,10 +43,10 @@ import java.util.Optional;
 import javax.sql.DataSource;
 import org.apache.polaris.core.entity.EventEntity;
 import org.apache.polaris.persistence.relational.jdbc.DatasourceOperations.Operation;
-import org.apache.polaris.persistence.relational.jdbc.models.Converter;
 import org.apache.polaris.persistence.relational.jdbc.models.ImmutableModelEvent;
 import org.apache.polaris.persistence.relational.jdbc.models.ModelEntity;
 import org.apache.polaris.persistence.relational.jdbc.models.ModelEvent;
+import org.apache.polaris.persistence.relational.jdbc.models.ResultSetConverter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -69,7 +69,7 @@ public class DatasourceOperationsTest {
 
   @Mock Operation<String> mockOperation;
 
-  @Mock Converter<String> mockConverter;
+  @Mock ResultSetConverter<String> mockConverter;
 
   private DatasourceOperations datasourceOperations;
 
@@ -149,7 +149,8 @@ public class DatasourceOperationsTest {
     when(mockPreparedStatement.executeQuery()).thenThrow(new SQLException("demo", "42P07"));
 
     assertThrows(
-        SQLException.class, () -> datasourceOperations.executeSelect(query, new ModelEntity()));
+        SQLException.class,
+        () -> datasourceOperations.executeSelect(query, ModelEntity::fromResultSet));
   }
 
   @Test
@@ -204,7 +205,8 @@ public class DatasourceOperationsTest {
     // (no internal borrow should occur for the SELECT itself).
     assertThrows(
         SQLException.class,
-        () -> datasourceOperations.executeSelect(mockConnection, query, new ModelEntity()));
+        () ->
+            datasourceOperations.executeSelect(mockConnection, query, ModelEntity::fromResultSet));
 
     verify(mockConnection).prepareStatement(query.sql());
   }
@@ -220,7 +222,10 @@ public class DatasourceOperationsTest {
         SQLException.class,
         () ->
             datasourceOperations.executeSelectOverStream(
-                mockConnection, query, new ModelEntity(), stream -> stream.forEach(x -> {})));
+                mockConnection,
+                query,
+                ModelEntity::fromResultSet,
+                stream -> stream.forEach(x -> {})));
 
     verify(mockConnection).prepareStatement(query.sql());
   }

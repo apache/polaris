@@ -174,8 +174,7 @@ public interface ModelCommitMetricsReport extends Converter<ModelCommitMetricsRe
 
   @Nullable String getMetadata();
 
-  @Override
-  default ModelCommitMetricsReport fromResultSet(ResultSet rs) throws SQLException {
+  static ModelCommitMetricsReport fromResultSet(ResultSet rs) throws SQLException {
     return ImmutableModelCommitMetricsReport.builder()
         .reportId(rs.getString(REPORT_ID))
         .realmId(rs.getString(REALM_ID))
@@ -330,34 +329,6 @@ public interface ModelCommitMetricsReport extends Converter<ModelCommitMetricsRe
         .attempts(getAttempts())
         .build();
   }
-
-  ModelCommitMetricsReport CONVERTER =
-      ImmutableModelCommitMetricsReport.builder()
-          .reportId("")
-          .realmId("")
-          .catalogId(0L)
-          .tableId(0L)
-          .timestampMs(0L)
-          .snapshotId(0L)
-          .operation("")
-          .addedDataFiles(0L)
-          .removedDataFiles(0L)
-          .totalDataFiles(0L)
-          .addedDeleteFiles(0L)
-          .removedDeleteFiles(0L)
-          .totalDeleteFiles(0L)
-          .addedEqualityDeleteFiles(0L)
-          .removedEqualityDeleteFiles(0L)
-          .addedPositionalDeleteFiles(0L)
-          .removedPositionalDeleteFiles(0L)
-          .addedRecords(0L)
-          .removedRecords(0L)
-          .totalRecords(0L)
-          .addedFileSizeBytes(0L)
-          .removedFileSizeBytes(0L)
-          .totalFileSizeBytes(0L)
-          .attempts(1)
-          .build();
 
   private static String toJsonString(Map<String, String> map) {
     if (map == null || map.isEmpty()) return "{}";

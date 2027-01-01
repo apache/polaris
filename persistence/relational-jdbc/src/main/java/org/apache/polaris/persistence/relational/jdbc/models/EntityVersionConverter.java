@@ -21,13 +21,12 @@ package org.apache.polaris.persistence.relational.jdbc.models;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Map;
 import org.apache.polaris.core.entity.PolarisChangeTrackingVersions;
 import org.apache.polaris.core.entity.PolarisEntityId;
-import org.apache.polaris.persistence.relational.jdbc.DatabaseType;
 
 /** Read-only converter for {@link ModelEntity#VERSION_COLUMNS} projection queries. */
-public class EntityVersionConverter implements Converter<EntityVersionConverter.EntityVersionRow> {
+public class EntityVersionConverter
+    implements ResultSetConverter<EntityVersionConverter.EntityVersionRow> {
 
   public record EntityVersionRow(
       PolarisEntityId entityId, PolarisChangeTrackingVersions versions) {}
@@ -38,11 +37,5 @@ public class EntityVersionConverter implements Converter<EntityVersionConverter.
         new PolarisEntityId(rs.getLong("catalog_id"), rs.getLong("id")),
         new PolarisChangeTrackingVersions(
             rs.getInt("entity_version"), rs.getInt("grant_records_version")));
-  }
-
-  @Override
-  public Map<String, Object> toMap(DatabaseType databaseType) {
-    throw new UnsupportedOperationException(
-        "EntityVersionConverter is read-only and does not support toMap");
   }
 }

@@ -22,7 +22,6 @@ import static org.apache.polaris.persistence.relational.jdbc.QueryGenerator.Prep
 
 import com.google.common.base.Preconditions;
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -71,7 +70,6 @@ import org.apache.polaris.core.policy.PolicyType;
 import org.apache.polaris.core.storage.PolarisStorageConfigurationInfo;
 import org.apache.polaris.core.storage.PolarisStorageIntegration;
 import org.apache.polaris.core.storage.StorageLocation;
-import org.apache.polaris.persistence.relational.jdbc.models.Converter;
 import org.apache.polaris.persistence.relational.jdbc.models.EntityNameLookupRecordConverter;
 import org.apache.polaris.persistence.relational.jdbc.models.EntityVersionConverter;
 import org.apache.polaris.persistence.relational.jdbc.models.ModelEntity;
@@ -79,6 +77,7 @@ import org.apache.polaris.persistence.relational.jdbc.models.ModelEvent;
 import org.apache.polaris.persistence.relational.jdbc.models.ModelGrantRecord;
 import org.apache.polaris.persistence.relational.jdbc.models.ModelPolicyMappingRecord;
 import org.apache.polaris.persistence.relational.jdbc.models.ModelPrincipalAuthenticationData;
+import org.apache.polaris.persistence.relational.jdbc.models.ResultSetConverter;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -97,19 +96,8 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
   private static final int MAX_LOCATION_COMPONENTS = 40;
 
   // Converter for SELECT 1 existence probes: only the presence of a row matters, so every row maps
-  // to 1 and toMap is never used (existence queries are read-only).
-  private static final Converter<Integer> ROW_EXISTS_CONVERTER =
-      new Converter<>() {
-        @Override
-        public Integer fromResultSet(ResultSet rs) {
-          return 1;
-        }
-
-        @Override
-        public Map<String, Object> toMap(DatabaseType databaseType) {
-          throw new UnsupportedOperationException();
-        }
-      };
+  // to 1.
+  private static final ResultSetConverter<Integer> ROW_EXISTS_CONVERTER = rs -> 1;
 
   public JdbcBasePersistenceImpl(
       PolarisDiagnostics diagnostics,
@@ -604,7 +592,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
   @Nullable
   private PolarisBaseEntity getPolarisBaseEntity(QueryGenerator.PreparedQuery query) {
     try {
-      var results = datasourceOperations.executeSelect(query, new ModelEntity());
+      var results = datasourceOperations.executeSelect(query, ModelEntity::fromResultSet);
       if (results.isEmpty()) {
         return null;
       } else if (results.size() > 1) {
@@ -629,7 +617,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
     PreparedQuery query = QueryGenerator.generateSelectQueryWithEntityIds(realmId, entityIds);
     try {
       Map<PolarisEntityId, PolarisBaseEntity> idMap =
-          datasourceOperations.executeSelect(query, new ModelEntity()).stream()
+          datasourceOperations.executeSelect(query, ModelEntity::fromResultSet).stream()
               .collect(
                   Collectors.toMap(
                       e -> new PolarisEntityId(e.getCatalogId(), e.getId()), Function.identity()));
@@ -777,7 +765,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
       AtomicReference<Page<T>> results = new AtomicReference<>();
       datasourceOperations.executeSelectOverStream(
           query,
-          new ModelEntity(),
+          ModelEntity::fromResultSet,
           stream -> {
             var data = stream.filter(entityFilter);
             results.set(Page.mapped(pageToken, data, transformer, EntityIdToken::fromEntity));
@@ -825,7 +813,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
           datasourceOperations.executeSelect(
               QueryGenerator.generateSelectQuery(
                   ModelGrantRecord.ALL_COLUMNS, ModelGrantRecord.TABLE_NAME, params),
-              new ModelGrantRecord());
+              ModelGrantRecord::fromResultSet);
       if (results.size() > 1) {
         throw new IllegalStateException(
             String.format(
@@ -857,7 +845,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
           datasourceOperations.executeSelect(
               QueryGenerator.generateSelectQuery(
                   ModelGrantRecord.ALL_COLUMNS, ModelGrantRecord.TABLE_NAME, params),
-              new ModelGrantRecord());
+              ModelGrantRecord::fromResultSet);
       return results == null ? Collections.emptyList() : results;
     } catch (SQLException e) {
       throw new RuntimeException(
@@ -880,7 +868,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
           datasourceOperations.executeSelect(
               QueryGenerator.generateSelectQuery(
                   ModelGrantRecord.ALL_COLUMNS, ModelGrantRecord.TABLE_NAME, params),
-              new ModelGrantRecord());
+              ModelGrantRecord::fromResultSet);
       return results == null ? Collections.emptyList() : results;
     } catch (SQLException e) {
       throw new RuntimeException(
@@ -947,7 +935,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
         QueryGenerator.generateOverlapQuery(
             realmId, entity.getCatalogId(), entity.getBaseLocation(), searchRoot);
     try {
-      var results = datasourceOperations.executeSelect(query, new ModelEntity());
+      var results = datasourceOperations.executeSelect(query, ModelEntity::fromResultSet);
       if (results.isEmpty()) {
         return new LocationOverlapResult.NoOverlap();
       }
@@ -1005,7 +993,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
                   ModelPrincipalAuthenticationData.ALL_COLUMNS,
                   ModelPrincipalAuthenticationData.TABLE_NAME,
                   params),
-              new ModelPrincipalAuthenticationData());
+              ModelPrincipalAuthenticationData::fromResultSet);
       return results == null || results.isEmpty() ? null : results.getFirst();
     } catch (SQLException e) {
       LOGGER.error(
@@ -1400,7 +1388,8 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
       QueryGenerator.PreparedQuery query, @NonNull Connection connection) {
     try {
       var results =
-          datasourceOperations.executeSelect(connection, query, new ModelPolicyMappingRecord());
+          datasourceOperations.executeSelect(
+              connection, query, ModelPolicyMappingRecord::fromResultSet);
       return results == null ? Collections.emptyList() : results;
     } catch (SQLException e) {
       throw new RuntimeException(
@@ -1467,7 +1456,8 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
   private List<PolarisPolicyMappingRecord> fetchPolicyMappingRecords(
       QueryGenerator.PreparedQuery query) {
     try {
-      var results = datasourceOperations.executeSelect(query, new ModelPolicyMappingRecord());
+      var results =
+          datasourceOperations.executeSelect(query, ModelPolicyMappingRecord::fromResultSet);
       return results == null ? Collections.emptyList() : results;
     } catch (SQLException e) {
       throw new RuntimeException(

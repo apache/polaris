@@ -184,8 +184,7 @@ public class ModelEntity implements Converter<PolarisBaseEntity> {
     return new Builder();
   }
 
-  @Override
-  public PolarisBaseEntity fromResultSet(ResultSet r) throws SQLException {
+  public static PolarisBaseEntity fromResultSet(ResultSet r) throws SQLException {
 
     var modelEntity =
         ModelEntity.builder()

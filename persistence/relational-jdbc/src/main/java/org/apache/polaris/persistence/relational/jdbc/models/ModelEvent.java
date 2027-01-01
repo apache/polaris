@@ -62,23 +62,6 @@ public interface ModelEvent extends Converter<EventEntity> {
           RESOURCE_IDENTIFIER,
           ADDITIONAL_PROPERTIES);
 
-  /**
-   * Dummy instance to be used as a Converter when calling #fromResultSet().
-   *
-   * <p>FIXME: fromResultSet() is a factory method and should be static or moved to a factory class.
-   */
-  ModelEvent CONVERTER =
-      ImmutableModelEvent.builder()
-          .eventId("")
-          .requestId("")
-          .eventType("")
-          .timestampMs(0L)
-          .principalName("")
-          .resourceType(EventEntity.ResourceType.CATALOG)
-          .resourceIdentifier("")
-          .additionalProperties("")
-          .build();
-
   // catalog id, null for events that are not catalog-scoped
   @Nullable String getCatalogId();
 
@@ -106,8 +89,7 @@ public interface ModelEvent extends Converter<EventEntity> {
   // Additional parameters that were not earlier recorded
   String getAdditionalProperties();
 
-  @Override
-  default EventEntity fromResultSet(ResultSet rs) throws SQLException {
+  static EventEntity fromResultSet(ResultSet rs) throws SQLException {
     String catalogId = rs.getString(CATALOG_ID);
     var modelEvent =
         ImmutableModelEvent.builder()
