@@ -29,6 +29,7 @@ import static org.apache.polaris.service.catalog.common.ExceptionUtils.notFoundE
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.Maps;
+import com.google.common.collect.Sets;
 import io.smallrye.common.annotation.Identifier;
 import jakarta.enterprise.inject.Instance;
 import java.io.Closeable;
@@ -410,6 +411,23 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     PolarisAuthorizableOperation op = PolarisAuthorizableOperation.UPDATE_NAMESPACE_PROPERTIES;
     authorizeBasicNamespaceOperationOrThrow(op, namespace);
 
+    // Separate setProperties and removeProperties calls would each write the namespace version
+    // resolved for this request, so the second write would conflict with the first. Federated
+    // catalogs keep the separate calls, since their writes go to the remote catalog.
+    if (baseCatalog instanceof LocalIcebergCatalog localCatalog) {
+      Set<String> removals = Sets.newHashSet(request.removals());
+      Map<String, String> updates = request.updates();
+      Set<String> missing =
+          Sets.difference(removals, localCatalog.loadNamespaceMetadata(namespace).keySet());
+      if (!updates.isEmpty() || !removals.isEmpty()) {
+        localCatalog.updateProperties(namespace, updates, removals);
+      }
+      return UpdateNamespacePropertiesResponse.builder()
+          .addMissing(missing)
+          .addUpdated(updates.keySet())
+          .addRemoved(Sets.difference(removals, missing))
+          .build();
+    }
     return catalogHandlerUtils().updateNamespaceProperties(namespaceCatalog, namespace, request);
   }
 
