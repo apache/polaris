@@ -592,26 +592,41 @@ public class DatasourceOperations {
   }
 
   /**
+   * Whether the init script has to run before a realm can be bootstrapped.
+   *
+   * <p>The script is idempotent, but on PostgreSQL it is not harmless for a schema that is in use:
+   * {@code CREATE INDEX IF NOT EXISTS} blocks writes to the table even if the index exists, and all
+   * locks are held until the script commits. That stalls the writes of every realm, and deadlocks
+   * with concurrent grants.
+   *
+   * <p>The PostgreSQL script records the version last, so a recorded version means that a script
+   * was applied completely. Whether it is the expected version is up to {@link
+   * #validateSchemaCompatibility()}. Other databases always run the script: they don't have this
+   * problem, and an interrupted script of an earlier release may have recorded the version before
+   * all tables.
+   */
+  boolean requiresInitScript() {
+    if (databaseType != DatabaseType.POSTGRES) {
+      return true;
+    }
+    try {
+      return loadSchemaVersions().isEmpty();
+    } catch (SQLException e) {
+      if (isRelationDoesNotExist(e)) {
+        return true;
+      }
+      throw new IllegalStateException(
+          "Could not read the JDBC schema version: " + e.getMessage(), e);
+    }
+  }
+
+  /**
    * Checks whether the version table reports the schema version this binary expects. Throws {@link
    * IllegalStateException} on a mismatch, an absent version table, or an empty version table.
    */
   public void validateSchemaCompatibility() {
-    PreparedQuery query = QueryGenerator.generateVersionQuery();
     try {
-      List<Integer> versions =
-          executeSelect(
-              query,
-              new Converter<>() {
-                @Override
-                public Integer fromResultSet(ResultSet rs) throws SQLException {
-                  return rs.getInt("version_value");
-                }
-
-                @Override
-                public Map<String, Object> toMap(DatabaseType databaseType) {
-                  return Map.of();
-                }
-              });
+      List<Integer> versions = loadSchemaVersions();
       if (versions.isEmpty()) {
         throw new IllegalStateException(
             "Version table exists but contains no rows. "
@@ -639,6 +654,22 @@ public class DatasourceOperations {
       throw new IllegalStateException(
           "Could not validate JDBC schema compatibility: " + e.getMessage(), e);
     }
+  }
+
+  private List<Integer> loadSchemaVersions() throws SQLException {
+    return executeSelect(
+        QueryGenerator.generateVersionQuery(),
+        new Converter<>() {
+          @Override
+          public Integer fromResultSet(ResultSet rs) throws SQLException {
+            return rs.getInt("version_value");
+          }
+
+          @Override
+          public Map<String, Object> toMap(DatabaseType databaseType) {
+            return Map.of();
+          }
+        });
   }
 
   public boolean isRelationDoesNotExist(SQLException e) {

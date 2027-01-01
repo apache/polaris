@@ -20,9 +20,6 @@ CREATE TABLE IF NOT EXISTS version (
     version_key TEXT PRIMARY KEY,
     version_value INTEGER NOT NULL
 );
-INSERT INTO version (version_key, version_value)
-VALUES ('version', 6)
-ON CONFLICT (version_key) DO NOTHING;
 COMMENT ON TABLE version IS 'JDBC schema version; updated manually as part of upgrade procedures.';
 
 CREATE TABLE IF NOT EXISTS entities (
@@ -263,3 +260,8 @@ CREATE INDEX IF NOT EXISTS idx_commit_report_timestamp ON commit_metrics_report(
 
 -- Index for query lookups by catalog_id and table_id
 CREATE INDEX IF NOT EXISTS idx_commit_report_lookup ON commit_metrics_report(realm_id, catalog_id, table_id, timestamp_ms);
+
+-- Keep this statement last: bootstrap takes the recorded version as proof that the script is complete.
+INSERT INTO version (version_key, version_value)
+VALUES ('version', 6)
+ON CONFLICT (version_key) DO NOTHING;
