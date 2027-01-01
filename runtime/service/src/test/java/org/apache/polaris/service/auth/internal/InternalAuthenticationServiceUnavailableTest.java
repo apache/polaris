@@ -19,14 +19,17 @@
 package org.apache.polaris.service.auth.internal;
 
 import static io.restassured.RestAssured.given;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.CoreMatchers.is;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
+import io.restassured.http.ContentType;
 import jakarta.ws.rs.core.HttpHeaders;
 import org.apache.polaris.core.exceptions.PolarisServiceUnavailableException;
+import org.apache.polaris.core.exceptions.RealmNotAvailableException;
 import org.apache.polaris.service.auth.internal.broker.TokenBroker;
 import org.junit.jupiter.api.Test;
 
@@ -39,6 +42,65 @@ import org.junit.jupiter.api.Test;
 public class InternalAuthenticationServiceUnavailableTest {
 
   @InjectMock TokenBroker tokenBroker;
+
+  @Test
+  void bearerAuthDoesNotExposeUnavailableRealm() {
+    when(tokenBroker.verify(anyString()))
+        .thenThrow(new RealmNotAvailableException("realm unavailable"));
+
+    var response =
+        given()
+            .header("Authorization", "Bearer unused-token")
+            .header("Polaris-Realm", "POLARIS")
+            .when()
+            .get("/api/management/v1/principal-roles");
+    assertThat(response.statusCode()).isEqualTo(401);
+    assertThat(response.body().asString()).isEmpty();
+    assertThat(response.header(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
+  }
+
+  @Test
+  void tokenEndpointHidesUnavailableRealmFromBrokerInitialization() {
+    when(tokenBroker.supportsGrantType("client_credentials"))
+        .thenThrow(new RealmNotAvailableException("realm unavailable"));
+
+    given()
+        .header("Polaris-Realm", "POLARIS")
+        .contentType(ContentType.URLENC)
+        .formParam("grant_type", "client_credentials")
+        .formParam("scope", "PRINCIPAL_ROLE:ALL")
+        .formParam("client_id", "client")
+        .formParam("client_secret", "secret")
+        .when()
+        .post("/api/catalog/v1/oauth/tokens")
+        .then()
+        .statusCode(401)
+        .body("error", is("unauthorized_client"))
+        .body("error_description", is("The client is not authorized"));
+  }
+
+  @Test
+  void tokenEndpointReturns503ForStorageFailure() {
+    when(tokenBroker.supportsGrantType("client_credentials")).thenReturn(true);
+    when(tokenBroker.supportsRequestedTokenType(null)).thenReturn(true);
+    when(tokenBroker.generateFromClientSecrets(
+            "client", "secret", "client_credentials", "PRINCIPAL_ROLE:ALL", null))
+        .thenThrow(new PolarisServiceUnavailableException(0, "Service unavailable"));
+
+    given()
+        .header("Polaris-Realm", "POLARIS")
+        .contentType(ContentType.URLENC)
+        .formParam("grant_type", "client_credentials")
+        .formParam("scope", "PRINCIPAL_ROLE:ALL")
+        .formParam("client_id", "client")
+        .formParam("client_secret", "secret")
+        .when()
+        .post("/api/catalog/v1/oauth/tokens")
+        .then()
+        .statusCode(503)
+        .body("error.message", is("Service unavailable"))
+        .body("error.type", is("PolarisServiceUnavailableException"));
+  }
 
   @Test
   void bearerAuthReturns503WhenTokenVerifyIsUnavailable() {

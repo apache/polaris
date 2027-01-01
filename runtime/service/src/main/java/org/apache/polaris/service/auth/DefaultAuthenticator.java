@@ -42,6 +42,7 @@ import org.apache.polaris.core.entity.PolarisGrantRecord;
 import org.apache.polaris.core.entity.PrincipalEntity;
 import org.apache.polaris.core.entity.PrincipalRoleEntity;
 import org.apache.polaris.core.exceptions.PolarisServiceUnavailableException;
+import org.apache.polaris.core.exceptions.RealmNotAvailableException;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
 import org.apache.polaris.core.persistence.dao.entity.LoadGrantsResult;
 import org.eclipse.microprofile.jwt.JsonWebToken;
@@ -164,6 +165,8 @@ public class DefaultAuthenticator implements Authenticator {
                 .findPrincipalByName(callContext.getPolarisCallContext(), principalName)
                 .orElse(null);
       }
+    } catch (RealmNotAvailableException e) {
+      throw new AuthenticationFailedException("Unable to authenticate");
     } catch (Exception e) {
       throw metaStoreUnavailable(
           e,
@@ -295,10 +298,12 @@ public class DefaultAuthenticator implements Authenticator {
    * will be used to determine the active roles for the principal.
    */
   protected LoadGrantsResult loadPrincipalGrants(PrincipalEntity principal) {
-    PolarisCallContext polarisContext = callContext.getPolarisCallContext();
     LoadGrantsResult principalGrantResults;
     try {
+      PolarisCallContext polarisContext = callContext.getPolarisCallContext();
       principalGrantResults = metaStoreManager.loadGrantsToGrantee(polarisContext, principal);
+    } catch (RealmNotAvailableException e) {
+      throw new AuthenticationFailedException("Unable to authenticate");
     } catch (Exception e) {
       throw metaStoreUnavailable(
           e,
@@ -334,8 +339,8 @@ public class DefaultAuthenticator implements Authenticator {
     if (entitiesById != null) {
       return entitiesById.get(grant.getSecurableId());
     }
-    PolarisCallContext polarisContext = callContext.getPolarisCallContext();
     try {
+      PolarisCallContext polarisContext = callContext.getPolarisCallContext();
       return metaStoreManager
           .loadEntity(
               polarisContext,
@@ -343,6 +348,8 @@ public class DefaultAuthenticator implements Authenticator {
               grant.getSecurableId(),
               PolarisEntityType.PRINCIPAL_ROLE)
           .getEntity();
+    } catch (RealmNotAvailableException e) {
+      throw new AuthenticationFailedException("Unable to authenticate");
     } catch (Exception e) {
       throw metaStoreUnavailable(
           e,

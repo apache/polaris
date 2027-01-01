@@ -36,6 +36,7 @@ import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.entity.PolarisPrincipalSecrets;
 import org.apache.polaris.core.entity.PrincipalEntity;
 import org.apache.polaris.core.exceptions.PolarisServiceUnavailableException;
+import org.apache.polaris.core.exceptions.RealmNotAvailableException;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
 import org.apache.polaris.core.persistence.dao.entity.PrincipalSecretsResult;
 import org.apache.polaris.service.auth.DefaultAuthenticator;
@@ -199,6 +200,8 @@ public class JWTBroker implements TokenBroker {
     final PrincipalSecretsResult secretsResult;
     try {
       secretsResult = metaStoreManager.loadPrincipalSecrets(polarisCallContext, clientId);
+    } catch (RealmNotAvailableException e) {
+      throw new NotAuthorizedException("Failed to verify the token");
     } catch (RuntimeException e) {
       // Transient backend failure must not look like bad credentials.
       LOGGER.error("Unable to load principal secrets during token exchange", e);

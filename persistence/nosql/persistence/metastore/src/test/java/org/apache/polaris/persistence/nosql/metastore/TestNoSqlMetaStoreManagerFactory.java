@@ -25,6 +25,7 @@ import jakarta.inject.Inject;
 import java.time.Clock;
 import java.util.List;
 import org.apache.polaris.core.context.RealmContext;
+import org.apache.polaris.core.exceptions.RealmNotAvailableException;
 import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
 import org.apache.polaris.nosql.async.AsyncExec;
 import org.apache.polaris.persistence.nosql.api.RealmPersistenceFactory;
@@ -76,13 +77,29 @@ public class TestNoSqlMetaStoreManagerFactory {
   }
 
   @Test
+  public void missingRealmIsNotServed() {
+    soft.assertThatThrownBy(() -> newFactory().getOrCreateSession(realmContext))
+        .isExactlyInstanceOf(RealmNotAvailableException.class)
+        .hasMessage("Realm '%s' is not available", realmId);
+    soft.assertThat(realmManagement.get(realmId)).isEmpty();
+  }
+
+  @Test
+  public void unbootstrappedRealmIsNotServed() {
+    realmManagement.create(realmId);
+    soft.assertThatThrownBy(() -> newFactory().getOrCreateSession(realmContext))
+        .isExactlyInstanceOf(RealmNotAvailableException.class)
+        .hasMessage("Realm '%s' is not available", realmId);
+  }
+
+  @Test
   public void inactiveRealmIsNotServed() {
     newFactory().bootstrapRealms(List.of(realmId), RootCredentialsSet.EMPTY);
     changeRealmStatus(INACTIVE);
 
-    soft.assertThatIllegalArgumentException()
-        .isThrownBy(() -> newFactory().getOrCreateSession(realmContext))
-        .withMessage("Realm '%s' is not available", realmId);
+    soft.assertThatThrownBy(() -> newFactory().getOrCreateSession(realmContext))
+        .isExactlyInstanceOf(RealmNotAvailableException.class)
+        .hasMessage("Realm '%s' is not available", realmId);
   }
 
   @Test
@@ -96,9 +113,9 @@ public class TestNoSqlMetaStoreManagerFactory {
     soft.assertThat(factory.getOrCreateSession(realmContext)).isNotNull();
 
     factory.recheckRealms();
-    soft.assertThatIllegalArgumentException()
-        .isThrownBy(() -> factory.getOrCreateSession(realmContext))
-        .withMessage("Realm '%s' is not available", realmId);
+    soft.assertThatThrownBy(() -> factory.getOrCreateSession(realmContext))
+        .isExactlyInstanceOf(RealmNotAvailableException.class)
+        .hasMessage("Realm '%s' is not available", realmId);
 
     // A realm can be re-activated.
     changeRealmStatus(ACTIVE);

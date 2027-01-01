@@ -25,18 +25,102 @@ import java.nio.charset.Charset;
 import java.util.Base64;
 import org.apache.iceberg.rest.responses.OAuthTokenResponse;
 import org.apache.polaris.core.context.RealmContext;
+import org.apache.polaris.core.exceptions.RealmNotAvailableException;
 import org.apache.polaris.service.auth.internal.broker.TokenBroker;
 import org.apache.polaris.service.auth.internal.broker.TokenResponse;
 import org.apache.polaris.service.types.TokenType;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mockito;
 
 @SuppressWarnings("resource")
 class DefaultOAuth2ApiServiceTest {
   private static final String CLIENT_CREDENTIALS = "client_credentials";
   private static final String TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
+
+  @ParameterizedTest
+  @CsvSource({
+    "client, grant",
+    "client, type",
+    "client, generate",
+    "exchange, grant",
+    "exchange, type",
+    "exchange, generate",
+    "basic, grant",
+    "basic, generate",
+    "missing, grant",
+    "missing, type"
+  })
+  void unavailableRealmReturnsTheFlowSpecificError(String flow, String failurePoint) {
+    TokenBroker tokenBroker = Mockito.mock();
+    String grant =
+        flow.equals("client") || flow.equals("missing") ? CLIENT_CREDENTIALS : TOKEN_EXCHANGE;
+    var error =
+        flow.equals("exchange") || flow.equals("missing")
+            ? OAuthError.invalid_client
+            : OAuthError.unauthorized_client;
+    var unavailable = new RealmNotAvailableException("realm unavailable");
+    if (failurePoint.equals("grant")) {
+      when(tokenBroker.supportsGrantType(grant)).thenThrow(unavailable);
+    } else {
+      when(tokenBroker.supportsGrantType(grant)).thenReturn(true);
+      if (failurePoint.equals("type")) {
+        when(tokenBroker.supportsRequestedTokenType(TokenType.ACCESS_TOKEN)).thenThrow(unavailable);
+      } else {
+        when(tokenBroker.supportsRequestedTokenType(TokenType.ACCESS_TOKEN)).thenReturn(true);
+        if (flow.equals("exchange")) {
+          when(tokenBroker.generateFromToken(
+                  TokenType.ACCESS_TOKEN, "subject", grant, "scope", TokenType.ACCESS_TOKEN))
+              .thenThrow(unavailable);
+        } else {
+          when(tokenBroker.generateFromClientSecrets(
+                  "client", "secret", grant, "scope", TokenType.ACCESS_TOKEN))
+              .thenThrow(unavailable);
+        }
+      }
+    }
+
+    var invocation =
+        new InvocationBuilder()
+            .scope("scope")
+            .grantType(grant)
+            .requestedTokenType(TokenType.ACCESS_TOKEN)
+            .realmContext(() -> "realm");
+    if (flow.equals("client")) {
+      invocation.clientId("client").clientSecret("secret");
+    } else if (flow.equals("basic")) {
+      invocation.authHeader("Basic Y2xpZW50OnNlY3JldA==").subjectToken("subject");
+    } else if (flow.equals("exchange")) {
+      invocation.authHeader("Bearer access").subjectToken("subject");
+    }
+
+    try (Response response = invocation.invoke(new DefaultOAuth2ApiService(tokenBroker))) {
+      int expectedStatus = flow.equals("exchange") || flow.equals("missing") ? 400 : 401;
+      Assertions.assertThat(response.getStatus()).isEqualTo(expectedStatus);
+      Assertions.assertThat(response.getEntity()).isEqualTo(OAuthTokenErrorResponse.of(error));
+    }
+  }
+
+  @Test
+  void availableRealmReturnsInvalidClientForMissingCredentials() {
+    TokenBroker tokenBroker = Mockito.mock();
+    when(tokenBroker.supportsGrantType(CLIENT_CREDENTIALS)).thenReturn(true);
+    when(tokenBroker.supportsRequestedTokenType(TokenType.ACCESS_TOKEN)).thenReturn(true);
+
+    try (Response response =
+        new InvocationBuilder()
+            .grantType(CLIENT_CREDENTIALS)
+            .requestedTokenType(TokenType.ACCESS_TOKEN)
+            .realmContext(() -> "realm")
+            .invoke(new DefaultOAuth2ApiService(tokenBroker))) {
+      Assertions.assertThat(response.getStatus()).isEqualTo(400);
+      Assertions.assertThat(response.getEntity())
+          .isEqualTo(OAuthTokenErrorResponse.of(OAuthError.invalid_client));
+    }
+  }
 
   @Test
   public void testNoSupportGrantType() {
@@ -221,6 +305,7 @@ class DefaultOAuth2ApiServiceTest {
     private String clientId;
     private String clientSecret;
     private TokenType requestedTokenType;
+    private String subjectToken;
     private RealmContext realmContext;
 
     public InvocationBuilder authHeader(String authHeader) {
@@ -253,6 +338,11 @@ class DefaultOAuth2ApiServiceTest {
       return this;
     }
 
+    public InvocationBuilder subjectToken(String subjectToken) {
+      this.subjectToken = subjectToken;
+      return this;
+    }
+
     public InvocationBuilder realmContext(RealmContext realmContext) {
       this.realmContext = realmContext;
       return this;
@@ -266,8 +356,8 @@ class DefaultOAuth2ApiServiceTest {
           clientId,
           clientSecret,
           requestedTokenType,
-          null, // subjectToken
-          null, // subjectTokenType
+          subjectToken,
+          subjectToken == null ? null : TokenType.ACCESS_TOKEN,
           null, // actorToken
           null, // actorTokenType
           realmContext,

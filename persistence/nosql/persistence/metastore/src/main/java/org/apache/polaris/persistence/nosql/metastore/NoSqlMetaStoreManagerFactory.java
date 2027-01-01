@@ -48,6 +48,7 @@ import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.config.RealmConfigurationSource;
 import org.apache.polaris.core.context.RealmContext;
+import org.apache.polaris.core.exceptions.RealmNotAvailableException;
 import org.apache.polaris.core.persistence.BasePersistence;
 import org.apache.polaris.core.persistence.MetaStoreManagerFactory;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
@@ -263,7 +264,7 @@ class NoSqlMetaStoreManagerFactory implements MetaStoreManagerFactory {
     }
     if (reason != null) {
       LOGGER.info("Not serving realm '{}': {}", realmId, reason);
-      throw new IllegalArgumentException(format("Realm '%s' is not available", realmId));
+      throw new RealmNotAvailableException(format("Realm '%s' is not available", realmId));
     }
   }
 

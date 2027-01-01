@@ -37,6 +37,7 @@ import jakarta.inject.Inject;
 import java.util.Collections;
 import java.util.Set;
 import org.apache.iceberg.exceptions.NotAuthorizedException;
+import org.apache.polaris.core.exceptions.RealmNotAvailableException;
 import org.apache.polaris.service.auth.AuthenticationRealmConfiguration;
 import org.apache.polaris.service.auth.AuthenticationType;
 import org.apache.polaris.service.auth.internal.broker.TokenBroker;
@@ -94,6 +95,8 @@ class InternalAuthenticationMechanism implements HttpAuthenticationMechanism {
     TokenVerificationResult result;
     try {
       result = tokenBroker.verify(credential);
+    } catch (RealmNotAvailableException e) {
+      return Uni.createFrom().failure(new AuthenticationFailedException("Unable to authenticate"));
     } catch (Exception e) {
       // verify() throws only for transient or unexpected failures (for example service
       // unavailable); forward them as-is so they surface as such rather than as an authentication
