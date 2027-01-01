@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.extension.auth.opa;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import io.smallrye.common.annotation.Identifier;
@@ -74,7 +75,8 @@ class OpaPolarisAuthorizerFactory implements PolarisAuthorizerFactory {
     this.asyncExec = asyncExec;
     this.requestIdSupplier = requestIdSupplier;
     this.realmContext = realmContext;
-    this.objectMapper = JsonMapper.builder().build();
+    this.objectMapper =
+        JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
   }
 
   @Override

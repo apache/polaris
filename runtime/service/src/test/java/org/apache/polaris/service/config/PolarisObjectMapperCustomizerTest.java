@@ -19,6 +19,7 @@
 package org.apache.polaris.service.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JavaType;
@@ -45,6 +46,8 @@ import org.apache.polaris.service.types.PolicyIdentifier;
 import org.apache.polaris.service.types.TableUpdateNotification;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class PolarisObjectMapperCustomizerTest {
 
@@ -76,6 +79,13 @@ class PolarisObjectMapperCustomizerTest {
     assertThat(json.fieldNames())
         .toIterable()
         .containsExactlyInAnyOrder("metric-type", "object", "timestamp-ms", "payload");
+  }
+
+  /** Feature flag values are also read with this mapper. */
+  @ParameterizedTest
+  @ValueSource(strings = {"10 MB", "true false", "[\"S3\"], \"GCS\"", "{} }"})
+  void testRejectsContentAfterTheValue(String json) {
+    assertThatThrownBy(() -> mapper.readTree(json)).isInstanceOf(JsonProcessingException.class);
   }
 
   @Test

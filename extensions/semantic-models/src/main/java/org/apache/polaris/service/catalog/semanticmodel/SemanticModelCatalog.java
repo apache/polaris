@@ -19,7 +19,6 @@
 package org.apache.polaris.service.catalog.semanticmodel;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Splitter;
@@ -296,12 +295,7 @@ public class SemanticModelCatalog {
     }
     try {
       // TODO: delegate full Ossie JSON-schema validation to SemanticDocumentValidator.
-      // Reject content after the first JSON value. FAIL_ON_TRAILING_TOKENS is applied per read
-      // because enabling it on the shared mapper would also affect the other Polaris APIs.
-      return objectMapper
-          .readerFor(JsonNode.class)
-          .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-          .readValue(body);
+      return objectMapper.readTree(body);
     } catch (JsonProcessingException e) {
       throw new BadRequestException(
           "Field 'semantic_model' is not valid JSON: %s", e.getOriginalMessage());

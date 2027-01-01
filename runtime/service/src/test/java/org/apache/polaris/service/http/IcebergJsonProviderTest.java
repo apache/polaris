@@ -21,6 +21,7 @@ package org.apache.polaris.service.http;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import jakarta.ws.rs.core.MediaType;
 import java.io.ByteArrayInputStream;
@@ -64,6 +65,21 @@ class IcebergJsonProviderTest {
   @ValueSource(strings = {"", " \n "})
   void testReadsAnEmptyBodyAsNull(String body) throws IOException {
     assertThat(read(CreateNamespaceRequest.class, body)).isNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {" garbage", " {}", " null", "}", ","})
+  void testRejectsContentAfterTheMessage(String trailing) {
+    assertThatThrownBy(
+            () -> read(CreateNamespaceRequest.class, "{\"namespace\":[\"a\"]}" + trailing))
+        .isInstanceOf(JsonParseException.class);
+  }
+
+  @Test
+  void testAcceptsWhitespaceAfterTheMessage() throws IOException {
+    CreateNamespaceRequest request =
+        read(CreateNamespaceRequest.class, "{\"namespace\":[\"a\"]} \r\n\t");
+    assertThat(request.namespace()).isEqualTo(Namespace.of("a"));
   }
 
   @Test
