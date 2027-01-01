@@ -45,6 +45,19 @@ class DynamoDbLayoutTest {
   }
 
   @Test
+  void secretsPkCombinesRealmAndClientId() {
+    assertThat(DynamoDbLayout.secretsPk("realm1", "client-a")).isEqualTo("6#realm1#client-a");
+  }
+
+  @Test
+  void secretsPkStaysUniqueWhenRealmIdOrClientIdContainsSeparator() {
+    // Without the realmId length prefix these two distinct clients both encode to realm1#7#client.
+    String separatorInRealmId = DynamoDbLayout.secretsPk("realm1#7", "client");
+    String separatorInClientId = DynamoDbLayout.secretsPk("realm1", "7#client");
+    assertThat(separatorInRealmId).isNotEqualTo(separatorInClientId);
+  }
+
+  @Test
   void childPkCombinesParentCoordinatesAndSubtype() {
     assertThat(DynamoDbLayout.childPk("realm1", 7L, 3L, 2, 0)).isEqualTo("realm1#7#3#2#0");
     assertThat(DynamoDbLayout.childPk("realm1", 7L, 3L, 1, 2)).isEqualTo("realm1#7#3#1#2");

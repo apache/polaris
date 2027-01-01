@@ -34,6 +34,7 @@ import org.apache.polaris.core.entity.PolarisEntityId;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisGrantRecord;
 import org.apache.polaris.core.persistence.EntityAlreadyExistsException;
+import org.apache.polaris.core.persistence.PrincipalSecretsGenerator;
 import org.apache.polaris.core.persistence.RetryOnConcurrencyException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -375,7 +376,12 @@ class DynamoDbBasePersistenceIT extends AbstractDynamoDbTest {
         clientBuilder()
             .overrideConfiguration(o -> o.addExecutionInterceptor(beforeDelete))
             .build()) {
-      new DynamoDbBasePersistence(interceptedClient, table, "realm1", waits::add)
+      new DynamoDbBasePersistence(
+              interceptedClient,
+              table,
+              "realm1",
+              PrincipalSecretsGenerator.RANDOM_SECRETS,
+              waits::add)
           .deleteEntity(callCtx, entity);
     }
     return waits;
