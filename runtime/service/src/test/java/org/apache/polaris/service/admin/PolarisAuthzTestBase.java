@@ -29,6 +29,7 @@ import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.inject.Alternative;
 import jakarta.inject.Inject;
 import java.io.IOException;
+import java.time.Clock;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -514,7 +515,7 @@ public abstract class PolarisAuthzTestBase {
 
     @SuppressWarnings("unused") // Required by CDI
     protected TestPolarisLocalCatalogFactory() {
-      this(null, null, null, null, null, null, null, null, null, null, null);
+      this(null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     @Inject
@@ -529,7 +530,8 @@ public abstract class PolarisAuthzTestBase {
         PolarisMetaStoreManager metaStoreManager,
         CallContext callContext,
         PolarisPrincipal principal,
-        IdempotencyRequestContext idempotencyRequestContext) {
+        IdempotencyRequestContext idempotencyRequestContext,
+        Clock clock) {
       super(
           diagnostics,
           resolverFactory,
@@ -541,7 +543,8 @@ public abstract class PolarisAuthzTestBase {
           metaStoreManager,
           callContext,
           principal,
-          idempotencyRequestContext);
+          idempotencyRequestContext,
+          clock);
     }
 
     @Override
