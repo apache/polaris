@@ -19,6 +19,7 @@
 package org.apache.polaris.core.storage.azure;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_COUNT;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_DELAY_MILLIS;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_JITTER_FACTOR;
@@ -156,12 +157,17 @@ public class AzureCredentialsStorageIntegration
       @NonNull Set<String> locations,
       @NonNull Set<String> writeLocations,
       @NonNull CredentialVendingContext context) {
+    Optional<String> principalName =
+        realmConfig().getConfig(AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED)
+            ? context.principalName().filter(name -> !name.isEmpty())
+            : Optional.empty();
     return AzureStorageCredentialCacheKey.of(
         context.realm().orElse(""),
         storageConfig(),
         allowList,
         locations,
         writeLocations,
+        principalName,
         credential,
         realmConfig());
   }

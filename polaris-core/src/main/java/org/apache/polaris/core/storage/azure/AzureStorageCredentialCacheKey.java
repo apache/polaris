@@ -19,6 +19,7 @@
 package org.apache.polaris.core.storage.azure;
 
 import com.azure.core.credential.TokenCredential;
+import java.util.Optional;
 import java.util.Set;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.storage.StorageAccessConfig;
@@ -27,8 +28,9 @@ import org.apache.polaris.immutables.PolarisImmutable;
 import org.immutables.value.Value;
 
 /**
- * Cache key for vended Azure SAS credentials. Azure SAS tokens do not support session tags, so
- * principal and credential vending context are never included.
+ * Cache key for vended Azure SAS credentials. Azure SAS tokens do not support session tags, so the
+ * credential vending context is not included, except for the principal name if {@code
+ * AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED} is set.
  */
 @PolarisImmutable
 public interface AzureStorageCredentialCacheKey extends StorageCredentialCacheKey {
@@ -50,14 +52,23 @@ public interface AzureStorageCredentialCacheKey extends StorageCredentialCacheKe
   @Value.Parameter(order = 5)
   Set<String> allowedWriteLocations();
 
+  /**
+   * The requesting principal name if {@code AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED} is set,
+   * otherwise empty. It is not part of the SAS token. It only ensures that two principals never
+   * share a token, so that the token's {@link StorageAccessConfig#credentialId()} belongs to one
+   * principal.
+   */
+  @Value.Parameter(order = 6)
+  Optional<String> principalName();
+
   // ---- aux: app-scoped invariants, excluded from equals/hashCode ----
 
-  @Value.Parameter(order = 6)
+  @Value.Parameter(order = 7)
   @Value.Auxiliary
   TokenCredential credential();
 
   @Override
-  @Value.Parameter(order = 7)
+  @Value.Parameter(order = 8)
   @Value.Auxiliary
   RealmConfig realmConfig();
 
@@ -72,6 +83,7 @@ public interface AzureStorageCredentialCacheKey extends StorageCredentialCacheKe
       boolean allowedListAction,
       Set<String> allowedReadLocations,
       Set<String> allowedWriteLocations,
+      Optional<String> principalName,
       TokenCredential credential,
       RealmConfig realmConfig) {
     return ImmutableAzureStorageCredentialCacheKey.of(
@@ -80,6 +92,7 @@ public interface AzureStorageCredentialCacheKey extends StorageCredentialCacheKe
         allowedListAction,
         allowedReadLocations,
         allowedWriteLocations,
+        principalName,
         credential,
         realmConfig);
   }

@@ -243,6 +243,20 @@ never have the same signature, even if they give the same access and are created
 the same time. During an upgrade, SAS tokens from servers that are not upgraded yet
 have no matching event.
 
+By default, principals with the same access to a table can get the same cached token.
+The events then name every principal that received it, but not the requests in which
+Polaris used it itself. Enable the
+`AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED` feature flag to give every principal
+its own tokens, so that a `credential_id` belongs to only one principal. This applies
+to new tokens: tokens that were shared before, or that come from a server where the
+flag is still off, can be used until they expire.
+
+With the flag, Polaris can still use the token of a principal itself, but only on
+behalf of this principal: to access table metadata, and to delete the files of a table
+that this principal drops with purge. `CallerIpAddress` can help to tell these requests
+from those of the client. The flag increases the number of requests that Polaris sends
+to Azure.
+
 ## Correlating with request IDs
 
 Polaris returns the request ID in a response header, `X-Request-ID` by default.

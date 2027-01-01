@@ -226,6 +226,9 @@ overwrite and delete objects under every other table in that container. Use one 
 trust boundary, or enable HNS and set `hierarchical: true`, when catalogs or namespaces must be
 isolated from each other.
 
+To find out which principal used a SAS token, compare Polaris events with the Azure storage logs.
+See [Finding the Azure storage access of a credential]({{% relref "../../events#finding-the-azure-storage-access-of-a-credential" %}}).
+
 ## Client configuration
 
 Engines call Polaris through the Iceberg REST API and receive SAS-token properties at table-load

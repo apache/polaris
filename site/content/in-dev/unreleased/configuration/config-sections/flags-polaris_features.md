@@ -196,6 +196,15 @@ Indicates whether asterisks ('*') in configured allowed locations are processed 
 
 ---
 
+##### `polaris.features."AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED"`
+
+If set to true, Polaris caches the SAS tokens that it creates for Azure storage separately for each principal, so that two principals never get the same token. The credential_id in AFTER_VEND_CREDENTIALS events then belongs to only one principal. The name of the principal is not part of the token and does not appear in the Azure storage logs. Note that enabling this feature reduces the reuse of cached tokens, also of those that Polaris uses itself to access table metadata. Polaris then sends more requests to Azure Storage and possibly to Microsoft Entra ID, and the cache needs more entries, see polaris.storage-credential-cache.max-entries.
+
+- **Type:** `Boolean`
+- **Default:** `false`
+
+---
+
 ##### `polaris.features."AZURE_RETRY_COUNT"`
 
 Number of retry attempts for Azure API requests. Uses exponential backoff with jitter to handle transient failures.

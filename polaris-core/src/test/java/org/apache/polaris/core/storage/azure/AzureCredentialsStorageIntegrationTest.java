@@ -19,6 +19,7 @@
 
 package org.apache.polaris.core.storage.azure;
 
+import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_COUNT;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_DELAY_MILLIS;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_JITTER_FACTOR;
@@ -54,6 +55,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -186,6 +188,7 @@ public class AzureCredentialsStorageIntegrationTest {
         false,
         Set.of(NAMED_LOCATION),
         Set.of(),
+        Optional.empty(),
         credential,
         Mockito.mock(RealmConfig.class));
   }
@@ -384,7 +387,7 @@ public class AzureCredentialsStorageIntegrationTest {
             Mockito.mock(TokenCredential.class),
             cache,
             namedConfig(null),
-            Mockito.mock(RealmConfig.class))
+            new RealmConfigImpl((realm, name) -> null, () -> "realm"))
         .getStorageAccessConfig(grants, Optional.empty(), CredentialVendingContext.empty());
 
     ArgumentCaptor<StorageCredentialCacheKey> keyCaptor =
@@ -437,6 +440,7 @@ public class AzureCredentialsStorageIntegrationTest {
             allowList,
             Set.of(ADLS_LOCATION),
             hasWrite ? Set.of(ADLS_LOCATION) : Set.of(),
+            Optional.empty(),
             credential,
             realmConfigWithDuration(3600));
 
@@ -499,6 +503,7 @@ public class AzureCredentialsStorageIntegrationTest {
             false,
             Set.of(location),
             Set.of(),
+            Optional.empty(),
             credential,
             realmConfigWithDuration(3600));
 
@@ -600,6 +605,7 @@ public class AzureCredentialsStorageIntegrationTest {
             true,
             Set.of(location),
             Set.of(),
+            Optional.empty(),
             credentialWithToken("access-token"),
             realmConfigWithDuration(3600));
 
@@ -659,6 +665,121 @@ public class AzureCredentialsStorageIntegrationTest {
     Assertions.assertThat(accessConfig.credentialId()).isEmpty();
     Assertions.assertThat(accessConfig.credentials())
         .containsEntry(StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName(), sasToken);
+  }
+
+  @Test
+  void principalsShareACachedTokenByDefault() {
+    PrincipalVending vending = new PrincipalVending(ADLS_LOCATION, true, Map.of());
+
+    StorageAccessConfig alice = vending.vendToClient("alice");
+
+    Assertions.assertThat(vending.vendToClient("bob").credentialId())
+        .isEqualTo(alice.credentialId());
+    Assertions.assertThat(vending.vendToServer("bob").credentialId())
+        .isEqualTo(alice.credentialId());
+    vending.assertMinted(1);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"wasbs,blob,false", "wasbs,blob,true", "abfss,dfs,false", "abfss,dfs,true"})
+  void perPrincipalCachingNeverSharesATokenBetweenPrincipals(
+      String scheme, String endpoint, boolean hierarchical) {
+    PrincipalVending vending =
+        new PrincipalVending(
+            scheme + "://container@account." + endpoint + ".core.windows.net/path",
+            hierarchical,
+            Map.of(AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED.key(), true));
+
+    StorageAccessConfig alice = vending.vendToClient("alice");
+    StorageAccessConfig bob = vending.vendToClient("bob");
+
+    Assertions.assertThat(alice.credentialId()).isPresent().isNotEqualTo(bob.credentialId());
+    Assertions.assertThat(alice.credentials().values())
+        .filteredOn(value -> value.contains("sig="))
+        .isNotEmpty()
+        .doesNotContainAnyElementsOf(bob.credentials().values());
+    vending.assertMinted(2);
+
+    // The same principal gets its cached token again, and so does Polaris in its requests.
+    Assertions.assertThat(vending.vendToClient("alice").credentials())
+        .isEqualTo(alice.credentials());
+    Assertions.assertThat(vending.vendToServer("alice").credentials())
+        .isEqualTo(alice.credentials());
+    Assertions.assertThat(vending.vendToServer("bob").credentials()).isEqualTo(bob.credentials());
+    vending.assertMinted(2);
+  }
+
+  @Test
+  void perPrincipalCachingSharesATokenBetweenRequestsWithoutPrincipal() {
+    PrincipalVending vending =
+        new PrincipalVending(
+            ADLS_LOCATION,
+            true,
+            Map.of(AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED.key(), true));
+
+    StorageAccessConfig alice = vending.vendToClient("alice");
+    StorageAccessConfig withoutPrincipal = vending.vendToServer(null);
+
+    Assertions.assertThat(withoutPrincipal.credentialId())
+        .isPresent()
+        .isNotEqualTo(alice.credentialId());
+    Assertions.assertThat(vending.vendToServer("").credentials())
+        .isEqualTo(withoutPrincipal.credentials());
+    vending.assertMinted(2);
+  }
+
+  /** Vends tokens for one location from one cache. */
+  private static class PrincipalVending {
+    private final TokenCredential credential = credentialWithToken("access-token");
+    private final AzureCredentialsStorageIntegration integration;
+    private final String location;
+
+    PrincipalVending(String location, boolean hierarchical, Map<String, Object> config) {
+      this.location = location;
+      this.integration =
+          new AzureCredentialsStorageIntegration(
+              credential,
+              new StorageCredentialCache(() -> 10_000),
+              AzureStorageConfigurationInfo.builder()
+                  .addAllowedLocation(location)
+                  .tenantId("tenant-id")
+                  .hierarchical(hierarchical)
+                  .build(),
+              new RealmConfigImpl((realm, name) -> config.get(name), () -> "realm"));
+    }
+
+    StorageAccessConfig vendToClient(String principalName) {
+      return vend(principalName, Optional.of("endpoint/credentials"));
+    }
+
+    /** What Polaris does to commit to the table: the same access, but nothing to refresh. */
+    StorageAccessConfig vendToServer(String principalName) {
+      return vend(principalName, Optional.empty());
+    }
+
+    private StorageAccessConfig vend(String principalName, Optional<String> refreshEndpoint) {
+      LocationGrant grant =
+          new LocationGrant(
+              Set.of(location),
+              Set.of(
+                  PolarisStorageActions.READ,
+                  PolarisStorageActions.LIST,
+                  PolarisStorageActions.WRITE));
+      return withRealSigner(() ->
+          integration.getStorageAccessConfig(
+              List.of(grant),
+              refreshEndpoint,
+              CredentialVendingContext.builder()
+                  .realm(Optional.of("realm"))
+                  .principalName(Optional.ofNullable(principalName))
+                  .build()));
+    }
+
+    /** Each new token needs one access token. */
+    void assertMinted(int count) {
+      Mockito.verify(credential, Mockito.times(count))
+          .getToken(Mockito.any(TokenRequestContext.class));
+    }
   }
 
   private static String sasParameter(String sasToken, String name) {
@@ -747,6 +868,7 @@ public class AzureCredentialsStorageIntegrationTest {
             allowList,
             Set.of(BLOB_LOCATION),
             hasWrite ? Set.of(BLOB_LOCATION) : Set.of(),
+            Optional.empty(),
             credential,
             realmConfig);
 
@@ -801,6 +923,7 @@ public class AzureCredentialsStorageIntegrationTest {
             false,
             Set.of(NAMED_LOCATION),
             Set.of(),
+            Optional.empty(),
             credential,
             realmConfigWithDuration(3600));
 
@@ -822,6 +945,7 @@ public class AzureCredentialsStorageIntegrationTest {
             false,
             Set.of(NAMED_LOCATION),
             Set.of(),
+            Optional.empty(),
             credential,
             realmConfigWithDuration(3600));
 
