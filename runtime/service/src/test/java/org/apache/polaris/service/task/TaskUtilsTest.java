@@ -38,6 +38,25 @@ public class TaskUtilsTest {
   }
 
   @Test
+  public void testStorageLocationsReadsValueWrittenWithJackson2() {
+    // Fixed value as written by Jackson 2: tasks persisted before an upgrade must stay readable.
+    Map<String, String> properties =
+        Map.of(
+            PolarisTaskConstants.STORAGE_LOCATIONS,
+            "[\"s3://bucket/table\",\"s3://bucket/custom-data\"]");
+
+    assertThat(TaskUtils.storageLocations(properties))
+        .containsExactlyInAnyOrder("s3://bucket/table", "s3://bucket/custom-data");
+  }
+
+  @Test
+  public void testEncodeStorageLocationsKeepsPersistedFormat() {
+    // Servers still running an older version must be able to read newly written tasks.
+    assertThat(TaskUtils.encodeStorageLocations(Set.of("s3://bucket/table")))
+        .isEqualTo("[\"s3://bucket/table\"]");
+  }
+
+  @Test
   public void testStorageLocationsFallsBackToLegacySingleLocation() {
     Map<String, String> properties =
         Map.of(PolarisTaskConstants.STORAGE_LOCATION, "s3://bucket/table");
