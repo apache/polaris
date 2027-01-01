@@ -120,6 +120,22 @@ The default RGW S3 port is `7480`.
 If the catalog does not set a region, Iceberg clients still need one for the AWS SDK, for example
 `spark.sql.catalog.<name>.client.region` in Spark. The value is not used by Ceph.
 
+### SeaweedFS
+
+[SeaweedFS](https://seaweedfs.com/) implements the STS API on its S3 port, so `--sts-endpoint` does
+not have to be set. Use `--path-style-access`. Credential vending works without a `roleArn`:
+SeaweedFS issues the temporary credentials for the identity that Polaris connects with, restricted by
+the session policy that Polaris sends. An identity without admin rights needs permission for
+`sts:AssumeRole`.
+
+SeaweedFS needs a key to sign STS session tokens:
+
+- With an IAM configuration file (`-s3.iam.config`), set `sts.signingKey` in that file.
+- Without such a file, SeaweedFS 4.57 and later creates a key automatically. On SeaweedFS 4.56, use
+  an IAM configuration file as above, or set `jwt.filer_signing.key` in `security.toml`.
+
+Without a signing key, STS requests fail with HTTP 503 and Polaris cannot vend credentials.
+
 ### Apache Ozone
 
 See [Creating a catalog on Apache Ozone]({{% ref "catalog-ozone" %}}) and the
