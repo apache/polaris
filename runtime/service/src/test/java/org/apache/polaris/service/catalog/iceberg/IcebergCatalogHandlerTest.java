@@ -19,6 +19,7 @@
 package org.apache.polaris.service.catalog.iceberg;
 
 import static org.apache.polaris.core.config.FeatureConfiguration.ENABLE_ENTITY_LEVEL_LIST_FILTERING;
+import static org.apache.polaris.core.config.FeatureConfiguration.HIDE_UNAUTHORIZED_NAMESPACES;
 import static org.apache.polaris.core.config.FeatureConfiguration.LIST_PAGINATION_ENABLED;
 import static org.apache.polaris.core.config.FeatureConfiguration.LIST_PAGINATION_MAX_PAGE_SIZE;
 import static org.apache.polaris.service.catalog.AccessDelegationMode.NONE;
@@ -179,6 +180,7 @@ class IcebergCatalogHandlerTest {
     // The list methods read this flag unconditionally; an unstubbed Boolean would unbox to an NPE.
     when(realmConfig.getConfig(ENABLE_ENTITY_LEVEL_LIST_FILTERING, catalogEntity))
         .thenReturn(false);
+    when(realmConfig.getConfig(HIDE_UNAUTHORIZED_NAMESPACES, catalogEntity)).thenReturn(false);
 
     // Resolution manifest factory always returns our pre-configured manifest mock so we can
     // observe and stub interactions with it.
