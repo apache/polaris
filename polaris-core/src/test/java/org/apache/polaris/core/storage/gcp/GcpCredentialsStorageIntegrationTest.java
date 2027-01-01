@@ -26,10 +26,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.google.api.client.http.HttpHeaders;
+import com.google.api.client.http.HttpResponseException;
 import com.google.api.client.http.LowLevelHttpRequest;
 import com.google.api.client.http.LowLevelHttpResponse;
 import com.google.api.client.http.javanet.NetHttpTransport;
@@ -38,6 +41,9 @@ import com.google.api.client.testing.http.MockLowLevelHttpRequest;
 import com.google.api.client.testing.http.MockLowLevelHttpResponse;
 import com.google.api.client.util.NanoClock;
 import com.google.api.client.util.Sleeper;
+import com.google.api.gax.grpc.GrpcStatusCode;
+import com.google.api.gax.rpc.ApiException;
+import com.google.api.gax.rpc.ApiExceptionFactory;
 import com.google.auth.http.HttpTransportFactory;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.CredentialAccessBoundary;
@@ -54,6 +60,7 @@ import com.google.cloud.storage.Storage;
 import com.google.cloud.storage.StorageException;
 import com.google.cloud.storage.StorageOptions;
 import com.google.protobuf.Timestamp;
+import io.grpc.Status;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -72,6 +79,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -571,6 +579,126 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     Mockito.verify(ops, Mockito.never()).createIamCredentialsClient(Mockito.any());
     assertThat(accessConfig.get(StorageAccessProperty.GCS_ACCESS_TOKEN))
         .isEqualTo("downscoped-token");
+  }
+
+  @Test
+  void testDownscopingFailureIsLoggedAndDropsCause() throws IOException {
+    GoogleCredentials source = Mockito.mock(GoogleCredentials.class);
+    Mockito.when(source.createScoped(Mockito.any(String.class))).thenReturn(source);
+    Mockito.when(source.getUniverseDomain()).thenReturn(GOOGLE_DEFAULT_UNIVERSE);
+    IOException downscopingFailure =
+        new IOException(
+            "Error getting access token",
+            new HttpResponseException.Builder(400, "Bad Request", new HttpHeaders()).build());
+    GcpCredentialOps ops = Mockito.mock(GcpCredentialOps.class);
+    Mockito.when(ops.refreshAccessToken(Mockito.any())).thenThrow(downscopingFailure);
+    GcpCredentialsStorageIntegration integration =
+        new GcpCredentialsStorageIntegration(
+            source,
+            NetHttpTransport::new,
+            GcpStorageConfigurationInfo.builder().addAllowedLocations("gs://bucket/path").build(),
+            EMPTY_REALM_CONFIG,
+            ops);
+
+    try (LogCapture logs = new LogCapture()) {
+      assertThatThrownBy(() ->
+              integration.getStorageAccessConfig(
+                  toGrants(Set.of("gs://bucket/path"), Set.of(), Set.of()),
+                  Optional.empty(),
+                  CredentialVendingContext.empty()))
+          .isExactlyInstanceOf(RuntimeException.class)
+          .hasMessage("Unable to fetch access credentials")
+          .hasNoCause();
+      assertThat(logs.events())
+          .filteredOn(event -> event.getLevel() == Level.ERROR)
+          .singleElement()
+          .satisfies(event ->
+              assertThat(((ThrowableProxy) event.getThrowableProxy()).getThrowable())
+                  .isSameAs(downscopingFailure));
+    }
+  }
+
+  @Test
+  void testServerLoginFailureIsLoggedAndDropsCause() throws IOException {
+    GoogleCredentials source = Mockito.mock(GoogleCredentials.class);
+    Mockito.when(source.createScoped(Mockito.any(String.class))).thenReturn(source);
+    HttpResponseException tokenEndpointError =
+        new HttpResponseException.Builder(400, "Bad Request", new HttpHeaders())
+            .setContent("invalid_grant")
+            .build();
+    IOException loginFailure =
+        new IOException("Error getting access token for service account", tokenEndpointError);
+    Mockito.doThrow(loginFailure).when(source).refresh();
+    GcpCredentialsStorageIntegration integration =
+        new GcpCredentialsStorageIntegration(
+            source,
+            NetHttpTransport::new,
+            GcpStorageConfigurationInfo.builder().addAllowedLocations("gs://bucket/path").build(),
+            EMPTY_REALM_CONFIG,
+            Mockito.mock(GcpCredentialOps.class));
+
+    try (LogCapture logs = new LogCapture()) {
+      // With the cause, IcebergExceptionMapper would answer with the token endpoint's status.
+      assertThatThrownBy(() ->
+              integration.getStorageAccessConfig(
+                  toGrants(Set.of("gs://bucket/path"), Set.of(), Set.of()),
+                  Optional.empty(),
+                  CredentialVendingContext.empty()))
+          .isExactlyInstanceOf(RuntimeException.class)
+          .hasMessage("Unable to refresh GCP credentials")
+          .hasNoCause();
+      assertThat(logs.events())
+          .filteredOn(event -> event.getLevel() == Level.ERROR)
+          .singleElement()
+          .satisfies(event ->
+              assertThat(((ThrowableProxy) event.getThrowableProxy()).getThrowable())
+                  .isSameAs(loginFailure));
+    }
+  }
+
+  @Test
+  void testImpersonationFailureIsLoggedAndKeepsCause() throws IOException {
+    GcpStorageConfigurationInfo config =
+        GcpStorageConfigurationInfo.builder()
+            .addAllAllowedLocations(List.of("gs://bucket/path"))
+            .gcpServiceAccount("test-sa@project.iam.gserviceaccount.com")
+            .build();
+    ApiException permissionDenied =
+        ApiExceptionFactory.createException(
+            "Permission 'iam.serviceAccounts.getAccessToken' denied",
+            null,
+            GrpcStatusCode.of(Status.Code.PERMISSION_DENIED),
+            false);
+    IamCredentialsClient mockIamClient = Mockito.mock(IamCredentialsClient.class);
+    Mockito.when(mockIamClient.generateAccessToken(Mockito.any(GenerateAccessTokenRequest.class)))
+        .thenThrow(permissionDenied);
+    GoogleCredentials mockCreds = Mockito.mock(GoogleCredentials.class);
+    Mockito.when(mockCreds.createScoped(Mockito.any(String.class))).thenReturn(mockCreds);
+    GcpCredentialOps ops = Mockito.mock(GcpCredentialOps.class);
+    Mockito.when(ops.createIamCredentialsClient(mockCreds)).thenReturn(mockIamClient);
+    GcpCredentialsStorageIntegration integration =
+        new GcpCredentialsStorageIntegration(
+            mockCreds, NetHttpTransport::new, config, EMPTY_REALM_CONFIG, ops);
+
+    try (LogCapture logs = new LogCapture()) {
+      assertThatThrownBy(() ->
+              integration.getStorageAccessConfig(
+                  toGrants(Set.of("gs://bucket/path"), Set.of(), Set.of()),
+                  Optional.empty(),
+                  CredentialVendingContext.empty()))
+          .hasMessage("Unable to impersonate the configured GCP service account")
+          .cause()
+          .isSameAs(permissionDenied);
+      assertThat(logs.events())
+          .filteredOn(event -> event.getLevel() == Level.ERROR)
+          .singleElement()
+          .satisfies(event -> {
+            assertThat(event.getFormattedMessage())
+                .contains("test-sa@project.iam.gserviceaccount.com");
+            assertThat(((ThrowableProxy) event.getThrowableProxy()).getThrowable())
+                .isSameAs(permissionDenied);
+          });
+    }
   }
 
   @Test
@@ -1434,6 +1562,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             .build();
 
     AtomicReference<GoogleCredentials> capturedSource = new AtomicReference<>();
+    AtomicInteger stsRequests = new AtomicInteger();
 
     IamCredentialsClient mockIamClient = Mockito.mock(IamCredentialsClient.class);
     GenerateAccessTokenResponse mockResponse =
@@ -1462,16 +1591,8 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
           }
         };
 
-    KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
-    gen.initialize(2048);
-    KeyPair keyPair = gen.generateKeyPair();
-    String pem =
-        "-----BEGIN PRIVATE KEY-----\n"
-            + Base64.getMimeEncoder(64, "\n".getBytes(UTF_8))
-                .encodeToString(keyPair.getPrivate().getEncoded())
-            + "\n-----END PRIVATE KEY-----\n";
     Path keyFile = tempDir.resolve("attribution-key.pem");
-    Files.writeString(keyFile, pem);
+    writeSigningKey(keyFile);
 
     GcpAttributionParams params =
         GcpAttributionParams.of(
@@ -1483,7 +1604,7 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     GcpCredentialsStorageIntegration integration =
         new GcpCredentialsStorageIntegration(
             mockCreds,
-            ServiceOptions.getFromServiceLoader(HttpTransportFactory.class, NetHttpTransport::new),
+            stsTransport(stsRequests, 200),
             null,
             config,
             configWith(Map.of("STORAGE_CREDENTIAL_DURATION_SECONDS", "1800")),
@@ -1511,6 +1632,11 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     // reaches GCP STS and surfaces in serviceAccountDelegationInfo of audit logs.
     assertThat(capturedSource.get()).isInstanceOf(IdentityPoolCredentials.class);
 
+    // The token of the login is cached, so using the credentials needs no second exchange.
+    assertThat(capturedSource.get().getRequestMetadata().get("Authorization"))
+        .containsExactly("Bearer federated-token");
+    assertThat(stsRequests).hasValue(1);
+
     // Verify the JWT minted by the supplier carries the correct attribution subject.
     // retrieveSubjectToken() invokes the supplier locally (no HTTP); it signs the JWT with the
     // test RSA key, so we can decode it and assert the sub and realm claims are correct.
@@ -1518,5 +1644,96 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     DecodedJWT jwt = JWT.decode(idp.retrieveSubjectToken());
     assertThat(jwt.getSubject()).isEqualTo("realm1/principal1");
     assertThat(jwt.getClaim("realm").asString()).isEqualTo("realm1");
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void testAttributionLoginFailureIsLoggedAndDropsCause(
+      boolean signingKeyExists, @TempDir Path tempDir) throws Exception {
+    Path keyFile = tempDir.resolve("attribution-key.pem");
+    if (signingKeyExists) {
+      writeSigningKey(keyFile);
+    }
+    GoogleCredentials mockCreds = Mockito.mock(GoogleCredentials.class);
+    Mockito.when(mockCreds.createScoped(Mockito.any(String.class))).thenReturn(mockCreds);
+    GcpCredentialOps ops = Mockito.mock(GcpCredentialOps.class);
+    GcpCredentialsStorageIntegration integration =
+        new GcpCredentialsStorageIntegration(
+            mockCreds,
+            stsTransport(new AtomicInteger(), 400),
+            null,
+            GcpStorageConfigurationInfo.builder()
+                .addAllowedLocations("gs://bucket/path")
+                .gcpServiceAccount("test-sa@project.iam.gserviceaccount.com")
+                .build(),
+            EMPTY_REALM_CONFIG,
+            ops,
+            Optional.of(
+                GcpAttributionParams.of(
+                    "https://issuer.example.com",
+                    "//iam.googleapis.com/projects/123/locations/global/workloadIdentityPools/p/providers/pr",
+                    keyFile.toString(),
+                    "key-1")));
+
+    try (LogCapture logs = new LogCapture()) {
+      assertThatThrownBy(() ->
+              integration.getStorageAccessConfig(
+                  toGrants(Set.of("gs://bucket/path"), Set.of(), Set.of()),
+                  Optional.empty(),
+                  CredentialVendingContext.builder()
+                      .realm(Optional.of("realm1"))
+                      .principalName(Optional.of("principal1"))
+                      .build()))
+          .isExactlyInstanceOf(RuntimeException.class)
+          .hasMessage("Unable to refresh GCP credentials")
+          .hasNoCause();
+      assertThat(logs.events())
+          .filteredOn(event -> event.getLevel() == Level.ERROR)
+          .singleElement()
+          .satisfies(event ->
+              assertThat(((ThrowableProxy) event.getThrowableProxy()).getThrowable())
+                  .isInstanceOf(IOException.class));
+    }
+    Mockito.verifyNoInteractions(ops);
+  }
+
+  /** A transport that counts the token exchanges and answers all of them with {@code status}. */
+  private static HttpTransportFactory stsTransport(AtomicInteger requests, int status) {
+    String body =
+        status == 200
+            ? """
+            {"access_token": "federated-token", "token_type": "Bearer", "expires_in": 3600,
+             "issued_token_type": "urn:ietf:params:oauth:token-type:access_token"}
+            """
+            : "{\"error\": \"invalid_grant\"}";
+    MockHttpTransport transport =
+        new MockHttpTransport() {
+          @Override
+          public LowLevelHttpRequest buildRequest(String method, String url) {
+            return new MockLowLevelHttpRequest(url) {
+              @Override
+              public LowLevelHttpResponse execute() {
+                requests.incrementAndGet();
+                return new MockLowLevelHttpResponse()
+                    .setStatusCode(status)
+                    .setContentType("application/json")
+                    .setContent(body);
+              }
+            };
+          }
+        };
+    return () -> transport;
+  }
+
+  private static void writeSigningKey(Path keyFile) throws Exception {
+    KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
+    gen.initialize(2048);
+    KeyPair keyPair = gen.generateKeyPair();
+    String pem =
+        "-----BEGIN PRIVATE KEY-----\n"
+            + Base64.getMimeEncoder(64, "\n".getBytes(UTF_8))
+                .encodeToString(keyPair.getPrivate().getEncoded())
+            + "\n-----END PRIVATE KEY-----\n";
+    Files.writeString(keyFile, pem);
   }
 }
