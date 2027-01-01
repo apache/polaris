@@ -230,12 +230,17 @@ class MaintenanceServiceImpl implements MaintenanceService {
     try {
       try {
         var realmsToProcess =
-            processRealms(maintenanceRunSpec, allRetained, descriptionWriter, backendWrapper);
+            processRealms(
+                maintenanceRunSpec,
+                allRetained,
+                maxCreatedAtMicros,
+                descriptionWriter,
+                backendWrapper);
         var realmsToPurge = purgeRealms(maintenanceRunSpec, descriptionWriter);
 
         if (maintenanceRunSpec.includeSystemRealm()) {
           realmsToProcess.add(SYSTEM_REALM_ID);
-          identifyAgainstRealm(SYSTEM_REALM_ID, allRetained, backendWrapper);
+          identifyAgainstRealm(SYSTEM_REALM_ID, allRetained, maxCreatedAtMicros, backendWrapper);
         }
 
         if (!realmsToPurge.isEmpty() && backend.supportsRealmDeletion()) {
@@ -407,6 +412,7 @@ class MaintenanceServiceImpl implements MaintenanceService {
   private Set<String> processRealms(
       MaintenanceRunSpec maintenanceRunSpec,
       AllRetained allRetained,
+      long maxCreatedAtMicros,
       PrintWriter descriptionWriter,
       Function<Backend, Backend> backendWrapper) {
     var realmsToProcess = new HashSet<String>();
@@ -414,7 +420,7 @@ class MaintenanceServiceImpl implements MaintenanceService {
       var currentRealmStatus =
           realmManagement.get(realmId).map(RealmDefinition::status).orElse(ACTIVE);
       if ((currentRealmStatus == ACTIVE || currentRealmStatus == INACTIVE)
-          && identifyAgainstRealm(realmId, allRetained, backendWrapper)) {
+          && identifyAgainstRealm(realmId, allRetained, maxCreatedAtMicros, backendWrapper)) {
         realmsToProcess.add(realmId);
       }
     }
@@ -543,7 +549,10 @@ class MaintenanceServiceImpl implements MaintenanceService {
   }
 
   private boolean identifyAgainstRealm(
-      String realmId, AllRetained allRetained, Function<Backend, Backend> backendWrapper) {
+      String realmId,
+      AllRetained allRetained,
+      long maxCreatedAtMicros,
+      Function<Backend, Backend> backendWrapper) {
     LOGGER.info("Identifying referenced data in realm '{}'", realmId);
 
     var pers =
@@ -553,7 +562,11 @@ class MaintenanceServiceImpl implements MaintenanceService {
             .skipDecorators()
             .backendWrapper(backendWrapper)
             .build();
-    var collector = new RetainedCollectorImpl(pers, allRetained, objTypeRetainedIdentifiers);
+    // Objects created after maxCreatedAtMicros are not purged, so heads replaced after it must not
+    // be purged either: readers can still work on them.
+    var collector =
+        new RetainedCollectorImpl(
+            pers, allRetained, objTypeRetainedIdentifiers, maxCreatedAtMicros);
 
     boolean any = false;
     for (var realmRetainedIdentifier : perRealmRetainedIdentifiers) {

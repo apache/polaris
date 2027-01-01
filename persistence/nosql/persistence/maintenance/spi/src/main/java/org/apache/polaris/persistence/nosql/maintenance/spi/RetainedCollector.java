@@ -72,6 +72,27 @@ public interface RetainedCollector {
   @NonNull Persistence nonRecordingRealmPersistence();
 
   /**
+   * Timestamp, in microseconds since epoch, after which every head of a reference is retained,
+   * whatever the retention rules.
+   *
+   * <p>A reader can work on a snapshot of a reference that a newer commit has replaced since. The
+   * objects of such a snapshot must not be purged while the snapshot is younger than the
+   * maintenance grace time. {@link #refRetain(String, Class, Predicate, Consumer,
+   * ProgressListener)} therefore keeps walking the commit log past the commits that the retention
+   * rules keep, for as long as the newer commit was created after this timestamp.
+   *
+   * <p>This applies to every reference walked by {@code refRetain}, including references whose
+   * retention rule keeps a fixed number of commits, such as the maintenance run history: during the
+   * grace time, more commits than that number can be retained.
+   *
+   * <p>The default implementation returns {@link Long#MAX_VALUE}, which retains no additional
+   * commits.
+   */
+  default long retainHeadsAfterMicros() {
+    return Long.MAX_VALUE;
+  }
+
+  /**
    * Instruct the maintenance service to retain the reference with the given name.
    *
    * <p>References that are fetched via {@link #realmPersistence()} are automatically marked to be
@@ -139,7 +160,10 @@ public interface RetainedCollector {
 
       // WARNING! The "stop" predicate must happen AFTER all referenced objects have been retained,
       // doing the test before the loop over the above index would lead to the inconsistent state!
-      if (!continuePredicate.test(obj)) {
+      var retainedByRules = continuePredicate.test(obj);
+      // The next, older commit was the head of the reference until this commit was created. Readers
+      // may still work on a snapshot of it if that happened within the grace time.
+      if (!retainedByRules && obj.createdAtMicros() <= retainHeadsAfterMicros()) {
         progressListener.cut();
         break;
       }
