@@ -69,6 +69,7 @@ The `TokenBroker` signs and verifies tokens to ensure that they can be validated
 ```properties
 polaris.authentication.token-broker.type=rsa-key-pair
 polaris.authentication.token-broker.max-token-generation=PT1H
+polaris.authentication.token-broker.issued-at-leeway=PT5S
 ```
  
 Two types are available: 
@@ -80,6 +81,11 @@ The property `polaris.authentication.token-broker.max-token-generation` specifie
 
 - Format: ISO-8601 duration (e.g., `PT1H` for 1 hour, `PT30M` for 30 minutes). 
 - Default: `PT1H`. 
+
+The property `polaris.authentication.token-broker.issued-at-leeway` specifies how far the issue time (`iat` claim) of a token may be ahead of the clock of the Polaris node that verifies it. With multiple nodes, a token issued by one node may be presented to another node whose clock is slightly behind; without leeway, that node could reject the token with HTTP 401. Token expiry is always enforced without leeway.
+
+- Format: ISO-8601 duration. Fractions of a second are ignored; `PT0S` disables the leeway.
+- Default: `PT5S`. Increase it only if the clocks of your nodes drift further apart than that.
 
 {{< alert note >}}
 Tokens issued by the internal `TokenBroker` are stateless bearer tokens: Polaris does not keep a

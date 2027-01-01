@@ -68,7 +68,8 @@ public class RSAKeyPairJWTBrokerFactory implements TokenBrokerFactory {
               return AlgorithmAndVerifier.of(
                   Algorithm.RSA256(
                       (RSAPublicKey) keyProvider.publicKey(),
-                      (RSAPrivateKey) keyProvider.privateKey()));
+                      (RSAPrivateKey) keyProvider.privateKey()),
+                  config.tokenBroker().issuedAtLeeway());
             });
     return new JWTBroker(
         metaStoreManager,

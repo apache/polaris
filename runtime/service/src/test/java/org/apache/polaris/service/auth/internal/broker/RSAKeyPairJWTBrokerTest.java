@@ -26,6 +26,7 @@ import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+import java.time.Duration;
 import java.util.Optional;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.entity.PolarisPrincipalSecrets;
@@ -68,7 +69,7 @@ public class RSAKeyPairJWTBrokerTest {
             "test-realm",
             420,
             algorithm,
-            JWTBroker.buildVerifier(algorithm));
+            JWTBroker.buildVerifier(algorithm, Duration.ofSeconds(5)));
     TokenResponse token =
         tokenBroker.generateFromClientSecrets(
             clientId,
@@ -110,7 +111,7 @@ public class RSAKeyPairJWTBrokerTest {
             "test-realm",
             420,
             algorithm,
-            JWTBroker.buildVerifier(algorithm));
+            JWTBroker.buildVerifier(algorithm, Duration.ofSeconds(5)));
 
     String tokenWithWrongIssuer =
         JWT.create()
@@ -143,7 +144,7 @@ public class RSAKeyPairJWTBrokerTest {
             "test-realm",
             420,
             algorithm,
-            JWTBroker.buildVerifier(algorithm));
+            JWTBroker.buildVerifier(algorithm, Duration.ofSeconds(5)));
 
     String tokenWithoutIssuer =
         JWT.create()
@@ -175,7 +176,7 @@ public class RSAKeyPairJWTBrokerTest {
             "test-realm",
             420,
             algorithm,
-            JWTBroker.buildVerifier(algorithm));
+            JWTBroker.buildVerifier(algorithm, Duration.ofSeconds(5)));
 
     // Polaris-issued (issuer claim) but signed with a different key: still an auth failure.
     String tokenWithBadSignature =

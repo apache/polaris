@@ -27,6 +27,7 @@ import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
 import jakarta.inject.Inject;
+import java.time.Duration;
 import java.util.Map;
 import org.apache.polaris.service.auth.external.OidcConfiguration;
 import org.apache.polaris.service.auth.external.tenant.OidcTenantConfiguration;
@@ -47,11 +48,15 @@ public class AuthenticationConfigurationTest {
     assertThat(realms.get(DEFAULT_REALM_KEY).type()).isEqualTo(AuthenticationType.MIXED);
     assertThat(realms.get(DEFAULT_REALM_KEY).authenticator().type()).isEqualTo("custom");
     assertThat(realms.get(DEFAULT_REALM_KEY).tokenBroker().type()).isEqualTo("custom");
+    assertThat(realms.get(DEFAULT_REALM_KEY).tokenBroker().issuedAtLeeway())
+        .isEqualTo(Duration.ofSeconds(5));
     assertThat(realms.get(DEFAULT_REALM_KEY).tokenService().type()).isEqualTo("custom");
 
     assertThat(realms.get("realm1").type()).isEqualTo(AuthenticationType.INTERNAL);
     assertThat(realms.get("realm1").authenticator().type()).isEqualTo("default");
     assertThat(realms.get("realm1").tokenBroker().type()).isEqualTo("default");
+    assertThat(realms.get("realm1").tokenBroker().issuedAtLeeway())
+        .isEqualTo(Duration.ofSeconds(30));
     assertThat(realms.get("realm1").tokenService().type()).isEqualTo("default");
 
     assertThat(realms.get("realm2").type()).isEqualTo(AuthenticationType.EXTERNAL);
@@ -85,6 +90,7 @@ public class AuthenticationConfigurationTest {
           .put("polaris.authentication.realm1.type", "internal")
           .put("polaris.authentication.realm1.authenticator.type", "default")
           .put("polaris.authentication.realm1.token-broker.type", "default")
+          .put("polaris.authentication.realm1.token-broker.issued-at-leeway", "PT30S")
           .put("polaris.authentication.realm1.token-service.type", "default")
           // realm2: external auth
           .put("polaris.authentication.realm2.type", "external")

@@ -206,10 +206,11 @@ tests:
 
   - it: should configure token broker with RSA key pair
     set:
-      authentication: { tokenBroker: { type: rsa-key-pair, maxTokenGeneration: PT2H, secret: { name: polaris-auth } } }
+      authentication: { tokenBroker: { type: rsa-key-pair, maxTokenGeneration: PT2H, issuedAtLeeway: PT30S, secret: { name: polaris-auth } } }
     asserts:
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.token-broker.type=rsa-key-pair" }
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.token-broker.max-token-generation=PT2H" }
+      - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.token-broker.issued-at-leeway=PT30S" }
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.token-broker.rsa-key-pair.public-key-file=/deployments/config/public.pem" }
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.token-broker.rsa-key-pair.private-key-file=/deployments/config/private.pem" }
 
@@ -219,19 +220,21 @@ tests:
     asserts:
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.token-broker.type=symmetric-key" }
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.token-broker.max-token-generation=PT1H" }
+      - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.token-broker.issued-at-leeway=PT5S" }
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.token-broker.symmetric-key.file=/deployments/config/symmetric.key" }
 
   - it: should create realm overrides for authentication
     set:
       authentication:
         realmOverrides:
-          realm1: { type: mixed, authenticator: { type: custom1 }, tokenBroker: { type: custom1 }, tokenService: { type: custom1 } }
+          realm1: { type: mixed, authenticator: { type: custom1 }, tokenBroker: { type: custom1, issuedAtLeeway: PT10S }, tokenService: { type: custom1 } }
           realm2: { type: external, authenticator: { type: custom2 } }
           "REALM 3": { type: internal, tokenBroker: { type: rsa-key-pair, secret: { name: polaris-auth } } }
     asserts:
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.\"realm1\".type=mixed" }
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.\"realm1\".authenticator.type=custom1" }
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.\"realm1\".token-broker.type=custom1" }
+      - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.\"realm1\".token-broker.issued-at-leeway=PT10S" }
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.\"realm1\".token-service.type=custom1" }
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.\"realm2\".type=external" }
       - matchRegex: { path: 'data["application.properties"]', pattern: "polaris.authentication.\"realm2\".authenticator.type=custom2" }

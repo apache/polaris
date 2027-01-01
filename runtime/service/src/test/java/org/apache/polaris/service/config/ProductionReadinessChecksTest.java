@@ -29,6 +29,7 @@ import static org.mockito.Mockito.withSettings;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.inject.Instance;
 import java.lang.annotation.Annotation;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -42,6 +43,7 @@ import org.apache.polaris.core.credentials.connection.ConnectionCredentialVendor
 import org.apache.polaris.core.storage.aws.S3CredentialVendingMechanism;
 import org.apache.polaris.service.auth.AuthenticationConfiguration;
 import org.apache.polaris.service.auth.AuthenticationRealmConfiguration;
+import org.apache.polaris.service.auth.AuthenticationRealmConfiguration.TokenBrokerConfiguration;
 import org.apache.polaris.service.auth.AuthenticationType;
 import org.apache.polaris.service.auth.CredentialMode;
 import org.apache.polaris.service.auth.external.OidcConfiguration;
@@ -101,6 +103,28 @@ class ProductionReadinessChecksTest {
         .singleElement()
         .satisfies(error -> {
           assertThat(error.offendingProperty()).isEqualTo(REFLECTION_FREE_SERIALIZERS_PROPERTY);
+          assertThat(error.severe()).isTrue();
+        });
+  }
+
+  @Test
+  void zeroIssuedAtLeewayReturnsOk() {
+    ProductionReadinessCheck result = checks.checkTokenBrokers(tokenBrokerConfig(Duration.ZERO));
+
+    assertThat(result.ready()).isTrue();
+  }
+
+  @Test
+  void negativeIssuedAtLeewayReturnsSevereError() {
+    ProductionReadinessCheck result =
+        checks.checkTokenBrokers(tokenBrokerConfig(Duration.ofSeconds(-5)));
+
+    assertThat(result.ready()).isFalse();
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error -> {
+          assertThat(error.offendingProperty())
+              .isEqualTo("polaris.authentication.token-broker.issued-at-leeway");
           assertThat(error.severe()).isTrue();
         });
   }
@@ -381,6 +405,20 @@ class ProductionReadinessChecksTest {
                 AuthorizationConfiguration.AuthorizerConfiguration.DEFAULT_REALM_KEY, realmConfig));
     AuthorizationConfiguration config = mock(AuthorizationConfiguration.class);
     lenient().when(config.authorizer()).thenReturn(authorizerConfig);
+    return config;
+  }
+
+  private static AuthenticationConfiguration tokenBrokerConfig(Duration issuedAtLeeway) {
+    TokenBrokerConfiguration tokenBroker = mock(TokenBrokerConfiguration.class);
+    // Not a built in type, so that only the leeway is checked
+    when(tokenBroker.type()).thenReturn("custom");
+    when(tokenBroker.issuedAtLeeway()).thenReturn(issuedAtLeeway);
+    AuthenticationRealmConfiguration realmConfig = mock(AuthenticationRealmConfiguration.class);
+    when(realmConfig.type()).thenReturn(AuthenticationType.INTERNAL);
+    when(realmConfig.tokenBroker()).thenReturn(tokenBroker);
+    AuthenticationConfiguration config = mock(AuthenticationConfiguration.class);
+    when(config.realms())
+        .thenReturn(Map.of(AuthenticationConfiguration.DEFAULT_REALM_KEY, realmConfig));
     return config;
   }
 

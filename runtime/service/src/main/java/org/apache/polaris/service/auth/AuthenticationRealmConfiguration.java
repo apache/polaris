@@ -94,6 +94,16 @@ public interface AuthenticationRealmConfiguration {
     Duration maxTokenGeneration();
 
     /**
+     * How far the {@code iat} (issued at) claim of a token may be ahead of the clock of the node
+     * that verifies it. A token minted by one Polaris node and immediately presented to another
+     * node whose clock is slightly behind would otherwise be rejected. Fractions of a second are
+     * ignored, because {@code iat} has second granularity. Set to {@code PT0S} to disable the
+     * leeway. Token expiry is always enforced without leeway.
+     */
+    @WithDefault("PT5S")
+    Duration issuedAtLeeway();
+
+    /**
      * The type of the token broker factory. Must be a registered {@link TokenBrokerFactory}
      * identifier.
      */
