@@ -18,16 +18,26 @@
  */
 package org.apache.polaris.service.catalog.iceberg;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.TestProfile;
+import io.quarkus.test.junit.mockito.InjectSpy;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
+import org.apache.polaris.persistence.nosql.api.backend.Backend;
+import org.apache.polaris.persistence.nosql.api.exceptions.UnknownOperationResultException;
 import org.apache.polaris.service.Profiles;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 @QuarkusTest
 @TestProfile(Profiles.NoSqlIcebergCatalogProfile.class)
 public class LocalIcebergCatalogNoSqlInMemTest extends AbstractLocalIcebergCatalogTest {
+  @InjectSpy Backend backend;
+
   @Override
   protected void bootstrapRealm(String realmName) {
     metaStoreManagerFactory
@@ -40,5 +50,35 @@ public class LocalIcebergCatalogNoSqlInMemTest extends AbstractLocalIcebergCatal
   @Override
   protected Class<? extends RuntimeException> concurrentDropOnCommitException() {
     return NoSuchTableException.class;
+  }
+
+  /** The database applies the commit, but its reply is lost. */
+  @Test
+  public void tableCommitWithLostReplyKeepsMetadataReadable() {
+    catalog().createNamespace(NS);
+    catalog().buildTable(TABLE, SCHEMA).create();
+
+    var lost = new AtomicBoolean();
+    Mockito.doAnswer(
+            invocation -> {
+              var result = invocation.callRealMethod();
+              if (lost.compareAndSet(false, true)) {
+                assertThat(result).isEqualTo(true);
+                throw new UnknownOperationResultException("simulated lost reply", null);
+              }
+              return result;
+            })
+        .when(backend)
+        .updateReference(Mockito.any(), Mockito.any(), Mockito.any());
+
+    try {
+      catalog().loadTable(TABLE).updateProperties().set("lost-reply", "test").commit();
+      assertThat(lost).isTrue();
+    } finally {
+      // Never lose the reply of an update by the cleanup after the test
+      lost.set(true);
+    }
+
+    assertThat(catalog().loadTable(TABLE).properties()).containsEntry("lost-reply", "test");
   }
 }
