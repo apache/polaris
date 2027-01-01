@@ -82,6 +82,7 @@ import org.apache.polaris.core.storage.cache.StorageCredentialCache;
 import org.apache.polaris.service.admin.PolarisAdminService;
 import org.apache.polaris.service.catalog.PolarisPassthroughResolutionView;
 import org.apache.polaris.service.catalog.common.LocationOverlapValidator;
+import org.apache.polaris.service.catalog.directory.PolarisDirectoryCatalog;
 import org.apache.polaris.service.catalog.generic.PolarisGenericTableCatalog;
 import org.apache.polaris.service.catalog.io.FileIOFactory;
 import org.apache.polaris.service.catalog.io.StorageAccessConfigProvider;
@@ -476,6 +477,47 @@ public abstract class AbstractLocalIcebergCatalogOverlapTest {
       assertThat(loadTableLocation(first, firstGeneric)).isEqualTo(originalLocation);
     }
     assertThatCode(() -> createTable(second, parentLocation + "current_backup/", secondGeneric))
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  public void testDirectoryLocationOverlap(boolean generic) {
+    Namespace ns = Namespace.of("directory-overlap");
+    catalog().createNamespace(ns);
+    var view =
+        new PolarisPassthroughResolutionView(
+            resolutionManifestFactory, authenticatedRoot, CATALOG_NAME);
+    List<PolarisEntity> namespacePath =
+        view.getResolvedPath(ResolvedPathKey.ofNamespace(ns)).getRawFullPath();
+    String parentLocation = STORAGE_LOCATION + "/directory-overlap/media/";
+    String location = parentLocation + "images/";
+    new PolarisDirectoryCatalog(metaStoreManager, polarisContext, view)
+        .createDirectory(TableIdentifier.of(ns, "images"), location, null, Map.of());
+
+    // A table must not overlap an existing directory.
+    TableIdentifier table = TableIdentifier.of(ns, "table");
+    for (String conflictingLocation : List.of(location + "thumbs/", parentLocation)) {
+      assertThatThrownBy(() -> createTable(table, conflictingLocation, generic))
+          .isInstanceOf(ForbiddenException.class)
+          .hasMessageContaining("conflicts with existing table or namespace");
+    }
+    String tableLocation = parentLocation + "videos/";
+    assertThatCode(() -> createTable(table, tableLocation, generic)).doesNotThrowAnyException();
+
+    // A directory must not overlap an existing table or directory.
+    TableIdentifier other = TableIdentifier.of(ns, "other");
+    for (String conflictingLocation : List.of(tableLocation + "2024/", location, parentLocation)) {
+      assertThatThrownBy(() ->
+              catalog()
+                  .validateNoDirectoryLocationOverlap(other, conflictingLocation, namespacePath))
+          .isInstanceOf(ForbiddenException.class)
+          .hasMessageContaining("conflicts with existing table or namespace");
+    }
+    assertThatCode(() ->
+            catalog()
+                .validateNoDirectoryLocationOverlap(
+                    other, parentLocation + "audio/", namespacePath))
         .doesNotThrowAnyException();
   }
 

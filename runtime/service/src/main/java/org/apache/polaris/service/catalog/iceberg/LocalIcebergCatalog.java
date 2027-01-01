@@ -1579,6 +1579,21 @@ public class LocalIcebergCatalog extends BaseMetastoreViewCatalog
   }
 
   /**
+   * Validates that the base location of a directory about to be created has no overlap with its
+   * sibling tables, views, directories or namespaces. Skipped when {@link
+   * FeatureConfiguration#ALLOW_TABLE_LOCATION_OVERLAP} is enabled, as for tables.
+   */
+  public void validateNoDirectoryLocationOverlap(
+      TableIdentifier identifier, String baseLocation, List<PolarisEntity> resolvedNamespace) {
+    validateNoLocationsOverlap(
+        identifier,
+        Set.of(baseLocation),
+        resolvedNamespace,
+        resolvedNamespace.getLast(),
+        PolarisEntitySubType.DIRECTORY);
+  }
+
+  /**
    * A multi-table transaction stages its writes in a {@link TransactionWorkspaceMetaStoreManager},
    * which refuses the listing this validation needs, so a commit that reaches this check inside a
    * transaction is rejected as a bad request instead. If the overlap check is ever made atomic, the

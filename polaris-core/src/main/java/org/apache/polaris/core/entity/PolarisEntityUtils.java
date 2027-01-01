@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.rest.RESTUtil;
+import org.apache.polaris.core.entity.table.DirectoryEntity;
 import org.apache.polaris.core.entity.table.GenericTableEntity;
 import org.apache.polaris.core.entity.table.IcebergTableLikeEntity;
 
@@ -87,6 +88,7 @@ public final class PolarisEntityUtils {
           case TABLE_LIKE ->
               switch (entity.getSubType()) {
                 case GENERIC_TABLE -> GenericTableEntity.of(entity);
+                case DIRECTORY -> DirectoryEntity.of(entity);
                 case ICEBERG_TABLE, ICEBERG_VIEW -> IcebergTableLikeEntity.of(entity);
                 default -> null;
               };

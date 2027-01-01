@@ -27,8 +27,8 @@ weight: 450
 {{< alert important >}}
 Directories are in beta. Please use it with caution and report any issue if encountered.
 
-This page describes the Directories API specification: the Polaris server doesn't implement the Directories REST
-endpoints yet.
+Directories are disabled by default. To enable them, set the `ENABLE_DIRECTORIES` feature flag to `true`, for
+example with `polaris.features."ENABLE_DIRECTORIES"=true`. Directories are only supported on internal catalogs.
 {{< /alert >}}
 
 Directories make objects (including unstructured data like images, videos, documents, and other objects) discoverable alongside
