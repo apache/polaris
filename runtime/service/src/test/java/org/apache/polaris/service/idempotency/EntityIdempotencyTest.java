@@ -142,14 +142,42 @@ public class EntityIdempotencyTest {
   }
 
   @Test
+  public void decodesJackson2EncodedSmileWindow() {
+    // Wire payload produced by Jackson 2.23.1 SmileMapper for two keys expiring at NOW+300s and
+    // NOW+600s, verifying persisted entities remain readable after migrating to Jackson 3.
+    UUID first = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    UUID second = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    String jackson2Window =
+        "IS1OikKAfj6gGtjMDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAxgGUlAU1dW3NfgPv6QGMwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDJBJQFNXVw8foD7-Q";
+    Map<String, String> persisted = Map.of(IDEMPOTENCY_KEYS_PROPERTY, jackson2Window);
+
+    assertThat(EntityIdempotency.hasLiveKey(persisted, first, NOW)).isTrue();
+    assertThat(EntityIdempotency.hasLiveKey(persisted, second, NOW)).isTrue();
+    assertThat(EntityIdempotency.hasLiveKey(persisted, first, LATER)).isFalse();
+    assertThat(EntityIdempotency.hasLiveKey(persisted, second, LATER)).isTrue();
+    assertThat(EntityIdempotency.hasLiveKey(persisted, second, NOW.plusSeconds(600))).isFalse();
+
+    UUID third = UUID.randomUUID();
+    Map<String, String> updated = EntityIdempotency.recordKey(persisted, third, LATER, NOW);
+    assertThat(EntityIdempotency.hasLiveKey(updated, first, NOW)).isTrue();
+    assertThat(EntityIdempotency.hasLiveKey(updated, second, NOW)).isTrue();
+    assertThat(EntityIdempotency.hasLiveKey(updated, third, NOW)).isTrue();
+  }
+
+  @Test
   public void malformedWindowIsTreatedAsNoLiveKeys() {
     // A corrupt/unrecognized window must degrade to "no live keys" rather than throwing: an unknown
-    // format prefix, and a valid prefix followed by non-base64 bytes.
+    // format prefix, invalid base64, valid base64 with invalid SMILE bytes, or SMILE-encoded null.
     Map<String, String> unknownPrefix = Map.of(IDEMPOTENCY_KEYS_PROPERTY, "XYZgarbage");
     Map<String, String> badBase64 = Map.of(IDEMPOTENCY_KEYS_PROPERTY, "IS1@@@not-base64@@@");
+    Map<String, String> badSmile = Map.of(IDEMPOTENCY_KEYS_PROPERTY, "IS1AAAA");
+    // Base64url of SMILE header (3a 29 0a 00) followed by SMILE literal null token (21).
+    Map<String, String> smileNull = Map.of(IDEMPOTENCY_KEYS_PROPERTY, "IS1OikKACE");
 
     assertThat(EntityIdempotency.hasLiveKey(unknownPrefix, UUID.randomUUID(), NOW)).isFalse();
     assertThat(EntityIdempotency.hasLiveKey(badBase64, UUID.randomUUID(), NOW)).isFalse();
+    assertThat(EntityIdempotency.hasLiveKey(badSmile, UUID.randomUUID(), NOW)).isFalse();
+    assertThat(EntityIdempotency.hasLiveKey(smileNull, UUID.randomUUID(), NOW)).isFalse();
   }
 
   @Test
