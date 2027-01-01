@@ -257,11 +257,16 @@ public class GcpCredentialsStorageIntegration
   }
 
   @Override
+  @SuppressWarnings("removal")
   protected StorageCredentialCacheKey buildCacheKey(
       @NonNull List<LocationGrant> grants, @NonNull CredentialVendingContext context) {
-    // Resolved here so the flag takes part in cache identity and compute() need not read it.
+    // The catalog's hierarchical setting, or the deprecated flag when it is unset. Resolved here so
+    // that it takes part in cache identity and compute() need not read the flag.
+    Boolean hierarchical = storageConfig().isHierarchical();
     boolean createParentFolders =
-        realmConfig().getConfig(FeatureConfiguration.GCS_HNS_PARENT_FOLDER_CREATION_ENABLED);
+        hierarchical != null
+            ? hierarchical
+            : realmConfig().getConfig(FeatureConfiguration.GCS_HNS_PARENT_FOLDER_CREATION_ENABLED);
     return buildCacheKey(
         readLocations(grants),
         listLocations(grants),
@@ -367,7 +372,7 @@ public class GcpCredentialsStorageIntegration
 
     GoogleCredentials credentialsToDownscope = resolveSourceCredentials(key);
 
-    // createParentFolders() is GCS_HNS_PARENT_FOLDER_CREATION_ENABLED, resolved in buildCacheKey.
+    // createParentFolders() is whether HNS support is on, resolved in buildCacheKey.
     CredentialAccessBoundary accessBoundary =
         generateAccessBoundaryRules(
             readLocations, listLocations, writeLocations, key.createParentFolders());
@@ -391,7 +396,7 @@ public class GcpCredentialsStorageIntegration
       throw new RuntimeException("Unable to fetch access credentials " + e.getMessage());
     }
 
-    // GCS_HNS_PARENT_FOLDER_CREATION_ENABLED, resolved in buildCacheKey.
+    // Whether HNS support is on, resolved in buildCacheKey.
     if (key.createParentFolders()) {
       createParentFolders(
           writeLocations,
@@ -716,8 +721,9 @@ public class GcpCredentialsStorageIntegration
    * outside the write locations is covered: {@code compute} creates the missing parent folders
    * before the token is vended. Buckets without HNS have no folder resources, so the folder
    * conditions grant nothing there, but they still count against the length limit of the condition
-   * expression. {@code includeFolders} is the key's {@code createParentFolders()}, the value of
-   * {@code GCS_HNS_PARENT_FOLDER_CREATION_ENABLED}.
+   * expression. {@code includeFolders} is the key's {@code createParentFolders()}: the catalog's
+   * {@code hierarchical} setting, or {@code GCS_HNS_PARENT_FOLDER_CREATION_ENABLED} when it is
+   * unset.
    */
   @VisibleForTesting
   static CredentialAccessBoundary generateAccessBoundaryRules(

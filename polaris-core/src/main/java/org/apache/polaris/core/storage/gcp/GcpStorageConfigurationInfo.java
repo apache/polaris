@@ -51,4 +51,11 @@ public abstract class GcpStorageConfigurationInfo extends PolarisStorageConfigur
   /** The gcp service account */
   @Nullable
   public abstract String getGcpServiceAccount();
+
+  /**
+   * The flag indicating whether the buckets use hierarchical namespace. {@code null} means the
+   * deprecated {@code GCS_HNS_PARENT_FOLDER_CREATION_ENABLED} flag decides.
+   */
+  @Nullable
+  public abstract Boolean isHierarchical();
 }
