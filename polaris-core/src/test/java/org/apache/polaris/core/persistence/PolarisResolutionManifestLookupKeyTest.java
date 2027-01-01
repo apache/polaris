@@ -41,6 +41,7 @@ import org.apache.polaris.core.persistence.resolver.Resolver;
 import org.apache.polaris.core.persistence.resolver.ResolverFactory;
 import org.apache.polaris.core.persistence.resolver.ResolverPath;
 import org.apache.polaris.core.persistence.resolver.ResolverStatus;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
@@ -134,6 +135,40 @@ public class PolarisResolutionManifestLookupKeyTest {
                 ResolvedPathKey.of(List.of("does_not_exist"), PolarisEntityType.NAMESPACE), false))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("never_registered_key_for_resolved_path");
+  }
+
+  /** The registered paths can be many siblings, so a failed check must name only the bad key. */
+  @Test
+  void failedLookupsNameOnlyTheRequestedKey() {
+    ResolverFactory resolverFactory = Mockito.mock(ResolverFactory.class);
+    when(resolverFactory.createResolver(any(), anyString()))
+        .thenReturn(Mockito.mock(Resolver.class));
+
+    PolarisResolutionManifest manifest =
+        new PolarisResolutionManifest(
+            new PolarisDefaultDiagServiceImpl(),
+            Mockito.mock(RealmContext.class),
+            resolverFactory,
+            PolarisPrincipal.of("p", AttributeMap.EMPTY, Set.of()),
+            "catalog");
+    ResolverPath sibling = new ResolverPath(List.of("sibling"), PolarisEntityType.NAMESPACE);
+    manifest.addPath(sibling);
+    manifest.addPassthroughPath(sibling);
+    manifest.addTopLevelName("sibling", PolarisEntityType.PRINCIPAL_ROLE, false);
+
+    ResolvedPathKey missing = ResolvedPathKey.of(List.of("missing"), PolarisEntityType.NAMESPACE);
+    List<ThrowingCallable> lookups =
+        List.of(
+            () -> manifest.getResolvedPath(missing, false),
+            () -> manifest.getLeafSubType(missing),
+            () -> manifest.getPassthroughResolvedPath(missing),
+            () -> manifest.getResolvedTopLevelEntity("missing", PolarisEntityType.PRINCIPAL_ROLE));
+    assertThat(lookups)
+        .allSatisfy(lookup ->
+            assertThatThrownBy(lookup)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("missing")
+                .hasMessageNotContaining("sibling"));
   }
 
   @Test
