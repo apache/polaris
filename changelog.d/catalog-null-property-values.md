@@ -5,3 +5,5 @@
   500. A catalog that already stores a `null` catalog property is repaired by updating it with valid
   properties. A `null` connection property cannot be changed by an update, so that catalog has to be
   dropped and created again.
+- Creating an Iceberg REST namespace or table with a `null` property value now returns 400 before
+  the resource is created.

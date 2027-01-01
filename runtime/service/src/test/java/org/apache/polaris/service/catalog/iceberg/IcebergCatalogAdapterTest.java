@@ -329,6 +329,24 @@ public class IcebergCatalogAdapterTest {
   }
 
   @Test
+  void testUpdateNamespaceKeepsRemoveHintForNullValue() throws IOException {
+    var request =
+        IcebergJsonProvider.createObjectMapper(1_000_000)
+            .readValue(
+                "{\"removals\":[],\"updates\":{\"k\":null}}",
+                org.apache.iceberg.rest.requests.UpdateNamespacePropertiesRequest.class);
+    Assertions.assertThatThrownBy(() ->
+            catalogAdapter.updateProperties(
+                FEDERATED_CATALOG_NAME,
+                "ns",
+                request,
+                null,
+                testServices.realmContext(),
+                testServices.securityContext()))
+        .hasMessageContaining("Use remove instead");
+  }
+
+  @Test
   void testCreateNamespaceRejectsNullPropertyValue() throws IOException {
     try (InMemoryCatalog inMemoryCatalog = new InMemoryCatalog()) {
       inMemoryCatalog.initialize("inMemory", Map.of());
@@ -346,8 +364,7 @@ public class IcebergCatalogAdapterTest {
                   testServices.realmContext(),
                   testServices.securityContext()))
           .isInstanceOf(ValidationException.class)
-          .hasMessageContaining("k")
-          .hasMessageContaining("must not be null");
+          .hasMessage("Property 'k' must not be null");
 
       Assertions.assertThat(inMemoryCatalog.listNamespaces()).isEmpty();
     }
@@ -378,8 +395,7 @@ public class IcebergCatalogAdapterTest {
                   testServices.realmContext(),
                   testServices.securityContext()))
           .isInstanceOf(ValidationException.class)
-          .hasMessageContaining("k")
-          .hasMessageContaining("must not be null");
+          .hasMessage("Property 'k' must not be null");
 
       Assertions.assertThat(inMemoryCatalog.listTables(namespace)).isEmpty();
     }
@@ -387,9 +403,8 @@ public class IcebergCatalogAdapterTest {
 
   /** Deserializes a create-table request the same way the server does. */
   private static CreateTableRequest createTableRequest(String json) throws IOException {
-    ObjectMapper mapper = new ObjectMapper();
-    new PolarisIcebergObjectMapperCustomizer("1M").customize(mapper);
-    return mapper.readValue(json, CreateTableRequest.class);
+    return IcebergJsonProvider.createObjectMapper(1_000_000)
+        .readValue(json, CreateTableRequest.class);
   }
 
   /**

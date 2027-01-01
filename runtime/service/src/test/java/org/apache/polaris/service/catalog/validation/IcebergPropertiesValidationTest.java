@@ -24,7 +24,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.apache.iceberg.exceptions.ValidationException;
 import org.apache.polaris.core.config.FeatureConfiguration;
 import org.apache.polaris.core.config.RealmConfig;
@@ -85,5 +87,15 @@ class IcebergPropertiesValidationTest {
         .doesNotThrowAnyException();
     assertThat(empty.resolvedCredentialVendingMechanism())
         .isEqualTo(S3CredentialVendingMechanism.STS);
+  }
+
+  @Test
+  void rejectsNullPropertyValues() {
+    Map<String, String> properties = new HashMap<>();
+    properties.put("k", null);
+    assertThatThrownBy(
+            () -> IcebergPropertiesValidation.validateIcebergProperties(realmConfig, properties))
+        .isInstanceOf(ValidationException.class)
+        .hasMessage("Property 'k' must not be null");
   }
 }
