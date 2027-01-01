@@ -44,6 +44,7 @@ import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.service.TestServices;
+import org.apache.polaris.service.types.CreateGenericTableRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -212,6 +213,35 @@ public class EntityIdempotencyCreateTableTest {
 
     // A later create with a key finds no matching key on the existing entity -> real 409 conflict,
     // not a false replay.
+    assertThatThrownBy(() -> createTable(services, request, IDEMPOTENCY_KEY))
+        .isInstanceOf(AlreadyExistsException.class);
+  }
+
+  @Test
+  void keyForPreExistingGenericTableStillConflicts(@TempDir Path tmpDir) {
+    TestServices services = newServicesWithIdempotency();
+    setUpCatalogAndNamespace(services, tmpDir);
+
+    String tableName = "tbl_" + UUID.randomUUID();
+    CreateTableRequest request =
+        CreateTableRequest.builder().withName(tableName).withSchema(SCHEMA).build();
+
+    CreateGenericTableRequest genericRequest =
+        CreateGenericTableRequest.builder().setName(tableName).setFormat("delta").build();
+    try (Response response =
+        services
+            .genericTableApi()
+            .createGenericTable(
+                CATALOG,
+                NAMESPACE,
+                genericRequest,
+                null,
+                services.realmContext(),
+                services.securityContext())) {
+      assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+    }
+
+    // A generic table with the same name is a conflict, not a candidate for replay.
     assertThatThrownBy(() -> createTable(services, request, IDEMPOTENCY_KEY))
         .isInstanceOf(AlreadyExistsException.class);
   }
