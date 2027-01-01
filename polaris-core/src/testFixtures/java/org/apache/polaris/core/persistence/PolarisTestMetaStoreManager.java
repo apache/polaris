@@ -1875,6 +1875,21 @@ public class PolarisTestMetaStoreManager {
 
     // also between the principal_role and the principal
     this.ensureGrantRecordExists(principalRole, principal, PolarisPrivilege.PRINCIPAL_ROLE_USAGE);
+
+    // and the service admin role must hold service management on the root container
+    this.ensureGrantRecordExists(
+        rootContainerEntity(), principalRole, PolarisPrivilege.SERVICE_MANAGE_ACCESS);
+  }
+
+  /** the root container every realm is bootstrapped with, as its securable */
+  static PolarisBaseEntity rootContainerEntity() {
+    return new PolarisBaseEntity(
+        PolarisEntityConstants.getNullId(),
+        PolarisEntityConstants.getRootEntityId(),
+        PolarisEntityType.ROOT,
+        PolarisEntitySubType.NULL_SUBTYPE,
+        PolarisEntityConstants.getRootEntityId(),
+        PolarisEntityConstants.getRootContainerName());
   }
 
   public void testCreateTestCatalog() {

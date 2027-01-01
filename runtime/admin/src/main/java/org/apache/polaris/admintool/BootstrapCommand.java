@@ -156,14 +156,14 @@ public class BootstrapCommand extends BaseMetaStoreCommand {
             spec.commandLine().getOut().println(msg);
           }
         } else if (result.getValue().alreadyExists()) {
-          // Re-running bootstrap on an existing realm is a no-op, not an error; this
-          // keeps automated bootstrap jobs idempotent. Existing credentials are never
+          // Re-running bootstrap on an existing realm is not an error; this keeps automated
+          // bootstrap jobs idempotent. For a realm that is still eligible for bootstrap, anything
+          // an earlier run left unfinished is completed; a realm the metastore already considers
+          // bootstrapped is reported here without being examined. Existing credentials are never
           // returned or altered.
           alreadyBootstrappedCount++;
           String realm = result.getKey();
-          spec.commandLine()
-              .getOut()
-              .printf("Realm '%s' is already bootstrapped; skipping.%n", realm);
+          spec.commandLine().getOut().printf("Realm '%s' is already bootstrapped.%n", realm);
         } else {
           String realm = result.getKey();
           String reason = result.getValue().getExtraInformation();

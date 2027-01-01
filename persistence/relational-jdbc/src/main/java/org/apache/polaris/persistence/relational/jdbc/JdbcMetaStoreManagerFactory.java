@@ -156,17 +156,19 @@ public class JdbcMetaStoreManagerFactory implements MetaStoreManagerFactory {
               String.format("Error executing sql script: %s", e.getMessage()), e);
         }
         ensureSchemaCompatibility();
-
-        PolarisMetaStoreManager metaStoreManager = createNewMetaStoreManager();
-        JdbcBasePersistenceImpl metaStore =
-            createSession(realm, bootstrapOptions.rootCredentialsSet());
-        PolarisCallContext polarisContext = new PolarisCallContext(realmContext, metaStore);
-
-        PrincipalSecretsResult secretsResult =
-            createPolarisPrincipalForRealm(metaStoreManager, polarisContext);
-        results.put(realm, secretsResult);
-        verifiedRealms.add(realm);
       }
+
+      // A verified realm has a usable schema, but that says nothing about how far its bootstrap
+      // got, so the bootstrap below runs for every realm named in the request.
+      PolarisMetaStoreManager metaStoreManager = createNewMetaStoreManager();
+      JdbcBasePersistenceImpl metaStore =
+          createSession(realm, bootstrapOptions.rootCredentialsSet());
+      PolarisCallContext polarisContext = new PolarisCallContext(realmContext, metaStore);
+
+      PrincipalSecretsResult secretsResult =
+          createPolarisPrincipalForRealm(metaStoreManager, polarisContext);
+      results.put(realm, secretsResult);
+      verifiedRealms.add(realm);
     }
 
     return Map.copyOf(results);

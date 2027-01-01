@@ -91,9 +91,14 @@ details.
 ## Bootstrapping Realms and Principal Credentials
 
 The `bootstrap` command is used to bootstrap realms and create the necessary principal credentials
-for the Polaris server. This command is idempotent and can be run multiple times without causing any
-issues. If a realm is already bootstrapped, running the `bootstrap` command again will not have any
-effect on that realm.
+for the Polaris server. Every step it performs is idempotent, so the command can be run multiple
+times without causing any issues, and a bootstrap that was interrupted part way through is completed
+by running it again. Existing credentials are never returned or altered.
+
+A re-run re-asserts the `service_admin` principal role and the grants that make the root principal
+an administrator, so an assignment that was deliberately revoked afterwards is restored; each grant
+it had to restore is logged at `WARN`. With the NoSQL metastore, a realm whose status is already
+active is reported as already bootstrapped without being examined, so a re-run does not repair it.
 
 If you have downloaded the [binary distribution]({{% ref "getting-started/binary-distribution" %}}),
 you can run the `bootstrap` command as follows:
