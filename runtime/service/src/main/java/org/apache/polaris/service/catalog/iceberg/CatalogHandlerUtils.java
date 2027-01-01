@@ -39,6 +39,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.apache.iceberg.BaseMetadataTable;
 import org.apache.iceberg.BaseTable;
@@ -342,6 +343,14 @@ public class CatalogHandlerUtils {
 
   public LoadTableResponse updateTable(
       Catalog catalog, TableIdentifier ident, UpdateTableRequest request) {
+    return updateTable(catalog, ident, request, ops -> false);
+  }
+
+  public LoadTableResponse updateTable(
+      Catalog catalog,
+      TableIdentifier ident,
+      UpdateTableRequest request,
+      Predicate<TableOperations> alreadyCommitted) {
     TableMetadata finalMetadata;
     if (isCreate(request)) {
       // this is a hacky way to get TableOperations for an uncommitted table
@@ -358,7 +367,7 @@ public class CatalogHandlerUtils {
       Table table = catalog.loadTable(ident);
       if (table instanceof BaseTable baseTable) {
         TableOperations ops = baseTable.operations();
-        finalMetadata = commit(ops, request);
+        finalMetadata = commit(ops, request, alreadyCommitted);
       } else {
         throw new IllegalStateException("Cannot wrap catalog that does not produce BaseTable");
       }
@@ -408,6 +417,14 @@ public class CatalogHandlerUtils {
 
   @VisibleForTesting
   public TableMetadata commit(TableOperations ops, UpdateTableRequest request) {
+    return commit(ops, request, ignored -> false);
+  }
+
+  @VisibleForTesting
+  public TableMetadata commit(
+      TableOperations ops,
+      UpdateTableRequest request,
+      Predicate<TableOperations> alreadyCommitted) {
     AtomicBoolean isRetry = new AtomicBoolean(false);
     try {
       Tasks.foreach(ops)
@@ -424,6 +441,9 @@ public class CatalogHandlerUtils {
           .run(taskOps -> {
             TableMetadata base = isRetry.get() ? taskOps.refresh() : taskOps.current();
             isRetry.set(true);
+            if (alreadyCommitted.test(taskOps)) {
+              return;
+            }
 
             TableMetadata.Builder metadataBuilder = TableMetadata.buildFrom(base);
             TableMetadata newBase = base;

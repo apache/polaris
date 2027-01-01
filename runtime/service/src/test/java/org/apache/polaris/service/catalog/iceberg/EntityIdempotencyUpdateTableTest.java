@@ -20,6 +20,7 @@ package org.apache.polaris.service.catalog.iceberg;
 
 import static org.apache.polaris.service.admin.PolarisAuthzTestBase.SCHEMA;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.ws.rs.core.Response;
 import java.nio.file.Path;
@@ -29,9 +30,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.io.InputFile;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.ImmutableRegisterTableRequest;
@@ -42,11 +49,19 @@ import org.apache.polaris.core.admin.model.CatalogProperties;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
 import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
+import org.apache.polaris.core.exceptions.CommitConflictException;
+import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
 import org.apache.polaris.service.TestServices;
 import org.apache.polaris.service.catalog.AccessDelegationMode;
+import org.apache.polaris.service.catalog.io.FileIOFactory;
+import org.apache.polaris.service.catalog.io.MeasuredFileIO;
+import org.apache.polaris.service.catalog.io.MeasuredFileIOFactory;
 import org.apache.polaris.service.idempotency.IdempotencyRequestContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
 
 /**
  * End-to-end coverage of entity-property (single-transaction) idempotency for {@code updateTable}.
@@ -163,6 +178,126 @@ public class EntityIdempotencyUpdateTableTest {
     assertThat(other.tableMetadata().properties()).containsEntry("p", "second");
   }
 
+  // 0: the compare-and-set conflict escapes the commit loop; 4 (default): it is retried inside it.
+  @ParameterizedTest
+  @ValueSource(ints = {0, 4})
+  void sameKeyRaceLostAtCompareAndSetIsReplayed(int maxCommitRetries, @TempDir Path tmpDir) {
+    AtomicReference<Runnable> beforeNextEntityUpdate = new AtomicReference<>();
+    TestServices services =
+        servicesWithIdempotency(Map.of("ICEBERG_COMMIT_MAX_RETRIES", maxCommitRetries))
+            .metaStoreManagerDecorator(msm -> interceptEntityUpdates(msm, beforeNextEntityUpdate))
+            .build();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId =
+        TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_" + UUID.randomUUID());
+    createTable(services, tableId.name());
+
+    AtomicReference<LoadTableResponse> first = new AtomicReference<>();
+    beforeNextEntityUpdate.set(() ->
+        first.set(
+            inOtherThread(() ->
+                updateTableProperties(services, tableId, Map.of("p", "v"), IDEMPOTENCY_KEY))));
+    LoadTableResponse second =
+        updateTableProperties(services, tableId, Map.of("p", "v"), IDEMPOTENCY_KEY);
+
+    assertThat(second.metadataLocation()).isEqualTo(first.get().metadataLocation());
+    assertThat(currentMetadataVersion(services, tableId)).isEqualTo(first.get().metadataLocation());
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 4})
+  void sameKeyRaceDetectedBeforeWriteIsReplayed(int maxCommitRetries, @TempDir Path tmpDir) {
+    AtomicReference<Runnable> beforeNextFileRead = new AtomicReference<>();
+    TestServices services =
+        servicesWithIdempotency(Map.of("ICEBERG_COMMIT_MAX_RETRIES", maxCommitRetries))
+            .fileIOFactorySupplier(() -> readHookingFileIOFactory(beforeNextFileRead))
+            .build();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId =
+        TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_" + UUID.randomUUID());
+    createTable(services, tableId.name());
+
+    AtomicReference<LoadTableResponse> first = new AtomicReference<>();
+    beforeNextFileRead.set(() ->
+        first.set(
+            inOtherThread(() ->
+                updateTableProperties(services, tableId, Map.of("p", "v"), IDEMPOTENCY_KEY))));
+    LoadTableResponse second =
+        updateTableProperties(services, tableId, Map.of("p", "v"), IDEMPOTENCY_KEY);
+
+    assertThat(second.metadataLocation()).isEqualTo(first.get().metadataLocation());
+    assertThat(currentMetadataVersion(services, tableId)).isEqualTo(first.get().metadataLocation());
+  }
+
+  @Test
+  void sameKeyRaceDoesNotOverwriteLaterWriter(@TempDir Path tmpDir) {
+    AtomicReference<Runnable> beforeNextEntityUpdate = new AtomicReference<>();
+    TestServices services =
+        servicesWithIdempotency(Map.of())
+            .metaStoreManagerDecorator(msm -> interceptEntityUpdates(msm, beforeNextEntityUpdate))
+            .build();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId =
+        TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_" + UUID.randomUUID());
+    createTable(services, tableId.name());
+
+    AtomicReference<LoadTableResponse> later = new AtomicReference<>();
+    beforeNextEntityUpdate.set(() ->
+        inOtherThread(() -> {
+          updateTableProperties(services, tableId, Map.of("p", "first"), IDEMPOTENCY_KEY);
+          later.set(updateTableProperties(services, tableId, Map.of("p", "later"), null));
+          return null;
+        }));
+    LoadTableResponse replay =
+        updateTableProperties(services, tableId, Map.of("p", "first"), IDEMPOTENCY_KEY);
+
+    assertThat(replay.metadataLocation()).isEqualTo(later.get().metadataLocation());
+    assertThat(replay.tableMetadata().properties()).containsEntry("p", "later");
+    assertThat(currentMetadataVersion(services, tableId)).isEqualTo(later.get().metadataLocation());
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {0, 4})
+  void differentKeyRaceRetriesOrConflicts(int maxCommitRetries, @TempDir Path tmpDir) {
+    AtomicReference<Runnable> beforeNextEntityUpdate = new AtomicReference<>();
+    TestServices services =
+        servicesWithIdempotency(Map.of("ICEBERG_COMMIT_MAX_RETRIES", maxCommitRetries))
+            .metaStoreManagerDecorator(msm -> interceptEntityUpdates(msm, beforeNextEntityUpdate))
+            .build();
+    setUpCatalogAndNamespace(services, tmpDir);
+    TableIdentifier tableId =
+        TableIdentifier.of(Namespace.of(NAMESPACE), "tbl_" + UUID.randomUUID());
+    createTable(services, tableId.name());
+
+    UUID otherKey = UUID.fromString("0190f7f4-21d9-7e8b-9c8a-3c4f0a3e8b22");
+    beforeNextEntityUpdate.set(() ->
+        inOtherThread(() -> {
+          updateTableProperties(services, tableId, Map.of("c", "from-other"), otherKey);
+          // Restore the in-flight request's key in the shared test context so its retry
+          // models production's per-request @RequestScoped IdempotencyRequestContext.
+          services.idempotencyRequestContext().clearPending();
+          services.idempotencyRequestContext().setPendingKey(IDEMPOTENCY_KEY);
+          return null;
+        }));
+
+    if (maxCommitRetries == 0) {
+      assertThatThrownBy(() ->
+              updateTableProperties(
+                  services, tableId, Map.of("b", "from-retried"), IDEMPOTENCY_KEY))
+          .isInstanceOf(CommitConflictException.class);
+    } else {
+      LoadTableResponse result =
+          updateTableProperties(services, tableId, Map.of("b", "from-retried"), IDEMPOTENCY_KEY);
+      assertThat(result.tableMetadata().properties())
+          .containsEntry("c", "from-other")
+          .containsEntry("b", "from-retried");
+
+      LoadTableResponse replay =
+          updateTableProperties(services, tableId, Map.of("b", "from-retried"), IDEMPOTENCY_KEY);
+      assertThat(replay.metadataLocation()).isEqualTo(result.metadataLocation());
+    }
+  }
+
   private static LoadTableResponse updateTableProperties(
       TestServices services, TableIdentifier tableId, Map<String, String> properties, UUID key) {
     // Each call models a distinct HTTP request. In production every request gets a fresh
@@ -180,6 +315,56 @@ public class EntityIdempotencyUpdateTableTest {
         .catalogAdapter()
         .newHandler(services.securityContext(), CATALOG)
         .updateTable(tableId, request);
+  }
+
+  private static PolarisMetaStoreManager interceptEntityUpdates(
+      PolarisMetaStoreManager delegate, AtomicReference<Runnable> beforeNextUpdate) {
+    PolarisMetaStoreManager spy = Mockito.spy(delegate);
+    Mockito.doAnswer(
+            invocation -> {
+              runOnce(beforeNextUpdate);
+              return invocation.callRealMethod();
+            })
+        .when(spy)
+        .updateEntityPropertiesIfNotChanged(Mockito.any(), Mockito.any(), Mockito.any());
+    return spy;
+  }
+
+  private static void runOnce(AtomicReference<Runnable> action) {
+    Runnable pending = action.getAndSet(null);
+    if (pending != null) {
+      pending.run();
+    }
+  }
+
+  private static <T> T inOtherThread(Callable<T> task) {
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      return executor.submit(task).get();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    } catch (ExecutionException e) {
+      throw new IllegalStateException(e.getCause());
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  private static FileIOFactory readHookingFileIOFactory(AtomicReference<Runnable> beforeNextRead) {
+    FileIOFactory delegate = new MeasuredFileIOFactory();
+    return (storageAccessConfig, ioImplClassName, properties) ->
+        new MeasuredFileIO(
+            delegate.loadFileIO(storageAccessConfig, ioImplClassName, properties),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty()) {
+          @Override
+          public InputFile newInputFile(String path) {
+            runOnce(beforeNextRead);
+            return super.newInputFile(path);
+          }
+        };
   }
 
   private static String currentMetadataVersion(TestServices services, TableIdentifier tableId) {
@@ -214,12 +399,17 @@ public class EntityIdempotencyUpdateTableTest {
   }
 
   private static TestServices newServicesWithIdempotency() {
+    return servicesWithIdempotency(Map.of()).build();
+  }
+
+  private static TestServices.Builder servicesWithIdempotency(Map<String, Object> extraConfig) {
     Map<String, Object> config = new HashMap<>();
     config.put("ALLOW_INSECURE_STORAGE_TYPES", "true");
     config.put("SUPPORTED_CATALOG_STORAGE_TYPES", List.of("FILE"));
     config.put("ALLOW_NAMESPACE_CUSTOM_LOCATION", "true");
     config.put("polaris.idempotency.enabled", "true");
-    return TestServices.builder().config(config).build();
+    config.putAll(extraConfig);
+    return TestServices.builder().config(config);
   }
 
   private static void setUpCatalogAndNamespace(TestServices services, Path tmpDir) {

@@ -116,6 +116,7 @@ import org.apache.polaris.core.entity.PolarisEntity;
 import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisEntityType;
 import org.apache.polaris.core.entity.table.IcebergTableLikeEntity;
+import org.apache.polaris.core.exceptions.CommitConflictException;
 import org.apache.polaris.core.persistence.PolarisResolvedPathWrapper;
 import org.apache.polaris.core.persistence.TransactionWorkspaceMetaStoreManager;
 import org.apache.polaris.core.persistence.dao.entity.EntitiesResult;
@@ -1381,21 +1382,23 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     rejectClientSpecifiedLocationIfDisallowed(request);
 
     // Idempotency replay: on a retry the update already committed and stamped the key onto the
-    // table entity's internal properties (atomically with the metadata change). Re-applying would
-    // fail the request's requirements against the already-advanced table, so replay the success by
-    // returning current catalog state instead.
+    // table entity's internal properties (atomically with the metadata change). Checking the
+    // entity loaded on each commit attempt handles already-committed retries and races resolved
+    // inside the internal retry loop; catching commit conflicts below covers the case where
+    // retries are disabled or exhausted.
     if (idempotencyRequestContext().isActive()) {
       UUID idempotencyKey = requireNonNull(idempotencyRequestContext().pendingKey());
-      LoadTableResponse replay = replayIfKeyLive(tableIdentifier, idempotencyKey);
-      if (replay != null) {
-        return replay;
-      }
       try {
         return catalogHandlerUtils()
-            .updateTable(baseCatalog, tableIdentifier, applyUpdateFilters(request));
-      } catch (CommitFailedException e) {
-        // Concurrent same-key update: the race winner committed the key atomically with its
-        // metadata change, so a single fresh lookup is enough to replay instead of surfacing 409.
+            .updateTable(
+                baseCatalog,
+                tableIdentifier,
+                applyUpdateFilters(request),
+                ops -> hasLiveIdempotencyKey(ops, idempotencyKey));
+      } catch (CommitFailedException | CommitConflictException e) {
+        // Concurrent same-key update with retries disabled or exhausted: the race winner committed
+        // the key atomically with its metadata change, so a fresh lookup is enough to replay
+        // instead of surfacing 409.
         LoadTableResponse raceReplay = replayIfKeyLive(tableIdentifier, idempotencyKey);
         if (raceReplay != null) {
           return raceReplay;
@@ -1408,18 +1411,29 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
         .updateTable(baseCatalog, tableIdentifier, applyUpdateFilters(request));
   }
 
+  private boolean hasLiveIdempotencyKey(
+      @Nullable IcebergTableLikeEntity entity, UUID idempotencyKey) {
+    return entity != null
+        && EntityIdempotency.hasLiveKey(
+            entity.getInternalPropertiesAsMap(), idempotencyKey, clock().instant());
+  }
+
+  private boolean hasLiveIdempotencyKey(TableOperations ops, UUID idempotencyKey) {
+    if (ops instanceof LocalIcebergCatalog.BasePolarisTableOperations polarisOps) {
+      return hasLiveIdempotencyKey(polarisOps.currentEntity(), idempotencyKey);
+    }
+    return false;
+  }
+
   /**
-   * Returns the current table state when {@code idempotencyKey} is already recorded live on the
-   * table entity (i.e. a prior request with this key already committed), so the caller can replay
-   * that success instead of re-applying the update; returns {@code null} when the key is not live
-   * and the update should proceed normally.
+   * Returns the current table state when {@code idempotencyKey} is recorded live on a fresh lookup
+   * of the table entity, or {@code null} when the key is not live so the caller can rethrow the
+   * commit conflict.
    */
   private @Nullable LoadTableResponse replayIfKeyLive(
       TableIdentifier tableIdentifier, UUID idempotencyKey) {
-    IcebergTableLikeEntity entity = passthroughResolveTableEntityForIdempotency(tableIdentifier);
-    if (entity != null
-        && EntityIdempotency.hasLiveKey(
-            entity.getInternalPropertiesAsMap(), idempotencyKey, clock().instant())) {
+    if (hasLiveIdempotencyKey(
+        passthroughResolveTableEntityForIdempotency(tableIdentifier), idempotencyKey)) {
       return catalogHandlerUtils().loadTable(baseCatalog, tableIdentifier);
     }
     return null;
