@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.service.task;
 
+import static org.apache.polaris.service.task.TaskTestUtils.TASK_LOCATION;
 import static org.apache.polaris.service.task.TaskTestUtils.addTaskLocation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -35,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.iceberg.ManifestFile;
 import org.apache.iceberg.PartitionStatisticsFile;
 import org.apache.iceberg.Snapshot;
+import org.apache.iceberg.SnapshotParser;
 import org.apache.iceberg.StatisticsFile;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.Namespace;
@@ -92,9 +94,14 @@ class TableCleanupTaskHandlerTest {
     long snapshotId = 100L;
     ManifestFile manifestFile =
         TaskTestUtils.manifestFile(
-            fileIO, "manifest1.avro", snapshotId, "dataFile1.parquet", "dataFile2.parquet");
+            fileIO,
+            TASK_LOCATION + "manifest1.avro",
+            snapshotId,
+            "dataFile1.parquet",
+            "dataFile2.parquet");
     TestSnapshot snapshot =
-        TaskTestUtils.newSnapshot(fileIO, "manifestList.avro", 1, snapshotId, 99L, manifestFile);
+        TaskTestUtils.newSnapshot(
+            fileIO, TASK_LOCATION + "manifestList.avro", 1, snapshotId, 99L, manifestFile);
     String metadataFile = "v1-49494949.metadata.json";
     StatisticsFile statisticsFile =
         TaskTestUtils.writeStatsFile(
@@ -175,9 +182,14 @@ class TableCleanupTaskHandlerTest {
     long snapshotId = 100L;
     ManifestFile manifestFile =
         TaskTestUtils.manifestFile(
-            fileIO, "manifest1.avro", snapshotId, "dataFile1.parquet", "dataFile2.parquet");
+            fileIO,
+            TASK_LOCATION + "manifest1.avro",
+            snapshotId,
+            "dataFile1.parquet",
+            "dataFile2.parquet");
     TestSnapshot snapshot =
-        TaskTestUtils.newSnapshot(fileIO, "manifestList.avro", 1, snapshotId, 99L, manifestFile);
+        TaskTestUtils.newSnapshot(
+            fileIO, TASK_LOCATION + "manifestList.avro", 1, snapshotId, 99L, manifestFile);
     String metadataFile = "v1-49494949.metadata.json";
     StatisticsFile statisticsFile =
         TaskTestUtils.writeStatsFile(
@@ -236,9 +248,14 @@ class TableCleanupTaskHandlerTest {
     long snapshotId = 100L;
     ManifestFile manifestFile =
         TaskTestUtils.manifestFile(
-            fileIO, "manifest1.avro", snapshotId, "dataFile1.parquet", "dataFile2.parquet");
+            fileIO,
+            TASK_LOCATION + "manifest1.avro",
+            snapshotId,
+            "dataFile1.parquet",
+            "dataFile2.parquet");
     TestSnapshot snapshot =
-        TaskTestUtils.newSnapshot(fileIO, "manifestList.avro", 1, snapshotId, 99L, manifestFile);
+        TaskTestUtils.newSnapshot(
+            fileIO, TASK_LOCATION + "manifestList.avro", 1, snapshotId, 99L, manifestFile);
     String metadataFile = "v1-49494949.metadata.json";
     TaskTestUtils.writeTableMetadata(fileIO, metadataFile, snapshot);
 
@@ -293,9 +310,14 @@ class TableCleanupTaskHandlerTest {
     long snapshotId = 100L;
     ManifestFile manifestFile =
         TaskTestUtils.manifestFile(
-            fileIO, "manifest1.avro", snapshotId, "dataFile1.parquet", "dataFile2.parquet");
+            fileIO,
+            TASK_LOCATION + "manifest1.avro",
+            snapshotId,
+            "dataFile1.parquet",
+            "dataFile2.parquet");
     TestSnapshot snapshot =
-        TaskTestUtils.newSnapshot(fileIO, "manifestList.avro", 1, snapshotId, 99L, manifestFile);
+        TaskTestUtils.newSnapshot(
+            fileIO, TASK_LOCATION + "manifestList.avro", 1, snapshotId, 99L, manifestFile);
     String metadataFile = "v1-49494949.metadata.json";
     TaskTestUtils.writeTableMetadata(fileIO, metadataFile, snapshot);
 
@@ -384,20 +406,37 @@ class TableCleanupTaskHandlerTest {
     long snapshotId1 = 100L;
     ManifestFile manifestFile1 =
         TaskTestUtils.manifestFile(
-            fileIO, "manifest1.avro", snapshotId1, "dataFile1.parquet", "dataFile2.parquet");
+            fileIO,
+            TASK_LOCATION + "manifest1.avro",
+            snapshotId1,
+            "dataFile1.parquet",
+            "dataFile2.parquet");
     ManifestFile manifestFile2 =
         TaskTestUtils.manifestFile(
-            fileIO, "manifest2.avro", snapshotId1, "dataFile3.parquet", "dataFile4.parquet");
+            fileIO,
+            TASK_LOCATION + "manifest2.avro",
+            snapshotId1,
+            "dataFile3.parquet",
+            "dataFile4.parquet");
     Snapshot snapshot =
         TaskTestUtils.newSnapshot(
-            fileIO, "manifestList.avro", 1, snapshotId1, 99L, manifestFile1, manifestFile2);
+            fileIO,
+            TASK_LOCATION + "manifestList.avro",
+            1,
+            snapshotId1,
+            99L,
+            manifestFile1,
+            manifestFile2);
     ManifestFile manifestFile3 =
         TaskTestUtils.manifestFile(
-            fileIO, "manifest3.avro", snapshot.snapshotId() + 1, "dataFile5.parquet");
+            fileIO,
+            TASK_LOCATION + "manifest3.avro",
+            snapshot.snapshotId() + 1,
+            "dataFile5.parquet");
     Snapshot snapshot2 =
         TaskTestUtils.newSnapshot(
             fileIO,
-            "manifestList2.avro",
+            TASK_LOCATION + "manifestList2.avro",
             snapshot.sequenceNumber() + 1,
             snapshot.snapshotId() + 1,
             snapshot.snapshotId(),
@@ -519,13 +558,27 @@ class TableCleanupTaskHandlerTest {
     long snapshotId1 = 100L;
     ManifestFile manifestFile1 =
         TaskTestUtils.manifestFile(
-            fileIO, "manifest1.avro", snapshotId1, "dataFile1.parquet", "dataFile2.parquet");
+            fileIO,
+            TASK_LOCATION + "manifest1.avro",
+            snapshotId1,
+            "dataFile1.parquet",
+            "dataFile2.parquet");
     ManifestFile manifestFile2 =
         TaskTestUtils.manifestFile(
-            fileIO, "manifest2.avro", snapshotId1, "dataFile3.parquet", "dataFile4.parquet");
+            fileIO,
+            TASK_LOCATION + "manifest2.avro",
+            snapshotId1,
+            "dataFile3.parquet",
+            "dataFile4.parquet");
     Snapshot snapshot =
         TaskTestUtils.newSnapshot(
-            fileIO, "manifestList.avro", 1, snapshotId1, 99L, manifestFile1, manifestFile2);
+            fileIO,
+            TASK_LOCATION + "manifestList.avro",
+            1,
+            snapshotId1,
+            99L,
+            manifestFile1,
+            manifestFile2);
     StatisticsFile statisticsFile1 =
         TaskTestUtils.writeStatsFile(
             snapshot.snapshotId(),
@@ -549,11 +602,14 @@ class TableCleanupTaskHandlerTest {
 
     ManifestFile manifestFile3 =
         TaskTestUtils.manifestFile(
-            fileIO, "manifest3.avro", snapshot.snapshotId() + 1, "dataFile5.parquet");
+            fileIO,
+            TASK_LOCATION + "manifest3.avro",
+            snapshot.snapshotId() + 1,
+            "dataFile5.parquet");
     Snapshot snapshot2 =
         TaskTestUtils.newSnapshot(
             fileIO,
-            "manifestList2.avro",
+            TASK_LOCATION + "manifestList2.avro",
             snapshot.sequenceNumber() + 1,
             snapshot.snapshotId() + 1,
             snapshot.snapshotId(),
@@ -702,13 +758,17 @@ class TableCleanupTaskHandlerTest {
             taskExecutor, clock, metaStoreManagerFactory, taskFileIOSupplier);
     TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
     ManifestFile manifestFile1 =
-        TaskTestUtils.manifestFile(fileIO, "manifest1.avro", 100L, "dataFile1.parquet");
+        TaskTestUtils.manifestFile(
+            fileIO, TASK_LOCATION + "manifest1.avro", 100L, "dataFile1.parquet");
     TestSnapshot snapshot1 =
-        TaskTestUtils.newSnapshot(fileIO, "manifestList1.avro", 1, 100L, 99L, manifestFile1);
+        TaskTestUtils.newSnapshot(
+            fileIO, TASK_LOCATION + "manifestList1.avro", 1, 100L, 99L, manifestFile1);
     ManifestFile manifestFile2 =
-        TaskTestUtils.manifestFile(fileIO, "manifest2.avro", 101L, "dataFile2.parquet");
+        TaskTestUtils.manifestFile(
+            fileIO, TASK_LOCATION + "manifest2.avro", 101L, "dataFile2.parquet");
     TestSnapshot snapshot2 =
-        TaskTestUtils.newSnapshot(fileIO, "manifestList2.avro", 2, 101L, 100L, manifestFile2);
+        TaskTestUtils.newSnapshot(
+            fileIO, TASK_LOCATION + "manifestList2.avro", 2, 101L, 100L, manifestFile2);
     TaskTestUtils.writeTableMetadata(fileIO, metadataFile, snapshot1, snapshot2);
 
     TaskEntity task =
@@ -746,6 +806,53 @@ class TableCleanupTaskHandlerTest {
             ManifestFileCleanupTaskHandler.ManifestCleanupTask.buildFrom(
                 tableIdentifier, manifestFile2));
     assertThat(fileIO.fileExists(metadataFile)).isFalse();
+  }
+
+  @Test
+  public void testTableCleanupSkipsEmbeddedManifestOutsideTableLocation() throws IOException {
+    // Use a separate realm, because the tasks queued here would be seen by the other tests.
+    RealmContext separateRealm = () -> "embedded-manifests";
+    QuarkusMock.installMockForType(separateRealm, RealmContext.class);
+    FileIO fileIO = new InMemoryFileIO();
+    Mockito.when(taskFileIOSupplier.apply(Mockito.any(), Mockito.any())).thenReturn(fileIO);
+    TaskExecutor taskExecutor = Mockito.mock();
+    TableCleanupTaskHandler handler =
+        new TableCleanupTaskHandler(
+            taskExecutor, clock, metaStoreManagerFactory, taskFileIOSupplier);
+    TableIdentifier tableIdentifier = TableIdentifier.of(Namespace.of("db1", "schema1"), "table1");
+    String manifest = TASK_LOCATION + "manifest.avro";
+    String outsideManifest = "file:///old/manifest.avro";
+    TaskTestUtils.manifestFile(fileIO, manifest, 100L, "dataFile1.parquet");
+    TaskTestUtils.manifestFile(fileIO, outsideManifest, 100L, "dataFile2.parquet");
+    // Snapshots of v1 tables may embed their manifests instead of having a manifest list.
+    Snapshot snapshot =
+        SnapshotParser.fromJson(
+            """
+            {"snapshot-id": 100, "timestamp-ms": 1, "manifests": ["%s", "%s"]}
+            """
+                .formatted(manifest, outsideManifest));
+    assertThat(snapshot.manifestListLocation()).isNull();
+    String metadataFile = "v1-" + UUID.randomUUID() + ".metadata.json";
+    TaskTestUtils.writeTableMetadata(fileIO, metadataFile, snapshot);
+
+    TaskEntity task =
+        addTaskLocation(
+            new TaskEntity.Builder()
+                .setName("cleanup_" + tableIdentifier)
+                .withTaskType(AsyncTaskType.ENTITY_CLEANUP_SCHEDULER)
+                .withData(
+                    new IcebergTableLikeEntity.Builder(
+                            PolarisEntitySubType.ICEBERG_TABLE, tableIdentifier, metadataFile)
+                        .setName("table1")
+                        .setCatalogId(1)
+                        .setCreateTimestamp(100)
+                        .build())
+                .build());
+
+    assertThatCode(() -> handler.handleTask(task, callContext)).doesNotThrowAnyException();
+    assertThat(takeQueuedManifestCleanups(taskExecutor))
+        .map(queued -> TaskUtils.decodeManifestFileData(queued.manifestFileData()).path())
+        .containsExactly(manifest);
   }
 
   /** Returns the manifest cleanup tasks queued on {@code taskExecutor} since the last call. */
