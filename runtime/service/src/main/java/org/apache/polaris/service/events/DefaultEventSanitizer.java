@@ -99,7 +99,8 @@ public class DefaultEventSanitizer implements EventSanitizer {
     List<String> unknown = new ArrayList<>();
 
     for (String name : configuredNames) {
-      EventAttributes.findByName(name).ifPresentOrElse(resolved::add, () -> unknown.add(name));
+      EventAttributes.findByName(name.trim())
+          .ifPresentOrElse(resolved::add, () -> unknown.add(name));
     }
 
     if (!unknown.isEmpty()) {
@@ -110,8 +111,9 @@ public class DefaultEventSanitizer implements EventSanitizer {
     return Set.copyOf(resolved);
   }
 
-  private static void extractDerivedAttributes(PolarisEvent event, MutableAttributeMap filtered) {
-    if (!filtered.containsKey(EventAttributes.CATALOG_NAME)) {
+  private void extractDerivedAttributes(PolarisEvent event, MutableAttributeMap filtered) {
+    if (!denylist.contains(EventAttributes.CATALOG_NAME)
+        && !filtered.containsKey(EventAttributes.CATALOG_NAME)) {
       event
           .attributes()
           .getOptional(EventAttributes.CATALOG)

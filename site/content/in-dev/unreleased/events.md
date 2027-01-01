@@ -64,12 +64,17 @@ listener implements `RawEventAccess`, which opts it out of sanitization. No
 built-in listener does so. The default
 implementation, `DefaultEventSanitizer`, removes full catalog and principal objects, principal update requests, and
 notification requests. When it removes a catalog object, it keeps the catalog
-name. Additional attributes can be removed with
-`polaris.event-listener.denylisted-attributes`. Each listener then writes only
-selected fields. Custom listeners are responsible for not forwarding sensitive
-attributes. A custom build of Polaris can replace the default sanitizer by
-providing its own `EventSanitizer` bean, so check which sanitizer your
-deployment uses.
+name as `catalog_name`, unless this attribute is denylisted too. Additional
+attributes can be removed with `polaris.event-listener.denylisted-attributes`, a
+comma-separated list of names such as `table_name`. The names are case-sensitive. If event
+listeners are enabled, Polaris does not start with an unknown name in this list,
+so during a rolling upgrade, add the name of a new attribute only after all
+servers are upgraded.
+
+Each listener then writes only selected fields. Custom listeners are responsible
+for not forwarding sensitive attributes. A custom build of Polaris can replace
+the default sanitizer by providing its own `EventSanitizer` bean, so check which
+sanitizer your deployment uses.
 
 ### What is not recorded
 

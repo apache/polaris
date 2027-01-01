@@ -20,14 +20,18 @@
 package org.apache.polaris.service.events;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.Set;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
 import org.apache.polaris.core.collection.MutableAttributeMap;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DefaultEventSanitizerTest {
 
@@ -103,5 +107,41 @@ class DefaultEventSanitizerTest {
 
     assertThat(sanitized).isNotSameAs(input);
     assertThat(input.attributes().containsKey(EventAttributes.NAMESPACE)).isTrue();
+  }
+
+  @Test
+  void shouldNotDeriveDenylistedCatalogName() {
+    Catalog catalog = mock(Catalog.class);
+    when(catalog.getName()).thenReturn("my-catalog");
+    DefaultEventSanitizer configuredSanitizer =
+        new DefaultEventSanitizer(
+            DefaultEventSanitizer.resolveAdditionalDenylist(Set.of("catalog_name")));
+
+    PolarisEvent sanitized =
+        configuredSanitizer.sanitize(
+            new PolarisEvent(
+                PolarisEventType.AFTER_CREATE_CATALOG,
+                null,
+                ImmutableAttributeMap.builder().put(EventAttributes.CATALOG, catalog).build()));
+
+    assertThat(sanitized.attributes().isEmpty()).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"table_name", " table_name", "table_name ", "\ttable_name\n"})
+  void shouldIgnoreWhitespaceAroundConfiguredNames(String name) {
+    assertThat(DefaultEventSanitizer.resolveAdditionalDenylist(Set.of(name)))
+        .containsAll(DefaultEventSanitizer.DEFAULT_DENYLIST)
+        .contains(EventAttributes.TABLE_NAME)
+        .hasSize(DefaultEventSanitizer.DEFAULT_DENYLIST.size() + 1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"no_such_name", "TABLE_NAME", "table-name", " "})
+  void shouldRejectUnknownNames(String name) {
+    assertThatThrownBy(
+            () -> DefaultEventSanitizer.resolveAdditionalDenylist(Set.of("namespace", name)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Unknown event attributes in denylist configuration: [" + name + "]");
   }
 }
