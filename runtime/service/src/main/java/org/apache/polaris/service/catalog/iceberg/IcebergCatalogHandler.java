@@ -923,6 +923,10 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
     Set<PolarisStorageActions> actionsRequested = authorizeLoadTable(tableIdentifier, true);
 
+    if (!isCredentialVendingAllowed()) {
+      throw credentialVendingNotAllowed();
+    }
+
     // Optimized credential vending is only supported for native Polaris catalogs.
     // Federated/external catalogs are passthrough — writes happen directly on the
     // remote catalog independently of Polaris, so there is no guarantee that entity
@@ -1898,6 +1902,10 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
    * alternative, the request fails fast with a message that tells the client what to do. This
    * matches how a vended-credentials-only request behaves when no credentials can be vended.
    *
+   * <p>If {@link FeatureConfiguration#ALLOW_CREDENTIAL_VENDING} is disabled for the catalog, {@link
+   * AccessDelegationMode#VENDED_CREDENTIALS} is not available to the resolver. The request fails if
+   * the client offered no other mode.
+   *
    * @param requestedModes The non-empty set of delegation modes requested by the client
    * @return The resolved access delegation mode, or {@link AccessDelegationMode#NONE} if no
    *     delegation mode was resolved
@@ -1905,9 +1913,18 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
   protected AccessDelegationMode resolveAccessDelegationModes(
       EnumSet<AccessDelegationMode> requestedModes) {
 
+    EnumSet<AccessDelegationMode> allowedModes = requestedModes;
+    if (requestedModes.contains(VENDED_CREDENTIALS) && !isCredentialVendingAllowed()) {
+      allowedModes = EnumSet.copyOf(requestedModes);
+      allowedModes.remove(VENDED_CREDENTIALS);
+      if (allowedModes.isEmpty()) {
+        throw credentialVendingNotAllowed();
+      }
+    }
+
     CatalogEntity catalogEntity = getResolvedCatalogEntity();
     AccessDelegationMode resolvedMode =
-        accessDelegationModeResolver().resolve(requestedModes, catalogEntity);
+        accessDelegationModeResolver().resolve(allowedModes, catalogEntity);
 
     // TODO remove when remote signing is implemented
     if (resolvedMode == AccessDelegationMode.REMOTE_SIGNING) {
@@ -1917,6 +1934,19 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     }
 
     return resolvedMode;
+  }
+
+  private boolean isCredentialVendingAllowed() {
+    return realmConfig()
+        .getConfig(FeatureConfiguration.ALLOW_CREDENTIAL_VENDING, getResolvedCatalogEntity());
+  }
+
+  private static IllegalArgumentException credentialVendingNotAllowed() {
+    return new IllegalArgumentException(
+        "Credential vending is not enabled for this catalog. Please consult applicable "
+            + "documentation for the catalog config property '"
+            + FeatureConfiguration.ALLOW_CREDENTIAL_VENDING.catalogConfig()
+            + "'");
   }
 
   @Override

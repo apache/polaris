@@ -401,12 +401,29 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .defaultValue(true)
           .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Boolean> ALLOW_CREDENTIAL_VENDING =
+      PolarisConfiguration.<Boolean>builder()
+          .key("ALLOW_CREDENTIAL_VENDING")
+          .catalogConfig("polaris.config.allow-credential-vending")
+          .description(
+              "If set to true (the default), Polaris may vend storage credentials to clients. If "
+                  + "set to false, client requests that require vended credentials are rejected. "
+                  + "This setting applies to internal and external catalogs and to all storage "
+                  + "types. It does not change how Polaris itself accesses storage. It is distinct "
+                  + "from `polaris.config.enable.credential.vending`, which applies to external "
+                  + "catalogs only.")
+          .defaultValue(true)
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Boolean> ALLOW_EXTERNAL_CATALOG_CREDENTIAL_VENDING =
       PolarisConfiguration.<Boolean>builder()
           .key("ALLOW_EXTERNAL_CATALOG_CREDENTIAL_VENDING")
           .catalogConfig("polaris.config.enable.credential.vending")
           .legacyCatalogConfig("enable.credential.vending")
-          .description("If set to true, allow credential vending for external catalogs.")
+          .description(
+              "If set to true, allow credential vending for external catalogs. This setting applies "
+                  + "to external catalogs only and has no effect on internal catalogs. See "
+                  + "`ALLOW_CREDENTIAL_VENDING` for the setting that applies to all catalogs.")
           .defaultValue(true)
           .buildFeatureConfiguration();
 

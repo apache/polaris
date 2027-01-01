@@ -45,6 +45,16 @@ If set to true (the default), Polaris honors a `location` (and the `write.data.p
 
 ---
 
+##### `polaris.features."ALLOW_CREDENTIAL_VENDING"`
+
+If set to true (the default), Polaris may vend storage credentials to clients. If set to false, client requests that require vended credentials are rejected. This setting applies to internal and external catalogs and to all storage types. It does not change how Polaris itself accesses storage. It is distinct from `polaris.config.enable.credential.vending`, which applies to external catalogs only.
+
+- **Type:** `Boolean`
+- **Default:** `true`
+- **Catalog Config:** `polaris.config.allow-credential-vending`
+
+---
+
 ##### `polaris.features."ALLOW_DROPPING_NON_EMPTY_PASSTHROUGH_FACADE_CATALOG"`
 
 If enabled, allow dropping a passthrough-facade catalog even if it contains namespaces or tables. passthrough-facade catalogs may contain leftover entities when syncing with source catalog. In the short term these entities will be ignored, in the long term there will be method/background job to clean them up.
@@ -57,7 +67,7 @@ If enabled, allow dropping a passthrough-facade catalog even if it contains name
 
 ##### `polaris.features."ALLOW_EXTERNAL_CATALOG_CREDENTIAL_VENDING"`
 
-If set to true, allow credential vending for external catalogs.
+If set to true, allow credential vending for external catalogs. This setting applies to external catalogs only and has no effect on internal catalogs. See `ALLOW_CREDENTIAL_VENDING` for the setting that applies to all catalogs.
 
 - **Type:** `Boolean`
 - **Default:** `true`
