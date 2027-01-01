@@ -55,7 +55,6 @@ dependencies {
   implementation("com.fasterxml.jackson.core:jackson-core")
   implementation("com.fasterxml.jackson.core:jackson-databind")
 
-  compileOnly(libs.microprofile.fault.tolerance.api)
   compileOnly(libs.jakarta.enterprise.cdi.api)
 
   compileOnly(project(":polaris-immutables"))

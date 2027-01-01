@@ -83,7 +83,6 @@ dependencies {
 
   compileOnly(libs.jspecify)
   compileOnly(libs.jakarta.annotation.api)
-  compileOnly(libs.jakarta.validation.api)
   compileOnly(libs.jakarta.inject.api)
   compileOnly(libs.jakarta.enterprise.cdi.api)
   compileOnly(libs.smallrye.common.annotation)

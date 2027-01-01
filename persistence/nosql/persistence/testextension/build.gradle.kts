@@ -38,9 +38,7 @@ dependencies {
   implementation(libs.guava)
   implementation(libs.slf4j.api)
 
-  compileOnly(libs.jakarta.annotation.api)
   compileOnly(libs.jspecify)
-  compileOnly(libs.jakarta.validation.api)
 
   compileOnly(platform(libs.jackson3.bom))
   compileOnly("com.fasterxml.jackson.core:jackson-annotations")

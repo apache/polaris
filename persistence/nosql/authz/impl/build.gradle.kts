@@ -35,9 +35,7 @@ dependencies {
   implementation(platform(libs.jackson3.bom))
   implementation("tools.jackson.core:jackson-databind")
 
-  compileOnly(libs.jakarta.annotation.api)
   compileOnly(libs.jspecify)
-  compileOnly(libs.jakarta.validation.api)
   compileOnly(libs.jakarta.inject.api)
   compileOnly(libs.jakarta.enterprise.cdi.api)
 

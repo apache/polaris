@@ -37,12 +37,10 @@ dependencies {
   implementation(libs.slf4j.api)
 
   compileOnly(platform(libs.jackson3.bom))
-  compileOnly("com.fasterxml.jackson.core:jackson-annotations")
   compileOnly("tools.jackson.core:jackson-databind")
 
   compileOnly(libs.jakarta.annotation.api)
   compileOnly(libs.jspecify)
-  compileOnly(libs.jakarta.validation.api)
   compileOnly(libs.jakarta.inject.api)
   compileOnly(libs.jakarta.enterprise.cdi.api)
 
