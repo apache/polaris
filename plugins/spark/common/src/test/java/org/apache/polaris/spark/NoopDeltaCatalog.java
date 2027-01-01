@@ -23,6 +23,7 @@ import org.apache.spark.sql.connector.catalog.DelegatingCatalogExtension;
 import org.apache.spark.sql.connector.catalog.Identifier;
 import org.apache.spark.sql.connector.catalog.Table;
 import org.apache.spark.sql.connector.catalog.TableChange;
+import org.apache.spark.sql.util.CaseInsensitiveStringMap;
 
 /**
  * This is a fake delta catalog class that is used for testing. This class is a noop class that
@@ -36,6 +37,23 @@ public class NoopDeltaCatalog extends DelegatingCatalogExtension {
   // Final modifier can't apply here either, because it is also reflectively modified.
   @SuppressWarnings("unused")
   private boolean isUnityCatalog = false;
+
+  private String initializedName;
+  private CaseInsensitiveStringMap initializedOptions;
+
+  @Override
+  public void initialize(String name, CaseInsensitiveStringMap options) {
+    this.initializedName = name;
+    this.initializedOptions = options;
+  }
+
+  public String initializedName() {
+    return initializedName;
+  }
+
+  public CaseInsensitiveStringMap initializedOptions() {
+    return initializedOptions;
+  }
 
   @Override
   public Table alterTable(Identifier ident, TableChange... changes) throws NoSuchTableException {

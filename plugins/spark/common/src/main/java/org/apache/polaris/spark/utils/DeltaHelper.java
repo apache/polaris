@@ -20,6 +20,8 @@ package org.apache.polaris.spark.utils;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.HashMap;
+import java.util.Map;
 import org.apache.iceberg.common.DynConstructors;
 import org.apache.polaris.spark.PolarisSparkCatalog;
 import org.apache.spark.sql.connector.catalog.DelegatingCatalogExtension;
@@ -48,10 +50,14 @@ public class DeltaHelper {
   private static final String DEFAULT_DELTA_CATALOG_CLASS =
       "org.apache.spark.sql.delta.catalog.DeltaCatalog";
 
+  private static final String DELTA_REST_API_ENABLED_KEY = "deltaRestApi.enabled";
+
   private TableCatalog deltaCatalog = null;
   private String deltaCatalogImpl = DEFAULT_DELTA_CATALOG_CLASS;
+  private final CaseInsensitiveStringMap options;
 
   public DeltaHelper(CaseInsensitiveStringMap options) {
+    this.options = options;
     if (options.get(DELTA_CATALOG_IMPL_KEY) != null) {
       this.deltaCatalogImpl = options.get(DELTA_CATALOG_IMPL_KEY);
     }
@@ -89,6 +95,21 @@ public class DeltaHelper {
               deltaCatalogImpl),
           e);
     }
+
+    // Delta 4.3+ reads the options passed to initialize() on the first create and
+    // fails with a NullPointerException if initialize() was never called. Default
+    // deltaRestApi.enabled to false, since Polaris is not a Delta REST API endpoint.
+    Map<String, String> deltaOptions = new HashMap<>(options.asCaseSensitiveMap());
+    String restApiEnabled = options.getOrDefault(DELTA_REST_API_ENABLED_KEY, "false");
+    deltaOptions.keySet().removeIf(DELTA_REST_API_ENABLED_KEY::equalsIgnoreCase);
+    deltaOptions.put(DELTA_REST_API_ENABLED_KEY, restApiEnabled);
+    if (Boolean.parseBoolean(restApiEnabled)) {
+      LOG.warn(
+          "{}=true is not supported with Polaris: the Polaris endpoint does not serve"
+              + " the Delta REST API, so Delta operations using it will fail",
+          DELTA_REST_API_ENABLED_KEY);
+    }
+    catalog.initialize(polarisSparkCatalog.name(), new CaseInsensitiveStringMap(deltaOptions));
 
     // set the polaris spark catalog as the delegate catalog of delta catalog
     ((DelegatingCatalogExtension) catalog).setDelegateCatalog(polarisSparkCatalog);
