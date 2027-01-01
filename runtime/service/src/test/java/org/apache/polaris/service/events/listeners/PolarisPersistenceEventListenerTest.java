@@ -53,6 +53,8 @@ import org.apache.polaris.service.events.PolarisEvent;
 import org.apache.polaris.service.events.PolarisEventMetadata;
 import org.apache.polaris.service.events.PolarisEventType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class PolarisPersistenceEventListenerTest {
 
@@ -356,6 +358,30 @@ class PolarisPersistenceEventListenerTest {
     assertThat(persisted.getResourceType()).isEqualTo(EventEntity.ResourceType.TABLE);
     assertThat(persisted.getResourceIdentifier())
         .isEqualTo(TableIdentifier.of(NAMESPACE, "generic_tbl").toString());
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = PolarisEventType.class,
+      names = {"BEFORE_LOAD_CREDENTIALS", "AFTER_LOAD_CREDENTIALS"})
+  void shouldResolveTableOfCredentialEvents(PolarisEventType eventType) {
+    CapturingPersistenceListener listener = new CapturingPersistenceListener();
+
+    listener.onEvent(
+        new PolarisEvent(
+            eventType,
+            metadata(),
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.CATALOG_NAME, CATALOG_NAME)
+                .put(EventAttributes.NAMESPACE, NAMESPACE)
+                .put(EventAttributes.TABLE_NAME, TABLE_NAME)
+                .build()));
+
+    EventEntity persisted = listener.persistedEvent(eventType);
+    assertThat(persisted.getCatalogId()).isEqualTo(CATALOG_NAME);
+    assertThat(persisted.getResourceIdentifier())
+        .isEqualTo(TableIdentifier.of(NAMESPACE, TABLE_NAME).toString());
+    assertThat(persisted.getResourceType()).isEqualTo(EventEntity.ResourceType.TABLE);
   }
 
   @Test
