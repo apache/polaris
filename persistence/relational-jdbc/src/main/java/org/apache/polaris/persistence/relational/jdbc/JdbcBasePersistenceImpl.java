@@ -98,7 +98,7 @@ public class JdbcBasePersistenceImpl implements BasePersistence, IntegrationPers
 
   // Converter for SELECT 1 existence probes: only the presence of a row matters, so every row maps
   // to 1 and toMap is never used (existence queries are read-only).
-  private static final Converter<Integer> ROW_EXISTS_CONVERTER =
+  static final Converter<Integer> ROW_EXISTS_CONVERTER =
       new Converter<>() {
         @Override
         public Integer fromResultSet(ResultSet rs) {

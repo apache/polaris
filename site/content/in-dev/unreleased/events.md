@@ -109,10 +109,16 @@ for all listener settings.
 
 The persistence listener writes to the `events` table in the same database, and
 through the same datasource, as the catalog metastore. The table has a primary
-key on `event_id` and no other indexes. Polaris provides no retention, purge,
-or query API for it, and users with direct database access can modify it. The
-persistence listener is not available with NoSQL persistence. For an audit trail,
-forward events to an external system instead.
+key on `event_id` and no other indexes. Polaris provides no query API for it,
+and users with direct database access can modify it. The persistence listener is
+not available with NoSQL persistence. For an audit trail, forward events to an
+external system instead.
+
+Polaris does not delete old events on its own. To enforce a retention period, run
+the admin tool's [`relational-jdbc purge-events` command]({{% ref "admin-tool#purging-old-events" %}})
+periodically. Before the first run, create the
+[index for purging events]({{% ref "metastores/relational-jdbc#optional-index-for-purging-events" %}}),
+which Polaris does not create.
 
 ## Delivery guarantees
 
