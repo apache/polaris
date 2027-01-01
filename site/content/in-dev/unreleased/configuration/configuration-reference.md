@@ -77,6 +77,45 @@ set a value at a higher level.
 
 {{% include-config-section "smallrye-polaris_service_identity" %}}
 
+### `polaris.token-signing`
+
+{{% include-config-section "smallrye-polaris_token_signing" %}}
+
+Polaris starts with no key sets by default. Defining a set loads and validates the keys at startup.
+No feature uses these key sets yet. The authentication token broker and GCS attribution keys remain
+unchanged.
+
+Use a separate set for each purpose and choose key IDs that are unique across all sets. This lets
+you distinguish old and new keys when migrating a feature to a different key type.
+
+The PEM provider uses RS256 and requires RSA keys of at least 3072 bits. This example signs with
+`v2` and verifies signatures from both `v1` and `v2`.
+
+```properties
+polaris.token-signing.key-sets.example.type=pem
+polaris.token-signing.key-sets.example.pem.active-key-id=v2
+polaris.token-signing.key-sets.example.pem.private-key-file=/keys/example-v2.pem
+polaris.token-signing.key-sets.example.pem.public-key-files.v1=/keys/example-v1.pub
+```
+
+Use one key per file. The private key must have a `BEGIN PRIVATE KEY` header and each public key a
+`BEGIN PUBLIC KEY` header. Key IDs are case-sensitive. Quote IDs containing dots in property names,
+for example `public-key-files."keys/v2.1"`.
+
+If you omit the active public key, Polaris derives it from the private key at startup. If the
+private key lacks the public exponent, supply the matching public key in `public-key-files` under
+the active key ID. An empty set or a mismatched pair prevents startup.
+
+For verification only, configure public keys and omit both `active-key-id` and `private-key-file`.
+
+Polaris reads PEM files once per startup. Rotate from `v1` to `v2` in three rolling restarts.
+
+1. Configure the public keys for both `v1` and `v2` on every verifier, even if Polaris currently
+   derives the `v1` public key.
+2. Switch the signing replicas to the new private key and set `active-key-id` to `v2`.
+3. Keep the old public key until all tokens issued by the last `v1` signer have expired, including
+   any clock skew allowance. Then remove it from the verifiers.
+
 ## Storage & Credentials
 
 ### `polaris.storage`
