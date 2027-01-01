@@ -47,6 +47,10 @@ client.
 
 {{% include-config-section "storage-aws" %}}
 
+Cloudflare R2 catalogs use the S3 storage type with `R2_LOCAL_SIGNING`. Polaris signs temporary
+credentials locally, scopes them to the table locations, and returns them in `s3.*` properties. See
+[Configuring Cloudflare R2 Storage]({{% relref "configuration/configuring-polaris-for-production/configuring-cloudflare-r2-storage-specific" %}}).
+
 ## Azure ADLS
 
 Polaris generates a
