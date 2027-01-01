@@ -19,6 +19,7 @@
 package org.apache.polaris.service.config;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import io.quarkus.arc.ClientProxy;
 import io.smallrye.common.annotation.Identifier;
 import io.smallrye.context.SmallRyeManagedExecutor;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -31,6 +32,7 @@ import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 import java.time.Clock;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -53,6 +55,7 @@ import org.apache.polaris.core.persistence.MetaStoreManagerFactory;
 import org.apache.polaris.core.persistence.PolarisMetaStoreManager;
 import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
 import org.apache.polaris.core.persistence.cache.EntityCache;
+import org.apache.polaris.core.persistence.pagination.Page;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactory;
 import org.apache.polaris.core.persistence.resolver.ResolutionManifestFactoryImpl;
 import org.apache.polaris.core.persistence.resolver.Resolver;
@@ -61,6 +64,7 @@ import org.apache.polaris.core.secrets.UserSecretsManager;
 import org.apache.polaris.core.secrets.UserSecretsManagerFactory;
 import org.apache.polaris.core.storage.cache.StorageCredentialCache;
 import org.apache.polaris.core.storage.cache.StorageCredentialCacheConfig;
+import org.apache.polaris.extension.metrics.spi.MetricsQuerySpi;
 import org.apache.polaris.service.auth.AuthenticationConfiguration;
 import org.apache.polaris.service.auth.AuthenticationRealmConfiguration;
 import org.apache.polaris.service.auth.AuthenticationType;
@@ -480,6 +484,39 @@ public class ServiceProducers {
       throw new IllegalStateException(
           "No IcebergMetricsReporter configured for type '" + type + "'");
     };
+  }
+
+  /**
+   * Selects the metrics query backend from the same {@code polaris.iceberg-metrics.reporting.type}
+   * used for {@link #metricsReporter}. {@code persisting} uses the JDBC query SPI; every other type
+   * returns empty pages so the query API does not construct {@code JdbcMetricsPersistence} when no
+   * datasource is active.
+   */
+  @Produces
+  @ApplicationScoped
+  public MetricsQuerySpi metricsQuery(
+      MetricsReportingConfiguration config, @Any Instance<MetricsQuerySpi> queries) {
+    String type = "default".equals(config.type()) ? "log" : config.type();
+    if ("persisting".equals(type)) {
+      Instance<MetricsQuerySpi> selected = queries.select(Identifier.Literal.of("persisting"));
+      if (selected.isResolvable()) {
+        return selected.get();
+      }
+      throw new IllegalStateException(
+          "No MetricsQuerySpi is configured for type 'persisting'. Install"
+              + " polaris-extensions-metrics-reports-jdbc or set"
+              + " polaris.iceberg-metrics.reporting.type to log or no-op.");
+    }
+    return (metricTypes, catalogId, tables, timestampFrom, timestampTo, pageToken) ->
+        Page.fromItems(List.of());
+  }
+
+  /**
+   * Creates the selected {@link MetricsQuerySpi} at process start. {@code type=persisting} without
+   * a live datasource then aborts startup instead of failing the first query.
+   */
+  public void initMetricsQuery(@Observes Startup event, MetricsQuerySpi metricsQuery) {
+    ClientProxy.unwrap(metricsQuery);
   }
 
   @Produces

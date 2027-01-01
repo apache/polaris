@@ -20,7 +20,10 @@ package org.apache.polaris.extension.metrics.jdbc;
 
 import static org.apache.polaris.persistence.relational.jdbc.QueryGenerator.PreparedQuery;
 
+import io.smallrye.common.annotation.Identifier;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Produces;
+import jakarta.enterprise.inject.Typed;
 import jakarta.inject.Inject;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -53,10 +56,13 @@ import org.jspecify.annotations.Nullable;
  * are part of the standard JDBC schema (schema-v4).
  *
  * <p>This bean is contributed by the {@code polaris-extensions-metrics-reports-jdbc} extension
- * module. When this module is on the classpath the {@code "persisting"} reporter wires to it; when
- * absent the reporter falls back to no-op behavior.
+ * module. It is a {@link MetricsPersistence} for the {@code persisting} reporter. {@link
+ * MetricsQuerySpi} is produced with {@code @Identifier("persisting")} so {@code ServiceProducers}
+ * can select it from {@code polaris.iceberg-metrics.reporting.type} without replacing the empty
+ * query fallback for {@code log} and {@code no-op}.
  */
 @ApplicationScoped
+@Typed({MetricsPersistence.class, JdbcMetricsPersistence.class})
 public class JdbcMetricsPersistence implements MetricsPersistence, MetricsQuerySpi {
 
   private final DatasourceOperations datasourceOperations;
@@ -67,6 +73,13 @@ public class JdbcMetricsPersistence implements MetricsPersistence, MetricsQueryS
       DatasourceOperations datasourceOperations, RealmContext realmContext) {
     this.datasourceOperations = datasourceOperations;
     this.realmContext = realmContext;
+  }
+
+  @Produces
+  @Identifier("persisting")
+  @ApplicationScoped
+  MetricsQuerySpi persistingQuery() {
+    return this;
   }
 
   @Override
