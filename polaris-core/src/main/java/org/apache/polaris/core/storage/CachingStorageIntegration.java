@@ -72,6 +72,10 @@ public abstract class CachingStorageIntegration<T extends PolarisStorageConfigur
       @NonNull List<LocationGrant> grants,
       @NonNull Optional<String> refreshEndpoint,
       @NonNull CredentialVendingContext context) {
+    if (!grants.isEmpty() && grants.stream().allMatch(grant -> grant.actions().isEmpty())) {
+      return addExtraProperties(staticClientProperties(), Optional.empty());
+    }
+
     StorageCredentialCacheKey key = buildCacheKey(grants, context);
     StorageAccessConfig accessConfig = cache != null ? cache.getOrLoad(key) : key.load();
     // The refresh endpoint only makes sense when there are credentials for the client to refresh.
@@ -89,6 +93,15 @@ public abstract class CachingStorageIntegration<T extends PolarisStorageConfigur
 
   protected abstract StorageAccessConfig addExtraProperties(
       @NonNull StorageAccessConfig accessConfig, @NonNull Optional<String> refreshEndpoint);
+
+  /**
+   * Returns client properties for requests with a non-empty grant list where every grant has no
+   * requested actions. Implementations may return static, non-credential properties only; this
+   * hook must not vend credentials.
+   */
+  protected StorageAccessConfig staticClientProperties() {
+    return StorageAccessConfig.builder().build();
+  }
 
   /**
    * Build a backend-specific cache key for the given vending request. The key must carry whatever
