@@ -37,7 +37,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
@@ -46,20 +49,26 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.polaris.ids.api.SnowflakeIdGenerator;
 import org.apache.polaris.ids.mocks.MutableMonotonicClock;
 import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.RealmPersistenceFactory;
 import org.apache.polaris.persistence.nosql.api.SystemPersistence;
+import org.apache.polaris.persistence.nosql.api.backend.Backend;
 import org.apache.polaris.persistence.nosql.api.exceptions.ReferenceNotFoundException;
 import org.apache.polaris.persistence.nosql.api.index.IndexContainer;
 import org.apache.polaris.persistence.nosql.api.obj.Obj;
+import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
+import org.apache.polaris.persistence.nosql.api.ref.Reference;
 import org.apache.polaris.persistence.nosql.maintenance.api.MaintenanceConfig;
 import org.apache.polaris.persistence.nosql.maintenance.api.MaintenanceRunInProgressException;
 import org.apache.polaris.persistence.nosql.maintenance.api.MaintenanceRunInformation;
 import org.apache.polaris.persistence.nosql.maintenance.api.MaintenanceRunInformation.MaintenanceStats;
 import org.apache.polaris.persistence.nosql.maintenance.api.MaintenanceRunSpec;
 import org.apache.polaris.persistence.nosql.maintenance.api.MaintenanceService;
+import org.apache.polaris.persistence.nosql.maintenance.spi.ObjTypeRetainedIdentifier;
+import org.apache.polaris.persistence.nosql.maintenance.spi.PerRealmRetainedIdentifier;
 import org.apache.polaris.persistence.nosql.realms.api.RealmDefinition;
 import org.apache.polaris.persistence.nosql.realms.api.RealmManagement;
 import org.assertj.core.api.SoftAssertions;
@@ -93,6 +102,10 @@ public class TestMaintenance {
   @Inject RealmPersistenceFactory realmPersistenceFactory;
   @Inject RealmManagement realmManagement;
   @Inject MutableMonotonicClock mutableMonotonicClock;
+  @Inject Backend backend;
+  @Inject Instance<PerRealmRetainedIdentifier> realmRetainedIdentifiers;
+  @Inject Instance<ObjTypeRetainedIdentifier> objTypeRetainedIdentifiers;
+  @Inject MaintenanceConfig maintenanceConfig;
 
   @BeforeEach
   protected void setup() {
@@ -597,6 +610,102 @@ public class TestMaintenance {
     soft.assertThat(runInfo.finished()).isPresent();
     soft.assertThat(runInfo.success()).isTrue();
     soft.assertThat(latestUnfinishedMaintenanceRunId()).isEmpty();
+  }
+
+  @Test
+  public void retriedRunStartReferencesExistingRunObj() {
+    // The first update of the maintenance-runs reference fails, as if another commit won.
+    var runsUpdates = new AtomicInteger();
+    var retryingSystemPersistence =
+        realmPersistenceFactory
+            .newBuilder()
+            .realmId(SYSTEM_REALM_ID)
+            .skipDecorators()
+            .backendWrapper(b -> failFirstMaintenanceRunsUpdate(b, runsUpdates))
+            .build();
+    retryingSystemPersistence.createReferenceSilent(MaintenanceRunsObj.MAINTENANCE_RUNS_REF_NAME);
+    var retryingMaintenance =
+        new MaintenanceServiceImpl(
+            backend,
+            retryingSystemPersistence,
+            realmPersistenceFactory,
+            realmManagement,
+            realmRetainedIdentifiers,
+            objTypeRetainedIdentifiers,
+            maintenanceConfig,
+            mutableMonotonicClock);
+
+    // While the run is in progress, look up the run object that the maintenance-runs head
+    // references and try to start another run.
+    var runIdDuringRun = new AtomicReference<ObjRef>();
+    var runObjDuringRun = new AtomicReference<MaintenanceRunObj>();
+    var rejectedConcurrentStartRunId = new AtomicReference<Long>();
+    RealmIdentOne.testCallback =
+        c -> {
+          var runId =
+              retryingSystemPersistence
+                  .fetchReferenceHead(
+                      MaintenanceRunsObj.MAINTENANCE_RUNS_REF_NAME, MaintenanceRunsObj.class)
+                  .orElseThrow()
+                  .maintenanceRunId();
+          runIdDuringRun.set(runId);
+          runObjDuringRun.set(retryingSystemPersistence.fetch(runId, MaintenanceRunObj.class));
+          try {
+            // No realms to process, so this does not call this callback again.
+            retryingMaintenance.performMaintenance(
+                MaintenanceRunSpec.builder().includeSystemRealm(false).build(),
+                OptionalLong.empty());
+          } catch (MaintenanceRunInProgressException e) {
+            rejectedConcurrentStartRunId.set(e.runId());
+          }
+          return true;
+        };
+
+    var runInfo =
+        retryingMaintenance.performMaintenance(
+            MaintenanceRunSpec.builder()
+                .includeSystemRealm(false)
+                .realmsToProcess(Set.of(realmOne))
+                .build(),
+            OptionalLong.empty());
+
+    soft.assertThat(runsUpdates).hasValue(2);
+    soft.assertThat(runInfo.success()).as(runInfo.detailedInformation().orElse("")).isTrue();
+    soft.assertThat(runIdDuringRun.get()).isNotNull();
+    soft.assertThat(runObjDuringRun.get())
+        .describedAs("run object %s while the run is in progress", runIdDuringRun.get())
+        .isNotNull();
+    soft.assertThat(rejectedConcurrentStartRunId.get())
+        .describedAs("run ID reported when rejecting a concurrent start")
+        .isEqualTo(runIdDuringRun.get().id());
+    // The run's final write updates the run object that the head references.
+    soft.assertThat(
+            Optional.ofNullable(
+                    retryingSystemPersistence.fetch(runIdDuringRun.get(), MaintenanceRunObj.class))
+                .flatMap(run -> run.runInformation().finished()))
+        .isEqualTo(runInfo.finished());
+  }
+
+  private static Backend failFirstMaintenanceRunsUpdate(
+      Backend delegate, AtomicInteger runsUpdates) {
+    return (Backend)
+        Proxy.newProxyInstance(
+            Backend.class.getClassLoader(),
+            new Class<?>[] {Backend.class},
+            (proxy, method, args) -> {
+              if (method.getName().equals("updateReference")
+                  && ((Reference) args[1])
+                      .name()
+                      .equals(MaintenanceRunsObj.MAINTENANCE_RUNS_REF_NAME)
+                  && runsUpdates.incrementAndGet() == 1) {
+                return false;
+              }
+              try {
+                return method.invoke(delegate, args);
+              } catch (InvocationTargetException e) {
+                throw e.getCause();
+              }
+            });
   }
 
   private long createUnfinishedMaintenanceRun() {

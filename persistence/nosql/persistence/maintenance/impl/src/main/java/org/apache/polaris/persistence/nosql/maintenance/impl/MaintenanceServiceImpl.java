@@ -586,17 +586,20 @@ class MaintenanceServiceImpl implements MaintenanceService {
 
           var res = MaintenanceRunsObj.builder();
 
+          // In a retried attempt, writeIfNew() returns the first attempt's run object, which is the
+          // one that the commit writes and the new head must reference.
           var ro =
-              MaintenanceRunObj.builder()
-                  .id(systemPersistence.generateId())
-                  .runInformation(
-                      MaintenanceRunInformation.builder()
-                          .started(monotonicClock.currentInstant())
-                          .build())
-                  .build();
+              state.writeIfNew(
+                  "ro",
+                  MaintenanceRunObj.builder()
+                      .id(systemPersistence.generateId())
+                      .runInformation(
+                          MaintenanceRunInformation.builder()
+                              .started(monotonicClock.currentInstant())
+                              .build())
+                      .build(),
+                  MaintenanceRunObj.class);
           res.maintenanceRunId(objRef(ro));
-
-          state.writeIfNew("ro", ro);
 
           return state.commitResult(ro, res, refObj);
         })
