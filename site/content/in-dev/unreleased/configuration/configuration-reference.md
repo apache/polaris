@@ -147,6 +147,9 @@ set a value at a higher level.
 
 {{% include-config-section "smallrye-polaris_event_listener" %}}
 
+Enabled listeners are created at process startup. Invalid listener configuration (for example a
+webhook HTTP URL when `require-https` is true) fails Polaris startup instead of dropping events.
+
 ### `polaris.event-listener.persistence-in-memory-buffer`
 
 {{% include-config-section "smallrye-polaris_event_listener_persistence_in_memory_buffer" %}}

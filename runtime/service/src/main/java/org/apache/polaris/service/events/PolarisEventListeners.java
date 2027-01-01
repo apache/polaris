@@ -21,6 +21,7 @@ package org.apache.polaris.service.events;
 
 import static org.apache.polaris.service.events.PolarisServiceBusEventDispatcher.POLARIS_EVENT_CHANNEL;
 
+import io.quarkus.arc.ClientProxy;
 import io.quarkus.runtime.StartupEvent;
 import io.smallrye.common.annotation.Identifier;
 import io.vertx.core.Handler;
@@ -68,6 +69,10 @@ public class PolarisEventListeners {
    *
    * <p>Each listener may enable event categories, individual event types, or both. When no
    * per-listener filters are configured, the listener receives every Polaris event type.
+   *
+   * <p>Enabled listener beans are created here so {@code @PostConstruct} validation runs at process
+   * start. Invalid configuration (for example a webhook HTTP URL when {@code require-https} is
+   * true) aborts startup instead of dropping every later event.
    */
   public void init(@Observes StartupEvent event) {
     var listenerTypeSet = configuration.types().orElseGet(HashSet::new);
@@ -79,6 +84,9 @@ public class PolarisEventListeners {
       var listenerConfiguration = configuration.listenerConfig().get(enabledEventListener);
       var supportedTypes = resolveSupportedTypes(listenerConfiguration);
       var listener = eventListeners.select(Identifier.Literal.of(enabledEventListener)).get();
+      // Normal-scoped beans hand out a client proxy; unwrapping it creates the instance now, so a
+      // @PostConstruct failure aborts startup rather than the first event.
+      ClientProxy.unwrap(listener);
       var listenerExecutor =
           new ListenerExecutor(sharedExecutor, configuration.listenerBacklog().queueSize());
       // Reuse the same handler for every selected event type for this listener.
