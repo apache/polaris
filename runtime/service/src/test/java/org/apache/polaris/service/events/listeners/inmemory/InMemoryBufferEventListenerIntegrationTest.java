@@ -19,7 +19,6 @@
 
 package org.apache.polaris.service.events.listeners.inmemory;
 
-import static org.apache.polaris.persistence.relational.jdbc.models.ModelEvent.CONVERTER;
 import static org.apache.polaris.service.events.PolarisEventMetadata.OPEN_TELEMETRY_SAMPLED_KEY;
 import static org.apache.polaris.service.events.PolarisEventMetadata.OPEN_TELEMETRY_SPAN_ID_KEY;
 import static org.apache.polaris.service.events.PolarisEventMetadata.OPEN_TELEMETRY_TRACE_FLAGS_KEY;
@@ -62,6 +61,7 @@ import org.apache.polaris.core.admin.model.FileStorageConfigInfo;
 import org.apache.polaris.core.admin.model.PolarisCatalog;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.core.entity.EventEntity;
+import org.apache.polaris.persistence.relational.jdbc.models.ModelEvent;
 import org.apache.polaris.service.Profiles;
 import org.apache.polaris.service.it.env.ClientPrincipal;
 import org.apache.polaris.service.it.env.IntegrationTestsHelper;
@@ -169,7 +169,7 @@ class InMemoryBufferEventListenerIntegrationTest {
                       Statement statement = connection.createStatement();
                       ResultSet rs = statement.executeQuery(query)) {
                     while (rs.next()) {
-                      EventEntity event = CONVERTER.fromResultSet(rs);
+                      EventEntity event = ModelEvent.fromResultSet(rs);
                       e.add(event);
                     }
                   }

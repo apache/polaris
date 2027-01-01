@@ -75,8 +75,7 @@ public class ModelPrincipalAuthenticationData implements Converter<PolarisPrinci
     return new Builder();
   }
 
-  @Override
-  public PolarisPrincipalSecrets fromResultSet(ResultSet rs) throws SQLException {
+  public static PolarisPrincipalSecrets fromResultSet(ResultSet rs) throws SQLException {
     var modelRecord =
         ModelPrincipalAuthenticationData.builder()
             .principalId(rs.getLong("principal_id"))

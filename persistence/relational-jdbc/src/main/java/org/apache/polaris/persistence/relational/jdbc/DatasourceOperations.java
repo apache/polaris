@@ -36,7 +36,6 @@ import java.sql.Statement;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
@@ -49,7 +48,7 @@ import javax.sql.DataSource;
 import org.apache.polaris.core.persistence.EntityAlreadyExistsException;
 import org.apache.polaris.core.persistence.RetryOnConcurrencyException;
 import org.apache.polaris.persistence.relational.jdbc.QueryGenerator.PreparedQuery;
-import org.apache.polaris.persistence.relational.jdbc.models.Converter;
+import org.apache.polaris.persistence.relational.jdbc.models.ResultSetConverter;
 import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -174,7 +173,8 @@ public class DatasourceOperations {
    * @throws SQLException : Exception during the query execution.
    */
   public <T> List<T> executeSelect(
-      @NonNull PreparedQuery query, @NonNull Converter<T> converterInstance) throws SQLException {
+      @NonNull PreparedQuery query, @NonNull ResultSetConverter<T> converterInstance)
+      throws SQLException {
     AtomicReference<List<T>> results = new AtomicReference<>();
     executeSelectOverStream(query, converterInstance, stream -> results.set(stream.toList()));
     return results.get();
@@ -192,7 +192,7 @@ public class DatasourceOperations {
    */
   public <T> void executeSelectOverStream(
       @NonNull PreparedQuery query,
-      @NonNull Converter<T> converterInstance,
+      @NonNull ResultSetConverter<T> converterInstance,
       @NonNull Consumer<Stream<T>> consumer)
       throws SQLException {
     withRetries(() -> {
@@ -207,7 +207,7 @@ public class DatasourceOperations {
   public <T> void executeSelectOverStream(
       @NonNull Connection connection,
       @NonNull PreparedQuery query,
-      @NonNull Converter<T> converterInstance,
+      @NonNull ResultSetConverter<T> converterInstance,
       @NonNull Consumer<Stream<T>> consumer)
       throws SQLException {
     withRetries(() -> {
@@ -222,7 +222,7 @@ public class DatasourceOperations {
    */
   private <T> void executeSelectOverStreamWithConnection(
       @NonNull PreparedQuery query,
-      @NonNull Converter<T> converterInstance,
+      @NonNull ResultSetConverter<T> converterInstance,
       @NonNull Consumer<Stream<T>> consumer,
       @NonNull Connection connection)
       throws SQLException {
@@ -243,7 +243,7 @@ public class DatasourceOperations {
   public <T> List<T> executeSelect(
       @NonNull Connection connection,
       @NonNull PreparedQuery query,
-      @NonNull Converter<T> converterInstance)
+      @NonNull ResultSetConverter<T> converterInstance)
       throws SQLException {
     AtomicReference<List<T>> results = new AtomicReference<>();
     executeSelectOverStream(
@@ -598,20 +598,7 @@ public class DatasourceOperations {
   public void validateSchemaCompatibility() {
     PreparedQuery query = QueryGenerator.generateVersionQuery();
     try {
-      List<Integer> versions =
-          executeSelect(
-              query,
-              new Converter<>() {
-                @Override
-                public Integer fromResultSet(ResultSet rs) throws SQLException {
-                  return rs.getInt("version_value");
-                }
-
-                @Override
-                public Map<String, Object> toMap(DatabaseType databaseType) {
-                  return Map.of();
-                }
-              });
+      List<Integer> versions = executeSelect(query, rs -> rs.getInt("version_value"));
       if (versions.isEmpty()) {
         throw new IllegalStateException(
             "Version table exists but contains no rows. "

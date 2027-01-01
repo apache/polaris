@@ -71,7 +71,7 @@ public class ModelEventTest {
     when(mockResultSet.getString(ADDITIONAL_PROPERTIES)).thenReturn(EMPTY_JSON);
 
     // Act
-    EventEntity result = ModelEvent.CONVERTER.fromResultSet(mockResultSet);
+    EventEntity result = ModelEvent.fromResultSet(mockResultSet);
 
     // Assert
     assertEquals(TEST_CATALOG_ID, result.getCatalogId());
@@ -100,7 +100,7 @@ public class ModelEventTest {
     when(mockResultSet.getString(ADDITIONAL_PROPERTIES)).thenReturn(EMPTY_JSON);
 
     // Act
-    EventEntity result = ModelEvent.CONVERTER.fromResultSet(mockResultSet);
+    EventEntity result = ModelEvent.fromResultSet(mockResultSet);
 
     // Assert
     assertNull(result.getCatalogId());

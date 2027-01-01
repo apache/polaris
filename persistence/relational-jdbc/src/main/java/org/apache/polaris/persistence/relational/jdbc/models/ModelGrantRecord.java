@@ -78,8 +78,7 @@ public class ModelGrantRecord implements Converter<PolarisGrantRecord> {
     return new Builder();
   }
 
-  @Override
-  public PolarisGrantRecord fromResultSet(ResultSet rs) throws SQLException {
+  public static PolarisGrantRecord fromResultSet(ResultSet rs) throws SQLException {
     var modelGrantRecord =
         ModelGrantRecord.builder()
             .securableCatalogId(rs.getLong("securable_catalog_id"))

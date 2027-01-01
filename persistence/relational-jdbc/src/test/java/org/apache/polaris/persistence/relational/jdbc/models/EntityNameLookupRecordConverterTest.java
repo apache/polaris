@@ -20,14 +20,12 @@
 package org.apache.polaris.persistence.relational.jdbc.models;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import org.apache.polaris.core.entity.EntityNameLookupRecord;
-import org.apache.polaris.persistence.relational.jdbc.DatabaseType;
 import org.junit.jupiter.api.Test;
 
 public class EntityNameLookupRecordConverterTest {
@@ -53,17 +51,5 @@ public class EntityNameLookupRecordConverterTest {
     assertEquals("test-entity", result.getName());
     assertEquals(4, result.getTypeCode());
     assertEquals(5, result.getSubTypeCode());
-  }
-
-  @Test
-  public void testToMapThrowsUnsupportedOperationException() {
-    EntityNameLookupRecordConverter converter = new EntityNameLookupRecordConverter();
-
-    UnsupportedOperationException exception =
-        assertThrows(UnsupportedOperationException.class, () -> converter.toMap(DatabaseType.H2));
-
-    assertEquals(
-        "EntityNameLookupRecordConverter is read-only and does not support toMap operation",
-        exception.getMessage());
   }
 }

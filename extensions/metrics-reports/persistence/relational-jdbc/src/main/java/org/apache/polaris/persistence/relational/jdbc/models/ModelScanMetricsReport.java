@@ -170,8 +170,7 @@ public interface ModelScanMetricsReport extends Converter<ModelScanMetricsReport
 
   @Nullable String getMetadata();
 
-  @Override
-  default ModelScanMetricsReport fromResultSet(ResultSet rs) throws SQLException {
+  static ModelScanMetricsReport fromResultSet(ResultSet rs) throws SQLException {
     return ImmutableModelScanMetricsReport.builder()
         .reportId(rs.getString(REPORT_ID))
         .realmId(rs.getString(REALM_ID))
@@ -338,31 +337,6 @@ public interface ModelScanMetricsReport extends Converter<ModelScanMetricsReport
         .totalDeleteFileSizeBytes(getTotalDeleteFileSizeBytes())
         .build();
   }
-
-  ModelScanMetricsReport CONVERTER =
-      ImmutableModelScanMetricsReport.builder()
-          .reportId("")
-          .realmId("")
-          .catalogId(0L)
-          .tableId(0L)
-          .timestampMs(0L)
-          .resultDataFiles(0L)
-          .resultDeleteFiles(0L)
-          .totalFileSizeBytes(0L)
-          .totalDataManifests(0L)
-          .totalDeleteManifests(0L)
-          .scannedDataManifests(0L)
-          .scannedDeleteManifests(0L)
-          .skippedDataManifests(0L)
-          .skippedDeleteManifests(0L)
-          .skippedDataFiles(0L)
-          .skippedDeleteFiles(0L)
-          .totalPlanningDurationMs(0L)
-          .equalityDeleteFiles(0L)
-          .positionalDeleteFiles(0L)
-          .indexedDeleteFiles(0L)
-          .totalDeleteFileSizeBytes(0L)
-          .build();
 
   private static String toCommaSeparated(List<?> list) {
     if (list == null || list.isEmpty()) return null;

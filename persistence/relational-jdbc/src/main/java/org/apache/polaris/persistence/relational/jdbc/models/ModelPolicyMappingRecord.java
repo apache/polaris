@@ -152,8 +152,7 @@ public class ModelPolicyMappingRecord implements Converter<PolarisPolicyMappingR
         model.getParameters());
   }
 
-  @Override
-  public PolarisPolicyMappingRecord fromResultSet(ResultSet rs) throws SQLException {
+  public static PolarisPolicyMappingRecord fromResultSet(ResultSet rs) throws SQLException {
     var modelRecord =
         ModelPolicyMappingRecord.builder()
             .targetCatalogId(rs.getLong("target_catalog_id"))
