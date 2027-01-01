@@ -60,11 +60,11 @@ public class PolarisLineageEventDeserializer extends JsonDeserializer<PolarisLin
     JsonNode node = codec.readTree(parser);
     JsonNode schemaUrl = node.get("schemaURL");
     Class<? extends OpenLineage.BaseEvent> target =
-        variantFor(schemaUrl == null ? null : schemaUrl.asText());
+        variantForSchemaUrl(schemaUrl == null ? null : schemaUrl.asText());
     return new PolarisLineageEvent(codec.treeToValue(node, target));
   }
 
-  private static Class<? extends OpenLineage.BaseEvent> variantFor(String schemaUrl) {
+  static Class<? extends OpenLineage.BaseEvent> variantForSchemaUrl(String schemaUrl) {
     // Only trust the trailing fragment as a discriminator when the URL is actually an OpenLineage
     // schema URL; otherwise fall back to RunEvent rather than let an arbitrary URL pick the
     // variant.

@@ -48,6 +48,8 @@ import io.openlineage.server.OpenLineage;
  * {@code schemaURL}.
  */
 @JsonDeserialize(using = PolarisLineageEventDeserializer.class)
+@tools.jackson.databind.annotation.JsonDeserialize(
+    using = PolarisLineageEventJackson3Deserializer.class)
 public final class PolarisLineageEvent {
 
   private final OpenLineage.BaseEvent event;
