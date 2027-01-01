@@ -46,7 +46,7 @@ import java.util.Map;
  *   <li>table_identifier
  *   <li>view_identifier
  *   <li>view_name
- *   <li>namespace_name
+ *   <li>namespace_fqn
  *   <li>catalog_name
  *   <li>realm_id
  *   <li>principal

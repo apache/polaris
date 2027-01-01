@@ -67,7 +67,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.CREATE_POLICY_REQUEST, createPolicyRequest)
                   .build()));
     }
@@ -81,7 +81,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.LOAD_POLICY_RESPONSE, (LoadPolicyResponse) resp.getEntity())
                   .build()));
     }
@@ -105,7 +105,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.POLICY_TYPE, policyType)
                   .build()));
     }
@@ -119,7 +119,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.POLICY_TYPE, policyType)
                   .build()));
     }
@@ -141,7 +141,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.POLICY_NAME, policyName)
                   .build()));
     }
@@ -154,7 +154,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.LOAD_POLICY_RESPONSE, (LoadPolicyResponse) resp.getEntity())
                   .build()));
     }
@@ -177,7 +177,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.POLICY_NAME, policyName)
                   .put(EventAttributes.UPDATE_POLICY_REQUEST, updatePolicyRequest)
                   .build()));
@@ -192,7 +192,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.LOAD_POLICY_RESPONSE, (LoadPolicyResponse) resp.getEntity())
                   .build()));
     }
@@ -215,7 +215,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.POLICY_NAME, policyName)
                   .put(EventAttributes.DETACH_ALL, detachAll)
                   .build()));
@@ -230,7 +230,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.POLICY_NAME, policyName)
                   .put(EventAttributes.DETACH_ALL, detachAll)
                   .build()));
@@ -254,7 +254,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.POLICY_NAME, policyName)
                   .put(EventAttributes.ATTACH_POLICY_REQUEST, attachPolicyRequest)
                   .build()));
@@ -269,7 +269,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.POLICY_NAME, policyName)
                   .put(EventAttributes.ATTACH_POLICY_REQUEST, attachPolicyRequest)
                   .build()));
@@ -293,7 +293,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.POLICY_NAME, policyName)
                   .put(EventAttributes.DETACH_POLICY_REQUEST, detachPolicyRequest)
                   .build()));
@@ -308,7 +308,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.POLICY_NAME, policyName)
                   .put(EventAttributes.DETACH_POLICY_REQUEST, detachPolicyRequest)
                   .build()));
@@ -334,7 +334,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.TARGET_NAME, targetName)
                   .put(EventAttributes.POLICY_TYPE, policyType)
                   .build()));
@@ -356,7 +356,7 @@ public class CatalogPolicyEventServiceDelegator
               eventMetadataFactory.create(),
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
-                  .put(EventAttributes.NAMESPACE_NAME, namespace)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .put(EventAttributes.TARGET_NAME, targetName)
                   .put(EventAttributes.POLICY_TYPE, policyType)
                   .put(
