@@ -92,6 +92,7 @@ import org.apache.iceberg.rest.responses.ListTablesResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.iceberg.rest.responses.LoadViewResponse;
 import org.apache.iceberg.rest.responses.UpdateNamespacePropertiesResponse;
+import org.apache.iceberg.util.LocationUtil;
 import org.apache.polaris.core.PolarisDiagnostics;
 import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.auth.AuthorizationBatchRequest;
@@ -219,6 +220,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
   private static final String SNAPSHOTS_ALL = "all";
   private static final String SNAPSHOTS_REFS = "refs";
+  private static final int UNIQUE_TABLE_LOCATION_SUFFIX_HEX_LENGTH = 32;
 
   private CatalogEntity getResolvedCatalogEntity() {
     CatalogEntity catalogEntity = resolutionManifest.getResolvedCatalogEntity();
@@ -615,19 +617,110 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     enforceClientSpecifiedLocationAllowed(clientSpecifiedLocationSource(request));
   }
 
+  /**
+   * Rejects a staged-create commit that specifies its own location. The Iceberg REST client echoes
+   * the location returned by stageCreate in a {@code SetLocation} update when it commits, so a
+   * {@code SetLocation} that matches the generated location is not caller-specified and is allowed.
+   * With unique table locations enabled, a location under the generated parent with the same stem
+   * and a {@code -<32 hex>} suffix is also allowed. Any other {@code SetLocation}, or a write-path
+   * property, is rejected unless caller-specified locations are allowed.
+   */
+  private void rejectClientSpecifiedLocationIfDisallowedForStagedCreate(
+      TableIdentifier tableIdentifier, UpdateTableRequest request) {
+    if (isFederated || isClientSpecifiedLocationAllowed()) {
+      return;
+    }
+    // Only resolve the generated location when there is a location to compare it with.
+    if (request.updates().stream().anyMatch(MetadataUpdate.SetLocation.class::isInstance)) {
+      String generatedLocation =
+          ((LocalIcebergCatalog) baseCatalog).resolveTableLikeLocation(tableIdentifier, null);
+      List<MetadataUpdate> updates =
+          request.updates().stream()
+              .filter(update ->
+                  !(update instanceof MetadataUpdate.SetLocation setLocation
+                      && isServerGeneratedLocation(setLocation.location(), generatedLocation)))
+              .toList();
+      request = UpdateTableRequest.create(request.identifier(), request.requirements(), updates);
+    }
+    rejectClientSpecifiedLocationIfDisallowed(request);
+  }
+
+  /**
+   * Returns whether {@code location} is the location Polaris generated for this table at stage
+   * time. With unique table locations enabled, the generated location carries a fresh random suffix
+   * on every call, so the staged location can never be recomputed exactly; in that case, a location
+   * under the generated parent whose last segment matches the generated last segment after
+   * stripping the {@code -<32 hex>} suffix is the echo of the staged location. Comparing those last
+   * segments keeps the check aligned with object-storage prefixing, which URL-encodes the last
+   * segment. The parent is derived from the current namespace location, so an echo is not
+   * recognised if that location changed between staging and committing.
+   *
+   * <p>Known limit: with unique table locations enabled, this recognises the shape of a generated
+   * location, not the exact one returned by stageCreate, so the caller can still choose the suffix.
+   * In particular, it can reuse the location of a dropped table with the same name, which the
+   * overlap check does not catch. An exact check would require remembering staged locations.
+   */
+  private boolean isServerGeneratedLocation(String location, String generatedLocation) {
+    String normalizedLocation = LocationUtil.stripTrailingSlash(location);
+    String normalizedGenerated = LocationUtil.stripTrailingSlash(generatedLocation);
+    if (normalizedLocation.equals(normalizedGenerated)) {
+      return true;
+    }
+    if (!realmConfig()
+        .getConfig(
+            FeatureConfiguration.DEFAULT_UNIQUE_TABLE_LOCATION_ENABLED,
+            getResolvedCatalogEntity())) {
+      return false;
+    }
+    int generatedSlash = normalizedGenerated.lastIndexOf('/');
+    int locationSlash = normalizedLocation.lastIndexOf('/');
+    if (generatedSlash < 0 || locationSlash < 0) {
+      return false;
+    }
+    if (!normalizedGenerated
+        .substring(0, generatedSlash)
+        .equals(normalizedLocation.substring(0, locationSlash))) {
+      return false;
+    }
+    String generatedStem = uniqueLocationStem(normalizedGenerated.substring(generatedSlash + 1));
+    String locationStem = uniqueLocationStem(normalizedLocation.substring(locationSlash + 1));
+    return generatedStem != null && generatedStem.equals(locationStem);
+  }
+
+  /**
+   * Returns {@code lastSegment} with a trailing {@code -<32 hex>} unique-location suffix removed,
+   * or {@code null} if the segment does not have that shape.
+   */
+  private static String uniqueLocationStem(String lastSegment) {
+    int suffixLength = UNIQUE_TABLE_LOCATION_SUFFIX_HEX_LENGTH + 1;
+    if (lastSegment.length() <= suffixLength
+        || lastSegment.charAt(lastSegment.length() - suffixLength) != '-') {
+      return null;
+    }
+    String suffix =
+        lastSegment.substring(lastSegment.length() - UNIQUE_TABLE_LOCATION_SUFFIX_HEX_LENGTH);
+    if (!suffix.matches("[0-9a-f]{32}")) {
+      return null;
+    }
+    return lastSegment.substring(0, lastSegment.length() - suffixLength);
+  }
+
   private void enforceClientSpecifiedLocationAllowed(String specifiedBy) {
     // Federated catalogs delegate location handling to the remote catalog, so this constraint
     // only applies to Polaris-managed catalogs.
     if (specifiedBy == null || isFederated) {
       return;
     }
-    if (!realmConfig()
-        .getConfig(
-            FeatureConfiguration.ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION,
-            getResolvedCatalogEntity())) {
+    if (!isClientSpecifiedLocationAllowed()) {
       throw new BadRequestException(
           "Specifying a table or view location using %s is not allowed.", specifiedBy);
     }
+  }
+
+  private boolean isClientSpecifiedLocationAllowed() {
+    return realmConfig()
+        .getConfig(
+            FeatureConfiguration.ALLOW_CLIENT_SPECIFIED_TABLE_LOCATION, getResolvedCatalogEntity());
   }
 
   /**
@@ -1434,6 +1527,9 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     if (catalog.isStaticFacade()) {
       throw new BadRequestException("Cannot update table on static-facade external catalogs.");
     }
+    // A staged-create commit must not bypass the caller-specified-location gate enforced on
+    // create, updateTable, and commitTransaction.
+    rejectClientSpecifiedLocationIfDisallowedForStagedCreate(tableIdentifier, request);
     return catalogHandlerUtils()
         .updateTable(baseCatalog, tableIdentifier, applyUpdateFilters(request));
   }
