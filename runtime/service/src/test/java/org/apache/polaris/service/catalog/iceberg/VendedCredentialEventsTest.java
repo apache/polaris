@@ -18,17 +18,29 @@
  */
 package org.apache.polaris.service.catalog.iceberg;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.polaris.core.config.FeatureConfiguration.SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION;
 import static org.apache.polaris.service.admin.PolarisAuthzTestBase.SCHEMA;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
+import com.azure.core.credential.AccessToken;
+import com.azure.identity.DefaultAzureCredential;
+import com.azure.identity.DefaultAzureCredentialBuilder;
+import com.azure.storage.file.datalake.DataLakeServiceClient;
+import com.azure.storage.file.datalake.DataLakeServiceClientBuilder;
+import com.azure.storage.file.datalake.models.UserDelegationKey;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.base.Splitter;
 import com.google.common.collect.Iterables;
+import com.google.common.hash.Hashing;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.common.CompletableResultCode;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
@@ -37,13 +49,17 @@ import io.opentelemetry.sdk.logs.export.LogRecordExporter;
 import io.opentelemetry.sdk.logs.export.SimpleLogRecordProcessor;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
+import java.net.URLDecoder;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -54,12 +70,15 @@ import org.apache.iceberg.exceptions.AlreadyExistsException;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.inmemory.InMemoryFileIO;
+import org.apache.iceberg.rest.credentials.Credential;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.ImmutableRegisterTableRequest;
+import org.apache.iceberg.rest.responses.LoadCredentialsResponse;
 import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.polaris.core.PolarisCallContext;
 import org.apache.polaris.core.admin.model.AwsStorageConfigInfo;
+import org.apache.polaris.core.admin.model.AzureStorageConfigInfo;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.admin.model.CatalogProperties;
 import org.apache.polaris.core.admin.model.CreateCatalogRequest;
@@ -95,6 +114,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.MockedConstruction;
+import reactor.core.publisher.Mono;
 import software.amazon.awssdk.services.sts.StsClient;
 import software.amazon.awssdk.services.sts.model.AssumeRoleRequest;
 import software.amazon.awssdk.services.sts.model.AssumeRoleResponse;
@@ -113,6 +134,13 @@ class VendedCredentialEventsTest {
   private static final String NEW_TABLE = "new";
   private static final String BASE_LOCATION = "s3://bucket/base/" + CATALOG;
   private static final String TEST_MECHANISM = "TEST_MECHANISM";
+
+  private static final String AZURE_BASE_LOCATION =
+      "abfss://container@account.dfs.core.windows.net/base/" + CATALOG;
+  private static final StorageConfigInfo AZURE_STORAGE =
+      AzureStorageConfigInfo.builder("tenant-id", StorageConfigInfo.StorageTypeEnum.AZURE)
+          .setAllowedLocations(List.of(AZURE_BASE_LOCATION + "/"))
+          .build();
 
   private static final List<String> VENDED_CREDENTIALS = List.of("vended-credentials");
 
@@ -283,7 +311,7 @@ class VendedCredentialEventsTest {
                 .build(),
             true),
         Arguments.of(
-            "Azure",
+            "SAS token without an ID",
             StorageAccessConfig.builder()
                 .put(StorageAccessProperty.AZURE_SAS_TOKEN_BARE, SESSION_TOKEN)
                 .putCredential("adls.sas-token.account.dfs.core.windows.net", SESSION_TOKEN)
@@ -328,6 +356,83 @@ class VendedCredentialEventsTest {
       assertThat(event.attributes().containsKey(EventAttributes.CREDENTIAL_EXPIRES_AT_MS))
           .isFalse();
     }
+  }
+
+  // ------------------------------------------------------------------ Azure
+
+  @ParameterizedTest
+  @EnumSource(Operation.class)
+  void azureCredentialIdIsTheHashOfTheVendedSignature(Operation operation) {
+    try (MockedConstruction<?> ignoredCredential = fakeAzureCredential();
+        MockedConstruction<?> ignoredService = fakeAzureDelegationKey()) {
+      Fixture fixture = new Fixture(AZURE_STORAGE, AZURE_BASE_LOCATION);
+
+      String sasToken;
+      try (Response response = operation.send(fixture, VENDED_CREDENTIALS)) {
+        assertThat(response.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+        sasToken = vendedSasToken(response);
+      }
+
+      String signature = Splitter.on('&').withKeyValueSeparator('=').split(sasToken).get("sig");
+      String credentialId =
+          Hashing.sha256()
+              .hashString(URLDecoder.decode(signature, UTF_8), UTF_8)
+              .toString()
+              .toUpperCase(Locale.ROOT);
+      assertThat(fixture.singleVendEvent().attributes().get(EventAttributes.CREDENTIAL_ID))
+          .isEqualTo(credentialId);
+      for (PolarisEvent event : fixture.allEvents()) {
+        boolean vendEvent = event.type() == PolarisEventType.AFTER_VEND_CREDENTIALS;
+        for (String output :
+            List.of(
+                new CloudEventsEventJsonMapper().eventToJson(event),
+                persistedForm(event),
+                openTelemetryForm(event))) {
+          assertThat(output)
+              .doesNotContain(signature)
+              .doesNotContain(URLDecoder.decode(signature, UTF_8));
+          assertThat(output.contains(credentialId)).as(output).isEqualTo(vendEvent);
+        }
+      }
+    }
+  }
+
+  private static String vendedSasToken(Response response) {
+    List<Credential> credentials =
+        response.getEntity() instanceof LoadCredentialsResponse loadCredentials
+            ? loadCredentials.credentials()
+            : ((LoadTableResponse) response.getEntity()).credentials();
+    return Iterables.getOnlyElement(credentials)
+        .config()
+        .get(StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName());
+  }
+
+  private static MockedConstruction<DefaultAzureCredentialBuilder> fakeAzureCredential() {
+    DefaultAzureCredential credential = mock(DefaultAzureCredential.class);
+    when(credential.getToken(any()))
+        .thenReturn(Mono.just(new AccessToken("token", OffsetDateTime.now().plusHours(1))));
+    return mockConstruction(
+        DefaultAzureCredentialBuilder.class,
+        (builder, context) -> when(builder.build()).thenReturn(credential));
+  }
+
+  /** Replaces only the request for the user delegation key. The Azure SDK signs the tokens. */
+  private static MockedConstruction<DataLakeServiceClientBuilder> fakeAzureDelegationKey() {
+    DataLakeServiceClient service = mock(DataLakeServiceClient.class);
+    when(service.getUserDelegationKey(any(), any()))
+        .thenAnswer(invocation ->
+            new UserDelegationKey()
+                .setSignedObjectId("object-id")
+                .setSignedTenantId("tenant-id")
+                .setSignedStart(invocation.getArgument(0))
+                .setSignedExpiry(invocation.getArgument(1))
+                .setSignedService("b")
+                .setSignedVersion("2023-11-03")
+                .setValue(Base64.getEncoder().encodeToString(new byte[32])));
+    return mockConstruction(
+        DataLakeServiceClientBuilder.class,
+        withSettings().defaultAnswer(RETURNS_SELF),
+        (builder, context) -> when(builder.buildClient()).thenReturn(service));
   }
 
   // ------------------------------------------------------------------ requests that don't vend
@@ -537,6 +642,22 @@ class VendedCredentialEventsTest {
      *     with a fake STS client
      */
     private Fixture(Map<String, Object> extraConfig, StorageAccessConfig accessConfig) {
+      this(
+          extraConfig,
+          accessConfig,
+          s3Storage(accessConfig == null ? null : TEST_MECHANISM),
+          BASE_LOCATION);
+    }
+
+    private Fixture(StorageConfigInfo storageConfig, String baseLocation) {
+      this(Map.of(), null, storageConfig, baseLocation);
+    }
+
+    private Fixture(
+        Map<String, Object> extraConfig,
+        StorageAccessConfig accessConfig,
+        StorageConfigInfo catalogStorage,
+        String baseLocation) {
       Map<String, Object> config = new HashMap<>(extraConfig);
       config.put("SUPPORTED_S3_CREDENTIAL_VENDING_MECHANISMS", List.of("STS", TEST_MECHANISM));
       // All requests share the files, so closing the FileIO of one request must not affect the
@@ -563,7 +684,7 @@ class VendedCredentialEventsTest {
       services = builder.build();
       events = (InMemoryEventCollector) services.polarisEventDispatcher();
 
-      createCatalog(accessConfig == null ? null : TEST_MECHANISM);
+      createCatalog(catalogStorage, baseLocation);
       services
           .restApi()
           .createNamespace(
@@ -614,7 +735,7 @@ class VendedCredentialEventsTest {
       return authorizer;
     }
 
-    private void createCatalog(String mechanism) {
+    private static StorageConfigInfo s3Storage(String mechanism) {
       AwsStorageConfigInfo.Builder storageConfig =
           AwsStorageConfigInfo.builder(StorageConfigInfo.StorageTypeEnum.S3)
               .setRoleArn("arn:aws:iam::123456789012:role/r")
@@ -622,12 +743,16 @@ class VendedCredentialEventsTest {
       if (mechanism != null) {
         storageConfig.setCredentialVendingMechanism(mechanism);
       }
+      return storageConfig.build();
+    }
+
+    private void createCatalog(StorageConfigInfo storageConfig, String baseLocation) {
       Catalog catalog =
           PolarisCatalog.builder()
               .setType(Catalog.TypeEnum.INTERNAL)
               .setName(CATALOG)
-              .setProperties(new CatalogProperties(BASE_LOCATION))
-              .setStorageConfigInfo(storageConfig.build())
+              .setProperties(new CatalogProperties(baseLocation))
+              .setStorageConfigInfo(storageConfig)
               .build();
       try (Response response =
           services

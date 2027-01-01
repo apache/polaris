@@ -32,8 +32,9 @@ spec](https://github.com/apache/iceberg/blob/main/open-api/rest-catalog-open-api
 Properties with kind `credential` carry sensitive material and are returned in the `credentials`
 map of the API response (never logged). Polaris records only two of them in
 [events]({{% ref "events#vended-storage-credentials" %}}), and neither is a secret: the expiration
-time, and the access key ID that identifies AWS STS credentials. Properties with kind `config` carry
-non-sensitive configuration and are returned in the `config` map.
+time, and the access key ID that identifies AWS STS credentials. For Azure SAS tokens, the events
+contain a hash of the signature. Properties with kind `config` carry non-sensitive configuration and
+are returned in the `config` map.
 
 There is no standard that defines common property names for vended credentials. The names Polaris
 uses match what the Iceberg SDK expects for each storage type. This page documents the exact

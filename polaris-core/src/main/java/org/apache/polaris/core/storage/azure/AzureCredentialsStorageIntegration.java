@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.core.storage.azure;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_COUNT;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_DELAY_MILLIS;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_JITTER_FACTOR;
@@ -44,6 +45,9 @@ import com.azure.storage.file.datalake.sas.DataLakeServiceSasSignatureValues;
 import com.azure.storage.file.datalake.sas.PathSasPermission;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
+import com.google.common.base.Splitter;
+import com.google.common.hash.Hashing;
+import java.net.URLDecoder;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -52,9 +56,11 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.polaris.core.StructuredLogKeys;
 import org.apache.polaris.core.config.RealmConfig;
@@ -291,7 +297,55 @@ public class AzureCredentialsStorageIntegration
     StorageAccessConfig.Builder accessConfig = StorageAccessConfig.builder();
     handleAzureCredential(accessConfig, sasToken, location, expiresAt);
     accessConfig.expiresAt(expiresAt);
+    credentialId(sasToken).ifPresent(accessConfig::credentialId);
     return accessConfig.build();
+  }
+
+  /**
+   * Returns the SHA-256 hash of the signature of the SAS token. Azure Storage writes it to its
+   * logs, in {@code SasSignature(...)} of the {@code AuthenticationHash}. It is the hash of the
+   * URL-decoded Base64 text, not of the bytes that the text stands for.
+   *
+   * <p>A credential ID must identify one token. Tokens without {@code scid} can have the same
+   * signature if they are created in the same second, so they have no credential ID.
+   *
+   * <p>The identifier is only for auditing, so a token without a usable signature has none, but is
+   * still vended.
+   */
+  private static Optional<String> credentialId(String sasToken) {
+    Optional<String> signature = sasParameter(sasToken, "sig");
+    if (signature.isEmpty() || sasParameter(sasToken, "scid").isEmpty()) {
+      return Optional.empty();
+    }
+    try {
+      String decodedSignature = URLDecoder.decode(signature.get(), UTF_8);
+      return Optional.of(
+          Hashing.sha256().hashString(decodedSignature, UTF_8).toString().toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      // The exception is not logged, because its message can contain a part of the signature.
+      LOGGER.warn("Cannot decode the signature of an Azure SAS token");
+      return Optional.empty();
+    }
+  }
+
+  /** Returns the value of a parameter as it is in the SAS token, if it is present and not empty. */
+  private static Optional<String> sasParameter(String sasToken, String name) {
+    String prefix = name + "=";
+    return Splitter.on('&')
+        .splitToStream(sasToken)
+        .filter(parameter -> parameter.startsWith(prefix))
+        .map(parameter -> parameter.substring(prefix.length()))
+        .filter(value -> !value.isEmpty())
+        .findFirst();
+  }
+
+  /**
+   * Returns a random {@code scid} for a SAS token. Azure signs it with the other fields of the
+   * token. Without it, tokens for the same storage scope and permissions that are created in the
+   * same second would have the same signature, and could not be told apart in the storage logs.
+   */
+  private static String newCorrelationId() {
+    return UUID.randomUUID().toString();
   }
 
   private static void handleAzureCredential(
@@ -351,7 +405,8 @@ public class AzureCredentialsStorageIntegration
       UserDelegationKey userDelegationKey =
           serviceClient.getUserDelegationKey(startTime, keyEndtime);
       BlobServiceSasSignatureValues sigValues =
-          new BlobServiceSasSignatureValues(sasExpiry, blobSasPermission);
+          new BlobServiceSasSignatureValues(sasExpiry, blobSasPermission)
+              .setCorrelationId(newCorrelationId());
       // scoped to the container
       return new BlobContainerClientBuilder()
           .endpoint(endpoint)
@@ -390,7 +445,8 @@ public class AzureCredentialsStorageIntegration
           dataLakeServiceClient.getUserDelegationKey(startTime, endTime);
 
       DataLakeServiceSasSignatureValues signatureValues =
-          new DataLakeServiceSasSignatureValues(sasExpiry, pathSasPermission);
+          new DataLakeServiceSasSignatureValues(sasExpiry, pathSasPermission)
+              .setCorrelationId(newCorrelationId());
 
       if (path != null) {
         return new DataLakePathClientBuilder()

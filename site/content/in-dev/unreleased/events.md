@@ -91,17 +91,18 @@ The event names the catalog and the table, and has these attributes:
 |-----------|---------|
 | `storage_actions` | The storage actions that Polaris granted: `READ`, `LIST`, `WRITE`, `DELETE` |
 | `credential_expires_at_ms` | When the credentials expire, in milliseconds since the epoch. Absent if the storage provider did not return an expiration. |
-| `credential_id` | For AWS STS credentials, the access key ID. Absent for all other credentials. |
+| `credential_id` | For AWS STS credentials, the access key ID. For Azure SAS tokens, the SHA-256 hash of the signature. Absent for all other credentials. |
 
 The OpenTelemetry listener names them `polaris.storage_actions`,
 `polaris.credential.expires_at_ms`, and `polaris.credential.id`.
 
 The event never contains the secret access key, session token, SAS token, or
-OAuth2 token. The access key ID is not a secret: it identifies the credentials,
-but cannot be used without the secret access key. To leave it out, add
-`credential_id` to `polaris.event-listener.denylisted-attributes`, but only after all
-servers are upgraded. Older servers do not know this name, and with it in their
-configuration, they do not deliver any events to the built-in listeners.
+OAuth2 token. The `credential_id` is not a secret: an access key ID cannot be used
+without the secret access key, and neither the signature nor the SAS token can be
+computed from the hash. To leave it out, add `credential_id` to
+`polaris.event-listener.denylisted-attributes`, but only after all servers are
+upgraded. Older servers do not know this name, and with it in their configuration,
+they do not deliver any events to the built-in listeners.
 
 Keep the following in mind when you use these events:
 
@@ -210,12 +211,37 @@ storage credentials, the cloud provider's access logs record the data access.
   According to the
   [CloudTrail reference](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-user-identity.html),
   `accessKeyId` can be missing or empty for security reasons.
+* **Azure:** the principal does not appear in the storage logs. Instead, compare
+  the `credential_id` of `AFTER_VEND_CREDENTIALS` events with the signature hash in
+  the `AuthenticationHash` column of `StorageBlobLogs`. This requires a diagnostic
+  setting on the blob service of the storage account that sends the logs to a Log
+  Analytics workspace. See
+  [Finding the Azure storage access of a credential](#finding-the-azure-storage-access-of-a-credential).
 * **Google Cloud Storage:** with `GCS_PRINCIPAL_ATTRIBUTION_ENABLED`, the Polaris
   principal appears in Cloud Storage Data Access logs. It requires additional
   Workload Identity Federation settings.
 
 See the [feature flags reference]({{% ref "configuration/configuration-reference#polarisfeatures" %}})
 for the options and requirements of each flag.
+
+### Finding the Azure storage access of a credential
+
+For requests with a user delegation SAS token, `AuthenticationHash` has the form
+`user-delegation(<key hash>),SasSignature(<signature hash>)`. Extract the second hash
+and ignore the case when you compare it:
+
+```kusto
+StorageBlobLogs
+| extend SignatureHash = extract(@"SasSignature\((.*?)\)", 1, AuthenticationHash)
+| where SignatureHash =~ "<credential_id>"
+| project TimeGenerated, OperationName, Uri, CallerIpAddress
+```
+
+To start from a log entry, search the events for its signature hash instead.
+Polaris adds a random correlation ID (`scid`) to every SAS token, so that two tokens
+never have the same signature, even if they give the same access and are created at
+the same time. During an upgrade, SAS tokens from servers that are not upgraded yet
+have no matching event.
 
 ## Correlating with request IDs
 
