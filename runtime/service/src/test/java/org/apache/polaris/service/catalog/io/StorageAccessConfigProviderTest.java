@@ -101,6 +101,20 @@ class StorageAccessConfigProviderTest {
         .returns(Optional.of("tbl"), CredentialVendingContext::tableName);
   }
 
+  /**
+   * All feature flags have their default values here. The storage integrations decide whether they
+   * use the principal, for example to cache credentials per principal, so the context always has
+   * it.
+   */
+  @Test
+  void testContextContainsPrincipalByDefault() {
+    PolarisResolvedPathWrapper tablePath = resolvedPath(entity(PolarisEntityType.CATALOG, "cat"));
+
+    provider.getStorageAccessConfig(TABLE, LOCATIONS, ACTIONS, Optional.empty(), tablePath);
+
+    assertThat(capturedContext().principalName()).contains("principal");
+  }
+
   @Test
   void testActivatedRolesArePassedAsASortedList() {
     RealmContext realmContext = () -> "test-realm";

@@ -19,6 +19,7 @@
 
 package org.apache.polaris.core.storage.azure;
 
+import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_COUNT;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_DELAY_MILLIS;
 import static org.apache.polaris.core.config.FeatureConfiguration.AZURE_RETRY_JITTER_FACTOR;
@@ -46,15 +47,21 @@ import com.azure.storage.file.datalake.DataLakeServiceClient;
 import com.azure.storage.file.datalake.DataLakeServiceClientBuilder;
 import com.azure.storage.file.datalake.sas.DataLakeServiceSasSignatureValues;
 import com.azure.storage.file.datalake.sas.PathSasPermission;
+import com.google.common.collect.MoreCollectors;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.apache.polaris.core.config.RealmConfig;
 import org.apache.polaris.core.config.RealmConfigImpl;
 import org.apache.polaris.core.storage.CredentialVendingContext;
@@ -181,6 +188,7 @@ public class AzureCredentialsStorageIntegrationTest {
         false,
         Set.of(NAMED_LOCATION),
         Set.of(),
+        Optional.empty(),
         credential,
         Mockito.mock(RealmConfig.class));
   }
@@ -379,7 +387,7 @@ public class AzureCredentialsStorageIntegrationTest {
             Mockito.mock(TokenCredential.class),
             cache,
             namedConfig(null),
-            Mockito.mock(RealmConfig.class))
+            new RealmConfigImpl((realm, name) -> null, () -> "realm"))
         .getStorageAccessConfig(grants, Optional.empty(), CredentialVendingContext.empty());
 
     ArgumentCaptor<StorageCredentialCacheKey> keyCaptor =
@@ -432,6 +440,7 @@ public class AzureCredentialsStorageIntegrationTest {
             allowList,
             Set.of(ADLS_LOCATION),
             hasWrite ? Set.of(ADLS_LOCATION) : Set.of(),
+            Optional.empty(),
             credential,
             realmConfigWithDuration(3600));
 
@@ -494,6 +503,7 @@ public class AzureCredentialsStorageIntegrationTest {
             false,
             Set.of(location),
             Set.of(),
+            Optional.empty(),
             credential,
             realmConfigWithDuration(3600));
 
@@ -575,6 +585,253 @@ public class AzureCredentialsStorageIntegrationTest {
     }
   }
 
+  /**
+   * Without a correlation ID, tokens for the same storage scope and permissions that are created in
+   * the same second have the same signature, so the storage logs could not tell them apart.
+   */
+  @ParameterizedTest
+  @CsvSource({"wasbs,blob,false", "wasbs,blob,true", "abfss,dfs,false", "abfss,dfs,true"})
+  void everyMintGetsItsOwnSignatureAndCredentialId(
+      String scheme, String endpoint, boolean hierarchical) {
+    String location = scheme + "://container@account." + endpoint + ".core.windows.net/path";
+    AzureStorageCredentialCacheKey key =
+        AzureStorageCredentialCacheKey.of(
+            "realm",
+            AzureStorageConfigurationInfo.builder()
+                .addAllowedLocation(location)
+                .tenantId("tenant-id")
+                .hierarchical(hierarchical)
+                .build(),
+            true,
+            Set.of(location),
+            Set.of(),
+            Optional.empty(),
+            credentialWithToken("access-token"),
+            realmConfigWithDuration(3600));
+
+    // Twenty tokens take much less than twenty seconds, so several have the same timestamps.
+    List<StorageAccessConfig> minted =
+        withRealSigner(() -> Stream.generate(key::load).limit(20).toList());
+
+    List<String> tokens =
+        minted.stream()
+            .map(c ->
+                c.credentials().get(StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName()))
+            .toList();
+    Assertions.assertThat(tokens.stream().map(t -> sasParameter(t, "se")).distinct().count())
+        .as("distinct expirations")
+        .isLessThan(tokens.size());
+    Assertions.assertThat(tokens).map(t -> sasParameter(t, "sig")).doesNotHaveDuplicates();
+    Assertions.assertThat(tokens)
+        .map(t -> sasParameter(t, "scid"))
+        .doesNotHaveDuplicates()
+        .allSatisfy(id -> Assertions.assertThat(UUID.fromString(id)).hasToString(id));
+    Assertions.assertThat(minted)
+        .map(StorageAccessConfig::credentialId)
+        .doesNotHaveDuplicates()
+        .allSatisfy(id -> Assertions.assertThat(id).get().asString().matches("[0-9A-F]{64}"));
+  }
+
+  @Test
+  void credentialIdIsTheHashOfTheDecodedSignature() {
+    StorageAccessConfig accessConfig =
+        toAccessConfig(
+            "sv=2026-10-06&scid=correlation-id&sig=abc%2Bdef%2Fghi%3D&sp=r",
+            new AzureLocation(ADLS_LOCATION), Instant.now());
+
+    // printf 'abc+def/ghi=' | sha256sum
+    Assertions.assertThat(accessConfig.credentialId())
+        .contains("E73836922B260EC506391A79133705EA0BB28ACACBF4D3135232938711DF1FC9");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "sas-token",
+        // without a usable sig
+        "scid=correlation-id",
+        "scid=correlation-id&sig=",
+        "scid=correlation-id&sig=%zz",
+        "scid=correlation-id&xsig=abc",
+        // without a usable scid
+        "sig=abc",
+        "scid=&sig=abc",
+        "xscid=correlation-id&sig=abc"
+      })
+  void tokenWithoutUsableSignatureIsVendedWithoutCredentialId(String sasToken) {
+    StorageAccessConfig accessConfig =
+        toAccessConfig(sasToken, new AzureLocation(ADLS_LOCATION), Instant.now());
+
+    Assertions.assertThat(accessConfig.credentialId()).isEmpty();
+    Assertions.assertThat(accessConfig.credentials())
+        .containsEntry(StorageAccessProperty.AZURE_SAS_TOKEN_BARE.getPropertyName(), sasToken);
+  }
+
+  @Test
+  void principalsShareACachedTokenByDefault() {
+    PrincipalVending vending = new PrincipalVending(ADLS_LOCATION, true, Map.of());
+
+    StorageAccessConfig alice = vending.vendToClient("alice");
+
+    Assertions.assertThat(vending.vendToClient("bob").credentialId())
+        .isEqualTo(alice.credentialId());
+    Assertions.assertThat(vending.vendToServer("bob").credentialId())
+        .isEqualTo(alice.credentialId());
+    vending.assertMinted(1);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"wasbs,blob,false", "wasbs,blob,true", "abfss,dfs,false", "abfss,dfs,true"})
+  void perPrincipalCachingNeverSharesATokenBetweenPrincipals(
+      String scheme, String endpoint, boolean hierarchical) {
+    PrincipalVending vending =
+        new PrincipalVending(
+            scheme + "://container@account." + endpoint + ".core.windows.net/path",
+            hierarchical,
+            Map.of(AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED.key(), true));
+
+    StorageAccessConfig alice = vending.vendToClient("alice");
+    StorageAccessConfig bob = vending.vendToClient("bob");
+
+    Assertions.assertThat(alice.credentialId()).isPresent().isNotEqualTo(bob.credentialId());
+    Assertions.assertThat(alice.credentials().values())
+        .filteredOn(value -> value.contains("sig="))
+        .isNotEmpty()
+        .doesNotContainAnyElementsOf(bob.credentials().values());
+    vending.assertMinted(2);
+
+    // The same principal gets its cached token again, and so does Polaris in its requests.
+    Assertions.assertThat(vending.vendToClient("alice").credentials())
+        .isEqualTo(alice.credentials());
+    Assertions.assertThat(vending.vendToServer("alice").credentials())
+        .isEqualTo(alice.credentials());
+    Assertions.assertThat(vending.vendToServer("bob").credentials()).isEqualTo(bob.credentials());
+    vending.assertMinted(2);
+  }
+
+  @Test
+  void perPrincipalCachingSharesATokenBetweenRequestsWithoutPrincipal() {
+    PrincipalVending vending =
+        new PrincipalVending(
+            ADLS_LOCATION,
+            true,
+            Map.of(AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED.key(), true));
+
+    StorageAccessConfig alice = vending.vendToClient("alice");
+    StorageAccessConfig withoutPrincipal = vending.vendToServer(null);
+
+    Assertions.assertThat(withoutPrincipal.credentialId())
+        .isPresent()
+        .isNotEqualTo(alice.credentialId());
+    Assertions.assertThat(vending.vendToServer("").credentials())
+        .isEqualTo(withoutPrincipal.credentials());
+    vending.assertMinted(2);
+  }
+
+  /** Vends tokens for one location from one cache. */
+  private static class PrincipalVending {
+    private final TokenCredential credential = credentialWithToken("access-token");
+    private final AzureCredentialsStorageIntegration integration;
+    private final String location;
+
+    PrincipalVending(String location, boolean hierarchical, Map<String, Object> config) {
+      this.location = location;
+      this.integration =
+          new AzureCredentialsStorageIntegration(
+              credential,
+              new StorageCredentialCache(() -> 10_000),
+              AzureStorageConfigurationInfo.builder()
+                  .addAllowedLocation(location)
+                  .tenantId("tenant-id")
+                  .hierarchical(hierarchical)
+                  .build(),
+              new RealmConfigImpl((realm, name) -> config.get(name), () -> "realm"));
+    }
+
+    StorageAccessConfig vendToClient(String principalName) {
+      return vend(principalName, Optional.of("endpoint/credentials"));
+    }
+
+    /** What Polaris does to commit to the table: the same access, but nothing to refresh. */
+    StorageAccessConfig vendToServer(String principalName) {
+      return vend(principalName, Optional.empty());
+    }
+
+    private StorageAccessConfig vend(String principalName, Optional<String> refreshEndpoint) {
+      LocationGrant grant =
+          new LocationGrant(
+              Set.of(location),
+              Set.of(
+                  PolarisStorageActions.READ,
+                  PolarisStorageActions.LIST,
+                  PolarisStorageActions.WRITE));
+      return withRealSigner(() ->
+          integration.getStorageAccessConfig(
+              List.of(grant),
+              refreshEndpoint,
+              CredentialVendingContext.builder()
+                  .realm(Optional.of("realm"))
+                  .principalName(Optional.ofNullable(principalName))
+                  .build()));
+    }
+
+    /** Each new token needs one access token. */
+    void assertMinted(int count) {
+      Mockito.verify(credential, Mockito.times(count))
+          .getToken(Mockito.any(TokenRequestContext.class));
+    }
+  }
+
+  private static String sasParameter(String sasToken, String name) {
+    return Stream.of(sasToken.split("&"))
+        .filter(parameter -> parameter.startsWith(name + "="))
+        .map(parameter -> parameter.substring(name.length() + 1))
+        .collect(MoreCollectors.onlyElement());
+  }
+
+  /**
+   * Runs the action with the signer of the Azure SDK. Only the request for the user delegation key
+   * is replaced: it always returns the same key value.
+   */
+  private static <T> T withRealSigner(Supplier<T> action) {
+    String keyValue = Base64.getEncoder().encodeToString(new byte[32]);
+    BlobServiceClient blobService = Mockito.mock(BlobServiceClient.class);
+    Mockito.when(blobService.getUserDelegationKey(Mockito.any(), Mockito.any()))
+        .thenAnswer(i ->
+            new UserDelegationKey()
+                .setSignedObjectId("object-id")
+                .setSignedTenantId("tenant-id")
+                .setSignedStart(i.getArgument(0))
+                .setSignedExpiry(i.getArgument(1))
+                .setSignedService("b")
+                .setSignedVersion("2023-11-03")
+                .setValue(keyValue));
+    DataLakeServiceClient dataLakeService = Mockito.mock(DataLakeServiceClient.class);
+    Mockito.when(dataLakeService.getUserDelegationKey(Mockito.any(), Mockito.any()))
+        .thenAnswer(i ->
+            new com.azure.storage.file.datalake.models.UserDelegationKey()
+                .setSignedObjectId("object-id")
+                .setSignedTenantId("tenant-id")
+                .setSignedStart(i.getArgument(0))
+                .setSignedExpiry(i.getArgument(1))
+                .setSignedService("b")
+                .setSignedVersion("2023-11-03")
+                .setValue(keyValue));
+    try (MockedConstruction<BlobServiceClientBuilder> ignoredBlob =
+            Mockito.mockConstruction(
+                BlobServiceClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) -> Mockito.when(builder.buildClient()).thenReturn(blobService));
+        MockedConstruction<DataLakeServiceClientBuilder> ignoredDataLake =
+            Mockito.mockConstruction(
+                DataLakeServiceClientBuilder.class,
+                Mockito.withSettings().defaultAnswer(Answers.RETURNS_SELF),
+                (builder, context) ->
+                    Mockito.when(builder.buildClient()).thenReturn(dataLakeService))) {
+      return action.get();
+    }
+  }
+
   private static VendedCredentials vendCredentials(int configuredDurationSeconds) {
     return vendCredentials(configuredDurationSeconds, false, false);
   }
@@ -611,6 +868,7 @@ public class AzureCredentialsStorageIntegrationTest {
             allowList,
             Set.of(BLOB_LOCATION),
             hasWrite ? Set.of(BLOB_LOCATION) : Set.of(),
+            Optional.empty(),
             credential,
             realmConfig);
 
@@ -665,6 +923,7 @@ public class AzureCredentialsStorageIntegrationTest {
             false,
             Set.of(NAMED_LOCATION),
             Set.of(),
+            Optional.empty(),
             credential,
             realmConfigWithDuration(3600));
 
@@ -686,6 +945,7 @@ public class AzureCredentialsStorageIntegrationTest {
             false,
             Set.of(NAMED_LOCATION),
             Set.of(),
+            Optional.empty(),
             credential,
             realmConfigWithDuration(3600));
 

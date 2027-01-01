@@ -31,9 +31,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.polaris.service.events.EventAttributes;
 import org.apache.polaris.service.events.PolarisEvent;
+import org.apache.polaris.service.events.PolarisEventType;
 import org.apache.polaris.service.events.listeners.PolarisEventListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -152,6 +154,15 @@ public class AwsCloudWatchEventListener implements PolarisEventListener {
         .getOptional(EventAttributes.TABLE_IDENTIFIER)
         .map(TableIdentifier::toString)
         .ifPresent(id -> properties.put("table_identifier", id));
+    if (event.type() == PolarisEventType.AFTER_VEND_CREDENTIALS) {
+      Stream.of(
+              EventAttributes.CATALOG_NAME,
+              EventAttributes.STORAGE_ACTIONS,
+              EventAttributes.CREDENTIAL_EXPIRES_AT_MS,
+              EventAttributes.CREDENTIAL_ID)
+          .filter(event.attributes()::containsKey)
+          .forEach(key -> properties.put(key.key(), event.attributes().get(key)));
+    }
 
     properties.put("realm_id", event.metadata().realmId());
     event

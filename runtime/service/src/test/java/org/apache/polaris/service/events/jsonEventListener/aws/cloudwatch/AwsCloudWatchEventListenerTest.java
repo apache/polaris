@@ -20,14 +20,26 @@
 package org.apache.polaris.service.events.jsonEventListener.aws.cloudwatch;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import org.apache.iceberg.PartitionSpec;
+import org.apache.iceberg.Schema;
+import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.catalog.TableIdentifier;
+import org.apache.iceberg.rest.responses.LoadTableResponse;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.collection.MutableAttributeMap;
@@ -44,6 +56,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import software.amazon.awssdk.regions.Region;
@@ -56,6 +69,8 @@ import software.amazon.awssdk.services.cloudwatchlogs.model.DescribeLogStreamsRe
 import software.amazon.awssdk.services.cloudwatchlogs.model.DescribeLogStreamsResponse;
 import software.amazon.awssdk.services.cloudwatchlogs.model.GetLogEventsRequest;
 import software.amazon.awssdk.services.cloudwatchlogs.model.GetLogEventsResponse;
+import software.amazon.awssdk.services.cloudwatchlogs.model.PutLogEventsRequest;
+import software.amazon.awssdk.services.cloudwatchlogs.model.PutLogEventsResponse;
 
 @ExtendWith(FlociAwsExtension.class)
 class AwsCloudWatchEventListenerTest {
@@ -274,6 +289,80 @@ class AwsCloudWatchEventListenerTest {
       syncListener.shutdown();
       client.close();
     }
+  }
+
+  @Test
+  void shouldSendVendedCredentialAttributes() throws Exception {
+    assertThat(sentMessage(PolarisEventType.AFTER_VEND_CREDENTIALS))
+        .containsEntry("event_type", "AFTER_VEND_CREDENTIALS")
+        .containsEntry("catalog_name", "test_catalog")
+        .containsEntry("table_identifier", "test_namespace.test_table")
+        .containsEntry("storage_actions", List.of("READ", "LIST"))
+        .containsEntry("credential_expires_at_ms", 1893553445000L)
+        .containsEntry("credential_id", "ASIATESTACCESSKEYID")
+        // No other field, so also no secret.
+        .containsOnlyKeys(
+            "event_type",
+            "catalog_name",
+            "table_identifier",
+            "storage_actions",
+            "credential_expires_at_ms",
+            "credential_id",
+            "realm_id",
+            "principal",
+            "activated_roles");
+  }
+
+  @Test
+  void shouldNotAddAttributesToOtherEvents() throws Exception {
+    assertThat(sentMessage(PolarisEventType.AFTER_LOAD_TABLE))
+        .containsOnlyKeys(
+            "event_type", "table_identifier", "realm_id", "principal", "activated_roles");
+  }
+
+  /**
+   * Sends an event that has all attributes of a vended credential, and a table response with a
+   * secret, and returns its message.
+   */
+  private Map<String, Object> sentMessage(PolarisEventType eventType) throws Exception {
+    when(config.synchronousMode()).thenReturn(true);
+    CloudWatchLogsAsyncClient client = mock(CloudWatchLogsAsyncClient.class, RETURNS_DEEP_STUBS);
+    when(client.putLogEvents(any(PutLogEventsRequest.class)))
+        .thenReturn(CompletableFuture.completedFuture(PutLogEventsResponse.builder().build()));
+    AwsCloudWatchEventListener listener = createListener(client);
+    listener.start();
+
+    listener.onEvent(
+        new PolarisEvent(
+            eventType,
+            PolarisEventMetadata.builder().realmId(REALM).user(PRINCIPAL).build(),
+            MutableAttributeMap.builder()
+                .put(EventAttributes.CATALOG_NAME, "test_catalog")
+                .put(
+                    EventAttributes.TABLE_IDENTIFIER,
+                    TableIdentifier.of("test_namespace", "test_table"))
+                .put(EventAttributes.STORAGE_ACTIONS, List.of("READ", "LIST"))
+                .put(EventAttributes.CREDENTIAL_EXPIRES_AT_MS, 1893553445000L)
+                .put(EventAttributes.CREDENTIAL_ID, "ASIATESTACCESSKEYID")
+                .put(
+                    EventAttributes.LOAD_TABLE_RESPONSE,
+                    LoadTableResponse.builder()
+                        .withTableMetadata(
+                            TableMetadata.newTableMetadata(
+                                new Schema(),
+                                PartitionSpec.unpartitioned(),
+                                "s3://bucket/table",
+                                Map.of()))
+                        .addConfig("s3.secret-access-key", "test-secret-access-key")
+                        .build())
+                .build()));
+
+    ArgumentCaptor<PutLogEventsRequest> request =
+        ArgumentCaptor.forClass(PutLogEventsRequest.class);
+    verify(client).putLogEvents(request.capture());
+    String message = request.getValue().logEvents().getFirst().message();
+    assertThat(message).doesNotContain("test-secret-access-key");
+    return OBJECT_MAPPER.readValue(message, new TypeReference<>() {});
   }
 
   private void verifyLogGroupAndStreamExist(CloudWatchLogsAsyncClient client) {

@@ -319,6 +319,22 @@ public class FeatureConfiguration<T> extends PolarisConfiguration<T> {
           .defaultValue("")
           .buildFeatureConfiguration();
 
+  public static final FeatureConfiguration<Boolean> AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED =
+      PolarisConfiguration.<Boolean>builder()
+          .key("AZURE_PER_PRINCIPAL_CREDENTIAL_CACHING_ENABLED")
+          .description(
+              "If set to true, Polaris caches the SAS tokens that it creates for Azure storage separately for\n"
+                  + "each principal, so that two principals never get the same token. The credential_id in\n"
+                  + "AFTER_VEND_CREDENTIALS events then belongs to only one principal.\n"
+                  + "The name of the principal is not part of the token and does not appear in the Azure\n"
+                  + "storage logs.\n"
+                  + "Note that enabling this feature reduces the reuse of cached tokens, also of those that\n"
+                  + "Polaris uses itself to access table metadata. Polaris then sends more requests to Azure\n"
+                  + "Storage and possibly to Microsoft Entra ID, and the cache needs more entries, see\n"
+                  + "polaris.storage-credential-cache.max-entries.")
+          .defaultValue(false)
+          .buildFeatureConfiguration();
+
   public static final FeatureConfiguration<Boolean> ALLOW_SETTING_S3_ENDPOINTS =
       PolarisConfiguration.<Boolean>builder()
           .key("ALLOW_SETTING_S3_ENDPOINTS")

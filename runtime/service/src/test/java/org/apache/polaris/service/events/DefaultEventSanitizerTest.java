@@ -23,6 +23,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
+import java.util.Set;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.collection.ImmutableAttributeMap;
@@ -103,5 +105,24 @@ class DefaultEventSanitizerTest {
 
     assertThat(sanitized).isNotSameAs(input);
     assertThat(input.attributes().containsKey(EventAttributes.NAMESPACE)).isTrue();
+  }
+
+  @Test
+  void shouldRemoveConfiguredCredentialId() {
+    DefaultEventSanitizer configuredSanitizer =
+        new DefaultEventSanitizer(
+            DefaultEventSanitizer.resolveAdditionalDenylist(Set.of("credential_id")));
+    PolarisEvent input =
+        new PolarisEvent(
+            PolarisEventType.AFTER_VEND_CREDENTIALS,
+            null,
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.STORAGE_ACTIONS, List.of("READ", "LIST"))
+                .put(EventAttributes.CREDENTIAL_ID, "ASIATESTACCESSKEYID")
+                .build());
+
+    PolarisEvent sanitized = configuredSanitizer.sanitize(input);
+
+    assertThat(sanitized.attributes().keySet()).containsExactly(EventAttributes.STORAGE_ACTIONS);
   }
 }
