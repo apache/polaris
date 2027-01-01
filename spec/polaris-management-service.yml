@@ -807,7 +807,7 @@ paths:
         **Beta:** The storage configuration API is under active development and may change in a
         backward-incompatible way.
 
-        Create a storage configuration in the catalog. The name `_catalog` is reserved.
+        Create a storage configuration in an internal catalog. The name `_catalog` is reserved.
       requestBody:
         required: true
         content:
@@ -822,7 +822,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/StorageConfiguration"
         400:
-          description: "The request is invalid, for example the name is `_catalog` or the base location is outside the allowed locations"
+          description: "The request is invalid, for example the catalog is external, the name is `_catalog` or the base location is outside the allowed locations"
         403:
           description: "The caller is not authorized to create storage configurations"
         404:
@@ -929,7 +929,9 @@ paths:
         - name: storageConfigurationName
           in: query
           required: false
-          description: If set, only list the storage mappings to this storage configuration.
+          description: >-
+            If set, only list the storage mappings to this storage configuration. `_catalog` is not
+            allowed, because objects that use it have no storage mapping.
           schema:
             $ref: "#/components/schemas/StorageConfigurationName"
       responses:
@@ -940,7 +942,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/StorageMappings"
         400:
-          description: "The request is invalid, for example the page token can't be used"
+          description: "The request is invalid, for example the page token can't be used or the storage configuration is `_catalog`"
         403:
           description: "The caller is not authorized to list storage mappings"
         404:
@@ -951,8 +953,8 @@ paths:
         **Beta:** The storage mapping API is under active development and may change in a
         backward-incompatible way.
 
-        Assign a storage configuration to an existing namespace or table-like object, in place of the
-        one it uses.
+        Assign a storage configuration to an existing namespace or table-like object of an internal
+        catalog, in place of the one it uses.
 
         On a namespace, the storage configuration applies to what is created in it afterwards, also in
         child namespaces that have no storage configuration of their own. Existing objects keep
@@ -967,7 +969,7 @@ paths:
         204:
           description: "Success, no content"
         400:
-          description: "The request is invalid, for example the storage configuration is `_catalog` or doesn't allow the locations of the table-like object"
+          description: "The request is invalid, for example the catalog is external, or the storage configuration is `_catalog` or doesn't allow the locations of the table-like object"
         403:
           description: "The caller is not authorized to assign the storage configuration"
         404:
@@ -1331,8 +1333,8 @@ components:
           description: >-
             This name is meant for associating StorageConfigInfo objects to deployment-specific
             configuration. The interpretation of this name depends on specific runtime components that
-            are included in a server to support interacting with storage systems. Standard Apache Polaris
-            servers use this name for finding base storage credentials.
+            are included in a server to support interacting with storage systems. Apache Polaris servers
+            can be configured to use this name to find the base storage credentials.
 
 
             Note: this name is optional and unrelated to the name of a storage configuration
@@ -1799,9 +1801,10 @@ components:
     StorageConfigurationName:
       type: string
       description: >-
-        The name of a storage configuration, unique within its catalog. Case sensitive. The name
-        `_catalog` is reserved for the catalog's own `storageConfigInfo`.
-      pattern: '^[a-zA-Z0-9_-]{1,128}$'
+        The name of a storage configuration, unique within its catalog. Case sensitive. It starts with
+        a letter or digit, except for the name `_catalog`, which is reserved for the catalog's own
+        `storageConfigInfo`.
+      pattern: '^(_catalog|[a-zA-Z0-9][a-zA-Z0-9_-]{0,127})$'
 
     StorageConfigurations:
       type: object
