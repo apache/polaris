@@ -715,6 +715,174 @@ public class IcebergAllowedLocationTest {
         .hasMessageNotContaining(".avro");
   }
 
+  @Test
+  void testRegularCommitValidatesOnlyNewMetadataReferences(@TempDir Path tmpDir) {
+    var tableName = getTableName();
+    var tableId = TableIdentifier.of(namespace, tableName);
+    var services = getTestServices();
+    var catalogLocation = tmpDir.resolve(catalog).toAbsolutePath().toUri().toString();
+    createCatalog(services, Map.of(), catalogLocation, List.of(catalogLocation));
+    createNamespace(services, catalogLocation + "/" + namespace);
+    var tableLocation = createTableLocation(services, namespace, tableName);
+
+    newHandler(services)
+        .updateTable(
+            tableId,
+            UpdateTableRequest.create(
+                tableId, List.of(), snapshotUpdates(tableLocation + "/old-manifests/", 5)));
+
+    // the directory does not exist, so toUri() returns it without a trailing slash
+    var outsideDirectory = tmpDir.resolve("outside").toAbsolutePath().toUri() + "/";
+    var updateRequest =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(),
+            List.of(
+                new MetadataUpdate.AddSnapshot(
+                    new TestSnapshot(
+                        6L, 6L, 5L, System.currentTimeMillis(), outsideDirectory + "snap.avro"))));
+
+    // only the new manifest list is validated, not those of the existing snapshots
+    assertThatThrownBy(() -> newHandler(services).updateTable(tableId, updateRequest))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining(outsideDirectory)
+        .hasMessageNotContaining("old-manifests");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {TableProperties.WRITE_DATA_LOCATION, TableProperties.WRITE_METADATA_LOCATION})
+  void testWritePathChangeDoesNotRevalidateExistingMetadataReferences(
+      String writePathProperty, @TempDir Path tmpDir) {
+    var tableName = getTableName();
+    var tableId = TableIdentifier.of(namespace, tableName);
+    var services = getTestServices();
+    var catalogLocation = tmpDir.resolve(catalog).toAbsolutePath().toUri().toString();
+    createCatalog(services, Map.of(), catalogLocation, List.of(catalogLocation));
+    createNamespace(services, catalogLocation + "/" + namespace);
+    var tableLocation = createTableLocation(services, namespace, tableName);
+
+    newHandler(services)
+        .updateTable(
+            tableId,
+            UpdateTableRequest.create(
+                tableId, List.of(), snapshotUpdates(tableLocation + "/old-manifests/", 5)));
+
+    // outside the table location, so it is not folded into it when the locations are collected
+    var newWritePath = tableLocation + "-elsewhere";
+    var outsideDirectory = tmpDir.resolve("outside").toAbsolutePath().toUri() + "/";
+    var updateRequest =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(),
+            List.of(
+                new MetadataUpdate.SetProperties(Map.of(writePathProperty, newWritePath)),
+                new MetadataUpdate.AddSnapshot(
+                    new TestSnapshot(
+                        6L, 6L, 5L, System.currentTimeMillis(), outsideDirectory + "snap.avro"))));
+
+    // the new write path and the new manifest list are validated; the manifest lists of the
+    // existing snapshots are not
+    assertThatThrownBy(() -> newHandler(services).updateTable(tableId, updateRequest))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining(newWritePath)
+        .hasMessageContaining(outsideDirectory)
+        .hasMessageNotContaining("old-manifests");
+  }
+
+  @Test
+  void testReplacedStatisticsFileIsValidated(@TempDir Path tmpDir) {
+    var tableName = getTableName();
+    var tableId = TableIdentifier.of(namespace, tableName);
+    var services = getTestServices();
+    var catalogLocation = tmpDir.resolve(catalog).toAbsolutePath().toUri().toString();
+    createCatalog(services, Map.of(), catalogLocation, List.of(catalogLocation));
+    createNamespace(services, catalogLocation + "/" + namespace);
+    var tableLocation = createTableLocation(services, namespace, tableName);
+
+    List<MetadataUpdate> updates =
+        new ArrayList<>(snapshotUpdates(tableLocation + "/metadata/", 1));
+    updates.add(
+        new MetadataUpdate.SetStatistics(
+            new GenericStatisticsFile(
+                1L, tableLocation + "/metadata/stats.puffin", 1L, 1L, List.of())));
+    newHandler(services)
+        .updateTable(tableId, UpdateTableRequest.create(tableId, List.of(), updates));
+
+    // replace the statistics file of the existing snapshot with one outside the allowed locations
+    var outsideDirectory = tmpDir.resolve("outside").toAbsolutePath().toUri() + "/";
+    var updateRequest =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(),
+            List.of(
+                new MetadataUpdate.SetStatistics(
+                    new GenericStatisticsFile(
+                        1L, outsideDirectory + "stats.puffin", 1L, 1L, List.of()))));
+
+    assertThatThrownBy(() -> newHandler(services).updateTable(tableId, updateRequest))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("Invalid locations")
+        .hasMessageContaining(outsideDirectory);
+  }
+
+  @Test
+  void testTableLocationChangeRevalidatesExistingMetadataReferences(@TempDir Path tmpDir) {
+    var tableName = getTableName();
+    var tableId = TableIdentifier.of(namespace, tableName);
+    var services = getTestServices();
+    var catalogLocation = tmpDir.resolve(catalog).toAbsolutePath().toUri().toString();
+    var otherLocation = tmpDir.resolve("other").toAbsolutePath().toUri().toString();
+    createCatalog(
+        services,
+        Map.of(ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(), "true"),
+        catalogLocation,
+        List.of(catalogLocation, otherLocation));
+    createNamespace(services, catalogLocation + "/" + namespace);
+    var tableLocation = createTableLocation(services, namespace, tableName);
+
+    newHandler(services)
+        .updateTable(
+            tableId,
+            UpdateTableRequest.create(
+                tableId, List.of(), snapshotUpdates(otherLocation + "/old-manifests/", 5)));
+
+    // The existing manifest lists are now outside the allowed locations. Updating the storage
+    // configuration replaces the catalog properties, so allow unstructured locations again.
+    updateCatalogAllowedLocations(services, List.of(catalogLocation));
+    updateCatalogProperties(
+        services, Map.of(ALLOW_UNSTRUCTURED_TABLE_LOCATION.catalogConfig(), "true"));
+
+    // A regular commit does not validate them again.
+    newHandler(services)
+        .updateTable(
+            tableId,
+            UpdateTableRequest.create(
+                tableId,
+                List.of(),
+                List.of(
+                    new MetadataUpdate.AddSnapshot(
+                        new TestSnapshot(
+                            6L,
+                            6L,
+                            5L,
+                            System.currentTimeMillis(),
+                            tableLocation + "/metadata/snap-6.avro")))));
+
+    // A commit that changes the table location validates all of them.
+    var updateRequest =
+        UpdateTableRequest.create(
+            tableId,
+            List.of(),
+            List.of(
+                new MetadataUpdate.SetLocation(
+                    catalogLocation + "/" + namespace + "/moved-" + tableName)));
+    assertThatThrownBy(() -> newHandler(services).updateTable(tableId, updateRequest))
+        .isInstanceOf(ForbiddenException.class)
+        .hasMessageContaining("Invalid locations")
+        .hasMessageContaining("old-manifests");
+  }
+
   /**
    * Returns {@code count} snapshot additions, each with its own manifest list in {@code
    * manifestListDirectory}.
