@@ -65,6 +65,7 @@ import org.apache.iceberg.catalog.SupportsNamespaces;
 import org.apache.iceberg.catalog.TableIdentifier;
 import org.apache.iceberg.catalog.ViewCatalog;
 import org.apache.iceberg.exceptions.BadRequestException;
+import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchNamespaceException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.exceptions.NoSuchViewException;
@@ -179,6 +180,8 @@ class IcebergCatalogHandlerTest {
     // The list methods read this flag unconditionally; an unstubbed Boolean would unbox to an NPE.
     when(realmConfig.getConfig(ENABLE_ENTITY_LEVEL_LIST_FILTERING, catalogEntity))
         .thenReturn(false);
+    when(realmConfig.getConfig(FeatureConfiguration.ALLOW_CREDENTIAL_VENDING, catalogEntity))
+        .thenReturn(true);
 
     // Resolution manifest factory always returns our pre-configured manifest mock so we can
     // observe and stub interactions with it.
@@ -402,6 +405,25 @@ class IcebergCatalogHandlerTest {
                 NS1, registerTableRequest(false), remoteSigningOnly, Optional.empty()))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("This catalog cannot vend credentials or sign requests");
+  }
+
+  @Test
+  void missingDelegationPrivilegesAreReportedBeforeDisabledCredentialVending() {
+    when(localCatalogFactory.createCatalog(any())).thenReturn(mock(Catalog.class));
+
+    @SuppressWarnings("resource")
+    IcebergCatalogHandler handler = newHandler();
+    when(realmConfig.getConfig(FeatureConfiguration.ALLOW_CREDENTIAL_VENDING, catalogEntity))
+        .thenReturn(false);
+    when(authorizer.authorize(any(), any(AuthorizationRequest.class)))
+        .thenReturn(AuthorizationDecision.deny("delegation denied"));
+
+    assertThatThrownBy(() ->
+            handler.loadTable(
+                TABLE2, "all", null, EnumSet.of(VENDED_CREDENTIALS), Optional.empty()))
+        .isInstanceOf(ForbiddenException.class);
+    assertThatThrownBy(() -> handler.loadCredentials(TABLE2, Optional.empty()))
+        .isInstanceOf(ForbiddenException.class);
   }
 
   @Test

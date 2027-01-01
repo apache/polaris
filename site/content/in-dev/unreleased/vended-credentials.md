@@ -120,19 +120,20 @@ source token's expiration if Google omits the lifetime.
 
 `X-Iceberg-Access-Delegation` tells Polaris which access mechanisms the client supports. If the
 header is present but the catalog can provide none of the requested mechanisms, Polaris fails the
-request with `400 Bad Request` instead of returning the table without delegated access. The two
-cases are:
+request with `400 Bad Request` instead of returning the table without delegated access. The cases
+are:
 
 | Requested mechanism | When it cannot be satisfied | Response |
 |---|---|---|
 | `vended-credentials` | The catalog cannot vend credentials for the table's storage, for example an S3-compatible store configured with `stsUnavailable: true`. | `400` with message `Credential vending was requested for table <namespace.table>, but no credentials are available` |
+| `vended-credentials` | Credential vending is disabled for the catalog, see [Disabling credential vending](#disabling-credential-vending). | `400` with message `Credential vending is not enabled for this catalog. Please consult applicable documentation for the catalog config property 'polaris.config.allow-credential-vending'` |
 | `remote-signing`, alone or combined with `vended-credentials` when vending is not possible | Polaris does not implement remote signing. | `400` with message `This catalog cannot vend credentials or sign requests; request without X-Iceberg-Access-Delegation and configure storage credentials on the client` |
 
-Polaris fails fast here on purpose. Both conditions are static properties of the catalog (its
-storage configuration, or a mechanism Polaris does not support), so a later request for the same
-table would not succeed either. A client that asks for delegation usually has no storage
-credentials of its own, and a `200` response without credentials would only move the failure to
-the first data access, where it is much harder to diagnose.
+Polaris fails fast here on purpose. These conditions are static properties of the catalog (its
+storage configuration, its settings, or a mechanism Polaris does not support), so a later request
+for the same table would not succeed either. A client that asks for delegation usually has no
+storage credentials of its own, and a `200` response without credentials would only move the
+failure to the first data access, where it is much harder to diagnose.
 
 ### Clients that can work without delegation
 
@@ -152,6 +153,40 @@ store directly and omit the header. In Spark, for example, remove
 through the usual Hadoop or Iceberg FileIO properties. The
 [S3 storage page]({{% relref "./configuration/configuring-polaris-for-production/configuring-aws-s3-cloud-storage-specific#s3-compatible-endpoints" %}})
 shows this for S3-compatible stores without STS.
+
+## Disabling credential vending
+
+By default, Polaris may vend credentials to clients. To require that clients access storage with
+their own identity instead, set the catalog property `polaris.config.allow-credential-vending` to
+`false`, or set the realm default for all catalogs with
+`polaris.features."ALLOW_CREDENTIAL_VENDING"=false`. The setting applies to internal and external
+catalogs and to all storage types.
+
+Requests that need vended credentials, including requests to refresh them, then fail with
+`400 Bad Request` as described above. When a request to create or register a table fails for this
+reason, the table is not created or registered. Requests without the
+`X-Iceberg-Access-Delegation` header, or with `none` in it, succeed and return no credentials.
+
+Some clients ask for vended credentials by default. PyIceberg, for example, sends
+`vended-credentials` unless its configuration sets `header.X-Iceberg-Access-Delegation` to another
+value, such as `none`.
+
+Keep the following in mind when you use this setting:
+
+* It only controls what clients receive. Polaris keeps using the configured storage identity for
+  its own storage access, for example to read and write table metadata.
+* Credentials that clients already hold stay valid until they expire, see
+  [Revoking table access](#revoking-table-access).
+* A value set on a catalog takes precedence over the realm default, so a catalog can enable
+  vending again when the realm default is `false`.
+* A catalog update through the Management API that contains properties replaces all of them. Include
+  `polaris.config.allow-credential-vending` in such an update to keep it.
+* During a rolling upgrade, set the catalog property only after all nodes run a version that
+  supports it, and remove it before rolling back. Older nodes ignore the setting, and they reject
+  requests to create or update a catalog that contain the property.
+
+This setting is distinct from `polaris.config.enable.credential.vending`, which applies to external
+catalogs only.
 
 ## Client compatibility summary
 
