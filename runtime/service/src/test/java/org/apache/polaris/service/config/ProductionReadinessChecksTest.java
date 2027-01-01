@@ -801,7 +801,7 @@ class ProductionReadinessChecksTest {
   void federationDisabledChecksNoCredentialVendor() {
     FeaturesConfiguration config = featuresConfig(Map.of(AUTH_TYPES_KEY, "[\"OAUTH\"]"), Map.of());
     ProductionReadinessCheck result =
-        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor());
     assertThat(result.ready()).isTrue();
   }
 
@@ -811,7 +811,7 @@ class ProductionReadinessChecksTest {
         featuresConfig(
             Map.of(FEDERATION_KEY, "true", AUTH_TYPES_KEY, "[\"OAUTH\",\"BEARER\"]"), Map.of());
     ProductionReadinessCheck result =
-        checksFor(config).checkConnectionCredentialVendors(vendorsFor("OAUTH", "BEARER"), config);
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor("OAUTH", "BEARER"));
     assertThat(result.ready()).isTrue();
   }
 
@@ -821,7 +821,7 @@ class ProductionReadinessChecksTest {
         featuresConfig(
             Map.of(FEDERATION_KEY, "true", AUTH_TYPES_KEY, "[\"OAUTH\",\"BEARER\"]"), Map.of());
     ProductionReadinessCheck result =
-        checksFor(config).checkConnectionCredentialVendors(vendorsFor("OAUTH"), config);
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor("OAUTH"));
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -833,11 +833,24 @@ class ProductionReadinessChecksTest {
   }
 
   @Test
-  void federationWithoutConfiguredTypesChecksNoCredentialVendor() {
+  void federationWithoutConfiguredTypesChecksTheDefaultAuthenticationTypes() {
+    // The flag's code default is OAUTH, BEARER, GCP and SIGV4.
     FeaturesConfiguration config = featuresConfig(Map.of(FEDERATION_KEY, "true"), Map.of());
     ProductionReadinessCheck result =
-        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
-    assertThat(result.ready()).isTrue();
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor("OAUTH", "BEARER", "SIGV4"));
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error -> {
+          assertThat(error.severe()).isTrue();
+          assertThat(error.message()).contains("'GCP'");
+          assertThat(error.offendingProperty())
+              .isEqualTo("polaris.features.\"" + AUTH_TYPES_KEY + "\"");
+        });
+    assertThat(
+            checksFor(config)
+                .checkConnectionCredentialVendors(vendorsFor("OAUTH", "BEARER", "GCP", "SIGV4"))
+                .ready())
+        .isTrue();
   }
 
   @Test
@@ -847,7 +860,7 @@ class ProductionReadinessChecksTest {
             Map.of(AUTH_TYPES_KEY, "[\"OAUTH\"]"),
             Map.of("r1", overrides(Map.of(FEDERATION_KEY, "true"))));
     ProductionReadinessCheck result =
-        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor());
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -864,7 +877,7 @@ class ProductionReadinessChecksTest {
             Map.of(
                 "r1", overrides(Map.of(FEDERATION_KEY, "false", AUTH_TYPES_KEY, "[\"BEARER\"]"))));
     ProductionReadinessCheck result =
-        checksFor(config).checkConnectionCredentialVendors(vendorsFor("OAUTH"), config);
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor("OAUTH"));
     assertThat(result.ready()).isTrue();
   }
 
@@ -875,7 +888,7 @@ class ProductionReadinessChecksTest {
             Map.of(),
             Map.of("r1", overrides(Map.of(FEDERATION_KEY, "true", AUTH_TYPES_KEY, "[\"OAUTH\"]"))));
     ProductionReadinessCheck result =
-        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor());
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
@@ -885,13 +898,17 @@ class ProductionReadinessChecksTest {
   }
 
   @Test
-  void aRealmEnablingFederationWithoutConfiguredTypesChecksNoCredentialVendor() {
-    // The flag's code default includes GCP, which has no vendor (#6303).
+  void aRealmEnablingFederationWithoutConfiguredTypesIsCheckedWithTheDefaultAuthenticationTypes() {
     FeaturesConfiguration config =
         featuresConfig(Map.of(), Map.of("r1", overrides(Map.of(FEDERATION_KEY, "true"))));
     ProductionReadinessCheck result =
-        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
-    assertThat(result.ready()).isTrue();
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor("OAUTH", "BEARER", "SIGV4"));
+    assertThat(result.getErrors())
+        .singleElement()
+        .satisfies(error -> {
+          assertThat(error.severe()).isTrue();
+          assertThat(error.message()).startsWith("Realm 'r1': ").contains("'GCP'");
+        });
   }
 
   @Test
@@ -899,7 +916,7 @@ class ProductionReadinessChecksTest {
     FeaturesConfiguration config =
         featuresConfig(Map.of(FEDERATION_KEY, "true", AUTH_TYPES_KEY, "[\"NOPE\"]"), Map.of());
     ProductionReadinessCheck result =
-        checksFor(config).checkConnectionCredentialVendors(vendorsFor(), config);
+        checksFor(config).checkConnectionCredentialVendors(vendorsFor());
     assertThat(result.getErrors())
         .singleElement()
         .satisfies(error -> {
