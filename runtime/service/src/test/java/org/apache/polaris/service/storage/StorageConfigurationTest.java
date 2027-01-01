@@ -97,6 +97,11 @@ public class StorageConfigurationTest {
       }
 
       @Override
+      public Map<String, GcpStorageConfig> gcp() {
+        return Map.of();
+      }
+
+      @Override
       public AzureStorageConfig azure() {
         return mock(AzureStorageConfig.class);
       }
@@ -178,6 +183,11 @@ public class StorageConfigurationTest {
             return Map.of();
           }
         };
+      }
+
+      @Override
+      public Map<String, GcpStorageConfig> gcp() {
+        return Map.of();
       }
 
       @Override
@@ -274,6 +284,11 @@ public class StorageConfigurationTest {
                 });
           }
         };
+      }
+
+      @Override
+      public Map<String, GcpStorageConfig> gcp() {
+        return Map.of();
       }
 
       @Override

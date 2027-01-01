@@ -84,6 +84,7 @@ import org.apache.polaris.core.storage.LocationGrant;
 import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageAccessProperty;
+import org.apache.polaris.core.storage.cache.StorageCredentialCache;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -1518,5 +1519,90 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     DecodedJWT jwt = JWT.decode(idp.retrieveSubjectToken());
     assertThat(jwt.getSubject()).isEqualTo("realm1/principal1");
     assertThat(jwt.getClaim("realm").asString()).isEqualTo("realm1");
+  }
+
+  private static GcpStorageConfigurationInfo namedConfig(String storageName) {
+    return GcpStorageConfigurationInfo.builder()
+        .addAllowedLocation("gs://bucket/path")
+        .storageName(storageName)
+        .build();
+  }
+
+  private static List<LocationGrant> readGrant() {
+    return toGrants(Set.of("gs://bucket/path"), Set.of(), Set.of());
+  }
+
+  /** Mints one token per source credential, so a test can see which credential produced it. */
+  private static GcpCredentialOps tokenPerSourceOps(Map<GoogleCredentials, String> tokensBySource) {
+    return new GcpCredentialOps() {
+      @Override
+      public AccessToken refreshAccessToken(DownscopedCredentials credentials) {
+        return new AccessToken(
+            tokensBySource.get(credentials.getSourceCredentials()),
+            Date.from(Instant.now().plusSeconds(3600)));
+      }
+    };
+  }
+
+  private static String vendedToken(
+      GoogleCredentials source,
+      String storageName,
+      StorageCredentialCache cache,
+      GcpCredentialOps ops) {
+    return new GcpCredentialsStorageIntegration(
+            source,
+            ServiceOptions.getFromServiceLoader(HttpTransportFactory.class, NetHttpTransport::new),
+            cache,
+            namedConfig(storageName),
+            EMPTY_REALM_CONFIG,
+            ops)
+        .getStorageAccessConfig(readGrant(), Optional.empty(), CredentialVendingContext.empty())
+        .get(StorageAccessProperty.GCS_ACCESS_TOKEN);
+  }
+
+  @Test
+  public void testTwoStorageNamesNeverShareACachedCredential() throws IOException {
+    GoogleCredentials teamA = sourceCredentials();
+    GoogleCredentials teamB = sourceCredentials();
+    GcpCredentialOps ops = tokenPerSourceOps(Map.of(teamA, "token-a", teamB, "token-b"));
+    StorageCredentialCache cache = new StorageCredentialCache(() -> 10_000);
+
+    assertThat(vendedToken(teamA, "team-a", cache, ops)).isEqualTo("token-a");
+    assertThat(vendedToken(teamB, "team-b", cache, ops)).isEqualTo("token-b");
+    assertThat(vendedToken(teamA, "team-a", cache, ops)).isEqualTo("token-a");
+    assertThat(vendedToken(teamB, "team-b", cache, ops)).isEqualTo("token-b");
+
+    Mockito.verify(teamA).refresh();
+    Mockito.verify(teamB).refresh();
+  }
+
+  @Test
+  public void testCacheKeyIdentityFollowsStorageNameNotSourceCredentials() {
+    GoogleCredentials source = sourceCredentials();
+    HttpTransportFactory transport = NetHttpTransport::new;
+
+    assertThat(cacheKey("team-a", source, transport))
+        .isEqualTo(cacheKey("team-a", sourceCredentials(), transport))
+        .isNotEqualTo(cacheKey("team-b", source, transport))
+        .isNotEqualTo(cacheKey(null, source, transport));
+  }
+
+  private static GcpStorageCredentialCacheKey cacheKey(
+      String storageName, GoogleCredentials source, HttpTransportFactory transport) {
+    return GcpStorageCredentialCacheKey.of(
+        "realm",
+        namedConfig(storageName),
+        Set.of("gs://bucket/path"),
+        Set.of(),
+        Set.of(),
+        false,
+        Optional.empty(),
+        source,
+        transport,
+        EMPTY_REALM_CONFIG,
+        GcpCredentialOps.DEFAULT,
+        Optional.empty(),
+        Sleeper.DEFAULT,
+        NanoClock.SYSTEM);
   }
 }
