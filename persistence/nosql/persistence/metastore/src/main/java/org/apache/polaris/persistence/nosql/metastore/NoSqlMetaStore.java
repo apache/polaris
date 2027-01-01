@@ -422,11 +422,20 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
                 new EntityUpdate(
                     EntityUpdate.Operation.DELETE, entityToDrop, cleanup, dropNonEmptyCatalog)));
 
+    var result = results.results().getFirst();
     if (cleanup && PolarisEntityType.POLICY == entityToDrop.getType()) {
+      // Policies have no files to clean up, only mappings.
       cleanup = false;
+      if (result.isSuccess()) {
+        try {
+          detachAllPolicyMappings(true, entityToDrop.getCatalogId(), entityToDrop.getId());
+        } catch (Exception e) {
+          // The policy is already dropped. Maintenance removes the remaining mappings.
+          LOGGER.warn("Failed to remove the mappings of a dropped policy", e);
+        }
+      }
     }
 
-    var result = results.results().getFirst();
     if (result.isSuccess() && cleanup) {
       // If cleanup, schedule a cleanup task for the entity.
       // Do this here so that the drop operation and scheduling the cleanup task are
@@ -459,9 +468,7 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
             new UpdateKeyForCatalogAndEntityType(PolarisEntityType.TASK, 0L, false),
             List.of(new EntityUpdate(CREATE, taskEntity)));
 
-        if (entityToDrop.getType() == PolarisEntityType.POLICY) {
-          detachAllPolicyMappings(true, entityToDrop.getCatalogId(), entityToDrop.getId());
-        } else if (PolicyMappingUtil.isValidTargetEntityType(
+        if (PolicyMappingUtil.isValidTargetEntityType(
             entityToDrop.getType(), entityToDrop.getSubType())) {
           detachAllPolicyMappings(false, entityToDrop.getCatalogId(), entityToDrop.getId());
         }
