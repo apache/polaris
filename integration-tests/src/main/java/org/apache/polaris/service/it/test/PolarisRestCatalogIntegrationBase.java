@@ -2450,6 +2450,24 @@ public abstract class PolarisRestCatalogIntegrationBase extends CatalogTests<RES
   }
 
   @Test
+  public void testRemoveDuplicateNamespaceProperties() {
+    Namespace namespace = Namespace.of("ns1");
+    restCatalog.createNamespace(namespace, ImmutableMap.of("a", "b", "c", "d"));
+    // The Iceberg client deduplicates removals, so send the request body directly.
+    try (Response res =
+        catalogApi
+            .request("v1/" + currentCatalogName + "/namespaces/ns1/properties")
+            .post(Entity.json(Map.of("removals", List.of("a", "a"))))) {
+      assertThat(res.getStatus()).isEqualTo(Response.Status.BAD_REQUEST.getStatusCode());
+      assertThat(res.readEntity(String.class)).contains("cannot remove keys more than once: [a]");
+    }
+    assertThat(restCatalog.loadNamespaceMetadata(namespace))
+        .containsEntry("a", "b")
+        .containsEntry("c", "d");
+    genericTableApi.purge(currentCatalogName, namespace);
+  }
+
+  @Test
   public void testCreateTableWithReservedProperty() {
     Namespace namespace = Namespace.of("ns1");
     restCatalog.createNamespace(namespace);
