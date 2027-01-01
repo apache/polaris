@@ -95,8 +95,12 @@ public class PolarisDefaultDiagServiceImpl implements PolarisDiagnostics {
       final String signature,
       final String extraInfoFormat,
       final Object... extraInfoArgs) {
-    return Preconditions.checkNotNull(
-        reference, "%s: %s, %s", signature, extraInfoFormat, Arrays.toString(extraInfoArgs));
+    // Format the arguments only on failure: they can be large and this runs on hot paths.
+    if (reference == null) {
+      Preconditions.checkNotNull(
+          reference, "%s: %s, %s", signature, extraInfoFormat, Arrays.toString(extraInfoArgs));
+    }
+    return reference;
   }
 
   /**
@@ -129,7 +133,10 @@ public class PolarisDefaultDiagServiceImpl implements PolarisDiagnostics {
       final String signature,
       final String extraInfoFormat,
       final Object... extraInfoArgs) {
-    Preconditions.checkState(
-        expression, "%s: %s, %s", signature, extraInfoFormat, Arrays.toString(extraInfoArgs));
+    // Format the arguments only on failure: they can be large and this runs on hot paths.
+    if (!expression) {
+      Preconditions.checkState(
+          expression, "%s: %s, %s", signature, extraInfoFormat, Arrays.toString(extraInfoArgs));
+    }
   }
 }
