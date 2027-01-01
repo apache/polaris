@@ -1080,6 +1080,10 @@ public class IcebergRestCatalogEventServiceDelegator
     if (polarisEventDispatcher.hasListeners(PolarisEventType.AFTER_UPDATE_TABLE)) {
       for (UpdateTableRequest req : commitTransactionRequest.tableChanges()) {
         TableMetadata tableMetadata = tableMetadataByIdentifier.get(req.identifier());
+        if (tableMetadata == null) {
+          // A recognized retry does not report tables that have been dropped or renamed since.
+          continue;
+        }
         polarisEventDispatcher.dispatch(
             new PolarisEvent(
                 PolarisEventType.AFTER_UPDATE_TABLE,

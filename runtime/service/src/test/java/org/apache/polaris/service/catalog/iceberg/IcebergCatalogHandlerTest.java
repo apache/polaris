@@ -212,6 +212,7 @@ class IcebergCatalogHandlerTest {
         .callContext(callContext)
         .metaStoreManager(mock(PolarisMetaStoreManager.class))
         .resolutionManifestFactory(resolutionManifestFactory)
+        .newSessionResolutionManifestFactory(resolutionManifestFactory)
         .authorizer(authorizer)
         .diagnostics(mock(PolarisDiagnostics.class))
         .credentialManager(mock(PolarisCredentialManager.class))
