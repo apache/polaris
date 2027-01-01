@@ -19,12 +19,13 @@
 #
 linkTitle: "Blog"
 title: "Apache Polaris Blog"
-weight: 200
+weight: 600
+url: "/blog/"
 cascade:
   - type: "blog"
+    url: "/blog/:year/:month/:day/:slug/"
 # TODO remove when adding the first post
 top_hidden: true
-toc_hide: true
 hide_summary: true
 ---
 
