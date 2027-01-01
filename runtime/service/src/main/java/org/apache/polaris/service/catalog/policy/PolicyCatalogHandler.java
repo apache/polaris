@@ -188,6 +188,9 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
   private void authorizeGetApplicablePoliciesOperationOrThrow(
       @Nullable Namespace namespace, @Nullable String targetName) {
     if (namespace == null || namespace.isEmpty()) {
+      if (!Strings.isNullOrEmpty(targetName)) {
+        throw new BadRequestException(PolicyCatalog.MISSING_TARGET_NAMESPACE_MESSAGE);
+      }
       // catalog
       PolarisAuthorizableOperation op =
           PolarisAuthorizableOperation.GET_APPLICABLE_POLICIES_ON_CATALOG;

@@ -2460,7 +2460,7 @@ paths:
         - name: target-name
           in: query
           required: false
-          description: Name of the target table/view
+          description: Name of the target table/view. Requires a non-empty namespace.
           schema:
             type: string
           example: test_table
