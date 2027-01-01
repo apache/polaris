@@ -173,13 +173,17 @@ advancedConfig:
   quarkus.mongodb.read-timeout: "30S"
   quarkus.mongodb.server-selection-timeout: "30S"
   quarkus.mongodb.write-concern.safe: "true"
-  quarkus.mongodb.read-preference: "primaryPreferred"
   polaris.persistence.retry.timeout: "PT60S"
 ```
 
+The MongoDB backend always writes with write concern `majority`, reads references with read concern
+`majority`, and reads references and objects from the primary. Other values for `w` and the read
+preference are overridden. See [NoSQL MongoDB]({{% relref "../metastores/nosql-mongodb.md" %}}#advanced-mongodb-configuration)
+for details, including when to set `quarkus.mongodb.write-concern.w-timeout`.
+
 Set [`polaris.persistence.retry.timeout`]({{% relref "../configuration/configuration-reference.md" %}}#polarispersistence)
-to at least twice the longer of `read-timeout` and `server-selection-timeout`, so that a commit can
-still be retried after a MongoDB operation timed out.
+to at least twice the longest of `read-timeout`, `server-selection-timeout` and
+`write-concern.w-timeout`, so that a commit can still be retried after a MongoDB operation timed out.
 
 A commit request can take longer than the retry timeout. Keep the request timeouts of proxies, load
 balancers and clients in front of Polaris well above it, so that clients receive the commit result.
