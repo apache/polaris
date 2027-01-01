@@ -17,10 +17,12 @@
 # under the License.
 #
 
+import io
 from unittest.mock import patch, MagicMock
 from cli_test_utils import CLITestBase
 from apache_polaris.cli.command.catalogs import CatalogsCommand
 from apache_polaris.cli.constants import Subcommands
+from apache_polaris.sdk.catalog.exceptions import ApiException
 from apache_polaris.sdk.management import (
     PolarisCatalog,
     CatalogProperties,
@@ -1039,3 +1041,44 @@ class TestCatalogsCommand(CLITestBase):
         mock_client.get_catalog.assert_called_with("foo")
         mock_iceberg_api.list_namespaces.assert_called_with(prefix="foo", parent=None, page_size=10, page_token="")
         mock_policy_api.get_applicable_policies.assert_called_with(prefix="foo")
+
+    @patch("apache_polaris.cli.command.catalogs.IcebergCatalogAPI")
+    @patch("apache_polaris.cli.command.catalogs.PolicyAPI")
+    def test_catalog_summarize_reports_listing_failures_to_stderr(
+        self, mock_policy_api_class: MagicMock, mock_iceberg_api_class: MagicMock
+    ) -> None:
+        mock_client = self.build_mock_client()
+        mock_client.get_catalog.return_value = PolarisCatalog(
+            type="INTERNAL",
+            name="foo",
+            entity_version=1,
+            properties=CatalogProperties(
+                default_base_location="s3://bucket/path", additional_properties={}
+            ),
+            storage_config_info=AwsStorageConfigInfo(
+                storage_type="S3", allowed_locations=[]
+            ),
+        )
+        mock_client.list_catalog_roles.return_value.roles = []
+        mock_iceberg_api = mock_iceberg_api_class.return_value
+        mock_iceberg_api.list_namespaces.side_effect = [
+            MagicMock(namespaces=[["a", "b"]], next_page_token=None),
+            MagicMock(namespaces=[], next_page_token=None)
+        ]
+        mock_iceberg_api.list_tables.side_effect = ApiException(status=403, reason="Forbidden")
+        mock_iceberg_api.list_views.return_value = MagicMock(
+            identifiers=[MagicMock()], next_page_token=None
+        )
+        mock_policy_api = mock_policy_api_class.return_value
+        mock_policy_api.get_applicable_policies.return_value.applicable_policies = []
+        with (
+            patch("sys.stdout", new_callable=io.StringIO) as mock_stdout,
+            patch("sys.stderr", new_callable=io.StringIO) as mock_stderr,
+        ):
+            self.mock_execute(mock_client, ["catalogs", "summarize", "foo"])
+        self.assertIn("[x] Tables in a.b", mock_stderr.getvalue())
+        self.assertIn("Permission denied", mock_stderr.getvalue())
+        self.assertNotIn("Warning", mock_stdout.getvalue())
+        self.assertNotIn("Tables in", mock_stdout.getvalue())
+        self.assertIn(f"  {'Tables:':<30} 0", mock_stdout.getvalue())
+        self.assertIn(f"  {'Views:':<30} 1", mock_stdout.getvalue())

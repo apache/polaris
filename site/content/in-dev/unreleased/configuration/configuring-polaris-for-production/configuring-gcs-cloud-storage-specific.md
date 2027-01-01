@@ -35,6 +35,10 @@ HNS support is controlled by the feature flag `GCS_HNS_PARENT_FOLDER_CREATION_EN
 polaris.features."GCS_HNS_PARENT_FOLDER_CREATION_ENABLED"=true
 ```
 
+{{< alert note >}}
+`GCS_HNS_PARENT_FOLDER_CREATION_ENABLED` is in beta. It is expected to be replaced by a per-catalog setting in the GCS storage configuration and removed in a future release. See [apache/polaris#6508](https://github.com/apache/polaris/issues/6508).
+{{< /alert >}}
+
 While it is `false`, vended credentials are the same as for buckets without HNS, and writes that create folders on an HNS bucket fail with a permission error. Buckets without HNS work either way.
 
 When the flag is `true`, vended write credentials include the folder rule below. Polaris does not detect whether a bucket has HNS enabled, so the rule is added for every GCS bucket. It only takes effect on HNS buckets: other buckets have no folder resources, so it grants nothing extra there. The rule adds a `folders/` clause per write location to the write condition, which counts against Google's 2,048-character limit on access boundary conditions. For each write location, for example a table at `gs://<bucket>/warehouse/ns/tbl/`:

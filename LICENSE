@@ -261,6 +261,7 @@ License: https://www.apache.org/licenses/LICENSE-2.0
 
 This product includes code from Google Docsy.
 
+* site/assets/json/offline-search-index.json
 * site/layouts/community/list.html
 * site/layouts/docs/baseof.html
 * site/layouts/partials/community_links.html
@@ -269,6 +270,15 @@ This product includes code from Google Docsy.
 * site/layouts/shortcodes/redoc-polaris.html
 
 Home page: https://www.docsy.dev/
+License: https://www.apache.org/licenses/LICENSE-2.0
+
+--------------------------------------------------------------------------------
+
+This product includes code from Hugo.
+
+* site/layouts/sitemap.xml
+
+Home page: https://gohugo.io/
 License: https://www.apache.org/licenses/LICENSE-2.0
 
 --------------------------------------------------------------------------------

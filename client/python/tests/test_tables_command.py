@@ -157,6 +157,7 @@ class TestTablesCommand(CLITestBase):
         )
 
     @patch("apache_polaris.cli.polaris_cli.PolarisCli.print_api_exception")
+    @patch("apache_polaris.cli.command.tables.PolicyAPI")
     @patch("apache_polaris.cli.command.tables.IcebergCatalogAPI")
     @patch("apache_polaris.cli.polaris_cli.PolarisDefaultApi")
     @patch("apache_polaris.cli.polaris_cli.ApiClientBuilder.get_api_client")
@@ -165,6 +166,7 @@ class TestTablesCommand(CLITestBase):
         _mock_get_api_client: MagicMock,
         mock_default_api: MagicMock,
         mock_iceberg_api_class: MagicMock,
+        mock_policy_api_class: MagicMock,
         mock_print_api_exception: MagicMock,
     ) -> None:
         mock_default_api.return_value = self.build_mock_client()
@@ -172,23 +174,26 @@ class TestTablesCommand(CLITestBase):
         cases = [
             ("list_tables", ["tables", "list"]),
             ("load_table", ["tables", "get", "my_table"]),
+            ("load_table", ["tables", "summarize", "my_table"]),
             ("drop_table", ["tables", "delete", "my_table"]),
         ]
-
-        for api_method, args in cases:
-            with self.subTest(api_method=api_method):
-                method = getattr(mock_iceberg_api, api_method)
-                method.side_effect = ApiException(status=404, reason="Not Found")
-
-                with self.assertRaises(SystemExit) as cm:
-                    PolarisCli.execute(
-                        [*args, "--catalog", "my-catalog", "--namespace", "ns1"]
-                    )
-
-                self.assertEqual(cm.exception.code, CLI_ERROR_EXIT_CODE)
-                mock_print_api_exception.assert_called_once()
-                method.side_effect = None
-                mock_print_api_exception.reset_mock()
+        for status, reason in ((403, "Forbidden"), (404, "Not Found")):
+            for api_method, args in cases:
+                with self.subTest(command=" ".join(args), status=status):
+                    method = getattr(mock_iceberg_api, api_method)
+                    method.side_effect = ApiException(status=status, reason=reason)
+                    with patch("sys.stdout", new_callable=io.StringIO) as mock_stdout:
+                        with self.assertRaises(SystemExit) as cm:
+                            PolarisCli.execute(
+                                [*args, "--catalog", "my-catalog", "--namespace", "ns1"]
+                            )
+                    self.assertEqual(cm.exception.code, CLI_ERROR_EXIT_CODE)
+                    mock_print_api_exception.assert_called_once()
+                    if args[1] == "summarize":
+                        self.assertEqual(mock_stdout.getvalue(), "")
+                        mock_policy_api_class.assert_not_called()
+                    method.side_effect = None
+                    mock_print_api_exception.reset_mock()
 
     @patch("apache_polaris.cli.command.tables.PolicyAPI")
     @patch("apache_polaris.cli.command.tables.IcebergCatalogAPI")
@@ -212,8 +217,20 @@ class TestTablesCommand(CLITestBase):
             },
         }
 
-        for snapshots in (None, [], [snapshot]):
-            with self.subTest(snapshots=snapshots):
+        fields = [{"id": 1, "name": "id", "type": "long", "required": True}]
+        for snapshots, omitted, schema_fields in (
+            (None, (), fields),
+            ([], (), fields),
+            ([snapshot], (), fields),
+            ([], (), []),
+            ([], ("schemas",), fields),
+            ([], ("partition-specs",), fields),
+            ([], ("sort-orders",), fields),
+            (None, ("schemas", "partition-specs", "sort-orders"), fields),
+        ):
+            with self.subTest(
+                snapshots=snapshots, omitted=omitted, fields=schema_fields
+            ):
                 metadata = {
                     "format-version": 2,
                     "table-uuid": "deadbeef-dead-beef-dead-beefdeadbeef",
@@ -225,14 +242,7 @@ class TestTablesCommand(CLITestBase):
                         {
                             "type": "struct",
                             "schema-id": 0,
-                            "fields": [
-                                {
-                                    "id": 1,
-                                    "name": "id",
-                                    "type": "long",
-                                    "required": True,
-                                }
-                            ],
+                            "fields": schema_fields,
                         }
                     ],
                     "current-schema-id": 0,
@@ -242,6 +252,8 @@ class TestTablesCommand(CLITestBase):
                     "sort-orders": [{"order-id": 0, "fields": []}],
                     "default-sort-order-id": 0,
                 }
+                for key in omitted:
+                    del metadata[key]
                 if snapshots is not None:
                     metadata["snapshots"] = snapshots
                 if snapshots:
@@ -273,10 +285,23 @@ class TestTablesCommand(CLITestBase):
                 output = stdout.getvalue()
                 self.assertRegex(output, rf"Snapshots:\s+{len(snapshots or [])}")
                 self.assertIn("\nSchema\n", output)
-                self.assertIn("| id", output)
-                self.assertIn("| long", output)
-                self.assertIn("Table is un-partitioned.", output)
-                self.assertIn("Table is un-sorted.", output)
+                if "schemas" in omitted:
+                    self.assertIn("No schema information available", output)
+                elif not schema_fields:
+                    self.assertIn("Schema has no columns.", output)
+                else:
+                    self.assertIn("| id", output)
+                    self.assertIn("| long", output)
+                if "partition-specs" in omitted:
+                    self.assertIn("No partition information available", output)
+                    self.assertNotIn("Table is un-partitioned.", output)
+                else:
+                    self.assertIn("Table is un-partitioned.", output)
+                if "sort-orders" in omitted:
+                    self.assertIn("No sort order information available", output)
+                    self.assertNotIn("Table is un-sorted.", output)
+                else:
+                    self.assertIn("Table is un-sorted.", output)
                 if snapshots:
                     self.assertRegex(output, r"Total Records:\s+10")
                     self.assertRegex(output, r"Total Data Files:\s+2")

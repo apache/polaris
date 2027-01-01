@@ -21,8 +21,13 @@ package org.apache.polaris.service.types;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.annotations.ApiModelProperty;
 import java.util.Objects;
+import org.apache.iceberg.rest.RESTRequest;
 
-public class NotificationRequest {
+/**
+ * A {@link RESTRequest} because the payload can contain Iceberg table metadata, so the request has
+ * to be read with Iceberg's JSON bindings.
+ */
+public class NotificationRequest implements RESTRequest {
 
   private NotificationType notificationType;
   private TableUpdateNotification payload;
@@ -48,6 +53,10 @@ public class NotificationRequest {
   public void setPayload(TableUpdateNotification payload) {
     this.payload = payload;
   }
+
+  /** Does nothing, the catalog validates notifications when it handles them. */
+  @Override
+  public void validate() {}
 
   @Override
   public boolean equals(Object o) {

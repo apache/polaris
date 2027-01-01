@@ -146,6 +146,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+          verify-signature: true
 
       - name: Set up helm-docs
         if: env.rc_number == '0'

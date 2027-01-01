@@ -127,6 +127,7 @@ testing {
                   "quarkus.log.file.path" to logsDir.resolve("polaris.log").absolutePath,
                   "polaris.features.\"SUPPORTED_CATALOG_STORAGE_TYPES\"" to "[\"FILE\"]",
                   "polaris.features.\"ALLOW_INSECURE_STORAGE_TYPES\"" to "true",
+                  "polaris.features.\"ENABLE_OPENLINEAGE_INGEST\"" to "true",
                   "polaris.readiness.ignore-severe-issues" to "true",
                 ),
               )

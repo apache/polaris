@@ -151,6 +151,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21.0.13+9'
+          verify-signature: true
 
       - name: Install Subversion
         run: |
@@ -158,7 +159,7 @@ jobs:
           sudo apt-get install -y subversion
 
       - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7.1.0
         with:
           gpg_private_key: ${{ secrets.POLARIS_GPG_PRIVATE_KEY }} # zizmor: ignore[secrets-outside-env]
           git_user_signingkey: true
@@ -321,6 +322,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21.0.13+9'
+          verify-signature: true
 
       - name: Check Docker image dependency licenses
         run: |
@@ -391,6 +393,7 @@ jobs:
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: 'v4.3.3'
+          checksum-policy: required
 
       - name: Install Subversion
         run: |
@@ -398,7 +401,7 @@ jobs:
           sudo apt-get install -y subversion
 
       - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7.1.0
         with:
           gpg_private_key: ${{ secrets.POLARIS_GPG_PRIVATE_KEY }} # zizmor: ignore[secrets-outside-env]
           git_user_signingkey: true
@@ -593,6 +596,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21.0.13+9'
+          verify-signature: true
 
       - name: Install Subversion
         run: |
@@ -600,7 +604,7 @@ jobs:
           sudo apt-get install -y subversion
 
       - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7.1.0
         with:
           gpg_private_key: ${{ secrets.POLARIS_GPG_PRIVATE_KEY }} # zizmor: ignore[secrets-outside-env]
           git_user_signingkey: true

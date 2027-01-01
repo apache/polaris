@@ -52,9 +52,7 @@ class PrincipalsCommand(Command):
     """
 
     principals_subcommand: str
-    type: Optional[str] = None
     principal_name: Optional[str] = None
-    client_id: Optional[str] = None
     principal_role: Optional[str] = None
     properties: Optional[Dict[str, StrictStr]] = field(default_factory=dict)
     set_properties: Optional[Dict[str, StrictStr]] = field(default_factory=dict)

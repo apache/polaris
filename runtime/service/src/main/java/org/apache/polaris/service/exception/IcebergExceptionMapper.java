@@ -230,7 +230,9 @@ public class IcebergExceptionMapper implements ExceptionMapper<RuntimeException>
       case MsalServiceException mse ->
           Optional.ofNullable(mse.statusCode()).orElse(UNKNOWN_CLOUD_HTTP_CODE);
       case StsException stse -> stse.statusCode();
-      case HttpResponseException hre -> hre.getResponse().getStatusCode();
+      // azure-identity reports a failed sign-in with no HTTP response.
+      case HttpResponseException hre ->
+          hre.getResponse() == null ? UNKNOWN_CLOUD_HTTP_CODE : hre.getResponse().getStatusCode();
       case StorageException se -> se.getCode();
       default -> UNKNOWN_CLOUD_HTTP_CODE;
     };

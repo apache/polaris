@@ -43,7 +43,7 @@
 
 {{ $outputFormat := partial "outputformat.html" . -}}
 {{ if and hugo.IsProduction (ne $outputFormat "print") (ne .Site.Language.Lang "xx") -}}
-<meta name="robots" content="index, follow">
+<meta name="robots" content="{{ partial "robotsMeta.html" . }}">
 {{ else -}}
 <meta name="robots" content="noindex, nofollow">
 {{ end -}}

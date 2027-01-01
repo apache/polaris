@@ -329,14 +329,14 @@ class CloudflareR2CredentialsStorageIntegrationTest {
             .catalogName(Optional.of("catalog-a"))
             .tableName(Optional.of("table-a"))
             .principalName(Optional.of("principal-a"))
-            .activatedRoles(Optional.of("role-a"))
+            .activatedRoles(List.of("role-a"))
             .build();
     CredentialVendingContext second =
         CredentialVendingContext.builder()
             .catalogName(Optional.of("catalog-b"))
             .tableName(Optional.of("table-b"))
             .principalName(Optional.of("principal-b"))
-            .activatedRoles(Optional.of("role-b"))
+            .activatedRoles(List.of("role-b"))
             .build();
     StorageAccessConfig firstCfg =
         integration.getStorageAccessConfig(GRANTS, Optional.empty(), first);

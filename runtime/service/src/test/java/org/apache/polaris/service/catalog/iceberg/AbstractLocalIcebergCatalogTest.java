@@ -35,6 +35,8 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.azure.core.exception.HttpResponseException;
@@ -62,6 +64,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -2482,6 +2486,40 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
   }
 
   @Test
+  public void testCommitReportsConcurrentDropAsNotFound() {
+    catalog.createNamespace(NS);
+    catalog.buildTable(TABLE, SCHEMA).create();
+
+    // Drop the table after the commit has resolved it, but before the update is written.
+    PolarisMetaStoreManager spiedManager = spy(metaStoreManager);
+    doAnswer(
+            invocation -> {
+              Assertions.assertThat(catalog.dropTable(TABLE, false)).isTrue();
+              return invocation.callRealMethod();
+            })
+        .when(spiedManager)
+        .updateEntityPropertiesIfNotChanged(any(), any(), any());
+    LocalIcebergCatalog spiedCatalog = newIcebergCatalog(CATALOG_NAME, spiedManager, fileIOFactory);
+    spiedCatalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.of(
+            CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+    Table table = spiedCatalog.loadTable(TABLE);
+
+    Assertions.assertThatThrownBy(() -> table.updateProperties().set("key", "value").commit())
+        .isInstanceOf(concurrentDropOnCommitException());
+  }
+
+  /**
+   * The exception a table commit throws when the table is dropped concurrently. Backends report
+   * this race differently, but it must map to a 404 rather than a 500.
+   */
+  protected Class<? extends RuntimeException> concurrentDropOnCommitException() {
+    // The in-memory backend can no longer resolve the dropped table's path.
+    return NotFoundException.class;
+  }
+
+  @Test
   public void testDropTableWithUndroppableEntity() {
     catalog.createNamespace(NS);
     catalog.buildTable(TABLE, SCHEMA).create();
@@ -2580,6 +2618,87 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
 
     boolean result = spiedCatalog.dropTable(TABLE, false);
     Assertions.assertThat(result).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  public void testDropTableUpdatedAfterTheDropResolvedIt(boolean purge) {
+    catalog.createNamespace(NS);
+    catalog.buildTable(TABLE, SCHEMA).create();
+
+    AtomicReference<String> latestMetadataLocation = new AtomicReference<>();
+    LocalIcebergCatalog spiedCatalog =
+        catalogWithChangeBeforeDrop(() -> {
+          catalog.loadTable(TABLE).updateProperties().set("key", "value").commit();
+          latestMetadataLocation.set(
+              ((BaseTable) catalog.loadTable(TABLE)).operations().current().metadataFileLocation());
+        });
+
+    Assertions.assertThat(spiedCatalog.dropTable(TABLE, purge)).isTrue();
+    Assertions.assertThat(catalog.tableExists(TABLE)).isFalse();
+    if (purge) {
+      // The cleanup task purges the files of the dropped version of the table.
+      List<PolarisBaseEntity> tasks =
+          metaStoreManager
+              .loadTasks(polarisContext, "testExecutor", PageToken.fromLimit(2))
+              .getEntities();
+      Assertions.assertThat(tasks)
+          .singleElement()
+          .extracting(task ->
+              IcebergTableLikeEntity.of(TaskEntity.of(task).readData(PolarisBaseEntity.class))
+                  .getMetadataLocation())
+          .isEqualTo(latestMetadataLocation.get());
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"rename", "recreate"})
+  public void testDropTableRenamedOrRecreatedAfterTheDropResolvedIt(String change) {
+    catalog.createNamespace(NS);
+    catalog.buildTable(TABLE, SCHEMA).create();
+
+    TableIdentifier renamed = TableIdentifier.of(NS, "renamed");
+    TableIdentifier otherTable = change.equals("rename") ? renamed : TABLE;
+    LocalIcebergCatalog spiedCatalog =
+        catalogWithChangeBeforeDrop(() -> {
+          if (change.equals("rename")) {
+            catalog.renameTable(TABLE, renamed);
+          } else {
+            catalog.dropTable(TABLE, false);
+            catalog.buildTable(TABLE, SCHEMA).create();
+          }
+        });
+
+    // The table that the drop resolved is no longer at its name, and the other table stays.
+    Assertions.assertThat(spiedCatalog.dropTable(TABLE, true)).isFalse();
+    Assertions.assertThat(catalog.tableExists(otherTable)).isTrue();
+    Assertions.assertThat(
+            metaStoreManager
+                .loadTasks(polarisContext, "testExecutor", PageToken.fromLimit(1))
+                .getEntities())
+        .isEmpty();
+  }
+
+  /**
+   * Returns a catalog that runs {@code change} after it resolved the entity to drop, before the
+   * drop is written.
+   */
+  private LocalIcebergCatalog catalogWithChangeBeforeDrop(Runnable change) {
+    PolarisMetaStoreManager spiedManager = spy(metaStoreManager);
+    doAnswer(
+            invocation -> {
+              change.run();
+              return invocation.callRealMethod();
+            })
+        .when(spiedManager)
+        .dropEntityIfExists(any(), anyList(), any(), anyMap(), anyBoolean());
+
+    LocalIcebergCatalog spiedCatalog = newIcebergCatalog(CATALOG_NAME, spiedManager, fileIOFactory);
+    spiedCatalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.of(
+            CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+    return spiedCatalog;
   }
 
   @Test
@@ -3409,6 +3528,107 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
     Mockito.verify(manager).updateEntityPropertiesIfNotChanged(any(), any(), any());
   }
 
+  @Test
+  public void testCommitRetriesConcurrentModificationAtFinalTransaction() {
+    PolarisMetaStoreManager spyMetaStore = spy(metaStoreManager);
+    LocalIcebergCatalog catalog = newIcebergCatalog(CATALOG_NAME, spyMetaStore);
+    catalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.of(
+            CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+    if (requiresNamespaceCreate()) {
+      catalog.createNamespace(NS);
+    }
+    catalog.buildTable(TABLE, SCHEMA).create();
+    TableOperations ops = ((BaseTable) catalog.loadTable(TABLE)).operations();
+
+    // Lose the final compare-and-set once, as when another commit lands after the earlier
+    // metadata location check.
+    doReturn(new EntityResult(BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED, null))
+        .doCallRealMethod()
+        .when(spyMetaStore)
+        .updateEntityPropertiesIfNotChanged(any(), any(), any());
+
+    UpdateTableRequest request =
+        new UpdateTableRequest(
+            List.of(), List.of(new MetadataUpdate.SetProperties(Map.of("test-key", "test-value"))));
+    new CatalogHandlerUtils(5, false).commit(ops, request);
+
+    assertThat(catalog.loadTable(TABLE).properties()).containsEntry("test-key", "test-value");
+  }
+
+  @Test
+  public void testCommitConflictAtFinalTransactionExhaustsRetries() {
+    PolarisMetaStoreManager spyMetaStore = spy(metaStoreManager);
+    LocalIcebergCatalog catalog = newIcebergCatalog(CATALOG_NAME, spyMetaStore);
+    catalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.of(
+            CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+    if (requiresNamespaceCreate()) {
+      catalog.createNamespace(NS);
+    }
+    catalog.buildTable(TABLE, SCHEMA).create();
+    TableOperations ops = ((BaseTable) catalog.loadTable(TABLE)).operations();
+
+    // Lose every final compare-and-set: one attempt plus two retries, then 409.
+    doReturn(new EntityResult(BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED, null))
+        .when(spyMetaStore)
+        .updateEntityPropertiesIfNotChanged(any(), any(), any());
+
+    UpdateTableRequest request =
+        new UpdateTableRequest(
+            List.of(), List.of(new MetadataUpdate.SetProperties(Map.of("test-key", "test-value"))));
+    assertThatThrownBy(() -> new CatalogHandlerUtils(2, false).commit(ops, request))
+        .isInstanceOf(CommitConflictException.class);
+    verify(spyMetaStore, times(3)).updateEntityPropertiesIfNotChanged(any(), any(), any());
+  }
+
+  @Test
+  public void testRequirementFailureAfterFinalTransactionConflictIsNotRetried() {
+    PolarisMetaStoreManager spyMetaStore = spy(metaStoreManager);
+    LocalIcebergCatalog catalog = newIcebergCatalog(CATALOG_NAME, spyMetaStore);
+    catalog.initialize(
+        CATALOG_NAME,
+        ImmutableMap.of(
+            CatalogProperties.FILE_IO_IMPL, "org.apache.iceberg.inmemory.InMemoryFileIO"));
+    if (requiresNamespaceCreate()) {
+      catalog.createNamespace(NS);
+    }
+    catalog.buildTable(TABLE, SCHEMA).create();
+    TableOperations ops = ((BaseTable) catalog.loadTable(TABLE)).operations();
+    int baseSchemaId = ops.current().currentSchemaId();
+
+    // The first compare-and-set loses to a concurrent schema change, so the retry finds the
+    // request's schema requirement false and must reject it without further attempts.
+    AtomicInteger calls = new AtomicInteger();
+    doAnswer(
+            invocation -> {
+              if (calls.getAndIncrement() == 0) {
+                catalog
+                    .loadTable(TABLE)
+                    .updateSchema()
+                    .addColumn("concurrent", Types.LongType.get())
+                    .commit();
+                return new EntityResult(
+                    BaseResult.ReturnStatus.TARGET_ENTITY_CONCURRENTLY_MODIFIED, null);
+              }
+              return invocation.callRealMethod();
+            })
+        .when(spyMetaStore)
+        .updateEntityPropertiesIfNotChanged(any(), any(), any());
+
+    UpdateTableRequest request =
+        new UpdateTableRequest(
+            List.of(new UpdateRequirement.AssertCurrentSchemaID(baseSchemaId)),
+            List.of(new MetadataUpdate.SetProperties(Map.of("test-key", "test-value"))));
+    assertThatThrownBy(() -> new CatalogHandlerUtils(5, false).commit(ops, request))
+        .isInstanceOf(CommitFailedException.class);
+    // The lost compare-and-set and the concurrent schema change; no retry reached the metastore.
+    assertThat(calls).hasValue(2);
+    assertThat(catalog.loadTable(TABLE).properties()).doesNotContainKey("test-key");
+  }
+
   static Stream<Arguments> renameFailureStatuses() {
     return Stream.of(
         // Transient conflict: entity present but concurrently modified -> 503, retryable.
@@ -3457,7 +3677,14 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
 
     Assertions.assertThatThrownBy(() -> catalog.renameTable(from, to))
         .isInstanceOf(expectedException)
-        .hasMessageContaining("rename_from");
+        .hasMessageContaining("rename_from")
+        .satisfies(e -> {
+          // Polaris cannot tell when a concurrent writer finishes, so the transient conflict must
+          // send Retry-After: 0 and let clients back off on their own.
+          if (e instanceof PolarisServiceUnavailableException unavailable) {
+            Assertions.assertThat(unavailable.getRetryAfterSeconds()).isZero();
+          }
+        });
   }
 
   @Test

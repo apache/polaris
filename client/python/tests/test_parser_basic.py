@@ -79,7 +79,7 @@ class TestParserBasic(CLITestBase):
         self.assertEqual(cm.exception.code, INVALID_ARGS)
 
         with self.assertRaises(SystemExit) as cm:
-            Parser.parse(["principals", "create", "name", "--type", "bad"])
+            Parser.parse(["principals", "create", "name", "--type", "service"])
         self.assertEqual(cm.exception.code, INVALID_ARGS)
 
         with self.assertRaises(SystemExit) as cm:

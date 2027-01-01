@@ -18,8 +18,10 @@
  */
 package org.apache.polaris.core;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class PolarisDefaultDiagServiceImplTest {
@@ -44,5 +46,30 @@ class PolarisDefaultDiagServiceImplTest {
         .hasMessageContaining("42")
         .hasMessageContaining("foo.txt")
         .hasMessageNotContaining("[Ljava.lang.Object");
+  }
+
+  @Test
+  void testChecksFormatExtraInfoArgsOnlyOnFailure() {
+    AtomicInteger formatted = new AtomicInteger();
+    Object arg =
+        new Object() {
+          @Override
+          public String toString() {
+            formatted.incrementAndGet();
+            return "extraInfo";
+          }
+        };
+
+    diagnostics.check(true, "passing_check", "arg={}", arg);
+    assertThat(diagnostics.checkNotNull("reference", "passing_check", "arg={}", arg))
+        .isEqualTo("reference");
+    assertThat(formatted).hasValue(0);
+
+    assertThatThrownBy(() -> diagnostics.check(false, "failing_check", "arg={}", arg))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("failing_check: arg={}, [extraInfo]");
+    assertThatThrownBy(() -> diagnostics.checkNotNull(null, "failing_check", "arg={}", arg))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("failing_check: arg={}, [extraInfo]");
   }
 }
