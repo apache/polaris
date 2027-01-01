@@ -84,6 +84,18 @@ public final class EventToJsonMapper {
         .attributes()
         .getOptional(EventAttributes.CATALOG_NAME)
         .ifPresent(id -> rootNode.put("catalog_name", id));
+    event
+        .attributes()
+        .getOptional(EventAttributes.STORAGE_ACTIONS)
+        .ifPresent(actions -> rootNode.set("storage_actions", MAPPER.valueToTree(actions)));
+    event
+        .attributes()
+        .getOptional(EventAttributes.CREDENTIAL_EXPIRES_AT_MS)
+        .ifPresent(expiresAtMs -> rootNode.put("credential_expires_at_ms", expiresAtMs));
+    event
+        .attributes()
+        .getOptional(EventAttributes.CREDENTIAL_ID)
+        .ifPresent(id -> rootNode.put("credential_id", id));
     rootNode.put("realm_id", event.metadata().realmId());
     event
         .metadata()

@@ -445,6 +445,8 @@ class CloudflareR2CredentialsStorageIntegrationTest {
     assertThat(cfg.internalProperties()).isEmpty();
     Instant expected = CLOCK.instant().plusSeconds(3600);
     assertThat(cfg.expiresAt()).contains(expected);
+    // The access key ID belongs to the parent token, which all vended credentials share.
+    assertThat(cfg.credentialId()).isEmpty();
     assertThat(
             cfg.credentials()
                 .get(StorageAccessProperty.AWS_SESSION_TOKEN_EXPIRES_AT_MS.getPropertyName()))

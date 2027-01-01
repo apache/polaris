@@ -26,6 +26,7 @@ import io.smallrye.common.annotation.Identifier;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.apache.iceberg.catalog.Namespace;
@@ -44,15 +45,21 @@ import org.apache.polaris.core.admin.model.GrantResource;
 import org.apache.polaris.core.admin.model.PolarisCatalog;
 import org.apache.polaris.core.admin.model.StorageConfigInfo;
 import org.apache.polaris.core.admin.model.UpdateCatalogRequest;
+import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.storage.StorageAccessProperty;
 import org.apache.polaris.service.admin.PolarisAuthzTestBase;
+import org.apache.polaris.service.events.EventAttributes;
+import org.apache.polaris.service.events.PolarisEventType;
+import org.apache.polaris.service.events.listeners.PolarisEventListener;
+import org.apache.polaris.service.events.listeners.TestPolarisEventListener;
 import org.apache.polaris.service.it.env.CatalogApi;
 import org.apache.polaris.service.it.env.ClientCredentials;
 import org.apache.polaris.service.it.env.ManagementApi;
 import org.apache.polaris.service.it.env.PolarisApiEndpoints;
 import org.apache.polaris.service.it.env.PolarisClient;
 import org.apache.polaris.service.it.ext.PolarisIntegrationTestExtension;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -80,6 +87,10 @@ class S3CredentialVendingMechanismThirdMechanismCdiTest {
   @Inject
   @Identifier(RecordingThirdCredentialVendingMechanism.ID)
   RecordingThirdCredentialVendingMechanism testMechanism;
+
+  @Inject
+  @Identifier("test")
+  PolarisEventListener eventListener;
 
   @Test
   void anInstalledThirdMechanismVendsWhenAllowlistedAndIsRefusedWithoutDispatchWhenNot(
@@ -198,6 +209,47 @@ class S3CredentialVendingMechanismThirdMechanismCdiTest {
       }
       assertThat(testMechanism.validations()).hasSize(validationsBeforeUpdate + 1);
       assertThat(testMechanism.validations().get(validationsBeforeUpdate).current()).isNotNull();
+    }
+  }
+
+  /**
+   * The handler describes the vended credentials in a request-scoped bean, from which the event
+   * delegator builds {@code AFTER_VEND_CREDENTIALS}. Only a running server has that scope and
+   * decorator. The test is here because this application can already vend credentials without STS.
+   */
+  @Test
+  void vendedCredentialsAreReportedInAnEvent(
+      PolarisApiEndpoints endpoints, ClientCredentials credentials) throws Exception {
+    try (PolarisClient client = PolarisClient.polarisClient(endpoints)) {
+      String adminToken = client.obtainToken(credentials);
+      ManagementApi managementApi = client.managementApi(adminToken);
+      CatalogApi catalogApi = client.catalogApi(adminToken);
+      String catalog = "cdi-event-cat";
+      managementApi.createCatalog(testMechanismCatalog(catalog));
+      managementApi.addGrant(
+          catalog,
+          PolarisEntityConstants.getNameOfCatalogAdminRole(),
+          new CatalogGrant(
+              CatalogPrivilege.CATALOG_MANAGE_CONTENT, GrantResource.TypeEnum.CATALOG));
+      catalogApi.createNamespace(catalog, "ns");
+      createTable(catalogApi, catalog, "ns", "t");
+      TestPolarisEventListener events = (TestPolarisEventListener) eventListener;
+      events.clear();
+
+      TableIdentifier table = TableIdentifier.of(Namespace.of("ns"), "t");
+      catalogApi.loadTableWithAccessDelegation(catalog, table, null);
+
+      Awaitility.await()
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(() -> {
+            assertThat(events.hasEvent(PolarisEventType.AFTER_VEND_CREDENTIALS)).isTrue();
+            AttributeMap vended =
+                events.getLatest(PolarisEventType.AFTER_VEND_CREDENTIALS).attributes();
+            assertThat(vended.get(EventAttributes.CATALOG_NAME)).isEqualTo(catalog);
+            assertThat(vended.get(EventAttributes.TABLE_IDENTIFIER)).isEqualTo(table);
+            assertThat(vended.get(EventAttributes.STORAGE_ACTIONS))
+                .isEqualTo(List.of("READ", "LIST", "WRITE"));
+          });
     }
   }
 

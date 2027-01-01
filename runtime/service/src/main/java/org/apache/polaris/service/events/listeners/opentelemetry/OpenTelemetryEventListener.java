@@ -87,6 +87,9 @@ public class OpenTelemetryEventListener implements PolarisEventListener {
   static final String CASCADE_ATTRIBUTE_NAME = "polaris.cascade";
   static final String WAREHOUSE_ATTRIBUTE_NAME = "polaris.warehouse";
   static final String ACCESS_DELEGATION_MODES_ATTRIBUTE_NAME = "polaris.access_delegation_modes";
+  static final String STORAGE_ACTIONS_ATTRIBUTE_NAME = "polaris.storage_actions";
+  static final String CREDENTIAL_EXPIRES_AT_MS_ATTRIBUTE_NAME = "polaris.credential.expires_at_ms";
+  static final String CREDENTIAL_ID_ATTRIBUTE_NAME = "polaris.credential.id";
   static final String IF_NONE_MATCH_ATTRIBUTE_NAME = "polaris.if_none_match";
   static final String SNAPSHOTS_ATTRIBUTE_NAME = "polaris.snapshots";
   static final String PURGE_REQUESTED_ATTRIBUTE_NAME = "polaris.purge_requested";
@@ -242,6 +245,15 @@ public class OpenTelemetryEventListener implements PolarisEventListener {
             ACCESS_DELEGATION_MODES_ATTRIBUTE_NAME,
             EventAttributes.ACCESS_DELEGATION_MODES,
             modes -> String.join(",", modes))),
+    STORAGE_ACTIONS(
+        string(
+            STORAGE_ACTIONS_ATTRIBUTE_NAME,
+            EventAttributes.STORAGE_ACTIONS,
+            actions -> String.join(",", actions))),
+    CREDENTIAL_EXPIRES_AT_MS(
+        longAttribute(
+            CREDENTIAL_EXPIRES_AT_MS_ATTRIBUTE_NAME, EventAttributes.CREDENTIAL_EXPIRES_AT_MS)),
+    CREDENTIAL_ID(string(CREDENTIAL_ID_ATTRIBUTE_NAME, EventAttributes.CREDENTIAL_ID)),
     IF_NONE_MATCH(string(IF_NONE_MATCH_ATTRIBUTE_NAME, EventAttributes.IF_NONE_MATCH_STRING)),
     SNAPSHOTS(string(SNAPSHOTS_ATTRIBUTE_NAME, EventAttributes.SNAPSHOTS)),
     PURGE_REQUESTED(

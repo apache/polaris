@@ -254,6 +254,7 @@ public class AwsCredentialsStorageIntegration
 
       AssumeRoleResponse response = stsClient.assumeRole(request.build());
       accessConfig.put(StorageAccessProperty.AWS_KEY_ID, response.credentials().accessKeyId());
+      accessConfig.credentialId(response.credentials().accessKeyId());
       accessConfig.put(
           StorageAccessProperty.AWS_SECRET_KEY, response.credentials().secretAccessKey());
       accessConfig.put(StorageAccessProperty.AWS_TOKEN, response.credentials().sessionToken());

@@ -363,7 +363,7 @@ class PolarisPersistenceEventListenerTest {
   @ParameterizedTest
   @EnumSource(
       value = PolarisEventType.class,
-      names = {"BEFORE_LOAD_CREDENTIALS", "AFTER_LOAD_CREDENTIALS"})
+      names = {"BEFORE_LOAD_CREDENTIALS", "AFTER_LOAD_CREDENTIALS", "AFTER_VEND_CREDENTIALS"})
   void shouldResolveTableOfCredentialEvents(PolarisEventType eventType) {
     CapturingPersistenceListener listener = new CapturingPersistenceListener();
 
@@ -382,6 +382,29 @@ class PolarisPersistenceEventListenerTest {
     assertThat(persisted.getResourceIdentifier())
         .isEqualTo(TableIdentifier.of(NAMESPACE, TABLE_NAME).toString());
     assertThat(persisted.getResourceType()).isEqualTo(EventEntity.ResourceType.TABLE);
+  }
+
+  @Test
+  void shouldPersistVendedCredentialAttributes() {
+    CapturingPersistenceListener listener = new CapturingPersistenceListener();
+
+    listener.onEvent(
+        new PolarisEvent(
+            PolarisEventType.AFTER_VEND_CREDENTIALS,
+            metadata(),
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.CATALOG_NAME, CATALOG_NAME)
+                .put(EventAttributes.TABLE_IDENTIFIER, TableIdentifier.of(NAMESPACE, TABLE_NAME))
+                .put(EventAttributes.STORAGE_ACTIONS, List.of("READ", "LIST"))
+                .put(EventAttributes.CREDENTIAL_EXPIRES_AT_MS, 1893553445000L)
+                .put(EventAttributes.CREDENTIAL_ID, "ASIATESTACCESSKEYID")
+                .build()));
+
+    EventEntity persisted = listener.persistedEvent(PolarisEventType.AFTER_VEND_CREDENTIALS);
+    assertThat(persisted.getAdditionalPropertiesAsMap())
+        .containsEntry("storage_actions", "[READ, LIST]")
+        .containsEntry("credential_expires_at_ms", "1893553445000")
+        .containsEntry("credential_id", "ASIATESTACCESSKEYID");
   }
 
   @Test
