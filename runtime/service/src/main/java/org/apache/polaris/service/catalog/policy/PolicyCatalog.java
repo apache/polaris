@@ -76,6 +76,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class PolicyCatalog {
+  static final String MISSING_TARGET_NAMESPACE_MESSAGE =
+      "namespace is required when target-name is specified";
+
   private static final Logger LOGGER = LoggerFactory.getLogger(PolicyCatalog.class);
 
   private final CallContext callContext;
@@ -457,7 +460,7 @@ public class PolicyCatalog {
   private List<PolarisEntity> getFullPath(Namespace namespace, String targetName) {
     if (namespace == null || namespace.isEmpty()) {
       if (!Strings.isNullOrEmpty(targetName)) {
-        throw new BadRequestException("namespace is required when target-name is specified");
+        throw new BadRequestException(MISSING_TARGET_NAMESPACE_MESSAGE);
       }
       // catalog
       return List.of(catalogEntity);

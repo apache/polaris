@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 import org.apache.iceberg.catalog.Namespace;
 import org.apache.iceberg.exceptions.BadRequestException;
+import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.auth.PolarisPrincipalAttributes;
@@ -535,6 +536,18 @@ public class PolicyCatalogHandlerAuthzTest extends PolarisAuthzTestBase {
     assertThatThrownBy(() -> handler.getApplicablePolicies(null, null, null))
         .isInstanceOf(NotFoundException.class)
         .hasMessageContaining("Catalog not found");
+  }
+
+  @Test
+  void testMissingNamespaceRejectedBeforeAuthorization() {
+    assertThatThrownBy(() -> newHandler(Set.of()).getApplicablePolicies(null, null, null))
+        .isInstanceOf(ForbiddenException.class);
+
+    PolicyCatalogHandler handler = newHandler(Set.of());
+
+    assertThatThrownBy(() -> handler.getApplicablePolicies(null, TABLE_NS1_1.name(), null))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessageContaining("namespace is required when target-name is specified");
   }
 
   @Test

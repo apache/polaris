@@ -189,7 +189,7 @@ public abstract class PolicyCatalogHandler extends CatalogHandler {
       @Nullable Namespace namespace, @Nullable String targetName) {
     if (namespace == null || namespace.isEmpty()) {
       if (!Strings.isNullOrEmpty(targetName)) {
-        throw new BadRequestException("namespace is required when target-name is specified");
+        throw new BadRequestException(PolicyCatalog.MISSING_TARGET_NAMESPACE_MESSAGE);
       }
       // catalog
       PolarisAuthorizableOperation op =
