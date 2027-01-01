@@ -43,8 +43,9 @@ COPY --chown=spark regtests/requirements.txt /tmp
 COPY --chown=spark regtests/notebook_requirements.txt /tmp
 
 # The Polaris Spark client and the Iceberg Spark runtime must be in the same directory, so that the client finds the
-# Iceberg classes. The pattern only matches the main jar, whose version ends with a digit or with SNAPSHOT, but not the
-# jars with a classifier, like the sources and javadoc jars.
+# Iceberg classes.
+# `[0-9T]` matches the last character of the version: a digit for releases, `T` for `-SNAPSHOT`. So only the main jar is
+# copied, but not the jars with a classifier, for example `polaris-spark-3.5_2.12-<version>-sources.jar`.
 COPY --chown=spark plugins/spark/v3.5/spark/build/2.12/libs/polaris-spark-3.5_2.12-*[0-9T].jar /opt/spark/jars/
 # Must be the Iceberg version that the Polaris Spark client is built against, see gradle/libs.versions.toml
 ARG ICEBERG_VERSION=1.12.0
