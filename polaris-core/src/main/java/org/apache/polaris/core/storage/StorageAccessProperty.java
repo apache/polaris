@@ -140,13 +140,27 @@ public enum StorageAccessProperty {
       true,
       true,
       StorageType.AZURE,
-      "account-host");
+      "account-host"),
+
+  HF_TOKEN(
+      String.class,
+      "hf.token",
+      "Hugging Face access token the client uses to read and write bucket files; unlike S3 keys, Git LFS and Xet, it is a long-lived token and cannot be scoped to a prefix of a bucket",
+      true,
+      StorageType.HF),
+  HF_ENDPOINT(
+      String.class,
+      "hf.endpoint",
+      "Hugging Face Hub endpoint URL; emitted only when the server is configured with a non-default Hub",
+      false,
+      StorageType.HF);
 
   /** Groups a {@link StorageAccessProperty} by cloud storage provider. */
   public enum StorageType {
     AWS,
     AZURE,
-    GCS
+    GCS,
+    HF
   }
 
   private final Class<?> valueType;

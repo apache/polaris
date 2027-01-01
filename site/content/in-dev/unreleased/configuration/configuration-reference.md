@@ -87,6 +87,10 @@ set a value at a higher level.
 
 {{% include-config-section "smallrye-polaris_storage_cloudflare_r2" %}}
 
+### `polaris.storage.hugging-face`
+
+{{% include-config-section "smallrye-polaris_storage_hugging_face" %}}
+
 ### `polaris.storage-credential-cache`
 
 {{% include-config-section "smallrye-polaris_storage_credential_cache" %}}

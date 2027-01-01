@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.aws.s3.S3FileIOProperties;
 import org.apache.iceberg.inmemory.InMemoryFileIO;
 import org.apache.iceberg.io.FileIO;
@@ -112,5 +113,55 @@ public class DefaultFileIOFactoryAccessConfigTest {
         .containsEntry(StorageAccessProperty.AWS_PATH_STYLE_ACCESS.getPropertyName(), "true")
         .containsEntry(S3FileIOProperties.ACCESS_KEY_ID, "polaris-access")
         .containsEntry(S3FileIOProperties.SECRET_ACCESS_KEY, "polaris-secret");
+  }
+
+  @Test
+  void theIoImplAVendedStorageIntegrationNamesWins() {
+    // A storage type whose locations no generic ResolvingFileIO understands, such as Hugging Face
+    // buckets, vends the FileIO that can address them. A call site that asks for the
+    // ResolvingFileIO
+    // default, as the task executor and the purge handlers do, still gets the right implementation.
+    String vendedIoImpl = "org.example.VendedFileIO";
+    StorageAccessConfig accessConfig =
+        StorageAccessConfig.builder()
+            .putCredential("hf.token", "hf_token")
+            .putExtraProperty(CatalogProperties.FILE_IO_IMPL, vendedIoImpl)
+            .build();
+
+    AtomicReference<String> loaded = new AtomicReference<>();
+    DefaultFileIOFactory factory =
+        new DefaultFileIOFactory(S3AccessConfig.empty()) {
+          @Override
+          FileIO loadFileIOInternal(
+              @NonNull String ioImplClassName, @NonNull Map<String, String> properties) {
+            loaded.set(ioImplClassName);
+            return new InMemoryFileIO();
+          }
+        };
+
+    factory.loadFileIO(accessConfig, "org.apache.iceberg.io.ResolvingFileIO", Map.of());
+
+    assertThat(loaded.get()).isEqualTo(vendedIoImpl);
+  }
+
+  @Test
+  void theCallerIoImplWinsWhenTheIntegrationVendsNone() {
+    StorageAccessConfig accessConfig =
+        StorageAccessConfig.builder().putCredential("s3.access-key-id", "ak").build();
+
+    AtomicReference<String> loaded = new AtomicReference<>();
+    DefaultFileIOFactory factory =
+        new DefaultFileIOFactory(S3AccessConfig.empty()) {
+          @Override
+          FileIO loadFileIOInternal(
+              @NonNull String ioImplClassName, @NonNull Map<String, String> properties) {
+            loaded.set(ioImplClassName);
+            return new InMemoryFileIO();
+          }
+        };
+
+    factory.loadFileIO(accessConfig, InMemoryFileIO.class.getName(), Map.of());
+
+    assertThat(loaded.get()).isEqualTo(InMemoryFileIO.class.getName());
   }
 }

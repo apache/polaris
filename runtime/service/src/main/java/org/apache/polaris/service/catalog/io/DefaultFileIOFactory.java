@@ -24,6 +24,7 @@ import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import java.util.HashMap;
 import java.util.Map;
+import org.apache.iceberg.CatalogProperties;
 import org.apache.iceberg.CatalogUtil;
 import org.apache.iceberg.aws.HttpClientProperties;
 import org.apache.iceberg.io.FileIO;
@@ -107,7 +108,25 @@ public class DefaultFileIOFactory implements FileIOFactory {
         .ifPresent(v ->
             properties.put(HttpClientProperties.APACHE_EXPECT_CONTINUE_ENABLED, String.valueOf(v)));
 
-    return loadFileIOInternal(ioImplClassName, properties);
+    return loadFileIOInternal(
+        vendedIoImplClassName(storageAccessConfig, ioImplClassName), properties);
+  }
+
+  /**
+   * The FileIO to load: the one the storage integration vended, when it vended one, else the one
+   * the caller asked for.
+   *
+   * <p>A storage integration is authoritative for how its own locations are accessed. Some schemes
+   * have no entry in Iceberg's {@code ResolvingFileIO}, so a call site that passes the generic
+   * {@code ResolvingFileIO} — the task executor and the purge handlers do — would otherwise fail on
+   * a location the integration can read. For every storage type that vendors no {@code io-impl},
+   * this changes nothing.
+   */
+  private static String vendedIoImplClassName(
+      StorageAccessConfig storageAccessConfig, String ioImplClassName) {
+    return storageAccessConfig
+        .extraProperties()
+        .getOrDefault(CatalogProperties.FILE_IO_IMPL, ioImplClassName);
   }
 
   @VisibleForTesting

@@ -1152,8 +1152,9 @@ components:
             - S3
             - GCS
             - AZURE
+            - HF
             - FILE
-          description: The cloud provider type this storage is built on. FILE is supported for testing purposes only
+          description: The cloud provider type this storage is built on. FILE is supported for testing purposes only. HF is Hugging Face storage buckets, which need the Hugging Face storage extension on the server
         allowedLocations:
           type: array
           items:
@@ -1171,6 +1172,7 @@ components:
           S3: "#/components/schemas/AwsStorageConfigInfo"
           AZURE: "#/components/schemas/AzureStorageConfigInfo"
           GCS: "#/components/schemas/GcpStorageConfigInfo"
+          HF: "#/components/schemas/HfStorageConfigInfo"
           FILE: "#/components/schemas/FileStorageConfigInfo"
 
     AwsStorageConfigInfo:
@@ -1322,6 +1324,16 @@ components:
             gcsServiceAccount:
               type: string
               description: a Google cloud storage service account
+
+    HfStorageConfigInfo:
+      type: object
+      description: >-
+        Hugging Face storage configuration info. Every location is a bucket, written as
+        hf://buckets/<namespace>/<bucket>[/<path>], so this type adds no fields: the bucket is
+        addressed by the location, and the credential, the Hub endpoint and the client settings come
+        from the server configuration of the Hugging Face storage extension.
+      allOf:
+        - $ref: '#/components/schemas/StorageConfigInfo'
 
     FileStorageConfigInfo:
       type: object
