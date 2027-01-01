@@ -18,20 +18,30 @@
  */
 package org.apache.polaris.persistence.relational.jdbc;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Clock;
+import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.apache.polaris.core.PolarisDefaultDiagServiceImpl;
+import org.apache.polaris.core.persistence.bootstrap.RootCredentialsSet;
 import org.h2.jdbcx.JdbcConnectionPool;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * End-to-end tests against a real H2 database showing that the persistence code is agnostic of the
@@ -172,6 +182,58 @@ class DatasourceOperationsSchemaTest {
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("Incompatible JDBC schema version " + staleVersion)
         .hasMessageContaining("expected " + DatasourceOperations.CURRENT_SCHEMA_VERSION);
+  }
+
+  /** Bootstrap takes the recorded version as proof that the whole script was applied. */
+  @ParameterizedTest
+  @EnumSource(names = {"POSTGRES", "COCKROACHDB"})
+  void initScriptRecordsTheVersionLast(DatabaseType databaseType) throws IOException {
+    // Statements end at the end of a line, see DatasourceOperations.executeScript
+    try (BufferedReader script =
+        new BufferedReader(new InputStreamReader(databaseType.openInitScriptResource(), UTF_8))) {
+      List<String> lines =
+          script
+              .lines()
+              .map(String::trim)
+              .filter(line -> !line.isEmpty() && !line.startsWith("--"))
+              .toList();
+      int start = lines.size() - 1;
+      while (start > 0 && !lines.get(start - 1).endsWith(";")) {
+        start--;
+      }
+      assertThat(lines.get(start)).startsWith("INSERT INTO version ");
+      assertThat(lines.getLast()).endsWith(";");
+    }
+  }
+
+  /**
+   * H2 commits every DDL statement, so an interrupted init script can leave the current version
+   * behind without all tables. The next bootstrap must create the missing ones.
+   */
+  @Test
+  void bootstrapCompletesAPartlyCreatedSchema() throws SQLException {
+    DataSource dataSource = createDataSource(null);
+    DatasourceOperations ops =
+        new DatasourceOperations(
+            dataSource, SimpleRelationalJdbcConfiguration.forDatabaseType(DatabaseType.H2));
+    ops.executeScript(openSchemaScript());
+    try (Connection connection = dataSource.getConnection();
+        Statement statement = connection.createStatement()) {
+      statement.execute("DROP TABLE commit_metrics_report");
+    }
+
+    JdbcMetaStoreManagerFactory factory = new JdbcMetaStoreManagerFactory();
+    factory.clock = Clock.systemUTC();
+    factory.diagnostics = new PolarisDefaultDiagServiceImpl();
+    factory.datasourceOperations = ops;
+    factory.bootstrapRealms(List.of("realm"), RootCredentialsSet.EMPTY);
+
+    try (Connection connection = dataSource.getConnection();
+        Statement statement = connection.createStatement();
+        ResultSet resultSet =
+            statement.executeQuery("SELECT COUNT(*) FROM commit_metrics_report")) {
+      assertThat(resultSet.next()).isTrue();
+    }
   }
 
   @Test

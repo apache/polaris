@@ -148,12 +148,14 @@ public class JdbcMetaStoreManagerFactory implements MetaStoreManagerFactory {
     for (String realm : bootstrapOptions.realms()) {
       RealmContext realmContext = () -> realm;
       if (!verifiedRealms.contains(realm)) {
-        try {
-          datasourceOperations.executeScript(
-              datasourceOperations.getDatabaseType().openInitScriptResource());
-        } catch (SQLException e) {
-          throw new RuntimeException(
-              String.format("Error executing sql script: %s", e.getMessage()), e);
+        if (datasourceOperations.requiresInitScript()) {
+          try {
+            datasourceOperations.executeScript(
+                datasourceOperations.getDatabaseType().openInitScriptResource());
+          } catch (SQLException e) {
+            throw new RuntimeException(
+                String.format("Error executing sql script: %s", e.getMessage()), e);
+          }
         }
         ensureSchemaCompatibility();
 

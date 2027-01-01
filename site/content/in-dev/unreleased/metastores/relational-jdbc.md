@@ -222,6 +222,8 @@ Upgrading Polaris on an existing installation requires two steps, in this order:
 2. **Bootstrap new realms** if needed. Re-bootstrapping an existing installation is not required
    unless you want to add new realms. The bootstrap command is idempotent — already-bootstrapped
    realms are simply ignored — so it can be safely run again if needed.
+   On PostgreSQL, new realms can be added while Polaris is serving other realms: the command does not
+   run `schema.sql` on a database that already has a recorded schema version.
 
 {{< alert important >}}
 **Re-bootstrapping is not sufficient to upgrade the SQL schema.** Always apply schema migrations
