@@ -41,6 +41,10 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import java.io.IOException;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.apache.iceberg.exceptions.RuntimeIOException;
@@ -284,6 +288,50 @@ public class ExceptionMapperTest {
     assertThat(response.getStatus()).isEqualTo(expectedStatus);
   }
 
+  @Test
+  public void testFileIOUnknownHostSelectedMapperReturns404() {
+    // JAX-RS picks the ExceptionMapper whose type is the closest superclass of the
+    // thrown exception. FileIOUnknownHostException extends PolarisException, so
+    // PolarisExceptionMapper wins over IcebergExceptionMapper (RuntimeException) --
+    // which is why the 404 branch that used to live in IcebergExceptionMapper never
+    // ran. Exercise that selection here instead of calling a mapper directly, so a
+    // hierarchy or mapper-type change that reroutes this exception fails the test.
+    FileIOUnknownHostException exception =
+        new FileIOUnknownHostException("msg", new RuntimeException());
+
+    ExceptionMapper<?> selected =
+        List.of(new PolarisExceptionMapper(), new IcebergExceptionMapper()).stream()
+            .filter(mapper -> mapperType(mapper).isInstance(exception))
+            .min(Comparator.comparingInt(mapper -> superclassDistance(exception, mapper)))
+            .orElseThrow();
+
+    assertThat(selected).isInstanceOf(PolarisExceptionMapper.class);
+    Response response = new PolarisExceptionMapper().toResponse(exception);
+    assertThat(response.getStatus()).isEqualTo(404);
+  }
+
+  private static Class<?> mapperType(ExceptionMapper<?> mapper) {
+    for (Type type : mapper.getClass().getGenericInterfaces()) {
+      if (type instanceof ParameterizedType parameterized
+          && parameterized.getRawType() == ExceptionMapper.class) {
+        return (Class<?>) parameterized.getActualTypeArguments()[0];
+      }
+    }
+    throw new IllegalStateException("No ExceptionMapper type for " + mapper.getClass());
+  }
+
+  private static int superclassDistance(Throwable exception, ExceptionMapper<?> mapper) {
+    Class<?> target = mapperType(mapper);
+    int distance = 0;
+    for (Class<?> type = exception.getClass(); type != null; type = type.getSuperclass()) {
+      if (type == target) {
+        return distance;
+      }
+      distance++;
+    }
+    return Integer.MAX_VALUE;
+  }
+
   static Stream<Arguments> polarisExceptionStatusCodes() {
     return Stream.of(
         Arguments.of(new AlreadyExistsException("msg"), 409),
@@ -298,7 +346,7 @@ public class ExceptionMapperTest {
         Arguments.of(new PolicyMappingAlreadyExistsException("msg"), 409),
         Arguments.of(new NoSuchSemanticModelException("msg"), 404),
         Arguments.of(new SemanticModelVersionMismatchException("msg"), 409),
-        Arguments.of(new FileIOUnknownHostException("msg", new RuntimeException()), 500));
+        Arguments.of(new FileIOUnknownHostException("msg", new RuntimeException()), 404));
   }
 
   static Stream<Arguments> testFullExceptionIsLogged() {
