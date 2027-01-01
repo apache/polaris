@@ -18,7 +18,9 @@
  */
 package org.apache.polaris.service.config;
 
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.cache.CaffeineStatsCounter;
 import io.smallrye.common.annotation.Identifier;
 import io.smallrye.context.SmallRyeManagedExecutor;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -104,6 +106,8 @@ import software.amazon.awssdk.http.apache5.Apache5HttpClient;
 public class ServiceProducers {
   private static final Logger LOGGER = LoggerFactory.getLogger(ServiceProducers.class);
 
+  private static final String STORAGE_CREDENTIAL_CACHE_NAME = "storage-credentials";
+
   @Produces
   @ApplicationScoped // cannot be singleton because it is mocked in tests
   public Clock clock() {
@@ -115,8 +119,17 @@ public class ServiceProducers {
   @Produces
   @ApplicationScoped
   public StorageCredentialCache storageCredentialCache(
-      StorageCredentialCacheConfig storageCredentialCacheConfig) {
-    return new StorageCredentialCache(storageCredentialCacheConfig);
+      StorageCredentialCacheConfig storageCredentialCacheConfig, MeterRegistry meterRegistry) {
+    StorageCredentialCache cache =
+        new StorageCredentialCache(
+            storageCredentialCacheConfig,
+            () -> new CaffeineStatsCounter(meterRegistry, STORAGE_CREDENTIAL_CACHE_NAME));
+    // Same name and description as the cache.size gauge of Micrometer's CaffeineStatsCounter.
+    Gauge.builder("cache.size", cache, StorageCredentialCache::getEstimatedSize)
+        .tag("cache", STORAGE_CREDENTIAL_CACHE_NAME)
+        .description("The approximate number of entries in this cache.")
+        .register(meterRegistry);
+    return cache;
   }
 
   @Produces
