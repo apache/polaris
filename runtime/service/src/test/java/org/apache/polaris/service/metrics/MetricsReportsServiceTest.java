@@ -178,8 +178,7 @@ class MetricsReportsServiceTest {
         .thenReturn(AuthorizationDecision.allow());
 
     // By default the no-op query provider is active (durable backend absent) and returns
-    // empty pages, mirroring the @DefaultBean NoOpMetricsQuery in
-    // polaris-extensions-metrics-reports.
+    // empty pages, mirroring ServiceProducers for type=log / no-op.
     MetricsQuerySpi noOp = mock(MetricsQuerySpi.class);
     when(noOp.listReports(any(), anyLong(), any(), any(), any(), any(PageToken.class)))
         .thenReturn(Page.fromItems(List.of()));

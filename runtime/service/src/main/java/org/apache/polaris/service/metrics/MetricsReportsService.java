@@ -23,7 +23,6 @@ import com.google.common.base.Preconditions;
 import com.google.common.hash.Hasher;
 import com.google.common.hash.Hashing;
 import jakarta.enterprise.context.RequestScoped;
-import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response;
@@ -113,7 +112,7 @@ public class MetricsReportsService implements PolarisCatalogMetricsReportsApiSer
       @NonNull PolarisAuthorizer authorizer,
       @NonNull PolarisPrincipal polarisPrincipal,
       @NonNull ResolutionManifestFactory resolutionManifestFactory,
-      @Any Instance<MetricsQuerySpi> queryProvider,
+      Instance<MetricsQuerySpi> queryProvider,
       @NonNull CatalogPrefixParser prefixParser,
       @NonNull RealmConfig realmConfig,
       @NonNull Clock clock) {

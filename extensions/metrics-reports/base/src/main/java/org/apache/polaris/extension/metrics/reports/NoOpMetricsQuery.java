@@ -32,10 +32,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * No-op default implementation of {@link MetricsQuerySpi} that returns empty pages.
  *
- * <p>Annotated {@link DefaultBean} so it is only active when no durable query backend (e.g. the
- * {@code polaris-extensions-metrics-reports-jdbc} extension) contributes a {@link MetricsQuerySpi}.
- * With this default present the read API always resolves a provider: it returns an empty result set
- * until a durable backend is installed.
+ * <p>Annotated {@link DefaultBean} so it is only active when no other {@link MetricsQuerySpi} is
+ * present. The server selects the query backend in {@code ServiceProducers} from {@code
+ * polaris.iceberg-metrics.reporting.type}; {@code log} and {@code no-op} return empty pages even
+ * when the JDBC metrics extension is on the classpath.
  */
 @ApplicationScoped
 @DefaultBean
