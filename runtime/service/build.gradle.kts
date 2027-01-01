@@ -92,6 +92,7 @@ dependencies {
   implementation(libs.hadoop.client.runtime)
 
   implementation(libs.auth0.jwt)
+  implementation("org.bitbucket.b_c:jose4j")
 
   implementation(libs.smallrye.common.annotation)
   implementation(libs.microprofile.fault.tolerance.api)
