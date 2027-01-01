@@ -196,9 +196,7 @@ public class PolarisEntity extends PolarisBaseEntity {
         + ";type="
         + getType()
         + ";subType="
-        + getSubType()
-        + ";internalProperties="
-        + getInternalPropertiesAsMap();
+        + getSubType();
   }
 
   @Override
