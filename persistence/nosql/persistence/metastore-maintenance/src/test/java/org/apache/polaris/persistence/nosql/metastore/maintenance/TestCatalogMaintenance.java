@@ -63,6 +63,8 @@ import org.apache.polaris.core.context.RealmContext;
 import org.apache.polaris.core.entity.CatalogEntity;
 import org.apache.polaris.core.entity.PolarisBaseEntity;
 import org.apache.polaris.core.entity.PolarisEntity;
+import org.apache.polaris.core.entity.PolarisEntityConstants;
+import org.apache.polaris.core.entity.PolarisEntitySubType;
 import org.apache.polaris.core.entity.PolarisPrivilege;
 import org.apache.polaris.core.entity.PrincipalEntity;
 import org.apache.polaris.core.persistence.MetaStoreManagerFactory;
@@ -79,6 +81,7 @@ import org.apache.polaris.persistence.nosql.api.Persistence;
 import org.apache.polaris.persistence.nosql.api.PersistenceParams;
 import org.apache.polaris.persistence.nosql.api.RealmPersistenceFactory;
 import org.apache.polaris.persistence.nosql.api.cache.CacheBackend;
+import org.apache.polaris.persistence.nosql.api.exceptions.ReferenceNotFoundException;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
 import org.apache.polaris.persistence.nosql.api.ref.Reference;
@@ -767,6 +770,161 @@ public class TestCatalogMaintenance {
     entityLookup.nextBatch();
     assertThat(entityExists(entityLookup, role4)).isTrue();
     assertThat(entityLookup.policyTargetExists(catalog.getId(), table4.getId())).isTrue();
+  }
+
+  /**
+   * Principal roles granted usage on a dropped catalog's admin role stay loadable with their grants
+   * across the maintenance runs that remove those grants and purge the catalog's references.
+   */
+  @Test
+  public void principalRolesGrantedDroppedCatalogRolesStayLoadableAfterMaintenance() {
+    var testSetup = bootstrapRealm();
+    var manager = testSetup.manager();
+    var callCtx = testSetup.callCtx();
+    var persistence = testSetup.persistence();
+
+    var principalRole = createPrincipalRole(manager, callCtx, persistence);
+    var catalog = createCatalog(manager, callCtx, persistence);
+    mandatoryCatalogObjsForTestImpl(persistence, catalog.getId());
+    // The catalog admin role is the only catalog role a catalog can be dropped with. The service
+    // admin principal role is granted usage on it when the catalog is created.
+    var catalogAdminRole =
+        manager
+            .readEntityByName(
+                callCtx,
+                List.of(catalog),
+                CATALOG_ROLE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                PolarisEntityConstants.getNameOfCatalogAdminRole())
+            .getEntity();
+    assertThat(manager.grantUsageOnRoleToGrantee(callCtx, catalog, catalogAdminRole, principalRole))
+        .extracting(BaseResult::isSuccess)
+        .isEqualTo(true);
+    var serviceAdmin =
+        manager
+            .readEntityByName(
+                callCtx,
+                null,
+                PRINCIPAL_ROLE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                PolarisEntityConstants.getNameOfPrincipalServiceAdminRole())
+            .getEntity();
+    var principalRoles = List.of(serviceAdmin, principalRole);
+
+    assertPrincipalRolesLoadable("before the catalog drop", manager, principalRoles);
+
+    assertThat(manager.dropEntityIfExists(callCtx, null, catalog, null, false))
+        .extracting(BaseResult::isSuccess)
+        .isEqualTo(true);
+
+    assertPrincipalRolesLoadable("after the catalog drop", manager, principalRoles);
+
+    mutableMonotonicClock.advanceBoth(GRACE_TIME);
+
+    for (var run = 1; run <= 2; run++) {
+      assertThat(runMaintenance().success()).isTrue();
+      purgeBackendCache("maintenance run " + run);
+
+      if (run == 1) {
+        soft.assertThat(References.catalogReferenceNames(catalog.getId()))
+            .describedAs("references of the dropped catalog after maintenance run 1")
+            .noneMatch(refName -> referenceExists(persistence, refName));
+      }
+      assertPrincipalRolesLoadable("after maintenance run " + run, manager, principalRoles);
+    }
+  }
+
+  /**
+   * The first maintenance run after a catalog drop removes the grants on and to the dropped
+   * catalog's roles, also while the catalog's references are still within the grace time.
+   */
+  @Test
+  public void maintenanceRemovesGrantsOfDroppedCatalogRolesInItsFirstRun() {
+    var testSetup = bootstrapRealm();
+    var manager = testSetup.manager();
+    var callCtx = testSetup.callCtx();
+    var persistence = testSetup.persistence();
+
+    var principalRole = createPrincipalRole(manager, callCtx, persistence);
+    var catalog = createCatalog(manager, callCtx, persistence);
+    mandatoryCatalogObjsForTestImpl(persistence, catalog.getId());
+    var catalogAdminRole =
+        manager
+            .readEntityByName(
+                callCtx,
+                List.of(catalog),
+                CATALOG_ROLE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                PolarisEntityConstants.getNameOfCatalogAdminRole())
+            .getEntity();
+    assertThat(manager.grantUsageOnRoleToGrantee(callCtx, catalog, catalogAdminRole, principalRole))
+        .extracting(BaseResult::isSuccess)
+        .isEqualTo(true);
+    var serviceAdmin =
+        manager
+            .readEntityByName(
+                callCtx,
+                null,
+                PRINCIPAL_ROLE,
+                PolarisEntitySubType.NULL_SUBTYPE,
+                PolarisEntityConstants.getNameOfPrincipalServiceAdminRole())
+            .getEntity();
+    var catalogAdminRoleEntry = grantAclName(catalogAdminRole);
+    assertThat(grantAclRoleIds(persistence, grantAclName(serviceAdmin)))
+        .contains(catalogAdminRoleEntry);
+    assertThat(grantAclRoleIds(persistence, grantAclName(principalRole)))
+        .contains(catalogAdminRoleEntry);
+
+    assertThat(manager.dropEntityIfExists(callCtx, null, catalog, null, false))
+        .extracting(BaseResult::isSuccess)
+        .isEqualTo(true);
+
+    assertThat(runMaintenance().success()).isTrue();
+
+    soft.assertThat(References.catalogReferenceNames(catalog.getId()))
+        .describedAs("references of the dropped catalog, within the grace time")
+        .allMatch(refName -> referenceExists(persistence, refName));
+    soft.assertThat(
+            countGrantAclHeads(
+                persistence, List.of(grantAclName(catalog), grantAclName(catalogAdminRole))))
+        .describedAs("grant ACLs of the dropped catalog and its admin role")
+        .isZero();
+    soft.assertThat(grantAclRoleIds(persistence, grantAclName(serviceAdmin)))
+        .describedAs("grant ACL entries of the service admin principal role")
+        .isNotEmpty()
+        .doesNotContain(catalogAdminRoleEntry);
+    soft.assertThat(grantAclRoleIds(persistence, grantAclName(principalRole)))
+        .describedAs("grant ACL entries of the other principal role")
+        .doesNotContain(catalogAdminRoleEntry);
+  }
+
+  private void assertPrincipalRolesLoadable(
+      String step, PolarisMetaStoreManager manager, List<PolarisBaseEntity> principalRoles) {
+    for (var principalRole : principalRoles) {
+      soft.assertThatCode(() ->
+              assertThat(
+                      manager.loadResolvedEntityByName(
+                          newCallContext(), 0L, 0L, PRINCIPAL_ROLE, principalRole.getName()))
+                  .extracting(BaseResult::isSuccess)
+                  .isEqualTo(true))
+          .describedAs("%s: resolve principal role '%s'", step, principalRole.getName())
+          .doesNotThrowAnyException();
+      soft.assertThatCode(() ->
+              assertThat(manager.loadGrantsToGrantee(newCallContext(), principalRole))
+                  .extracting(BaseResult::isSuccess)
+                  .isEqualTo(true))
+          .describedAs("%s: load grants of principal role '%s'", step, principalRole.getName())
+          .doesNotThrowAnyException();
+    }
+  }
+
+  private static boolean referenceExists(Persistence persistence, String refName) {
+    try {
+      persistence.fetchReference(refName);
+      return true;
+    } catch (ReferenceNotFoundException e) {
+      return false;
+    }
   }
 
   private static boolean entityExists(

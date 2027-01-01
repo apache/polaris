@@ -95,6 +95,7 @@ import org.apache.polaris.core.policy.PolicyMappingUtil;
 import org.apache.polaris.core.policy.PolicyType;
 import org.apache.polaris.core.storage.StorageLocation;
 import org.apache.polaris.persistence.nosql.api.Persistence;
+import org.apache.polaris.persistence.nosql.api.exceptions.ReferenceNotFoundException;
 import org.apache.polaris.persistence.nosql.api.index.Index;
 import org.apache.polaris.persistence.nosql.api.index.IndexKey;
 import org.apache.polaris.persistence.nosql.api.obj.ObjRef;
@@ -1353,9 +1354,30 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
     return collector.grantRecords;
   }
 
+  /**
+   * Whether the securable or grantee of a grant exists. It does not exist if it belongs to a
+   * catalog whose references maintenance purged.
+   */
   private boolean entityExists(long catalogId, long id, int typeCode) {
     var indexedAccess = memoizedIndexedAccess.indexedAccess(catalogId, typeCode);
-    return indexedAccess.nameKeyById(id).isPresent();
+    try {
+      return indexedAccess.nameKeyById(id).isPresent();
+    } catch (ReferenceNotFoundException e) {
+      rethrowUnlessCatalogReference(indexedAccess, e);
+      return false;
+    }
+  }
+
+  /**
+   * Rethrows {@code e} unless {@code access} reads a reference of a catalog. Maintenance purges the
+   * references of a dropped catalog, so the entities of a catalog reference that does not exist do
+   * not exist either, whereas the references of the realm always exist.
+   */
+  private static void rethrowUnlessCatalogReference(
+      IndexedContainerAccess<?> access, ReferenceNotFoundException e) {
+    if (access.catalogStableId() == 0L) {
+      throw e;
+    }
   }
 
   private void collectGrantRecords(
@@ -1412,7 +1434,8 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
 
   /**
    * Resolves each grant target to its object, fetching in batches. Returns an array parallel to
-   * {@code targets}, with {@code null} for targets that no longer exist.
+   * {@code targets}, with {@code null} for targets that no longer exist, including the targets of a
+   * catalog whose references maintenance purged.
    */
   private ObjBase[] resolveGrantTargetObjs(List<GrantTarget> targets) {
     var targetObjs = new ObjBase[targets.size()];
@@ -1426,7 +1449,13 @@ class NoSqlMetaStore extends NonFunctionalBasePersistence implements SupportsCat
           accesses.computeIfAbsent(
               new GrantTargetType(target.catalogId(), target.typeCode()),
               key -> memoizedIndexedAccess.indexedAccess(key.catalogId(), key.typeCode()));
-      var objRef = access.objRefById(target.id());
+      Optional<ObjRef> objRef;
+      try {
+        objRef = access.objRefById(target.id());
+      } catch (ReferenceNotFoundException e) {
+        rethrowUnlessCatalogReference(access, e);
+        continue;
+      }
       if (objRef.isPresent()) {
         refOccurrences.computeIfAbsent(objRef.get(), key -> new ArrayList<>()).add(i);
       } else {
