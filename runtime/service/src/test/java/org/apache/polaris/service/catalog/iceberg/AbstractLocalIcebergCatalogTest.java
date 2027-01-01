@@ -63,6 +63,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -287,6 +288,7 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
   @Inject PolarisEventDispatcher polarisEventDispatcher;
 
   private LocalIcebergCatalog catalog;
+  private TaskExecutor taskExecutor;
   private String realmName;
   private PolarisCallContext polarisContext;
   private InMemoryFileIO fileIO;
@@ -469,10 +471,18 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
 
   protected LocalIcebergCatalog newIcebergCatalog(
       String catalogName, PolarisMetaStoreManager metaStoreManager, FileIOFactory fileIOFactory) {
+    taskExecutor = Mockito.mock(TaskExecutor.class);
+    return newIcebergCatalog(catalogName, metaStoreManager, fileIOFactory, taskExecutor);
+  }
+
+  protected LocalIcebergCatalog newIcebergCatalog(
+      String catalogName,
+      PolarisMetaStoreManager metaStoreManager,
+      FileIOFactory fileIOFactory,
+      TaskExecutor taskExecutor) {
     PolarisPassthroughResolutionView passthroughView =
         new PolarisPassthroughResolutionView(
             resolutionManifestFactory, authenticatedRoot, catalogName);
-    TaskExecutor taskExecutor = Mockito.mock(TaskExecutor.class);
     return new LocalIcebergCatalog(
         diagServices,
         resolverFactory,
@@ -2378,6 +2388,53 @@ public abstract class AbstractLocalIcebergCatalogTest extends CatalogTests<Local
                 .getFirst());
     assertThat(TaskUtils.storageLocations(task.getInternalPropertiesAsMap()))
         .containsExactlyInAnyOrderElementsOf(StorageUtil.getLocationsUsedByTable(metadata));
+  }
+
+  @Test
+  public void testDropTableWithPurgeWhenTaskSubmissionIsRejected() {
+    if (this.requiresNamespaceCreate()) {
+      catalog.createNamespace(NS);
+    }
+    catalog.buildTable(TABLE, SCHEMA).create();
+
+    Mockito.doThrow(new RejectedExecutionException("queue is full"))
+        .when(taskExecutor)
+        .addTaskHandlerContext(Mockito.anyLong(), Mockito.any());
+
+    Assertions.assertThat(catalog.dropTable(TABLE, true)).isTrue();
+    Assertions.assertThatPredicate(catalog::tableExists).rejects(TABLE);
+
+    List<PolarisBaseEntity> tasks =
+        metaStoreManager
+            .loadTasks(polarisContext, "testExecutor", PageToken.fromLimit(1))
+            .getEntities();
+    Assertions.assertThat(tasks).hasSize(1);
+  }
+
+  @Test
+  public void testDropViewWithPurgeWhenTaskSubmissionIsRejected() {
+    if (this.requiresNamespaceCreate()) {
+      catalog.createNamespace(NS);
+    }
+    catalog
+        .buildView(TABLE)
+        .withSchema(SCHEMA)
+        .withDefaultNamespace(NS)
+        .withQuery("spark", VIEW_QUERY)
+        .create();
+
+    Mockito.doThrow(new RejectedExecutionException("queue is full"))
+        .when(taskExecutor)
+        .addTaskHandlerContext(Mockito.anyLong(), Mockito.any());
+
+    Assertions.assertThat(catalog.dropView(TABLE)).isTrue();
+    Assertions.assertThatPredicate(catalog::viewExists).rejects(TABLE);
+
+    List<PolarisBaseEntity> tasks =
+        metaStoreManager
+            .loadTasks(polarisContext, "testExecutor", PageToken.fromLimit(1))
+            .getEntities();
+    Assertions.assertThat(tasks).hasSize(1);
   }
 
   @Test
