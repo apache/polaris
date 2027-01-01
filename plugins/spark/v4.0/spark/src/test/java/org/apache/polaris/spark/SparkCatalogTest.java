@@ -368,6 +368,28 @@ public class SparkCatalogTest {
   }
 
   @Test
+  void testDeltaStageCreateRejectsInvalidRequestsBeforeDelegation() {
+    catalog.deltaHelper = Mockito.mock(DeltaHelper.class);
+    Identifier identifier = Identifier.of(defaultNS, "delta-staged-table");
+    Map<String, String> properties = Maps.newHashMap();
+    properties.put(PolarisCatalogUtils.TABLE_PROVIDER_KEY, "delta");
+
+    assertThatThrownBy(
+            () -> catalog.stageCreate(identifier, defaultSchema, new Transform[0], properties))
+        .isInstanceOf(UnsupportedOperationException.class)
+        .hasMessageContaining("provide location or path");
+
+    Identifier missingNamespaceId = Identifier.of(new String[] {"missing"}, identifier.name());
+    properties.put(TableCatalog.PROP_LOCATION, "file:///tmp/delta-staged-table/");
+    assertThatThrownBy(() ->
+            catalog.stageCreate(missingNamespaceId, defaultSchema, new Transform[0], properties))
+        .isInstanceOf(NoSuchNamespaceException.class);
+
+    Mockito.verifyNoInteractions(catalog.deltaHelper);
+    assertThat(catalog.listTables(defaultNS)).isEmpty();
+  }
+
+  @Test
   void testLoadUnknownProcedure() {
     assertThatThrownBy(
             () -> catalog.loadProcedure(Identifier.of(new String[] {"system"}, "unknown_proc")))

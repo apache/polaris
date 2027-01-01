@@ -361,6 +361,19 @@ public class SparkCatalogTest {
     assertThat(catalog.listTables(defaultNS)).isEmpty();
   }
 
+  @Test
+  void testDeltaStageCreateIsRejectedWithoutSideEffects() {
+    Identifier identifier = Identifier.of(defaultNS, "delta-staged-table");
+    Map<String, String> properties = Maps.newHashMap();
+    properties.put(PolarisCatalogUtils.TABLE_PROVIDER_KEY, "delta");
+
+    assertThatThrownBy(
+            () -> catalog.stageCreate(identifier, defaultSchema, new Transform[0], properties))
+        .isInstanceOf(UnsupportedOperationException.class);
+
+    assertThat(catalog.listTables(defaultNS)).isEmpty();
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"expire_snapshots", "rollback_to_snapshot", "rewrite_data_files"})
   void testLoadIcebergProcedure(String procedureName) throws Exception {
