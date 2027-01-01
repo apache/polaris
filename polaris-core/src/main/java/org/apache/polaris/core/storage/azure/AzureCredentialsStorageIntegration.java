@@ -187,7 +187,7 @@ public class AzureCredentialsStorageIntegration
     // schema://<container_name>@<account_name>.<endpoint>/<file_path>
     AzureLocation location = new AzureLocation(loc);
     if (!location.isBlob() && !location.isAdls()) {
-      throw new RuntimeException(
+      throw new IllegalArgumentException(
           String.format("Endpoint %s not supported", location.getEndpoint()));
     }
 
