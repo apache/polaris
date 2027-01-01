@@ -64,45 +64,38 @@ realm `POLARIS` and root credentials `root:s3cr3t`:
 ```
 
 Once the local server is running, you can start Spark with the Polaris Spark plugin using either the `--packages`
-option with the Polaris Spark package, or the `--jars` option with the Polaris Spark bundle JAR.
+option with the Polaris Spark package, or the `--jars` option with the Polaris Spark JAR and the matching Iceberg Spark
+runtime JAR.
 
-The following sections explain how to build and run Spark with both the Polaris package and the bundle JAR.
-
-# Build and run with Polaris spark package locally
-The Polaris Spark client source code is located in plugins/spark/v<spark_version>/spark. To use the Polaris Spark
-package with Spark, you first need to publish the source JAR to your local Maven repository.
-
-Run the following command to build the Polaris Spark project and publish the source JAR to your local Maven repository:
-- `./gradlew assemble` -- build the whole Polaris project without running tests
-- `./gradlew publishToMavenLocal` -- publish Polaris project source JAR to local Maven repository
+The following sections explain how to build and run Spark both ways. The examples use Spark 3.5 with Scala 2.12, the
+catalog name `polaris` and the Polaris version from the `version.txt` file in the root directory of the Polaris project.
+Run this in that directory, and keep using the same shell:
 
 ```shell
-bin/spark-shell \
---packages org.apache.polaris:polaris-spark-<spark_version>_<scala_version>:<polaris_version>,org.apache.iceberg:iceberg-aws-bundle:1.12.0,io.delta:delta-spark_<scala_version>:<delta_version> \
---conf spark.sql.extensions=org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions,io.delta.sql.DeltaSparkSessionExtension \
---conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog \
---conf spark.sql.catalog.<catalog-name>.warehouse=<catalog-name> \
---conf spark.sql.catalog.<catalog-name>.header.X-Iceberg-Access-Delegation=vended-credentials \
---conf spark.sql.catalog.<catalog-name>=org.apache.polaris.spark.SparkCatalog \
---conf spark.sql.catalog.<catalog-name>.uri=http://localhost:8181/api/catalog \
---conf spark.sql.catalog.<catalog-name>.credential="root:s3cr3t" \
---conf spark.sql.catalog.<catalog-name>.scope='PRINCIPAL_ROLE:ALL' \
---conf spark.sql.catalog.<catalog-name>.token-refresh-enabled=true \
---conf spark.sql.sources.useV1SourceList=''
+export POLARIS_DIR=$(pwd)
+export POLARIS_VERSION=$(cat version.txt)
 ```
 
-The Polaris version is defined in the `version.txt` file located in the root directory of the Polaris project.
-Assume the following values:
-- `spark_version`: 3.5
-- `scala_version`: 2.12
-- `delta_version`: 3.3.1
-- `polaris_version`: 1.6.0-SNAPSHOT
-- `catalog-name`: `polaris`
-The Spark command would look like following:
+For Spark 4.0 with Scala 2.13, use:
+- `polaris-spark-4.0_2.13` instead of `polaris-spark-3.5_2.12`
+- `iceberg-spark-runtime-4.0_2.13` instead of `iceberg-spark-runtime-3.5_2.12`
+- `io.delta:delta-spark_4.0_2.13:4.2.0` instead of `io.delta:delta-spark_2.12:3.3.1`
+- `plugins/spark/v4.0/spark/build/2.13/libs` instead of `plugins/spark/v3.5/spark/build/2.12/libs`
+
+# Build and run with the Polaris Spark package
+The Polaris Spark client source code is located in plugins/spark/v<spark_version>/spark. To use the Polaris Spark
+package with Spark, you first need to publish it to your local Maven repository:
+
+```shell
+./gradlew publishToMavenLocal
+```
+
+Then run the following command in the directory of your Spark distribution. Spark also downloads the matching
+`iceberg-spark-runtime`, because it is a dependency of the package.
 
 ```shell
 bin/spark-shell \
---packages org.apache.polaris:polaris-spark-3.5_2.12:1.6.0-SNAPSHOT,org.apache.iceberg:iceberg-aws-bundle:1.12.0,io.delta:delta-spark_2.12:3.3.1 \
+--packages org.apache.polaris:polaris-spark-3.5_2.12:${POLARIS_VERSION},org.apache.iceberg:iceberg-aws-bundle:1.12.0,io.delta:delta-spark_2.12:3.3.1 \
 --conf spark.sql.extensions=org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions,io.delta.sql.DeltaSparkSessionExtension \
 --conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog \
 --conf spark.sql.catalog.polaris.warehouse=polaris \
@@ -115,31 +108,43 @@ bin/spark-shell \
 --conf spark.sql.sources.useV1SourceList=''
 ```
 
-# Build and run with Polaris spark bundle JAR
-The polaris-spark project also provides a Spark bundle JAR for the `--jars` use case. The resulting JAR will follow this naming format:
-polaris-spark-<spark_version>_<scala_version>-<polaris_version>-bundle.jar
-For example:
-polaris-spark-3.5_2.12-1.6.0-SNAPSHOT-bundle.jar
+# Build and run with the Polaris Spark JAR
+Run `./gradlew assemble` to build the entire Polaris project without running tests. After the build completes, the
+Polaris Spark JAR is `plugins/spark/v3.5/spark/build/2.12/libs/polaris-spark-3.5_2.12-<polaris_version>.jar`.
 
-Run `./gradlew assemble` to build the entire Polaris project without running tests. After the build completes, 
-the bundle JAR can be found under: plugins/spark/v3.5/spark/build/<scala_version>/libs/.
-To start Spark using the bundle JAR, specify it with the `--jars` option as shown below:
+The Polaris Spark JAR does not contain Iceberg. In the directory of your Spark distribution, download the
+`iceberg-spark-runtime` JAR for the `iceberg` version in `gradle/libs.versions.toml`, which is the version that the
+plugin is built against:
+
+```shell
+curl -O https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-spark-runtime-3.5_2.12/1.12.0/iceberg-spark-runtime-3.5_2.12-1.12.0.jar
+```
+
+To start Spark, specify both JARs with the `--jars` option, instead of the Polaris package in the `--packages` option:
 
 ```shell
 bin/spark-shell \
---jars <path-to-spark-client-jar> \
+--jars ${POLARIS_DIR}/plugins/spark/v3.5/spark/build/2.12/libs/polaris-spark-3.5_2.12-${POLARIS_VERSION}.jar,iceberg-spark-runtime-3.5_2.12-1.12.0.jar \
 --packages org.apache.iceberg:iceberg-aws-bundle:1.12.0,io.delta:delta-spark_2.12:3.3.1 \
 --conf spark.sql.extensions=org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions,io.delta.sql.DeltaSparkSessionExtension \
 --conf spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog \
---conf spark.sql.catalog.<catalog-name>.warehouse=<catalog-name> \
---conf spark.sql.catalog.<catalog-name>.header.X-Iceberg-Access-Delegation=vended-credentials \
---conf spark.sql.catalog.<catalog-name>=org.apache.polaris.spark.SparkCatalog \
---conf spark.sql.catalog.<catalog-name>.uri=http://localhost:8181/api/catalog \
---conf spark.sql.catalog.<catalog-name>.credential="root:s3cr3t" \
---conf spark.sql.catalog.<catalog-name>.scope='PRINCIPAL_ROLE:ALL' \
---conf spark.sql.catalog.<catalog-name>.token-refresh-enabled=true \
+--conf spark.sql.catalog.polaris.warehouse=polaris \
+--conf spark.sql.catalog.polaris.header.X-Iceberg-Access-Delegation=vended-credentials \
+--conf spark.sql.catalog.polaris=org.apache.polaris.spark.SparkCatalog \
+--conf spark.sql.catalog.polaris.uri=http://localhost:8181/api/catalog \
+--conf spark.sql.catalog.polaris.credential="root:s3cr3t" \
+--conf spark.sql.catalog.polaris.scope='PRINCIPAL_ROLE:ALL' \
+--conf spark.sql.catalog.polaris.token-refresh-enabled=true \
 --conf spark.sql.sources.useV1SourceList=''
 ```
+
+Load both JARs the same way: both with `--jars`, or both from Spark's `jars` directory. Otherwise, the plugin may not
+find the Iceberg classes.
+
+# Polaris Spark bundle JAR
+The build also produces a bundle JAR, `polaris-spark-<spark_version>_<scala_version>-<polaris_version>-bundle.jar`, in
+the same directory. It contains the Polaris Spark plugin and the matching `iceberg-spark-runtime`. If you use the bundle
+JAR with `--jars`, do not add `iceberg-spark-runtime`.
 
 # Current Limitations
 The following describes the current limitations of the Polaris Spark client:

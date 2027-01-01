@@ -42,6 +42,9 @@ When adding a new release, follow these steps:
    - Update the `title`, `linkTitle`, `release_version`, and release date
    - Update `weight`: use a negative weight derived from the version, e.g. 1.2.3 -> -10203
    - Add the downloads table with links to artifacts
+   - Add the Spark client table with the Maven coordinates, links to the client JARs and the Iceberg version. Take the
+     Iceberg version from the `iceberg-spark-runtime` dependency in the released POMs of the `polaris-spark-*` artifacts
+     on Maven Central
    - Include release notes
 
 2. Update the landing page (`_index.md`):
@@ -57,6 +60,12 @@ When adding a new release, follow these steps:
    - Current release: use `https://dlcdn.apache.org/` for source/binary artifacts and `https://downloads.apache.org/` for signatures/checksums
    - Previous releases: use `https://archive.apache.org/dist/` for all artifacts
    - Maven artifacts: always use `https://repo1.maven.org/maven2/`
+
+6. Update `../in-dev/unreleased/polaris-spark-client.md`, and the new version's copy of it on the `versioned-docs`
+   branch, `[major].[minor].[patch]/polaris-spark-client.md`. The copy comes from the release tag, which does not list
+   the new version yet:
+   - Add the new version and its Iceberg version to the compatibility table
+   - Use the new version, and its Iceberg version, in the examples
 
 The resulting version page should have a front matter matching the one below:
 
