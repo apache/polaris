@@ -18,7 +18,7 @@ under the License.
 */}}
 {{- /*
 CycloneDX 1.6 VEX document (see https://cyclonedx.org/capabilities/vex/) generated from the pages
-in content/community/dependency-cves/, the only section with the `cyclonedx` output format.
+in content/community/security-advisories/dependency-cves/, the only section with the `cyclonedx` output format.
 The assessed artifacts of the Polaris releases are components of the Apache Polaris metadata
 component, with their package URL as bom-ref, like in the Polaris SBOMs. Each vulnerability only
 affects the artifacts of the releases listed on its page. The serial number identifies the document

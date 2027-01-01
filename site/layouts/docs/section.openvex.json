@@ -18,7 +18,7 @@ under the License.
 */}}
 {{- /*
 OpenVEX document (see https://openvex.dev/) generated from the pages in
-content/community/dependency-cves/, the only section with the `openvex` output format.
+content/community/security-advisories/dependency-cves/, the only section with the `openvex` output format.
 The products of a statement are the assessed artifacts of the Polaris releases, identified by
 package URL: the binary distribution archives, like the subjects of their SBOMs, and the container
 images, both by tag (pkg:docker, as Docker Scout identifies the scanned image) and by the digest of

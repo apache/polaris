@@ -20,7 +20,9 @@
 title: CVE Status for Dependencies
 linkTitle: CVE Status for Dependencies
 type: docs
-weight: 510
+weight: 20
+aliases:
+  - /community/dependency-cves
 no_list: true
 outputs:
   - HTML
@@ -68,7 +70,7 @@ For example, [Docker Scout](https://docs.docker.com/scout/) can apply the OpenVE
 the Polaris container image:
 
 ```bash
-curl -sO https://polaris.apache.org/community/dependency-cves/polaris.openvex.json
+curl -sO https://polaris.apache.org/community/security-advisories/dependency-cves/polaris.openvex.json
 docker scout cves apache/polaris:1.8.0 --vex-location polaris.openvex.json --vex-author 'Apache Polaris Project.*'
 ```
 
@@ -76,6 +78,6 @@ CVEs marked `not_affected` are dropped from the results, while the others remain
 Scout only trusts VEX statements authored by `*@docker.com`, so `--vex-author` must match the author
 of the Polaris VEX documents, `Apache Polaris Project (security@apache.org)`.
 
-To report a vulnerability in Polaris itself, follow the [security reporting procedure](../security-advisories/).
+To report a vulnerability in Polaris itself, follow the [security reporting procedure](../).
 
 {{< dependency-cves >}}

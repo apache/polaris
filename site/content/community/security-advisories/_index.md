@@ -41,10 +41,11 @@ The general process for handling security vulnerabilities as follows:
 
 # Known Security Vulnerabilities (CVEs)
 
-{{< security-advisories-list >}}
+Fixed and publicly disclosed vulnerabilities in Apache Polaris are listed on the
+[Known Security Vulnerabilities (CVEs)](published-cves/) page.
 
-# CVEs in Dependencies
+# CVE Status for Dependencies
 
 Security scanners also flag CVEs in the third-party libraries that Polaris depends on. Our
 assessment of whether these CVEs affect Polaris, including machine-readable VEX documents, is
-published on the [CVE Status for Dependencies](../dependency-cves/) page.
+published on the [CVE Status for Dependencies](dependency-cves/) page.

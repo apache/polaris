@@ -261,7 +261,7 @@ outputs:
 
 outputFormats:
   # VEX (Vulnerability Exploitability eXchange) documents, generated from the pages in
-  # content/community/dependency-cves/ by layouts/docs/section.{cyclonedx,openvex}.json
+  # content/community/security-advisories/dependency-cves/ by layouts/docs/section.{cyclonedx,openvex}.json
   cyclonedx:
     mediaType: application/json
     baseName: polaris.vex

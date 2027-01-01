@@ -19,7 +19,7 @@
 #
 
 # Updates site/data/vex.yaml, which holds the version and the timestamps of the VEX documents
-# generated from site/content/community/dependency-cves/. Run it after adding, changing or removing
+# generated from site/content/community/security-advisories/dependency-cves/. Run it after adding, changing or removing
 # an assessment, or changing the image digests in site/data/vex_images.yaml or the VEX templates: the
 # site build fails while it is out of date.
 #
@@ -32,7 +32,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 metadata=data/vex.yaml
-entries=content/community/dependency-cves
+entries=content/community/security-advisories/dependency-cves
 
 if command -v sha256sum > /dev/null; then
   sha256() { sha256sum "$@"; }
