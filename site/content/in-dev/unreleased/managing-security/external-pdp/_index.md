@@ -60,6 +60,7 @@ When using an external PDP, Polaris delegates authorization decisions as follows
 Apache Polaris currently supports the following external PDP integrations:
 
 - **[Open Policy Agent (OPA)]({{< relref "opa.md" >}})**: A general-purpose policy engine with a rich ecosystem and flexible policy language (Rego)
+- **[Apache Ranger](https://ranger.apache.org/)**: Centralized policy management for Hadoop ecosystems. The `ranger` authorizer requires Ranger 2.8.0 or later; see the [Ranger extension setup instructions](https://github.com/apache/polaris/blob/main/extensions/auth/ranger/README.md).
 
 ## Configuration
 
@@ -69,7 +70,7 @@ To enable external PDP integration, set the following configuration property:
 polaris.authorization.authorizer.type=<pdp-type>
 ```
 
-Where `<pdp-type>` is the identifier for the PDP implementation (e.g., `opa`). The default value is `internal`.
+Where `<pdp-type>` is the identifier for the PDP implementation (for example, `opa` or `ranger`). The default value is `internal`.
 
 {{< alert note >}}
 The `polaris.authorization.type` property used in previous releases is deprecated, but is still
@@ -105,3 +106,4 @@ if a realm refers to an unknown authorizer type or tenant key.
 See the specific PDP documentation for detailed configuration options:
 
 - [OPA Configuration]({{< relref "opa.md#configuration-reference" >}})
+- [Ranger Configuration and service-definition setup](https://github.com/apache/polaris/blob/main/extensions/auth/ranger/README.md)
