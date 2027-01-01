@@ -39,6 +39,11 @@ public class IcebergPropertiesValidation {
 
   public static void validateIcebergProperties(
       @NonNull RealmConfig realmConfig, @NonNull Map<String, String> properties) {
+    properties.forEach((key, value) -> {
+      if (value == null) {
+        throw new ValidationException("Property '%s' must not be null", key);
+      }
+    });
     determineFileIOClassName(realmConfig, properties, null);
   }
 

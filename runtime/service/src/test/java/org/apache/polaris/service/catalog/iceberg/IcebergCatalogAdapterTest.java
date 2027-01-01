@@ -328,6 +328,85 @@ public class IcebergCatalogAdapterTest {
         .readValue(json, CreateNamespaceRequest.class);
   }
 
+  @Test
+  void testUpdateNamespaceKeepsRemoveHintForNullValue() throws IOException {
+    var request =
+        IcebergJsonProvider.createObjectMapper(1_000_000)
+            .readValue(
+                "{\"removals\":[],\"updates\":{\"k\":null}}",
+                org.apache.iceberg.rest.requests.UpdateNamespacePropertiesRequest.class);
+    Assertions.assertThatThrownBy(() ->
+            catalogAdapter.updateProperties(
+                FEDERATED_CATALOG_NAME,
+                "ns",
+                request,
+                null,
+                testServices.realmContext(),
+                testServices.securityContext()))
+        .hasMessageContaining("Use remove instead");
+  }
+
+  @Test
+  void testCreateNamespaceRejectsNullPropertyValue() throws IOException {
+    try (InMemoryCatalog inMemoryCatalog = new InMemoryCatalog()) {
+      inMemoryCatalog.initialize("inMemory", Map.of());
+      mockCatalogAdapter(inMemoryCatalog);
+
+      CreateNamespaceRequest request =
+          createNamespaceRequest(
+              "{\"namespace\":[\"null-property-ns\"],\"properties\":{\"k\":null}}");
+
+      Assertions.assertThatThrownBy(() ->
+              catalogAdapter.createNamespace(
+                  FEDERATED_CATALOG_NAME,
+                  request,
+                  null,
+                  testServices.realmContext(),
+                  testServices.securityContext()))
+          .isInstanceOf(ValidationException.class)
+          .hasMessage("Property 'k' must not be null");
+
+      Assertions.assertThat(inMemoryCatalog.listNamespaces()).isEmpty();
+    }
+  }
+
+  @Test
+  void testCreateTableRejectsNullPropertyValue() throws IOException {
+    try (InMemoryCatalog inMemoryCatalog = new InMemoryCatalog()) {
+      inMemoryCatalog.initialize("inMemory", Map.of());
+      mockCatalogAdapter(inMemoryCatalog);
+
+      Namespace namespace = Namespace.of("null-property-ns");
+      inMemoryCatalog.createNamespace(namespace);
+
+      CreateTableRequest request =
+          createTableRequest(
+              "{\"name\":\"null-property-table\","
+                  + "\"schema\":{\"type\":\"struct\",\"schema-id\":0,\"fields\":[]},"
+                  + "\"properties\":{\"k\":null}}");
+
+      Assertions.assertThatThrownBy(() ->
+              catalogAdapter.createTable(
+                  FEDERATED_CATALOG_NAME,
+                  namespace.toString(),
+                  request,
+                  null,
+                  UUID.randomUUID(),
+                  testServices.realmContext(),
+                  testServices.securityContext()))
+          .isInstanceOf(ValidationException.class)
+          .hasMessage("Property 'k' must not be null");
+
+      Assertions.assertThat(inMemoryCatalog.listTables(namespace)).isEmpty();
+    }
+  }
+
+  /** Deserializes a create-table request the same way the server does. */
+  private static CreateTableRequest createTableRequest(String json) throws IOException {
+    return IcebergJsonProvider.createObjectMapper(1_000_000)
+        .readValue(json, CreateTableRequest.class);
+  }
+
   /**
    * A federated listing is paginated by Polaris itself, so a client asking for more than the
    * configured maximum must be reduced to it rather than served an unbounded page.

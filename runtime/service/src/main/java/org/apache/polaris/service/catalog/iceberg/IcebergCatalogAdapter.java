@@ -18,6 +18,7 @@
  */
 package org.apache.polaris.service.catalog.iceberg;
 
+import static org.apache.polaris.service.catalog.validation.IcebergPropertiesValidation.determineFileIOClassName;
 import static org.apache.polaris.service.catalog.validation.IcebergPropertiesValidation.validateIcebergProperties;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -248,7 +249,8 @@ public class IcebergCatalogAdapter
       RealmContext realmContext,
       SecurityContext securityContext) {
     updateNamespacePropertiesRequest.validate();
-    validateIcebergProperties(realmConfig, updateNamespacePropertiesRequest.updates());
+    // Iceberg rejects null update values itself, with a hint to use remove instead
+    determineFileIOClassName(realmConfig, updateNamespacePropertiesRequest.updates(), null);
     Namespace ns =
         NamespaceUtils.splitNamespace(namespace, NamespaceUtils.DEFAULT_NAMESPACE_SEPARATOR);
     UpdateNamespacePropertiesRequest revisedRequest =
