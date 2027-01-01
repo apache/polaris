@@ -280,6 +280,57 @@ public class TestIndexedContainerAccess {
     }
   }
 
+  @Test
+  public void danglingEntryIsReportedAsInconsistency() {
+    var catalogId = persistence.generateId();
+    var catalog =
+        new PolarisBaseEntity(
+            getNullId(), catalogId, CATALOG, NULL_SUBTYPE, getRootEntityId(), "dangling-catalog");
+    metaStoreManager.createCatalog(callContext, catalog, List.of());
+    var namespaceId = persistence.generateId();
+    var namespace =
+        new PolarisBaseEntity(
+            catalogId, namespaceId, NAMESPACE, NULL_SUBTYPE, getRootEntityId(), "ns");
+    metaStoreManager.createEntityIfNotExists(callContext, List.of(catalog), namespace);
+    var tableId = persistence.generateId();
+    var table =
+        new PolarisBaseEntity(
+            catalogId, tableId, TABLE_LIKE, PolarisEntitySubType.ICEBERG_TABLE, namespaceId, "tbl");
+    metaStoreManager.createEntityIfNotExists(callContext, List.of(catalog, namespace), table);
+
+    var before = indexedAccessForEntityType(TABLE_LIKE.getCode(), persistence, catalogId);
+    var containerObjRef = objRef(before.refObj().orElseThrow());
+    var namespaceObjRef = before.objRefById(namespaceId).orElseThrow();
+    var tableObjRef = before.objRefById(tableId).orElseThrow();
+    persistence.deleteMany(namespaceObjRef, tableObjRef);
+
+    var ia = indexedAccessForEntityType(TABLE_LIKE.getCode(), persistence, catalogId);
+    soft.assertThatThrownBy(() -> ia.byNameOnRoot("ns"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm")
+        .hasMessageContainingAll("'ns'", "cat/" + catalogId + "/heads/main", "" + namespaceObjRef);
+    soft.assertThatThrownBy(() -> ia.byId(namespaceId))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm");
+    soft.assertThatThrownBy(() -> ia.byParentIdAndName(namespaceId, "tbl"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm")
+        .hasMessageContaining("'ns.tbl'");
+    soft.assertThatThrownBy(() -> ia.byId(tableId))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm");
+
+    // Access to a specific container object, as used for pagination, reports it the same way.
+    var direct = indexedAccessDirect(persistence, containerObjRef);
+    soft.assertThatThrownBy(() -> direct.byNameOnRoot("ns"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm")
+        .hasMessageContainingAll("'ns'", "container " + containerObjRef);
+    soft.assertThatThrownBy(() -> direct.byId(tableId))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageStartingWith("Inconsistent metastore in realm");
+  }
+
   static Stream<Arguments> realmScopedEntityTypes() {
     return Stream.of(CATALOG, PRINCIPAL, PRINCIPAL_ROLE, TASK)
         .flatMap(t -> {
