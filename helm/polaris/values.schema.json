@@ -1,6 +1,33 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "type": "object",
+    "required": [
+        "image",
+        "serviceAccount",
+        "podDisruptionBudget",
+        "service",
+        "managementService",
+        "ingress",
+        "gateway",
+        "httproute",
+        "autoscaling",
+        "livenessProbe",
+        "readinessProbe",
+        "tracing",
+        "metrics",
+        "logging",
+        "realmContext",
+        "features",
+        "persistence",
+        "fileIo",
+        "storage",
+        "authentication",
+        "oidc",
+        "cors",
+        "rateLimiter",
+        "tasks",
+        "maintenance"
+    ],
     "properties": {
         "replicaCount": {
             "description": "The number of replicas to deploy (horizontal scaling). Beware that replicas are stateless; don't set this number > 1 when using in-memory meta store manager. See [Scaling](https://polaris.apache.org/in-dev/unreleased/helm-chart/production/#scaling) for production recommendations.",
@@ -9,6 +36,12 @@
         },
         "image": {
             "type": "object",
+            "required": [
+                "repository",
+                "pullPolicy",
+                "tag",
+                "configDir"
+            ],
             "properties": {
                 "repository": {
                     "description": "The image repository to pull from.",
@@ -154,6 +187,9 @@
         },
         "service": {
             "type": "object",
+            "required": [
+                "ports"
+            ],
             "properties": {
                 "type": {
                     "description": "The type of service to create. Valid values are: ExternalName, ClusterIP, NodePort, and LoadBalancer. The default value is ClusterIP. See [Networking](https://polaris.apache.org/in-dev/unreleased/helm-chart/networking/) for more information.",
@@ -263,6 +299,9 @@
         },
         "managementService": {
             "type": "object",
+            "required": [
+                "ports"
+            ],
             "properties": {
                 "type": {
                     "description": "The type of service to create. Valid values are: ExternalName, ClusterIP, NodePort, and LoadBalancer. The default value is ClusterIP.",
@@ -903,6 +942,10 @@
         },
         "logging": {
             "type": "object",
+            "required": [
+                "console",
+                "file"
+            ],
             "properties": {
                 "level": {
                     "description": "The log level of the root category, which is used as the default log level for all categories.",
@@ -1084,6 +1127,10 @@
         },
         "persistence": {
             "type": "object",
+            "required": [
+                "relationalJdbc",
+                "nosql"
+            ],
             "properties": {
                 "type": {
                     "description": "The type of persistence to use. Three built-in types are supported: in-memory, relational-jdbc, and nosql.",
@@ -1091,6 +1138,9 @@
                 },
                 "relationalJdbc": {
                     "type": "object",
+                    "required": [
+                        "secret"
+                    ],
                     "properties": {
                         "additionalProperties": {
                             "description": "Additional JDBC connection properties passed to the datasource driver as `quarkus.datasource.jdbc.additional-jdbc-properties.<name>`. The default sets `currentSchema`, which on PostgreSQL and CockroachDB selects the database schema (namespace) holding the Polaris tables; that schema must exist before Polaris connects (creating it is a DBA task) and is passed to the driver unquoted, so the database applies its usual identifier case folding. Note that `currentSchema` is PostgreSQL/CockroachDB-specific and is silently ignored by other drivers such as MySQL, where the schema is instead the database named in the JDBC URL. Add further entries to customize other driver properties.",
@@ -1129,6 +1179,9 @@
                 },
                 "nosql": {
                     "type": "object",
+                    "required": [
+                        "secret"
+                    ],
                     "properties": {
                         "backend": {
                             "description": "The NoSQL backend to use. Two built-in types are supported: MongoDb and InMemory. Only MongoDb is supported for production use.",
@@ -1166,6 +1219,9 @@
         },
         "storage": {
             "type": "object",
+            "required": [
+                "secret"
+            ],
             "properties": {
                 "secret": {
                     "type": "object",
@@ -1300,6 +1356,9 @@
         },
         "oidc": {
             "type": "object",
+            "required": [
+                "client"
+            ],
             "properties": {
                 "authServeUrl": {
                     "description": "The authentication server URL. Must be provided if at least one realm is configured for external authentication.",
@@ -1307,6 +1366,9 @@
                 },
                 "client": {
                     "type": "object",
+                    "required": [
+                        "secret"
+                    ],
                     "properties": {
                         "id": {
                             "description": "The client ID to use when contacting the authentication server's introspection endpoint in order to validate tokens.",

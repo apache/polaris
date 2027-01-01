@@ -24,17 +24,22 @@
 # @section -- Deployment
 replicaCount: 1
 
+# @schema required
 image:
+  # @schema required
   # -- The image repository to pull from.
   # @section -- Image
   repository: apache/polaris
   # @schema enum: [Always, IfNotPresent, Never]
+  # @schema required
   # -- The image pull policy.
   # @section -- Image
   pullPolicy: IfNotPresent
+  # @schema required
   # -- The image tag.
   # @section -- Image
   tag: "latest"  # This tag will be replaced with the chart version at release time.
+  # @schema required
   # -- The path to the directory where the application.properties file, and other configuration
   # files, if any, should be mounted.
   # @section -- Image
@@ -51,6 +56,7 @@ imagePullSecrets: []
 #  - registry-creds
 
 
+# @schema required
 serviceAccount:
   # -- Specifies whether a service account should be created.
   # @section -- Service Account
@@ -91,6 +97,7 @@ configMapLabels: {}
 deploymentAnnotations: {}
 
 # Pod disruption budget settings.
+# @schema required
 podDisruptionBudget:
   # -- Specifies whether a pod disruption budget should be created.
   # @section -- Pod Configuration
@@ -165,6 +172,7 @@ containerLifecycle: {}
 terminationGracePeriodSeconds: ~
 
 # Polaris main service settings.
+# @schema required
 service:
   # @schema enum: [ExternalName, ClusterIP, NodePort, LoadBalancer]
   # -- The type of service to create. Valid values are: ExternalName, ClusterIP, NodePort, and LoadBalancer.
@@ -177,6 +185,7 @@ service:
   # At least one port is required; the first port implicitly becomes the HTTP port that the
   # application will use for serving API requests. By default, it's 8181.
   # Note: port names must be unique and no more than 15 characters long.
+  # @schema required
   ports:
     -  # @schema required
       # -- The name of the port. Required.
@@ -253,6 +262,7 @@ service:
 # Management service settings. These settings are used to configure liveness and readiness probes,
 # and to configure the dedicated headless service that will expose health checks and metrics, e.g.
 # for metrics scraping and service monitoring.
+# @schema required
 managementService:
   # @schema enum: [ExternalName, ClusterIP, NodePort, LoadBalancer]
   # -- The type of service to create. Valid values are: ExternalName, ClusterIP, NodePort, and LoadBalancer.
@@ -264,6 +274,7 @@ managementService:
   # At least one port is required; the first port implicitly becomes the HTTP port that the
   # application will use for serving management requests. By default, it's 8182.
   # Note: port names must be unique and no more than 15 characters long.
+  # @schema required
   ports:
     -  # @schema required
       # -- The name of the management port. Required.
@@ -391,6 +402,7 @@ extraServices:
 # this is generally beneficial to Polaris deployments, but some testing may be
 # required in order to make sure that the load is distributed evenly among the pods.
 # Check your ingress controller's documentation.
+# @schema required
 ingress:
   # -- Specifies the ingressClassName; leave empty if you don't want to customize it.
   # See [Networking](https://polaris.apache.org/in-dev/unreleased/helm-chart/networking/) for more information.
@@ -437,6 +449,7 @@ ingress:
 # Polaris Gateway settings.
 # These settings generate a Gateway resource for Gateway API-based routing.
 # A Gateway can be shared across multiple HTTPRoutes.
+# @schema required
 gateway:
   # -- Specifies whether a Gateway should be created.
   # See [Networking](https://polaris.apache.org/in-dev/unreleased/helm-chart/networking/) for more information.
@@ -483,6 +496,7 @@ gateway:
 # Polaris HTTPRoute settings.
 # These settings generate an HTTPRoute resource for Gateway API-based routing.
 # HTTPRoute and Ingress are mutually exclusive; only one can be enabled at a time.
+# @schema required
 httproute:
   # -- Specifies whether an HTTPRoute should be created.
   # See [Networking](https://polaris.apache.org/in-dev/unreleased/helm-chart/networking/) for more information.
@@ -526,6 +540,7 @@ resources:
   #   cpu: 100m
   #   memory: 128Mi
 
+# @schema required
 autoscaling:
   # -- Specifies whether automatic horizontal scaling should be enabled.
   # Do not enable this when using in-memory version store type.
@@ -588,6 +603,7 @@ topologySpreadConstraints: []
   #   whenUnsatisfiable: DoNotSchedule
 
 # Configures the liveness probe for polaris pods.
+# @schema required
 livenessProbe:
   # @schema minimum: 0
   # -- Number of seconds after the container has started before liveness probes are initiated. Minimum value is 0.
@@ -615,6 +631,7 @@ livenessProbe:
   terminationGracePeriodSeconds: 30
 
 # Configures the readiness probe for polaris pods.
+# @schema required
 readinessProbe:
   # @schema minimum: 0
   # -- Number of seconds after the container has started before readiness probes are initiated. Minimum value is 0.
@@ -728,6 +745,7 @@ extraInitContainers: []
   #   imagePullPolicy: Always
   #   command: ['sh', '-c', 'echo "hello world"']
 
+# @schema required
 tracing:
   # -- Specifies whether tracing for the polaris server should be enabled. See [Traces](https://polaris.apache.org/in-dev/unreleased/telemetry/#traces) for details.
   # @section -- Observability
@@ -753,6 +771,7 @@ tracing:
     # service.name: my-polaris
     {}
 
+# @schema required
 metrics:
   # -- Specifies whether metrics for the polaris server should be enabled. See [Metrics](https://polaris.apache.org/in-dev/unreleased/telemetry/#metrics) for details.
   # @section -- Observability
@@ -791,6 +810,7 @@ serviceMonitor:
     #   action: replace
 
 # Logging configuration.
+# @schema required
 logging:
   # @schema enum: [TRACE, DEBUG, INFO, WARN, ERROR, OFF, ALL]
   # -- The log level of the root category, which is used as the default log level for all categories.
@@ -800,6 +820,7 @@ logging:
   # @section -- Logging
   requestIdHeaderName: X-Request-ID
   # Configuration for the console appender.
+  # @schema required
   console:
     # -- Whether to enable the console appender.
     # @section -- Logging
@@ -815,6 +836,7 @@ logging:
     # @section -- Logging
     format: "%d{yyyy-MM-dd HH:mm:ss,SSS} %-5p [%c{3.}] [%X{requestId},%X{realmId}] [%X{traceId},%X{parentId},%X{spanId},%X{sampled}] (%t) %s%e%n"
   # Configuration for the file appender.
+  # @schema required
   file:
     # -- Whether to enable the file appender.
     # @section -- Logging
@@ -892,6 +914,7 @@ logging:
     {}
 
 # Realm context resolver configuration.
+# @schema required
 realmContext:
   # -- The type of realm context resolver to use. Two built-in types are supported: default and test;
   # test is not recommended for production as it does not perform any realm validation.
@@ -908,6 +931,7 @@ realmContext:
   # @section -- Realm Context
   requireHeader: false
 
+# @schema required
 # -- Features to enable or disable globally. If a feature is not present in the map, the default
 # built-in value is used. Refer to Polaris [Configuration reference](https://polaris.apache.org/in-dev/unreleased/configuration/configuration-reference)
 # for a complete list of available features.
@@ -928,11 +952,13 @@ features:
     #   ENFORCE_PRINCIPAL_CREDENTIAL_ROTATION_REQUIRED_CHECKING: true
 
 # Polaris persistence configuration.
+# @schema required
 persistence:
   # -- The type of persistence to use. Three built-in types are supported: in-memory, relational-jdbc, and nosql.
   # @section -- Persistence
   type: in-memory  # relational-jdbc, nosql
   # The configuration for the relational-jdbc persistence manager.
+  # @schema required
   relationalJdbc:
     # @schema additionalProperties: {type: string}
     # -- Additional JDBC connection properties passed to the datasource driver as
@@ -947,6 +973,7 @@ persistence:
     additionalProperties:
       currentSchema: POLARIS_SCHEMA
     # The secret name to pull the database connection properties from.
+    # @schema required
     secret:
       # -- The secret name to pull database connection properties from
       # @section -- Persistence
@@ -961,6 +988,7 @@ persistence:
       # @section -- Persistence
       jdbcUrl: jdbcUrl
   # The configuration for the NoSQL persistence manager.
+  # @schema required
   nosql:
     # -- The NoSQL backend to use. Two built-in types are supported: MongoDb and InMemory.
     # Only MongoDb is supported for production use.
@@ -970,6 +998,7 @@ persistence:
     # @section -- Persistence
     database: polaris
     # The secret to pull the MongoDB connection string from.
+    # @schema required
     secret:
       # -- The secret name to pull the MongoDB connection string from.
       # @section -- Persistence
@@ -979,6 +1008,7 @@ persistence:
       connectionString: connectionString
 
 # Polaris FileIO configuration.
+# @schema required
 fileIo:
   # -- The type of file IO to use. Two built-in types are supported: default and wasb. The wasb one translates WASB paths to ABFS ones.
   # @section -- File IO
@@ -986,8 +1016,10 @@ fileIo:
 
 # Storage credentials for the server. If the following properties are unset, default credentials
 # will be used, in which case the pod must have the necessary permissions to access the storage.
+# @schema required
 storage:
   # The secret to pull storage credentials from.
+  # @schema required
   secret:
     # -- The name of the secret to pull storage credentials from.
     # @section -- Storage
@@ -1015,6 +1047,7 @@ storage:
     azureClientSecret: ""
 
 # Polaris authentication configuration.
+# @schema required
 authentication:
   # @schema enum: [internal, external, mixed]
   # -- The type of authentication to use. Three built-in types are supported: internal, external, and mixed.
@@ -1085,12 +1118,14 @@ authentication:
 # (or mixed) authentication. The currently supported configuration is for a single, default OIDC tenant.
 # For more complex scenarios, including OIDC multi-tenancy, you will need to provide the relevant
 # configuration using the `advancedConfig` section.
+# @schema required
 oidc:
   # -- The authentication server URL. Must be provided if at least one realm is configured for external
   # authentication.
   # @section -- OIDC
   authServeUrl: ""  # https://auth.example.com/realms/polaris
   # The client to use when authenticating with the authentication server.
+  # @schema required
   client:
     # -- The client ID to use when contacting the authentication server's introspection endpoint in
     # order to validate tokens.
@@ -1098,6 +1133,7 @@ oidc:
     id: polaris
     # The secret to pull the client secret from. If no client secret is required, leave the secret
     # name unset.
+    # @schema required
     secret:
       # -- The name of the secret to pull the client secret from. If not provided, the client is assumed
       # to not require a client secret when contacting the introspection endpoint.
@@ -1147,6 +1183,7 @@ oidc:
       #   replacement: PRINCIPAL_ROLE:$1
 
 # Polaris CORS configuration.
+# @schema required
 cors:
   # -- Specifies whether the CORS filter should be enabled. See [CORS](https://quarkus.io/guides/http-reference#cors-filter) for details.
   # @section -- CORS
@@ -1177,6 +1214,7 @@ cors:
   accessControlAllowCredentials: ~  # true
 
 # Polaris rate limiter configuration.
+# @schema required
 rateLimiter:
   # -- The type of rate limiter filter to use. Two built-in types are supported: default and no-op.
   # @section -- Rate Limiter
@@ -1193,6 +1231,7 @@ rateLimiter:
     requestsPerSecond: 9999
 
 # Polaris asynchronous task executor configuration.
+# @schema required
 tasks:
   # -- The maximum number of concurrent tasks that can be executed at the same time. If unspecified or zero, defaults to the number of available cores.
   # @section -- Tasks
@@ -1202,6 +1241,7 @@ tasks:
   maxQueuedTasks: 0  # 1000
 
 # @schema type: object
+# @schema required
 # -- Configuration for Polaris maintenance tasks running as Kubernetes CronJobs.
 # Maintenance pods inherit the global pod-level scheduling and hardening
 # settings but do NOT inherit env-var or volume settings. The latter must be
