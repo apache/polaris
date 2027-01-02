@@ -48,9 +48,10 @@ public interface PolarisEventListenerConfiguration {
   Optional<Set<String>> types();
 
   /**
-   * Comma-separated list of additional EventAttributes key names to deny from downstream listeners.
-   * These are added to the built-in denylist in {@link DefaultEventSanitizer}. If event listeners
-   * are enabled, an unknown name fails the startup.
+   * Comma-separated list of additional event attributes to deny from downstream listeners. Use the
+   * lowercase attribute names, such as {@code table_name}, not {@code TABLE_NAME}. These are added
+   * to the built-in denylist in {@link DefaultEventSanitizer}. If event listeners are enabled, an
+   * unknown name fails the startup.
    */
   @WithName("denylisted-attributes")
   Optional<Set<String>> denylistedAttributes();

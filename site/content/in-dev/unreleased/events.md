@@ -66,7 +66,9 @@ implementation, `DefaultEventSanitizer`, removes full catalog and principal obje
 notification requests. When it removes a catalog object, it keeps the catalog
 name as `catalog_name`, unless this attribute is denylisted too. Additional
 attributes can be removed with `polaris.event-listener.denylisted-attributes`, a
-comma-separated list of names such as `table_name`. The names are case-sensitive. If event
+comma-separated list of lowercase attribute names, such as
+`table_name,catalog_name`. The names are case-sensitive: `TABLE_NAME` is an
+unknown name. Whitespace around the names and blank entries are ignored. If event
 listeners are enabled, Polaris does not start with an unknown name in this list,
 so during a rolling upgrade, add the name of a new attribute only after all
 servers are upgraded.

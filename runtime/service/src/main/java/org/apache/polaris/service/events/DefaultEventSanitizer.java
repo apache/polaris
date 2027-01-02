@@ -23,11 +23,10 @@ import io.quarkus.arc.DefaultBean;
 import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import org.apache.polaris.core.admin.model.Catalog;
 import org.apache.polaris.core.collection.AttributeMap.AttributeKey;
 import org.apache.polaris.core.collection.MutableAttributeMap;
@@ -96,11 +95,14 @@ public class DefaultEventSanitizer implements EventSanitizer {
 
   public static Set<AttributeKey<?>> resolveAdditionalDenylist(Set<String> configuredNames) {
     Set<AttributeKey<?>> resolved = new LinkedHashSet<>(DEFAULT_DENYLIST);
-    List<String> unknown = new ArrayList<>();
+    Set<String> unknown = new TreeSet<>();
 
-    for (String name : configuredNames) {
-      EventAttributes.findByName(name.trim())
-          .ifPresentOrElse(resolved::add, () -> unknown.add(name));
+    for (String configuredName : configuredNames) {
+      String name = configuredName.trim();
+      // The configuration drops empty entries, but not blank ones, such as after "table_name, ".
+      if (!name.isEmpty()) {
+        EventAttributes.findByName(name).ifPresentOrElse(resolved::add, () -> unknown.add(name));
+      }
     }
 
     if (!unknown.isEmpty()) {

@@ -55,7 +55,7 @@ class EventDenylistStartupTest {
   public static class Profile implements QuarkusTestProfile {
     @Override
     public Map<String, String> getConfigOverrides() {
-      return Map.of("polaris.event-listener.denylisted-attributes", "table_name,no_such_name");
+      return Map.of("polaris.event-listener.denylisted-attributes", "table_name, no_such_name, ");
     }
   }
 
