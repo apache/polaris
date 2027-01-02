@@ -21,6 +21,7 @@ package org.apache.polaris.service.events;
 
 import static org.apache.polaris.service.events.PolarisServiceBusEventDispatcher.POLARIS_EVENT_CHANNEL;
 
+import io.quarkus.arc.ClientProxy;
 import io.quarkus.runtime.StartupEvent;
 import io.smallrye.common.annotation.Identifier;
 import io.vertx.core.Handler;
@@ -75,6 +76,9 @@ public class PolarisEventListeners {
       LOGGER.debug("No event listeners present, skipping event listener setup");
       return;
     }
+    // The sanitizer is injected as a client proxy. Unwrapping it creates the bean now, so that an
+    // invalid denylist fails the startup and not the delivery of every event.
+    ClientProxy.unwrap(eventSanitizer);
     for (String enabledEventListener : listenerTypeSet) {
       var listenerConfiguration = configuration.listenerConfig().get(enabledEventListener);
       var supportedTypes = resolveSupportedTypes(listenerConfiguration);
@@ -144,9 +148,9 @@ public class PolarisEventListeners {
   private void deliverEvent(
       PolarisEvent event, String listenerName, PolarisEventListener listener) {
     LOGGER.debug("Delivering {} event to listener '{}' ({})", event.type(), listenerName, listener);
-    PolarisEvent toDeliver =
-        (listener instanceof RawEventAccess) ? event : eventSanitizer.sanitize(event);
     try {
+      PolarisEvent toDeliver =
+          (listener instanceof RawEventAccess) ? event : eventSanitizer.sanitize(event);
       listener.onEvent(toDeliver);
       LOGGER.debug(
           "Successfully delivered {} event to listener '{}' ({})",
