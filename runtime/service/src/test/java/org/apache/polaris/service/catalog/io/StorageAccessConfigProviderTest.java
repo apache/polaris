@@ -98,7 +98,8 @@ class StorageAccessConfigProviderTest {
     assertThat(capturedContext())
         .returns(Optional.of("cat"), CredentialVendingContext::catalogName)
         .returns(Optional.of("ns1.ns2"), CredentialVendingContext::namespace)
-        .returns(Optional.of("tbl"), CredentialVendingContext::tableName);
+        .returns(Optional.of("tbl"), CredentialVendingContext::tableName)
+        .returns(Optional.of("principal"), CredentialVendingContext::principalName);
   }
 
   @Test
@@ -163,7 +164,8 @@ class StorageAccessConfigProviderTest {
     assertThat(capturedContext())
         .returns(catalogName, CredentialVendingContext::catalogName)
         .returns(expectedNamespace, CredentialVendingContext::namespace)
-        .returns(Optional.of("tbl"), CredentialVendingContext::tableName);
+        .returns(Optional.of("tbl"), CredentialVendingContext::tableName)
+        .returns(Optional.of("principal"), CredentialVendingContext::principalName);
   }
 
   private CredentialVendingContext capturedContext() {

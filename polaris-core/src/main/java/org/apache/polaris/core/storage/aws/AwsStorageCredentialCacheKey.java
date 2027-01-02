@@ -60,18 +60,26 @@ public interface AwsStorageCredentialCacheKey extends StorageCredentialCacheKey 
   @Value.Parameter(order = 7)
   List<Tag> sessionTags();
 
+  /**
+   * The requesting principal name, included in the cache key only when the session name or the
+   * session tags contain it (otherwise empty). Sanitizing and truncating can make those equal for
+   * different principals, so they are not enough to keep the credentials of principals apart.
+   */
+  @Value.Parameter(order = 8)
+  Optional<String> principalName();
+
   // ---- aux: app-scoped invariants, excluded from equals/hashCode ----
 
-  @Value.Parameter(order = 8)
+  @Value.Parameter(order = 9)
   @Value.Auxiliary
   StsClientProvider stsClientProvider();
 
-  @Value.Parameter(order = 9)
+  @Value.Parameter(order = 10)
   @Value.Auxiliary
   Function<AwsStorageConfigurationInfo, Optional<AwsCredentialsProvider>> credentialsResolver();
 
   @Override
-  @Value.Parameter(order = 10)
+  @Value.Parameter(order = 11)
   @Value.Auxiliary
   RealmConfig realmConfig();
 
@@ -88,6 +96,7 @@ public interface AwsStorageCredentialCacheKey extends StorageCredentialCacheKey 
       Set<String> allowedWriteLocations,
       String roleSessionName,
       List<Tag> sessionTags,
+      Optional<String> principalName,
       StsClientProvider stsClientProvider,
       Function<AwsStorageConfigurationInfo, Optional<AwsCredentialsProvider>> credentialsResolver,
       RealmConfig realmConfig) {
@@ -99,6 +108,7 @@ public interface AwsStorageCredentialCacheKey extends StorageCredentialCacheKey 
         allowedWriteLocations,
         roleSessionName,
         sessionTags,
+        principalName,
         stsClientProvider,
         credentialsResolver,
         realmConfig);

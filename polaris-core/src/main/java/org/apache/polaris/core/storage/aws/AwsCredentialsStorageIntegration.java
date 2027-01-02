@@ -158,8 +158,30 @@ public class AwsCredentialsStorageIntegration
       @NonNull CredentialVendingContext context) {
     RealmConfig realmConfig = realmConfig();
     String principalName = context.principalName().orElse("");
-    String roleSessionName = resolveRoleSessionName(realmConfig, context, principalName);
-    List<Tag> sessionTags = resolveSessionTags(realmConfig, context, principalName);
+
+    List<String> sessionNameFieldNames =
+        realmConfig.getConfig(FeatureConfiguration.SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL);
+    List<SessionNameField> sessionNameFields = enabledSessionNameFields(sessionNameFieldNames);
+    // The list of fields takes precedence over INCLUDE_PRINCIPAL_NAME_IN_SUBSCOPED_CREDENTIAL
+    boolean principalInSessionName =
+        sessionNameFields.isEmpty()
+            ? realmConfig.getConfig(
+                FeatureConfiguration.INCLUDE_PRINCIPAL_NAME_IN_SUBSCOPED_CREDENTIAL)
+            : sessionNameFields.contains(SessionNameField.PRINCIPAL);
+    Set<SessionTagField> sessionTagFields =
+        enabledSessionTagFields(
+            realmConfig.getConfig(FeatureConfiguration.SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL));
+
+    String roleSessionName =
+        resolveRoleSessionName(
+            sessionNameFieldNames,
+            sessionNameFields,
+            principalInSessionName,
+            context,
+            principalName);
+    List<Tag> sessionTags = resolveSessionTags(sessionTagFields, context, principalName);
+    boolean principalInCredentials =
+        principalInSessionName || sessionTagFields.contains(SessionTagField.PRINCIPAL);
     return AwsStorageCredentialCacheKey.of(
         context.realm().orElse(""),
         storageConfig(),
@@ -168,45 +190,57 @@ public class AwsCredentialsStorageIntegration
         writeLocations,
         roleSessionName,
         sessionTags,
+        principalInCredentials ? context.principalName() : Optional.empty(),
         stsClientProvider,
         credentialsResolver,
         realmConfig);
   }
 
-  private static String resolveRoleSessionName(
-      RealmConfig realmConfig, CredentialVendingContext context, String principalName) {
-    List<String> sessionNameFieldNames =
-        realmConfig.getConfig(FeatureConfiguration.SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL);
-    String sessionNamePrefix = AwsSessionNameBuilder.extractPrefix(sessionNameFieldNames);
-    List<SessionNameField> enabledSessionNameFields =
-        sessionNameFieldNames.stream()
-            .filter(t -> !t.startsWith(AwsSessionNameBuilder.PREFIX_CONFIG_TOKEN))
-            .map(SessionNameField::fromConfigName)
-            .flatMap(Optional::stream)
-            .collect(Collectors.toList());
-    if (!enabledSessionNameFields.isEmpty()) {
-      return buildSessionName(principalName, context, enabledSessionNameFields, sessionNamePrefix);
+  private static List<SessionNameField> enabledSessionNameFields(List<String> fieldNames) {
+    if (fieldNames.isEmpty()) {
+      return List.of();
     }
-    if (realmConfig.getConfig(
-        FeatureConfiguration.INCLUDE_PRINCIPAL_NAME_IN_SUBSCOPED_CREDENTIAL)) {
+    return fieldNames.stream()
+        .filter(t -> !t.startsWith(AwsSessionNameBuilder.PREFIX_CONFIG_TOKEN))
+        .map(SessionNameField::fromConfigName)
+        .flatMap(Optional::stream)
+        .collect(Collectors.toList());
+  }
+
+  private static String resolveRoleSessionName(
+      List<String> sessionNameFieldNames,
+      List<SessionNameField> sessionNameFields,
+      boolean principalInSessionName,
+      CredentialVendingContext context,
+      String principalName) {
+    if (!sessionNameFields.isEmpty()) {
+      String sessionNamePrefix = AwsSessionNameBuilder.extractPrefix(sessionNameFieldNames);
+      return buildSessionName(principalName, context, sessionNameFields, sessionNamePrefix);
+    }
+    if (principalInSessionName) {
       return AwsRoleSessionNameSanitizer.sanitize("polaris-" + principalName);
     }
     return AwsSessionNameBuilder.DEFAULT_SESSION_NAME;
   }
 
+  private static Set<SessionTagField> enabledSessionTagFields(List<String> fieldNames) {
+    if (fieldNames.isEmpty()) {
+      return Set.of();
+    }
+    return fieldNames.stream()
+        .map(SessionTagField::fromConfigName)
+        .flatMap(Optional::stream)
+        .collect(Collectors.toCollection(() -> EnumSet.noneOf(SessionTagField.class)));
+  }
+
   private static List<Tag> resolveSessionTags(
-      RealmConfig realmConfig, CredentialVendingContext context, String principalName) {
-    List<String> sessionTagFieldNames =
-        realmConfig.getConfig(FeatureConfiguration.SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL);
-    if (sessionTagFieldNames.isEmpty() || context.equals(CredentialVendingContext.empty())) {
+      Set<SessionTagField> sessionTagFields,
+      CredentialVendingContext context,
+      String principalName) {
+    if (sessionTagFields.isEmpty() || context.equals(CredentialVendingContext.empty())) {
       return List.of();
     }
-    Set<SessionTagField> enabledSessionTagFields =
-        sessionTagFieldNames.stream()
-            .map(SessionTagField::fromConfigName)
-            .flatMap(Optional::stream)
-            .collect(Collectors.toCollection(() -> EnumSet.noneOf(SessionTagField.class)));
-    return buildSessionTags(principalName, context, enabledSessionTagFields);
+    return buildSessionTags(principalName, context, sessionTagFields);
   }
 
   /** Mint a fresh {@link StorageAccessConfig} for the given AWS cache key. */
