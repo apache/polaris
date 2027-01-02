@@ -49,6 +49,7 @@ import org.apache.polaris.core.persistence.dao.entity.BaseResult;
 import org.apache.polaris.core.persistence.dao.entity.EntityResult;
 import org.apache.polaris.core.persistence.dao.entity.LoadPolicyMappingsResult;
 import org.apache.polaris.core.persistence.pagination.PageToken;
+import org.apache.polaris.core.policy.PolarisPolicyMappingRecord;
 import org.apache.polaris.core.policy.PolicyEntity;
 import org.apache.polaris.core.policy.PredefinedPolicyTypes;
 import org.assertj.core.api.Assertions;
@@ -268,15 +269,7 @@ public abstract class AtomicMetastoreManagerWithJdbcBasePersistenceImplTest
   void loadPoliciesWhileAnAttachedPolicyIsDropped(boolean byType) {
     var metaStoreManager = polarisTestMetaStoreManager.polarisMetaStoreManager();
     var callContext = polarisTestMetaStoreManager.polarisCallContext();
-    PolarisBaseEntity catalog =
-        new PolarisBaseEntity(
-            PolarisEntityConstants.getNullId(),
-            metaStoreManager.generateNewEntityId(callContext).getId(),
-            PolarisEntityType.CATALOG,
-            PolarisEntitySubType.NULL_SUBTYPE,
-            PolarisEntityConstants.getRootEntityId(),
-            "policy_drop_catalog");
-    catalog = metaStoreManager.createCatalog(callContext, catalog, List.of()).getCatalog();
+    PolarisBaseEntity catalog = createCatalog(metaStoreManager, callContext, "policy_drop_catalog");
     List<PolarisEntityCore> catalogPath = List.of(catalog);
     PolarisBaseEntity target = createNamespace(metaStoreManager, callContext, catalog, "target");
     PolicyEntity dropped =
@@ -330,6 +323,123 @@ public abstract class AtomicMetastoreManagerWithJdbcBasePersistenceImplTest
     Assertions.assertThat(loaded.get().getEntities())
         .extracting(PolarisBaseEntity::getId)
         .isEqualTo(byType ? List.of() : List.of(live.getId()));
+  }
+
+  /** A drop that ends right before the mapping is written cannot delete it, so the attach does. */
+  @Test
+  void attachPolicyWhileItIsDropped() {
+    var metaStoreManager = polarisTestMetaStoreManager.polarisMetaStoreManager();
+    var callContext = polarisTestMetaStoreManager.polarisCallContext();
+    PolarisBaseEntity catalog =
+        createCatalog(metaStoreManager, callContext, "policy_attach_catalog");
+    List<PolarisEntityCore> catalogPath = List.of(catalog);
+    PolarisBaseEntity target = createNamespace(metaStoreManager, callContext, catalog, "target");
+    PolicyEntity dropped =
+        createPolicy(
+            metaStoreManager,
+            callContext,
+            catalog,
+            "dropped_policy",
+            PredefinedPolicyTypes.DATA_COMPACTION);
+
+    BasePersistence spiedPersistence = Mockito.spy(callContext.getMetaStore());
+    Mockito.doAnswer(
+            invocation -> {
+              Assertions.assertThat(
+                      metaStoreManager
+                          .dropEntityIfExists(callContext, catalogPath, dropped, Map.of(), true)
+                          .isSuccess())
+                  .isTrue();
+              return invocation.callRealMethod();
+            })
+        .when(spiedPersistence)
+        .writeToPolicyMappingRecords(Mockito.any(), Mockito.any());
+
+    Assertions.assertThat(
+            metaStoreManager
+                .attachPolicyToEntity(
+                    new PolarisCallContext(callContext.getRealmContext(), spiedPersistence),
+                    catalogPath,
+                    target,
+                    catalogPath,
+                    dropped,
+                    Map.of())
+                .getReturnStatus())
+        .isEqualTo(BaseResult.ReturnStatus.ENTITY_NOT_FOUND);
+    Assertions.assertThat(
+            metaStoreManager.loadPoliciesOnEntity(callContext, target).getPolicyMappingRecords())
+        .isEmpty();
+  }
+
+  /** The mapping that an interrupted drop leaves behind is skipped, and replaced when it blocks. */
+  @Test
+  void attachPolicyAfterAnInterruptedDrop() {
+    var metaStoreManager = polarisTestMetaStoreManager.polarisMetaStoreManager();
+    var callContext = polarisTestMetaStoreManager.polarisCallContext();
+    PolarisBaseEntity catalog =
+        createCatalog(metaStoreManager, callContext, "policy_interrupted_catalog");
+    List<PolarisEntityCore> catalogPath = List.of(catalog);
+    PolarisBaseEntity target = createNamespace(metaStoreManager, callContext, catalog, "target");
+    PolicyEntity dropped =
+        createPolicy(
+            metaStoreManager,
+            callContext,
+            catalog,
+            "dropped_policy",
+            PredefinedPolicyTypes.DATA_COMPACTION);
+    PolicyEntity other =
+        createPolicy(
+            metaStoreManager,
+            callContext,
+            catalog,
+            "other_policy",
+            PredefinedPolicyTypes.DATA_COMPACTION);
+    Assertions.assertThat(
+            metaStoreManager
+                .attachPolicyToEntity(
+                    callContext, catalogPath, target, catalogPath, dropped, Map.of())
+                .isSuccess())
+        .isTrue();
+
+    BasePersistence spiedPersistence = Mockito.spy(callContext.getMetaStore());
+    Mockito.doThrow(new RuntimeException("interrupted"))
+        .when(spiedPersistence)
+        .deleteAllEntityPolicyMappingRecords(
+            Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any());
+    PolarisCallContext spiedCallContext =
+        new PolarisCallContext(callContext.getRealmContext(), spiedPersistence);
+    Assertions.assertThatThrownBy(() ->
+            metaStoreManager.dropEntityIfExists(
+                spiedCallContext, catalogPath, dropped, Map.of(), true))
+        .hasMessage("interrupted");
+
+    LoadPolicyMappingsResult leftover = metaStoreManager.loadPoliciesOnEntity(callContext, target);
+    Assertions.assertThat(leftover.getPolicyMappingRecords()).hasSize(1);
+    Assertions.assertThat(leftover.getEntities()).isEmpty();
+
+    Assertions.assertThat(
+            metaStoreManager
+                .attachPolicyToEntity(
+                    callContext, catalogPath, target, catalogPath, other, Map.of())
+                .isSuccess())
+        .isTrue();
+    Assertions.assertThat(
+            metaStoreManager.loadPoliciesOnEntity(callContext, target).getPolicyMappingRecords())
+        .extracting(PolarisPolicyMappingRecord::getPolicyId)
+        .containsExactly(other.getId());
+  }
+
+  private static PolarisBaseEntity createCatalog(
+      PolarisMetaStoreManager metaStoreManager, PolarisCallContext callContext, String name) {
+    PolarisBaseEntity catalog =
+        new PolarisBaseEntity(
+            PolarisEntityConstants.getNullId(),
+            metaStoreManager.generateNewEntityId(callContext).getId(),
+            PolarisEntityType.CATALOG,
+            PolarisEntitySubType.NULL_SUBTYPE,
+            PolarisEntityConstants.getRootEntityId(),
+            name);
+    return metaStoreManager.createCatalog(callContext, catalog, List.of()).getCatalog();
   }
 
   private static PolicyEntity createPolicy(

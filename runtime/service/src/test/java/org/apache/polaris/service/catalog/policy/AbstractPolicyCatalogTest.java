@@ -648,11 +648,8 @@ public abstract class AbstractPolicyCatalogTest {
             polarisContext,
             new PolarisPassthroughResolutionView(
                 resolutionManifestFactory, authenticatedRoot, CATALOG_NAME));
-    try {
-      catalog.attachPolicy(POLICY1, POLICY_ATTACH_TARGET_NS, Map.of());
-    } catch (PolicyAttachException e) {
-      // Some backends notice the drop and refuse to attach the policy, which is fine as well.
-    }
+    assertThatThrownBy(() -> catalog.attachPolicy(POLICY1, POLICY_ATTACH_TARGET_NS, Map.of()))
+        .isInstanceOf(PolicyAttachException.class);
     assertThatThrownBy(() -> policyCatalog.loadPolicy(POLICY1))
         .isInstanceOf(NoSuchPolicyException.class);
 

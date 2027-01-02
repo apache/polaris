@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -61,6 +62,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InOrder;
 import org.mockito.Mockito;
 import org.mockito.verification.VerificationMode;
 
@@ -409,6 +411,9 @@ public class AtomicOperationMetaStoreManagerTest {
         .doNothing()
         .when(metaStore)
         .writeToPolicyMappingRecords(any(), any());
+    when(metaStore.lookupEntity(
+            any(), eq(CATALOG_ID), eq(301L), eq(PolarisEntityType.POLICY.getCode())))
+        .thenReturn(policy);
 
     PolicyAttachmentResult result =
         manager.attachPolicyToEntity(callCtx, List.of(), target, List.of(), policy, Map.of());
@@ -446,28 +451,29 @@ public class AtomicOperationMetaStoreManagerTest {
     verify(metaStore, times(2)).writeToPolicyMappingRecords(any(), any());
   }
 
-  /** The mapping of a policy that was dropped while it was being attached is not written again. */
+  /** The mapping of a policy that was dropped while it was being attached is removed again. */
   @Test
-  public void testAttachPolicyDoesNotRestoreMappingOfDroppedPolicy() {
+  public void testAttachPolicyRemovesMappingOfConcurrentlyDroppedPolicy() {
     PolarisBaseEntity target = buildEntity(1, 1);
     PolicyEntity dropped = buildPolicy(300L, "dropped");
-    PolarisPolicyMappingRecord stale = mappingRecord(target, dropped);
-    doThrow(new PolicyMappingAlreadyExistsException(stale))
-        .when(metaStore)
-        .writeToPolicyMappingRecords(any(), any());
 
     PolicyAttachmentResult result =
         manager.attachPolicyToEntity(callCtx, List.of(), target, List.of(), dropped, Map.of());
 
     assertThat(result.getReturnStatus()).isEqualTo(BaseResult.ReturnStatus.ENTITY_NOT_FOUND);
-    verifyPolicyLookups(300L, 1);
-    verify(metaStore).deleteFromPolicyMappingRecords(callCtx, stale);
-    verify(metaStore).writeToPolicyMappingRecords(any(), any());
+    // The policy must be looked up after the write, otherwise a drop in between is missed.
+    PolarisPolicyMappingRecord mapping = mappingRecord(target, dropped);
+    InOrder inOrder = inOrder(metaStore);
+    inOrder.verify(metaStore).writeToPolicyMappingRecords(callCtx, mapping);
+    inOrder
+        .verify(metaStore)
+        .lookupEntity(callCtx, CATALOG_ID, 300L, PolarisEntityType.POLICY.getCode());
+    inOrder.verify(metaStore).deleteFromPolicyMappingRecords(callCtx, mapping);
   }
 
   /** Attaching a policy gives up when mappings of dropped policies keep getting in the way. */
   @Test
-  public void testAttachPolicyGivesUpAfterReplacingTooManyMappings() {
+  public void testAttachPolicyGivesUpAfterTooManyAttempts() {
     PolarisBaseEntity target = buildEntity(1, 1);
     PolarisPolicyMappingRecord stale = mappingRecord(target, buildPolicy(300L, "dropped"));
     doThrow(new PolicyMappingAlreadyExistsException(stale))
@@ -482,7 +488,7 @@ public class AtomicOperationMetaStoreManagerTest {
         .isEqualTo(BaseResult.ReturnStatus.POLICY_MAPPING_OF_SAME_TYPE_ALREADY_EXISTS);
     verifyPolicyLookups(300L, 5);
     verify(metaStore, times(5)).deleteFromPolicyMappingRecords(callCtx, stale);
-    verify(metaStore, times(6)).writeToPolicyMappingRecords(any(), any());
+    verify(metaStore, times(5)).writeToPolicyMappingRecords(any(), any());
   }
 
   /** The mapping of a policy that still exists is kept and reported as a conflict. */
