@@ -18,9 +18,6 @@
  */
 package org.apache.polaris.service.task;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -31,16 +28,19 @@ import org.apache.iceberg.ManifestFiles;
 import org.apache.iceberg.exceptions.NotFoundException;
 import org.apache.iceberg.io.FileIO;
 import org.apache.polaris.core.entity.PolarisTaskConstants;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 public class TaskUtils {
 
-  private static final JsonMapper MAPPER = new JsonMapper();
+  private static final JsonMapper MAPPER = JsonMapper.shared();
 
   /** Encodes {@code locations} as the value of {@link PolarisTaskConstants#STORAGE_LOCATIONS}. */
   public static String encodeStorageLocations(Set<String> locations) {
     try {
       return MAPPER.writeValueAsString(locations);
-    } catch (JsonProcessingException e) {
+    } catch (JacksonException e) {
       throw new IllegalStateException("Unable to encode storage locations", e);
     }
   }
@@ -56,7 +56,7 @@ public class TaskUtils {
     if (encoded != null) {
       try {
         return MAPPER.readValue(encoded, new TypeReference<>() {});
-      } catch (JsonProcessingException e) {
+      } catch (JacksonException e) {
         throw new IllegalStateException("Unable to decode storage locations", e);
       }
     }
