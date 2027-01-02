@@ -96,6 +96,9 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
    */
   private static final int MAX_GRANT_RECORD_CHANGE_ATTEMPTS = 10;
 
+  /** Maximum number of attempts to attach a policy when mappings of dropped policies block it. */
+  private static final int MAX_POLICY_ATTACHMENT_ATTEMPTS = 5;
+
   private final Clock clock;
 
   public AtomicOperationMetaStoreManager(Clock clock, PolarisDiagnostics diagnostics) {
@@ -1837,7 +1840,15 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
     // get metastore we should be using
     BasePersistence ms = callCtx.getMetaStore();
 
-    return this.persistNewPolicyMappingRecord(callCtx, ms, target, policy, parameters);
+    PolicyAttachmentResult result =
+        this.persistNewPolicyMappingRecord(callCtx, ms, target, policy, parameters);
+    // A drop deletes the policy first and its mappings afterwards. If the policy still exists now,
+    // a concurrent drop will delete the new mapping. Otherwise, the drop may have missed it.
+    if (result.isSuccess() && !policyExists(callCtx, ms, policy.getCatalogId(), policy.getId())) {
+      ms.deleteFromPolicyMappingRecords(callCtx, result.getPolicyMappingRecord());
+      return new PolicyAttachmentResult(BaseResult.ReturnStatus.ENTITY_NOT_FOUND, null);
+    }
+    return result;
   }
 
   @Override
@@ -1939,18 +1950,38 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
             policy.getId(),
             policy.getPolicyTypeCode(),
             parameters);
-    try {
-      ms.writeToPolicyMappingRecords(callCtx, mappingRecord);
-    } catch (IllegalArgumentException e) {
-      return new PolicyAttachmentResult(
-          BaseResult.ReturnStatus.UNEXPECTED_ERROR_SIGNALED, "Unknown policy type");
-    } catch (PolicyMappingAlreadyExistsException e) {
-      return new PolicyAttachmentResult(
-          BaseResult.ReturnStatus.POLICY_MAPPING_OF_SAME_TYPE_ALREADY_EXISTS,
-          e.getExistingRecord().getPolicyTypeCode());
+    for (int attempt = 1; attempt <= MAX_POLICY_ATTACHMENT_ATTEMPTS; attempt++) {
+      try {
+        ms.writeToPolicyMappingRecords(callCtx, mappingRecord);
+        return new PolicyAttachmentResult(mappingRecord);
+      } catch (IllegalArgumentException e) {
+        return new PolicyAttachmentResult(
+            BaseResult.ReturnStatus.UNEXPECTED_ERROR_SIGNALED, "Unknown policy type");
+      } catch (PolicyMappingAlreadyExistsException e) {
+        PolarisPolicyMappingRecord existingRecord = e.getExistingRecord();
+        if (policyExists(
+            callCtx, ms, existingRecord.getPolicyCatalogId(), existingRecord.getPolicyId())) {
+          break;
+        }
+        // The policy was dropped, but its mapping is still there: the drop has not deleted it yet,
+        // or a request was interrupted. Nobody can detach a policy that is gone, so remove the
+        // mapping and try again.
+        LOGGER.debug("Removing the mapping of dropped policy {}", existingRecord.getPolicyId());
+        ms.deleteFromPolicyMappingRecords(callCtx, existingRecord);
+      }
     }
+    return new PolicyAttachmentResult(
+        BaseResult.ReturnStatus.POLICY_MAPPING_OF_SAME_TYPE_ALREADY_EXISTS,
+        policy.getPolicyTypeCode());
+  }
 
-    return new PolicyAttachmentResult(mappingRecord);
+  private static boolean policyExists(
+      @NonNull PolarisCallContext callCtx,
+      @NonNull BasePersistence ms,
+      long policyCatalogId,
+      long policyId) {
+    return ms.lookupEntity(callCtx, policyCatalogId, policyId, PolarisEntityType.POLICY.getCode())
+        != null;
   }
 
   /**
@@ -1972,6 +2003,9 @@ public class AtomicOperationMetaStoreManager extends BaseMetaStoreManager {
                     policyMappingRecord.getPolicyCatalogId(), policyMappingRecord.getPolicyId()))
             .distinct()
             .collect(Collectors.toList());
-    return ms.lookupEntities(callCtx, policyEntityIds);
+    // A policy may have been dropped after its mapping was read or written.
+    return ms.lookupEntities(callCtx, policyEntityIds).stream()
+        .filter(Objects::nonNull)
+        .collect(Collectors.toList());
   }
 }

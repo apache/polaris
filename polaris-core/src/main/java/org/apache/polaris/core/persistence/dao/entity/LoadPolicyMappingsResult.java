@@ -34,7 +34,8 @@ public class LoadPolicyMappingsResult extends BaseResult {
   // null if not success. Else set of policy mapping records on a target or from a policy
   private final List<PolarisPolicyMappingRecord> mappingRecords;
 
-  // null if not success. Else, for each policy mapping record, list of target or policy entities
+  // null if not success. Else, the distinct target or policy entities of the mapping records.
+  // Entities that no longer exist are left out, so a mapping record may have no entity here.
   private final List<PolarisBaseEntity> entities;
 
   /**
