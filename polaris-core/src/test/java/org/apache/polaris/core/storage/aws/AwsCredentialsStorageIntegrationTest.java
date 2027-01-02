@@ -47,6 +47,7 @@ import org.apache.polaris.core.storage.cache.StorageCredentialCache;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -1935,7 +1936,9 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
             FOUR_FIELDS,
             "system:serviceaccount:data-platform:spark-writer",
             "system:serviceaccount:data-platform:spark-reader"),
-        Arguments.of(PRINCIPAL_TAG, "x".repeat(256) + "1", "x".repeat(256) + "2"));
+        Arguments.of(PRINCIPAL_TAG, "x".repeat(256) + "1", "x".repeat(256) + "2"),
+        // no principal name: the tag value is the placeholder "unknown"
+        Arguments.of(PRINCIPAL_TAG, "unknown", null));
   }
 
   @ParameterizedTest
@@ -1963,6 +1966,18 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     assertThat(bobKeyId).isNotEqualTo(aliceKeyId);
     assertThat(vending.accessKeyId("alice")).isEqualTo(aliceKeyId);
     assertThat(vending.accessKeyId("bob")).isEqualTo(bobKeyId);
+    assertThat(vending.requests).hasSize(2);
+  }
+
+  @ParameterizedTest
+  @MethodSource("settingsWithPrincipal")
+  public void testCredentialsAreReusedWithoutAPrincipalName(Map<String, Object> settings) {
+    CachedVending vending = new CachedVending(settings);
+
+    String keyId = vending.accessKeyId(null);
+
+    assertThat(vending.accessKeyId(null)).isEqualTo(keyId);
+    assertThat(vending.accessKeyId("alice")).isNotEqualTo(keyId);
     assertThat(vending.requests).hasSize(2);
   }
 
@@ -2000,21 +2015,23 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
       this.realmConfig = new RealmConfigImpl((rc, name) -> settings.get(name), () -> "realm");
     }
 
-    String accessKeyId(String principalName) {
+    String accessKeyId(@Nullable String principalName) {
       return vend(cache, requests, principalName)
           .credentials()
           .get(StorageAccessProperty.AWS_KEY_ID.getPropertyName());
     }
 
     /** The request that STS gets for this principal when nothing is cached. */
-    AssumeRoleRequest request(String principalName) {
+    AssumeRoleRequest request(@Nullable String principalName) {
       List<AssumeRoleRequest> uncached = new ArrayList<>();
       vend(new StorageCredentialCache(() -> 100), uncached, principalName);
       return uncached.get(0);
     }
 
     private StorageAccessConfig vend(
-        StorageCredentialCache usedCache, List<AssumeRoleRequest> sent, String principalName) {
+        StorageCredentialCache usedCache,
+        List<AssumeRoleRequest> sent,
+        @Nullable String principalName) {
       StsClient stsClient = Mockito.mock(StsClient.class);
       Mockito.when(stsClient.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
           .thenAnswer(invocation -> {
@@ -2043,7 +2060,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
                   .catalogName(Optional.of("analytics_catalog"))
                   .namespace(Optional.of("ns"))
                   .tableName(Optional.of("customer_events_daily"))
-                  .principalName(Optional.of(principalName))
+                  .principalName(Optional.ofNullable(principalName))
                   .build());
     }
   }
@@ -2051,6 +2068,11 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
   // Tests for AwsStorageCredentialCacheKey equality
 
   private AwsStorageCredentialCacheKey awsKey(String roleSessionName, List<Tag> sessionTags) {
+    return awsKey(roleSessionName, sessionTags, Optional.empty());
+  }
+
+  private AwsStorageCredentialCacheKey awsKey(
+      String roleSessionName, List<Tag> sessionTags, Optional<String> principalName) {
     AwsStorageConfigurationInfo config =
         AwsStorageConfigurationInfo.builder()
             .addAllowedLocation("s3://bucket/path")
@@ -2064,7 +2086,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         Set.of("s3://bucket/path"),
         roleSessionName,
         sessionTags,
-        Optional.empty(),
+        principalName,
         Mockito.mock(StsClientProvider.class),
         cfg -> Optional.empty(),
         Mockito.mock(RealmConfig.class));
@@ -2094,6 +2116,18 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     AwsStorageCredentialCacheKey key2 = awsKey("test-session", List.of(tag2));
 
     assertThat(key1).isNotEqualTo(key2);
+  }
+
+  @Test
+  public void testCacheKeyDifferentPrincipalNamesProduceDifferentKeys() {
+    AwsStorageCredentialCacheKey alice = awsKey("test-session", List.of(), Optional.of("alice"));
+    AwsStorageCredentialCacheKey bob = awsKey("test-session", List.of(), Optional.of("bob"));
+    AwsStorageCredentialCacheKey noPrincipal = awsKey("test-session", List.of(), Optional.empty());
+
+    assertThat(alice).isNotEqualTo(bob).isNotEqualTo(noPrincipal);
+    assertThat(alice)
+        .isEqualTo(awsKey("test-session", List.of(), Optional.of("alice")))
+        .hasSameHashCodeAs(awsKey("test-session", List.of(), Optional.of("alice")));
   }
 
   @Test
