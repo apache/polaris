@@ -109,6 +109,8 @@ public class IcebergRestCatalogEventServiceDelegatorIdentifierAttributesTest {
 
     PolarisEvent beforeEvent = firstDispatchedEvent(PolarisEventType.BEFORE_DROP_NAMESPACE);
     assertThat(beforeEvent.attributes().get(EventAttributes.NAMESPACE)).isEqualTo(NAMESPACE);
+    assertThat(beforeEvent.attributes().get(EventAttributes.NAMESPACE_FQN))
+        .isEqualTo(NAMESPACE_PATH);
 
     PolarisEvent afterEvent = firstDispatchedEvent(PolarisEventType.AFTER_DROP_NAMESPACE);
     assertThat(afterEvent.attributes().get(EventAttributes.NAMESPACE)).isEqualTo(NAMESPACE);

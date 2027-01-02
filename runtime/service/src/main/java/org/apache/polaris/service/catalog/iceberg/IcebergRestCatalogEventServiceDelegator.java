@@ -249,6 +249,7 @@ public class IcebergRestCatalogEventServiceDelegator
               ImmutableAttributeMap.builder()
                   .put(EventAttributes.CATALOG_NAME, catalogName)
                   .put(EventAttributes.NAMESPACE, namespaceObj)
+                  .put(EventAttributes.NAMESPACE_FQN, namespace)
                   .build()));
     }
     Response resp =
