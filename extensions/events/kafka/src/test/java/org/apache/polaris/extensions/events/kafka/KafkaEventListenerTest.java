@@ -65,12 +65,16 @@ import tools.jackson.databind.json.JsonMapper;
 @Testcontainers
 @ExtendWith(MockitoExtension.class)
 class KafkaEventListenerTest {
+  // The container can run its start script while Testcontainers is still copying it, and then exits
+  // with "Text file busy". Each attempt starts a new container. Remove the retry once
+  // https://github.com/testcontainers/testcontainers-java/issues/11682 is fixed.
   @Container
   private static final KafkaContainer KAFKA_CONTAINER =
       new KafkaContainer(
-          containerSpecHelper("kafka", KafkaEventListenerTest.class)
-              .dockerImageName(null)
-              .asCompatibleSubstituteFor("kafka-native"));
+              containerSpecHelper("kafka", KafkaEventListenerTest.class)
+                  .dockerImageName(null)
+                  .asCompatibleSubstituteFor("kafka-native"))
+          .withStartupAttempts(3);
 
   private static final String TOPIC = "polaris-events";
   private static final String REALM = "test-realm";
