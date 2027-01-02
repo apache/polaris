@@ -24,4 +24,4 @@ params:
   show_page_toc: false
 ---
 
-{{< redoc-polaris "polaris-management-service.yml" >}}
+{{< redoc-polaris "generated/bundled-polaris-management-service.yaml" >}}

@@ -68,14 +68,14 @@ such as rendering a preview on a website.
 
 Whenever the source specification files are updated, the generated files must be re-generated to reflect those changes.
 
-Below are steps to generate `bundled-polaris-catalog-service.yaml`
+Below are steps to generate `bundled-polaris-catalog-service.yaml` and `bundled-polaris-management-service.yaml`
 ### Install redocly-cli
 ```
 npm install -g @redocly/cli
 ```
 Without a global install, `make spec-bundle` falls back to `npx -y @redocly/cli`.
 
-### Generate the Bundle
+### Generate the Bundles
 ```
 make spec-bundle
 ```
