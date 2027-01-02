@@ -125,6 +125,14 @@ public final class EventAttributes {
   public static final AttributeKey<String> SNAPSHOTS = new AttributeKey<>("snapshots");
   public static final AttributeKey<Boolean> PURGE_REQUESTED = new AttributeKey<>("purge_requested");
 
+  // Vended storage credential attributes, only on AFTER_VEND_CREDENTIALS events
+  public static final AttributeKey<List<String>> STORAGE_ACTIONS =
+      new AttributeKey<>("storage_actions");
+  public static final AttributeKey<Long> CREDENTIAL_EXPIRES_AT_MS =
+      new AttributeKey<>("credential_expires_at_ms");
+  // Identifies the credential in the logs of the storage provider. Never a secret.
+  public static final AttributeKey<String> CREDENTIAL_ID = new AttributeKey<>("credential_id");
+
   // View attributes
   public static final AttributeKey<String> VIEW_NAME = new AttributeKey<>("view_name");
   public static final AttributeKey<TableIdentifier> VIEW_IDENTIFIER =

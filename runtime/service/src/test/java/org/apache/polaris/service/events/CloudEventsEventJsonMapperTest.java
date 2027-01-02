@@ -21,6 +21,7 @@ package org.apache.polaris.service.events;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.apache.iceberg.catalog.Namespace;
@@ -95,6 +96,33 @@ class CloudEventsEventJsonMapperTest {
   }
 
   @Test
+  void eventToDataNodeIncludesVendedCredentialAttributes() {
+    PolarisEventMetadata metadata =
+        ImmutablePolarisEventMetadata.builder()
+            .eventId(EVENT_ID)
+            .timestamp(TIMESTAMP)
+            .realmId("default-realm")
+            .build();
+    PolarisEvent event =
+        new PolarisEvent(
+            PolarisEventType.AFTER_VEND_CREDENTIALS,
+            metadata,
+            MutableAttributeMap.builder()
+                .put(EventAttributes.STORAGE_ACTIONS, List.of("READ", "LIST"))
+                .put(EventAttributes.CREDENTIAL_EXPIRES_AT_MS, 1893553445000L)
+                .put(EventAttributes.CREDENTIAL_ID, "ASIATESTACCESSKEYID")
+                .build());
+
+    JsonNode data = mapper.eventToDataNode(event);
+
+    assertThat(data.path("storage_actions").values())
+        .extracting(JsonNode::asString)
+        .containsExactly("READ", "LIST");
+    assertThat(data.path("credential_expires_at_ms").asLong(0)).isEqualTo(1893553445000L);
+    assertThat(data.path("credential_id").asString("")).isEqualTo("ASIATESTACCESSKEYID");
+  }
+
+  @Test
   void eventToDataNodeOmitsAbsentOptionalFields() {
     PolarisEventMetadata metadata =
         ImmutablePolarisEventMetadata.builder()
@@ -112,5 +140,8 @@ class CloudEventsEventJsonMapperTest {
     assertThat(data.has("request_id")).isFalse();
     assertThat(data.has("catalog_name")).isFalse();
     assertThat(data.has("table_identifier")).isFalse();
+    assertThat(data.has("storage_actions")).isFalse();
+    assertThat(data.has("credential_expires_at_ms")).isFalse();
+    assertThat(data.has("credential_id")).isFalse();
   }
 }

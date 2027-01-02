@@ -155,6 +155,9 @@ public enum PolarisEventType {
   // Credential Events
   BEFORE_LOAD_CREDENTIALS(800, Category.CREDENTIAL),
   AFTER_LOAD_CREDENTIALS(801, Category.CREDENTIAL),
+  // Sent for every response that contains storage credentials, in addition to the AFTER_* event of
+  // the operation. There is no matching BEFORE_* event, so its code, 802, is not used.
+  AFTER_VEND_CREDENTIALS(803, Category.CREDENTIAL),
   // Transaction Events
   BEFORE_COMMIT_TRANSACTION(900, Category.TRANSACTION),
   AFTER_COMMIT_TRANSACTION(901, Category.TRANSACTION),

@@ -78,7 +78,8 @@ public abstract class PolarisPersistenceEventListener implements PolarisEventLis
    */
   private static ResourceType resolveResourceType(PolarisEventType eventType) {
     return switch (eventType.category()) {
-      case TABLE, GENERIC_TABLE -> ResourceType.TABLE;
+      // Credential events always name the table that the storage credentials are for.
+      case TABLE, GENERIC_TABLE, CREDENTIAL -> ResourceType.TABLE;
       case VIEW -> ResourceType.VIEW;
       case NAMESPACE -> ResourceType.NAMESPACE;
       case CATALOG -> ResourceType.CATALOG;
@@ -86,7 +87,6 @@ public abstract class PolarisPersistenceEventListener implements PolarisEventLis
           PRINCIPAL,
           PRINCIPAL_ROLE,
           CATALOG_ROLE,
-          CREDENTIAL,
           TRANSACTION,
           NOTIFICATION,
           CONFIG,

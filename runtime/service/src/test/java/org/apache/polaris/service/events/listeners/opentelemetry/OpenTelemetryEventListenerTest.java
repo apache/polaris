@@ -19,6 +19,7 @@
 package org.apache.polaris.service.events.listeners.opentelemetry;
 
 import static io.opentelemetry.api.common.AttributeKey.booleanKey;
+import static io.opentelemetry.api.common.AttributeKey.longKey;
 import static io.opentelemetry.api.common.AttributeKey.stringArrayKey;
 import static io.opentelemetry.api.common.AttributeKey.stringKey;
 import static org.apache.polaris.service.events.PolarisEventMetadata.OPEN_TELEMETRY_SAMPLED_KEY;
@@ -30,6 +31,8 @@ import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTele
 import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.ADD_GRANT_REQUEST_ATTRIBUTE_NAME;
 import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.CATALOG_NAME_ATTRIBUTE_NAME;
 import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.CATALOG_ROLE_NAME_ATTRIBUTE_NAME;
+import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.CREDENTIAL_EXPIRES_AT_MS_ATTRIBUTE_NAME;
+import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.CREDENTIAL_ID_ATTRIBUTE_NAME;
 import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.EVENT_CATEGORY_ATTRIBUTE_NAME;
 import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.EVENT_TYPE_ATTRIBUTE_NAME;
 import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.GRANT_RESOURCE_ATTRIBUTE_NAME;
@@ -39,6 +42,7 @@ import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTele
 import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.PURGE_REQUESTED_ATTRIBUTE_NAME;
 import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.REALM_ID_ATTRIBUTE_NAME;
 import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.REQUEST_ID_ATTRIBUTE_NAME;
+import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.STORAGE_ACTIONS_ATTRIBUTE_NAME;
 import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.TABLE_IDENTIFIER_ATTRIBUTE_NAME;
 import static org.apache.polaris.service.events.listeners.opentelemetry.OpenTelemetryEventListener.TABLE_NAME_ATTRIBUTE_NAME;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -151,6 +155,33 @@ class OpenTelemetryEventListenerTest {
 
     assertThat(record.getAttributes().get(stringKey(TABLE_IDENTIFIER_ATTRIBUTE_NAME)))
         .isEqualTo("explicit_namespace.explicit_table");
+  }
+
+  @Test
+  void shouldEmitVendedCredentialAttributes() {
+    CapturingLogRecordExporter exporter = new CapturingLogRecordExporter();
+    OpenTelemetryEventListener listener = createListener(exporter);
+
+    listener.onEvent(
+        new PolarisEvent(
+            PolarisEventType.AFTER_VEND_CREDENTIALS,
+            metadata(),
+            ImmutableAttributeMap.builder()
+                .put(EventAttributes.STORAGE_ACTIONS, List.of("READ", "LIST"))
+                .put(EventAttributes.CREDENTIAL_EXPIRES_AT_MS, 1893553445000L)
+                .put(EventAttributes.CREDENTIAL_ID, "ASIATESTACCESSKEYID")
+                .build()));
+
+    LogRecordData record = singleRecord(exporter);
+
+    assertThat(record.getAttributes().get(stringKey(EVENT_CATEGORY_ATTRIBUTE_NAME)))
+        .isEqualTo("CREDENTIAL");
+    assertThat(record.getAttributes().get(stringKey(STORAGE_ACTIONS_ATTRIBUTE_NAME)))
+        .isEqualTo("READ,LIST");
+    assertThat(record.getAttributes().get(longKey(CREDENTIAL_EXPIRES_AT_MS_ATTRIBUTE_NAME)))
+        .isEqualTo(1893553445000L);
+    assertThat(record.getAttributes().get(stringKey(CREDENTIAL_ID_ATTRIBUTE_NAME)))
+        .isEqualTo("ASIATESTACCESSKEYID");
   }
 
   @Test

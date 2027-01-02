@@ -40,6 +40,17 @@ public interface StorageAccessConfig {
   Optional<Instant> expiresAt();
 
   /**
+   * An identifier of the vended credentials that the storage provider writes to its access logs,
+   * for example the access key ID of an AWS STS session. It ends up in Polaris events, so it must
+   * not be a secret.
+   *
+   * <p>Every time credentials are created, they must get a new identifier. It stays the same when
+   * cached credentials are used again. Leave it empty if the provider has no such identifier, or
+   * only one that several credentials share, such as the ID of a long-lived parent key.
+   */
+  Optional<String> credentialId();
+
+  /**
    * Indicates whether the storage integration subsystem that produced this object is capable of
    * credential vending in principle.
    */
@@ -76,6 +87,9 @@ public interface StorageAccessConfig {
 
     @CanIgnoreReturnValue
     Builder expiresAt(Instant expiresAt);
+
+    @CanIgnoreReturnValue
+    Builder credentialId(String credentialId);
 
     @CanIgnoreReturnValue
     Builder supportsCredentialVending(boolean supportsCredentialVending);

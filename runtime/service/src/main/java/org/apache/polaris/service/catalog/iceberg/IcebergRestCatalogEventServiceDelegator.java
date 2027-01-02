@@ -362,6 +362,7 @@ public class IcebergRestCatalogEventServiceDelegator
                   .put(EventAttributes.LOAD_TABLE_RESPONSE, (LoadTableResponse) resp.getEntity())
                   .build()));
     }
+    dispatchVendedCredentials(catalogName, namespaceObj, createTableRequest.name());
     return resp;
   }
 
@@ -457,6 +458,7 @@ public class IcebergRestCatalogEventServiceDelegator
               eventMetadataFactory.create(),
               afterAttributes.build()));
     }
+    dispatchVendedCredentials(catalogName, namespaceObj, table);
     return resp;
   }
 
@@ -590,6 +592,7 @@ public class IcebergRestCatalogEventServiceDelegator
                   .put(EventAttributes.LOAD_TABLE_RESPONSE, (LoadTableResponse) resp.getEntity())
                   .build()));
     }
+    dispatchVendedCredentials(catalogName, namespaceObj, registerTableRequest.name());
     return resp;
   }
 
@@ -831,6 +834,7 @@ public class IcebergRestCatalogEventServiceDelegator
                   .put(EventAttributes.TABLE_NAME, table)
                   .build()));
     }
+    dispatchVendedCredentials(catalogName, namespaceObj, table);
     return resp;
   }
 
@@ -1146,5 +1150,38 @@ public class IcebergRestCatalogEventServiceDelegator
                   .build()));
     }
     return resp;
+  }
+
+  /**
+   * Sends {@code AFTER_VEND_CREDENTIALS} if the response contains storage credentials. The handler
+   * describes them in the request-scoped attribute map. They are removed from it, so that one
+   * vended credential never leads to two events.
+   */
+  private void dispatchVendedCredentials(String catalogName, Namespace namespace, String table) {
+    List<String> storageActions = eventAttributeMap.remove(EventAttributes.STORAGE_ACTIONS);
+    Long expiresAtMs = eventAttributeMap.remove(EventAttributes.CREDENTIAL_EXPIRES_AT_MS);
+    String credentialId = eventAttributeMap.remove(EventAttributes.CREDENTIAL_ID);
+    if (storageActions == null
+        || !polarisEventDispatcher.hasListeners(PolarisEventType.AFTER_VEND_CREDENTIALS)) {
+      return;
+    }
+    ImmutableAttributeMap.Builder attributes =
+        ImmutableAttributeMap.builder()
+            .put(EventAttributes.CATALOG_NAME, catalogName)
+            .put(EventAttributes.NAMESPACE, namespace)
+            .put(EventAttributes.TABLE_NAME, table)
+            .put(EventAttributes.TABLE_IDENTIFIER, TableIdentifier.of(namespace, table))
+            .put(EventAttributes.STORAGE_ACTIONS, storageActions);
+    if (expiresAtMs != null) {
+      attributes.put(EventAttributes.CREDENTIAL_EXPIRES_AT_MS, expiresAtMs);
+    }
+    if (credentialId != null) {
+      attributes.put(EventAttributes.CREDENTIAL_ID, credentialId);
+    }
+    polarisEventDispatcher.dispatch(
+        new PolarisEvent(
+            PolarisEventType.AFTER_VEND_CREDENTIALS,
+            eventMetadataFactory.create(),
+            attributes.build()));
   }
 }

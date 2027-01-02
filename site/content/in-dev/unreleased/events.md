@@ -47,7 +47,10 @@ grouped into categories such as `CATALOG`, `NAMESPACE`, `TABLE`, `VIEW`,
 Events cover both catalog operations and management operations. For example:
 
 * Loading a table: `BEFORE_LOAD_TABLE` and `AFTER_LOAD_TABLE`.
-* Vending storage credentials: `BEFORE_LOAD_CREDENTIALS` and `AFTER_LOAD_CREDENTIALS`.
+* Vending storage credentials: `AFTER_VEND_CREDENTIALS`, for every response that
+  contains storage credentials. See [Vended storage credentials](#vended-storage-credentials).
+* Requests to the credentials endpoint of a table: `BEFORE_LOAD_CREDENTIALS` and
+  `AFTER_LOAD_CREDENTIALS`.
 * Creating a catalog or principal: `BEFORE_CREATE_CATALOG`, `BEFORE_CREATE_PRINCIPAL`,
   and their `AFTER_*` counterparts.
 * Rotating principal credentials: `BEFORE_ROTATE_CREDENTIALS` and `AFTER_ROTATE_CREDENTIALS`.
@@ -70,6 +73,60 @@ selected fields. Custom listeners are responsible for not forwarding sensitive
 attributes. A custom build of Polaris can replace the default sanitizer by
 providing its own `EventSanitizer` bean, so check which sanitizer your
 deployment uses.
+
+### Vended storage credentials
+
+Clients can get storage credentials when they load, create, stage, or register a
+table, and from the credentials endpoint of a table. For each response that contains
+storage credentials, Polaris emits one `AFTER_VEND_CREDENTIALS` event, in addition
+to any events of the operation itself. A staged create has no other `AFTER_*` event.
+There is no matching `BEFORE_*` event. The event has the same request ID as the other
+events of the request. A request that returns no credentials does not emit the event,
+and neither do credentials that Polaris gets only for its own access to the storage.
+Polaris emits the event before it sends the response, so the event does not prove that
+the client received the credentials.
+
+The event names the catalog and the table, and has these attributes:
+
+| Attribute | Content |
+|-----------|---------|
+| `storage_actions` | The storage actions that Polaris granted: `READ`, `LIST`, `WRITE`, `DELETE` |
+| `credential_expires_at_ms` | When the credentials expire, in milliseconds since the epoch. Absent if the storage provider did not return an expiration. |
+| `credential_id` | For AWS STS credentials, the access key ID. Absent for all other credentials. |
+
+The OpenTelemetry listener names them `polaris.storage_actions`,
+`polaris.credential.expires_at_ms`, and `polaris.credential.id`.
+
+The event never contains the secret access key, session token, SAS token, or
+OAuth2 token. The access key ID is not a secret: it identifies the credentials,
+but cannot be used without the secret access key. To leave it out, add
+`credential_id` to `polaris.event-listener.denylisted-attributes`. Do this only on
+servers that already have this event, and remove the name before you roll back. With
+it in their configuration, servers of Polaris 1.10 and older do not deliver any events
+to the built-in listeners.
+
+Keep the following in mind when you use these events:
+
+* Polaris caches credentials, so several events can have the same
+  `credential_id`. They can belong to different principals, unless the
+  configuration makes credentials specific to a principal. After a rename, they can
+  name the old and the new table.
+* The storage logs can contain access key IDs without any event. Polaris gets some
+  credentials only for itself, for example to read table metadata, and
+  [events can be lost](#delivery-guarantees).
+* Polaris can also use the cached credentials of a client itself: to write table
+  metadata and, if `DROP_WITH_PURGE_ENABLED` is set, to delete the metadata and
+  data files of a table that is dropped with purge. This use has no
+  `AFTER_VEND_CREDENTIALS` event. Unless the credentials are specific to a
+  principal, it can be for a request of another principal. The storage logs can
+  then show deletions with a `credential_id` whose events do not name the
+  principal that dropped the table.
+* `storage_actions` is what Polaris decided to grant, not the exact permissions
+  of the credentials. Credentials with `WRITE` can also delete objects, even if
+  `DELETE` is not listed.
+* On Azure storage without a hierarchical namespace, the credentials apply to
+  the whole container, not only to the table. See
+  [Azure ADLS]({{% ref "vended-credentials#azure-adls" %}}).
 
 ### What is not recorded
 
@@ -153,7 +210,12 @@ storage credentials, the cloud provider's access logs record the data access.
   `SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL` feature flag, which requires the IAM
   role trust policy to allow `sts:TagSession`. The
   `SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL` flag adds context to the role
-  session name instead.
+  session name instead. Without these flags, compare the `credential_id` of
+  `AFTER_VEND_CREDENTIALS` events with `userIdentity.accessKeyId` in CloudTrail.
+  CloudTrail records access to S3 objects only if data events are enabled.
+  According to the
+  [CloudTrail reference](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-user-identity.html),
+  `accessKeyId` can be missing or empty for security reasons.
 * **Google Cloud Storage:** with `GCS_PRINCIPAL_ATTRIBUTION_ENABLED`, the Polaris
   principal appears in Cloud Storage Data Access logs. It requires additional
   Workload Identity Federation settings.

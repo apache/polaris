@@ -544,6 +544,8 @@ class GcpCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
     assertThat(request.getValue().getLifetime().getSeconds()).isEqualTo(expectedSeconds);
     assertThat(accessConfig.get(StorageAccessProperty.GCS_ACCESS_TOKEN_EXPIRES_AT_MS))
         .isEqualTo(Long.toString(downscopedExpiration.getTime()));
+    assertThat(accessConfig.expiresAt()).contains(downscopedExpiration.toInstant());
+    assertThat(accessConfig.credentialId()).isEmpty();
   }
 
   @Test

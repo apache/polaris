@@ -128,6 +128,20 @@ public final class CloudEventsEventJsonMapper {
         .attributes()
         .getOptional(EventAttributes.CATALOG_NAME)
         .ifPresent(id -> data.put(EventAttributes.CATALOG_NAME.key(), id));
+    event
+        .attributes()
+        .getOptional(EventAttributes.STORAGE_ACTIONS)
+        .ifPresent(actions ->
+            data.set(EventAttributes.STORAGE_ACTIONS.key(), MAPPER.valueToTree(actions)));
+    event
+        .attributes()
+        .getOptional(EventAttributes.CREDENTIAL_EXPIRES_AT_MS)
+        .ifPresent(
+            expiresAtMs -> data.put(EventAttributes.CREDENTIAL_EXPIRES_AT_MS.key(), expiresAtMs));
+    event
+        .attributes()
+        .getOptional(EventAttributes.CREDENTIAL_ID)
+        .ifPresent(id -> data.put(EventAttributes.CREDENTIAL_ID.key(), id));
     data.put("realm_id", event.metadata().realmId());
     event
         .metadata()

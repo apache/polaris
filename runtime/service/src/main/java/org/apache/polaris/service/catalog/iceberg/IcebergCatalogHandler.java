@@ -974,6 +974,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     if (!credentialConfig.isEmpty()) {
       responseBuilder.addCredentials(
           ImmutableCredential.builder().prefix(baseLocation).config(credentialConfig).build());
+      recordVendedCredentials(actionsRequested, storageAccessConfig);
     } else {
       Boolean skipCredIndirection =
           realmConfig().getConfig(FeatureConfiguration.SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION);
@@ -984,6 +985,34 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
     }
 
     return responseBuilder.build();
+  }
+
+  /**
+   * Keeps a description of the credentials in the response for the {@code AFTER_VEND_CREDENTIALS}
+   * event. Must be called only for credentials that the client gets, at most once per request, and
+   * never with the secrets.
+   */
+  private void recordVendedCredentials(
+      Set<PolarisStorageActions> actions, StorageAccessConfig storageAccessConfig) {
+    List<String> storageActions =
+        Stream.of(
+                PolarisStorageActions.READ,
+                PolarisStorageActions.LIST,
+                PolarisStorageActions.WRITE,
+                PolarisStorageActions.DELETE)
+            .filter(
+                action -> actions.contains(action) || actions.contains(PolarisStorageActions.ALL))
+            .map(PolarisStorageActions::name)
+            .toList();
+    eventAttributeMap().put(EventAttributes.STORAGE_ACTIONS, storageActions);
+    storageAccessConfig
+        .expiresAt()
+        .ifPresent(expiresAt ->
+            eventAttributeMap()
+                .put(EventAttributes.CREDENTIAL_EXPIRES_AT_MS, expiresAt.toEpochMilli()));
+    storageAccessConfig
+        .credentialId()
+        .ifPresent(id -> eventAttributeMap().put(EventAttributes.CREDENTIAL_ID, id));
   }
 
   private Set<PolarisStorageActions> authorizeLoadTable(
@@ -1283,6 +1312,7 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
                   .prefix(tableMetadata.location())
                   .config(credentialConfig)
                   .build());
+          recordVendedCredentials(actions, storageAccessConfig);
         } else {
           Boolean skipCredIndirection =
               realmConfig().getConfig(FeatureConfiguration.SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION);
