@@ -67,3 +67,7 @@ runs:
         echo "::group::docker info"
         docker info
         echo "::endgroup::"
+
+        # Without this check, nobody notices when Docker ignores the mirror.
+        docker info --format '{{.RegistryConfig.Mirrors}}' | grep -F 'https://mirror.gcr.io' ||
+          { echo "::error::Docker does not use the docker.io mirror"; exit 1; }
