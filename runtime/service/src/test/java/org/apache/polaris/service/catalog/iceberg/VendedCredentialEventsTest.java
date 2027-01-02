@@ -46,6 +46,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.catalog.Namespace;
@@ -54,6 +55,7 @@ import org.apache.iceberg.exceptions.AlreadyExistsException;
 import org.apache.iceberg.exceptions.ForbiddenException;
 import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.inmemory.InMemoryFileIO;
+import org.apache.iceberg.io.OutputFile;
 import org.apache.iceberg.rest.requests.CreateNamespaceRequest;
 import org.apache.iceberg.rest.requests.CreateTableRequest;
 import org.apache.iceberg.rest.requests.ImmutableRegisterTableRequest;
@@ -270,6 +272,35 @@ class VendedCredentialEventsTest {
                 .doesNotContainAnyElementsOf(VENDED_CREDENTIAL_KEYS));
   }
 
+  /** A repeated create with the same idempotency key returns credentials again. */
+  @Test
+  void replayedCreateSendsOneEvent() {
+    Fixture fixture = new Fixture(Map.of("polaris.idempotency.enabled", "true"), null);
+    fixture.services.idempotencyRequestContext().setPendingKey(UUID.randomUUID());
+    fixture.createTable(NEW_TABLE, List.of()).close();
+    fixture.events.clear();
+
+    Operation.CREATE_TABLE.sendSuccessfully(fixture, VENDED_CREDENTIALS);
+
+    assertThat(fixture.singleVendEvent().attributes().get(EventAttributes.STORAGE_ACTIONS))
+        .isEqualTo(List.of("READ", "LIST", "WRITE"));
+  }
+
+  /** Like {@link #replayedCreateSendsOneEvent()}, but the first create is not finished yet. */
+  @Test
+  void createThatLosesTheRaceAgainstTheSameKeySendsOneEvent() {
+    Fixture fixture = new Fixture(Map.of("polaris.idempotency.enabled", "true"), null);
+    fixture.services.idempotencyRequestContext().setPendingKey(UUID.randomUUID());
+    fixture.beforeNextWrite = () -> fixture.createTable(NEW_TABLE, List.of()).close();
+
+    Operation.CREATE_TABLE.sendSuccessfully(fixture, VENDED_CREDENTIALS);
+
+    assertThat(fixture.beforeNextWrite).isNull();
+    assertThat(fixture.events.getAll(PolarisEventType.AFTER_CREATE_TABLE)).hasSize(2);
+    assertThat(fixture.singleVendEvent().attributes().get(EventAttributes.STORAGE_ACTIONS))
+        .isEqualTo(List.of("READ", "LIST", "WRITE"));
+  }
+
   // ------------------------------------------------------------------ providers
 
   static Stream<Arguments> providerCredentials() {
@@ -405,6 +436,31 @@ class VendedCredentialEventsTest {
     fixture.assertNoVendEvent();
   }
 
+  /** Polaris does not implement remote signing, so it rejects these requests. */
+  @ParameterizedTest
+  @EnumSource(value = Operation.class, mode = EnumSource.Mode.EXCLUDE, names = "LOAD_CREDENTIALS")
+  void remoteSigningSendsNoEvent(Operation operation) {
+    Fixture fixture = new Fixture();
+
+    assertThatThrownBy(() -> operation.send(fixture, List.of("remote-signing")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("cannot vend credentials or sign requests");
+
+    fixture.assertNoVendEvent();
+  }
+
+  /** The {@code snapshots} parameter is checked after the credentials were created. */
+  @Test
+  void requestsThatFailAfterVendingSendNoEvent() {
+    Fixture fixture = new Fixture();
+
+    assertThatThrownBy(() -> fixture.loadTable(TABLE, VENDED_CREDENTIALS, null, "unknown"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Unrecognized snapshots");
+
+    fixture.assertNoVendEvent();
+  }
+
   @Test
   void missingTablesSendNoEvent() {
     Fixture fixture = new Fixture();
@@ -527,6 +583,8 @@ class VendedCredentialEventsTest {
         EnumSet.noneOf(PolarisAuthorizableOperation.class);
     private final List<AssumeRoleRequest> mintedCredentials = new ArrayList<>();
     private final String metadataLocation;
+    // Runs once, before the next file is written.
+    private Runnable beforeNextWrite;
 
     private Fixture() {
       this(Map.of(), null);
@@ -543,6 +601,16 @@ class VendedCredentialEventsTest {
       // next.
       InMemoryFileIO fileIO =
           new InMemoryFileIO() {
+            @Override
+            public OutputFile newOutputFile(String location) {
+              if (beforeNextWrite != null) {
+                Runnable action = beforeNextWrite;
+                beforeNextWrite = null;
+                action.run();
+              }
+              return super.newOutputFile(location);
+            }
+
             @Override
             public void close() {}
           };
@@ -661,6 +729,11 @@ class VendedCredentialEventsTest {
     }
 
     private Response loadTable(String table, List<String> delegationModes, String ifNoneMatch) {
+      return loadTable(table, delegationModes, ifNoneMatch, null);
+    }
+
+    private Response loadTable(
+        String table, List<String> delegationModes, String ifNoneMatch, String snapshots) {
       return services
           .restApi()
           .loadTable(
@@ -669,7 +742,7 @@ class VendedCredentialEventsTest {
               table,
               delegationModes,
               ifNoneMatch,
-              null,
+              snapshots,
               null,
               services.realmContext(),
               services.securityContext());

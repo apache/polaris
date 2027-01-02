@@ -50,6 +50,7 @@ import org.apache.polaris.core.entity.PolarisEntityConstants;
 import org.apache.polaris.core.storage.StorageAccessProperty;
 import org.apache.polaris.service.admin.PolarisAuthzTestBase;
 import org.apache.polaris.service.events.EventAttributes;
+import org.apache.polaris.service.events.PolarisEvent;
 import org.apache.polaris.service.events.PolarisEventType;
 import org.apache.polaris.service.events.listeners.PolarisEventListener;
 import org.apache.polaris.service.events.listeners.TestPolarisEventListener;
@@ -243,8 +244,13 @@ class S3CredentialVendingMechanismThirdMechanismCdiTest {
           .atMost(Duration.ofSeconds(10))
           .untilAsserted(() -> {
             assertThat(events.hasEvent(PolarisEventType.AFTER_VEND_CREDENTIALS)).isTrue();
-            AttributeMap vended =
-                events.getLatest(PolarisEventType.AFTER_VEND_CREDENTIALS).attributes();
+            PolarisEvent vendEvent = events.getLatest(PolarisEventType.AFTER_VEND_CREDENTIALS);
+            // All events of a request have the same request ID.
+            assertThat(vendEvent.metadata().requestId())
+                .isPresent()
+                .isEqualTo(
+                    events.getLatest(PolarisEventType.BEFORE_LOAD_TABLE).metadata().requestId());
+            AttributeMap vended = vendEvent.attributes();
             assertThat(vended.get(EventAttributes.CATALOG_NAME)).isEqualTo(catalog);
             assertThat(vended.get(EventAttributes.TABLE_IDENTIFIER)).isEqualTo(table);
             assertThat(vended.get(EventAttributes.STORAGE_ACTIONS))

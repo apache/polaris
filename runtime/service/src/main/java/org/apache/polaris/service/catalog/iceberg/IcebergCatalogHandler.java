@@ -989,7 +989,8 @@ public abstract class IcebergCatalogHandler extends CatalogHandler implements Au
 
   /**
    * Keeps a description of the credentials in the response for the {@code AFTER_VEND_CREDENTIALS}
-   * event. Must be called only for credentials that the client gets, and never with the secrets.
+   * event. Must be called only for credentials that the client gets, at most once per request, and
+   * never with the secrets.
    */
   private void recordVendedCredentials(
       Set<PolarisStorageActions> actions, StorageAccessConfig storageAccessConfig) {
