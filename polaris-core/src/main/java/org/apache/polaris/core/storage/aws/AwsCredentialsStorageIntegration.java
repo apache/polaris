@@ -168,9 +168,35 @@ public class AwsCredentialsStorageIntegration
         writeLocations,
         roleSessionName,
         sessionTags,
+        vendedCredentialsContainPrincipal(realmConfig) ? context.principalName() : Optional.empty(),
         stsClientProvider,
         credentialsResolver,
         realmConfig);
+  }
+
+  /** Whether the role session name or the session tags contain the principal name. */
+  private static boolean vendedCredentialsContainPrincipal(RealmConfig realmConfig) {
+    List<SessionNameField> sessionNameFields =
+        enabledSessionNameFields(
+            realmConfig.getConfig(
+                FeatureConfiguration.SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL));
+    boolean inSessionName =
+        sessionNameFields.isEmpty()
+            ? realmConfig.getConfig(
+                FeatureConfiguration.INCLUDE_PRINCIPAL_NAME_IN_SUBSCOPED_CREDENTIAL)
+            : sessionNameFields.contains(SessionNameField.PRINCIPAL);
+    return inSessionName
+        || realmConfig
+            .getConfig(FeatureConfiguration.SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL)
+            .contains(SessionTagField.PRINCIPAL.configName);
+  }
+
+  private static List<SessionNameField> enabledSessionNameFields(List<String> fieldNames) {
+    return fieldNames.stream()
+        .filter(t -> !t.startsWith(AwsSessionNameBuilder.PREFIX_CONFIG_TOKEN))
+        .map(SessionNameField::fromConfigName)
+        .flatMap(Optional::stream)
+        .collect(Collectors.toList());
   }
 
   private static String resolveRoleSessionName(
@@ -179,11 +205,7 @@ public class AwsCredentialsStorageIntegration
         realmConfig.getConfig(FeatureConfiguration.SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL);
     String sessionNamePrefix = AwsSessionNameBuilder.extractPrefix(sessionNameFieldNames);
     List<SessionNameField> enabledSessionNameFields =
-        sessionNameFieldNames.stream()
-            .filter(t -> !t.startsWith(AwsSessionNameBuilder.PREFIX_CONFIG_TOKEN))
-            .map(SessionNameField::fromConfigName)
-            .flatMap(Optional::stream)
-            .collect(Collectors.toList());
+        enabledSessionNameFields(sessionNameFieldNames);
     if (!enabledSessionNameFields.isEmpty()) {
       return buildSessionName(principalName, context, enabledSessionNameFields, sessionNamePrefix);
     }

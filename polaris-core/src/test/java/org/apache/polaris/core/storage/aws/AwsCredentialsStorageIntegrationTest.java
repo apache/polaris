@@ -19,6 +19,7 @@
 package org.apache.polaris.core.storage.aws;
 
 import static org.apache.polaris.core.config.FeatureConfiguration.INCLUDE_PRINCIPAL_NAME_IN_SUBSCOPED_CREDENTIAL;
+import static org.apache.polaris.core.config.FeatureConfiguration.SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL;
 import static org.apache.polaris.core.config.FeatureConfiguration.SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,8 +27,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.apache.polaris.core.auth.PolarisPrincipal;
 import org.apache.polaris.core.collection.AttributeMap;
 import org.apache.polaris.core.config.FeatureConfiguration;
@@ -39,12 +43,15 @@ import org.apache.polaris.core.storage.LocationGrant;
 import org.apache.polaris.core.storage.PolarisStorageActions;
 import org.apache.polaris.core.storage.StorageAccessConfig;
 import org.apache.polaris.core.storage.StorageAccessProperty;
+import org.apache.polaris.core.storage.cache.StorageCredentialCache;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
@@ -1873,6 +1880,174 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         .hasMessageContaining("sts:TagSession");
   }
 
+  // Tests for the reuse of cached credentials by several principals
+
+  private static final Map<String, Object> PRINCIPAL_INCLUDED =
+      Map.of(INCLUDE_PRINCIPAL_NAME_IN_SUBSCOPED_CREDENTIAL.key(), "true");
+  private static final Map<String, Object> PRINCIPAL_FIELD =
+      Map.of(SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL.key(), List.of("principal"));
+  private static final Map<String, Object> FOUR_FIELDS =
+      Map.of(
+          SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL.key(),
+          List.of("realm", "catalog", "table", "principal"));
+  private static final Map<String, Object> PRINCIPAL_TAG =
+      Map.of(SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL.key(), List.of("principal"));
+
+  // A list with only a prefix has no fields, so the session name contains the principal
+  private static final Map<String, Object> PRINCIPAL_INCLUDED_ONLY_PREFIX =
+      Map.of(
+          INCLUDE_PRINCIPAL_NAME_IN_SUBSCOPED_CREDENTIAL.key(),
+          "true",
+          SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL.key(),
+          List.of("prefix-acme"));
+  // The principal is in the session tags, but not in the session name
+  private static final Map<String, Object> PRINCIPAL_TAG_OTHER_FIELDS =
+      Map.of(
+          SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL.key(),
+          List.of("catalog", "table"),
+          SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL.key(),
+          List.of("catalog", "principal"));
+
+  static Stream<Map<String, Object>> settingsWithPrincipal() {
+    return Stream.of(
+        PRINCIPAL_INCLUDED,
+        PRINCIPAL_INCLUDED_ONLY_PREFIX,
+        PRINCIPAL_FIELD,
+        FOUR_FIELDS,
+        PRINCIPAL_TAG,
+        PRINCIPAL_TAG_OTHER_FIELDS);
+  }
+
+  static Stream<Arguments> principalsWithTheSameSessionNameOrTags() {
+    String prefix = "x".repeat(64);
+    return Stream.of(
+        // replaced characters
+        Arguments.of(PRINCIPAL_INCLUDED, "team/etl", "team etl"),
+        Arguments.of(PRINCIPAL_INCLUDED_ONLY_PREFIX, "team/etl", "team etl"),
+        Arguments.of(PRINCIPAL_FIELD, "team/etl", "team etl"),
+        Arguments.of(FOUR_FIELDS, "team/etl", "team etl"),
+        Arguments.of(PRINCIPAL_TAG, "team*etl", "team#etl"),
+        Arguments.of(PRINCIPAL_TAG_OTHER_FIELDS, "team*etl", "team#etl"),
+        // truncated names
+        Arguments.of(PRINCIPAL_INCLUDED, prefix + "1", prefix + "2"),
+        Arguments.of(PRINCIPAL_FIELD, prefix + "1", prefix + "2"),
+        Arguments.of(
+            FOUR_FIELDS,
+            "system:serviceaccount:data-platform:spark-writer",
+            "system:serviceaccount:data-platform:spark-reader"),
+        Arguments.of(PRINCIPAL_TAG, "x".repeat(256) + "1", "x".repeat(256) + "2"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("principalsWithTheSameSessionNameOrTags")
+  public void testCredentialsAreNotSharedByPrincipalsWithTheSameSessionNameOrTags(
+      Map<String, Object> settings, String principal, String otherPrincipal) {
+    CachedVending vending = new CachedVending(settings);
+
+    String keyId = vending.accessKeyId(principal);
+    String otherKeyId = vending.accessKeyId(otherPrincipal);
+
+    // Precondition: STS can't tell the two principals apart
+    assertThat(vending.requests).first().isEqualTo(vending.request(otherPrincipal));
+    assertThat(otherKeyId).isNotEqualTo(keyId);
+  }
+
+  @ParameterizedTest
+  @MethodSource("settingsWithPrincipal")
+  public void testCredentialsAreReusedForTheSamePrincipal(Map<String, Object> settings) {
+    CachedVending vending = new CachedVending(settings);
+
+    String aliceKeyId = vending.accessKeyId("alice");
+    String bobKeyId = vending.accessKeyId("bob");
+
+    assertThat(bobKeyId).isNotEqualTo(aliceKeyId);
+    assertThat(vending.accessKeyId("alice")).isEqualTo(aliceKeyId);
+    assertThat(vending.accessKeyId("bob")).isEqualTo(bobKeyId);
+    assertThat(vending.requests).hasSize(2);
+  }
+
+  static Stream<Map<String, Object>> settingsWithoutPrincipal() {
+    return Stream.of(
+        Map.of(),
+        Map.of(SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL.key(), List.of("catalog", "table")),
+        // The list of fields takes precedence, so the session name has no principal
+        Map.of(
+            INCLUDE_PRINCIPAL_NAME_IN_SUBSCOPED_CREDENTIAL.key(),
+            "true",
+            SESSION_NAME_FIELDS_IN_SUBSCOPED_CREDENTIAL.key(),
+            List.of("catalog", "table")),
+        Map.of(SESSION_TAGS_IN_SUBSCOPED_CREDENTIAL.key(), List.of("catalog", "table")));
+  }
+
+  @ParameterizedTest
+  @MethodSource("settingsWithoutPrincipal")
+  public void testCredentialsAreSharedWhenTheyDoNotContainThePrincipal(
+      Map<String, Object> settings) {
+    CachedVending vending = new CachedVending(settings);
+
+    assertThat(vending.accessKeyId("bob")).isEqualTo(vending.accessKeyId("alice"));
+    assertThat(vending.requests).hasSize(1);
+  }
+
+  /** Vends credentials for one table through a cache. STS returns a new key ID for each request. */
+  private static class CachedVending {
+    private final List<AssumeRoleRequest> requests = new ArrayList<>();
+    private final AtomicInteger keyIds = new AtomicInteger();
+    private final StorageCredentialCache cache = new StorageCredentialCache(() -> 100);
+    private final RealmConfig realmConfig;
+
+    CachedVending(Map<String, Object> settings) {
+      this.realmConfig = new RealmConfigImpl((rc, name) -> settings.get(name), () -> "realm");
+    }
+
+    String accessKeyId(String principalName) {
+      return vend(cache, requests, principalName)
+          .credentials()
+          .get(StorageAccessProperty.AWS_KEY_ID.getPropertyName());
+    }
+
+    /** The request that STS gets for this principal when nothing is cached. */
+    AssumeRoleRequest request(String principalName) {
+      List<AssumeRoleRequest> uncached = new ArrayList<>();
+      vend(new StorageCredentialCache(() -> 100), uncached, principalName);
+      return uncached.get(0);
+    }
+
+    private StorageAccessConfig vend(
+        StorageCredentialCache usedCache, List<AssumeRoleRequest> sent, String principalName) {
+      StsClient stsClient = Mockito.mock(StsClient.class);
+      Mockito.when(stsClient.assumeRole(Mockito.isA(AssumeRoleRequest.class)))
+          .thenAnswer(invocation -> {
+            sent.add(invocation.getArgument(0));
+            return AssumeRoleResponse.builder()
+                .credentials(
+                    ASSUME_ROLE_RESPONSE.credentials().toBuilder()
+                        .accessKeyId("key-" + keyIds.incrementAndGet())
+                        .build())
+                .build();
+          });
+      AwsStorageConfigurationInfo config =
+          AwsStorageConfigurationInfo.builder()
+              .addAllowedLocation("s3://bucket/warehouse")
+              .roleARN("arn:aws:iam::012345678901:role/jdoe")
+              .region("us-east-1")
+              .build();
+      Set<String> table = Set.of("s3://bucket/warehouse/ns/table");
+      return new AwsCredentialsStorageIntegration(
+              destination -> stsClient, c -> Optional.empty(), usedCache, config, realmConfig)
+          .getStorageAccessConfig(
+              toGrants(table, table, Set.of()),
+              Optional.empty(),
+              CredentialVendingContext.builder()
+                  .realm(Optional.of("prod"))
+                  .catalogName(Optional.of("analytics_catalog"))
+                  .namespace(Optional.of("ns"))
+                  .tableName(Optional.of("customer_events_daily"))
+                  .principalName(Optional.of(principalName))
+                  .build());
+    }
+  }
+
   // Tests for AwsStorageCredentialCacheKey equality
 
   private AwsStorageCredentialCacheKey awsKey(String roleSessionName, List<Tag> sessionTags) {
@@ -1889,6 +2064,7 @@ class AwsCredentialsStorageIntegrationTest extends BaseStorageIntegrationTest {
         Set.of("s3://bucket/path"),
         roleSessionName,
         sessionTags,
+        Optional.empty(),
         Mockito.mock(StsClientProvider.class),
         cfg -> Optional.empty(),
         Mockito.mock(RealmConfig.class));
