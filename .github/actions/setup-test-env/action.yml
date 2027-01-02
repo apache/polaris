@@ -42,8 +42,16 @@ runs:
         !
         sudo mv docker-io-mirror.conf /etc/containers/registries.conf.d/
 
+        # Docker does not read the file above. It needs the mirror in its own configuration, and
+        # falls back to docker.io when the mirror does not have an image or returns an error.
+        sudo mkdir -p /etc/docker
+        [[ -f /etc/docker/daemon.json ]] || echo '{}' | sudo tee /etc/docker/daemon.json > /dev/null
+        sudo jq '."registry-mirrors" = ["https://mirror.gcr.io"]' /etc/docker/daemon.json > docker-daemon.json
+        sudo mv docker-daemon.json /etc/docker/daemon.json
+
         echo "::group::Added docker.io mirror"
         cat /etc/containers/registries.conf.d/docker-io-mirror.conf 
+        cat /etc/docker/daemon.json
         echo "::endgroup::"
 
         echo "::group::Restarting Docker"
